@@ -313,7 +313,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                           "$ref": "#/$defs/any/oneOf/0/properties/config/properties/center/items/1"
                         },
                         {
-                          "$ref": "#/$defs/any/oneOf/0/properties/config/properties/maxBounds/anyOf/0/items/0"
+                          "type": "number"
                         },
                         {
                           "$ref": "#/$defs/any/oneOf/0/properties/config/properties/center/items/1"
@@ -331,7 +331,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                           "maxItems": 2,
                           "items": [
                             {
-                              "$ref": "#/$defs/any/oneOf/0/properties/config/properties/maxBounds/anyOf/0/items/0"
+                              "type": "number"
                             },
                             {
                               "$ref": "#/$defs/any/oneOf/0/properties/config/properties/center/items/1"
@@ -344,7 +344,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                           "maxItems": 2,
                           "items": [
                             {
-                              "$ref": "#/$defs/any/oneOf/0/properties/config/properties/maxBounds/anyOf/0/items/0"
+                              "type": "number"
                             },
                             {
                               "$ref": "#/$defs/any/oneOf/0/properties/config/properties/center/items/1"
@@ -4784,7 +4784,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                       "$ref": "#/$defs/map/properties/config/properties/center/items/1"
                     },
                     {
-                      "$ref": "#/$defs/map/properties/config/properties/maxBounds/anyOf/0/items/0"
+                      "type": "number"
                     },
                     {
                       "$ref": "#/$defs/map/properties/config/properties/center/items/1"
@@ -4802,7 +4802,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                       "maxItems": 2,
                       "items": [
                         {
-                          "$ref": "#/$defs/map/properties/config/properties/maxBounds/anyOf/0/items/0"
+                          "type": "number"
                         },
                         {
                           "$ref": "#/$defs/map/properties/config/properties/center/items/1"
@@ -4815,7 +4815,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                       "maxItems": 2,
                       "items": [
                         {
-                          "$ref": "#/$defs/map/properties/config/properties/maxBounds/anyOf/0/items/0"
+                          "type": "number"
                         },
                         {
                           "$ref": "#/$defs/map/properties/config/properties/center/items/1"
@@ -8809,7 +8809,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                       "$ref": "#/$defs/scrollytelling/properties/config/properties/center/items/1"
                     },
                     {
-                      "$ref": "#/$defs/scrollytelling/properties/config/properties/maxBounds/anyOf/0/items/0"
+                      "type": "number"
                     },
                     {
                       "$ref": "#/$defs/scrollytelling/properties/config/properties/center/items/1"
@@ -8827,7 +8827,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                       "maxItems": 2,
                       "items": [
                         {
-                          "$ref": "#/$defs/scrollytelling/properties/config/properties/maxBounds/anyOf/0/items/0"
+                          "type": "number"
                         },
                         {
                           "$ref": "#/$defs/scrollytelling/properties/config/properties/center/items/1"
@@ -8840,7 +8840,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                       "maxItems": 2,
                       "items": [
                         {
-                          "$ref": "#/$defs/scrollytelling/properties/config/properties/maxBounds/anyOf/0/items/0"
+                          "type": "number"
                         },
                         {
                           "$ref": "#/$defs/scrollytelling/properties/config/properties/center/items/1"
