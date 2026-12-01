@@ -1,5 +1,18 @@
 # @maplibre-yaml/docs
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [9a33daf]
+- Updated dependencies [c1971ad]
+- Updated dependencies [585aaa6]
+- Updated dependencies [3be6c1a]
+- Updated dependencies [141060b]
+  - @maplibre-yaml/core@0.11.0
+  - @maplibre-yaml/astro@0.8.1
+  - @maplibre-yaml/effects@0.1.3
+
 ## 0.1.9
 
 ### Patch Changes

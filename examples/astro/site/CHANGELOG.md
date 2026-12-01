@@ -1,5 +1,17 @@
 # @maplibre-yaml/example-astro-site
 
+## 0.0.12
+
+### Patch Changes
+
+- Updated dependencies [9a33daf]
+- Updated dependencies [c1971ad]
+- Updated dependencies [585aaa6]
+- Updated dependencies [3be6c1a]
+- Updated dependencies [141060b]
+  - @maplibre-yaml/core@0.11.0
+  - @maplibre-yaml/astro@0.8.1
+
 ## 0.0.11
 
 ### Patch Changes
