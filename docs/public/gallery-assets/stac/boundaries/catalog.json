@@ -18,6 +18,11 @@
       "rel": "child",
       "href": "./districts/collection.json",
       "type": "application/json"
+    },
+    {
+      "rel": "child",
+      "href": "./s3-only/collection.json",
+      "type": "application/json"
     }
   ]
 }

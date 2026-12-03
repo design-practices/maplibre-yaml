@@ -1604,12 +1604,26 @@ export class MLMap extends BaseElement {
   private async resolveStac(doc: Pick<AppliedDocument, "sources" | "layers">, signal?: AbortSignal): Promise<StacResolved> {
     const pageUrl = this.ownerDocument.baseURI;
     try {
-      const { document, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
+      const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
       for (const { sourceId, error } of failures) {
         this.reportProblem(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), {
           log: true,
           about: `source:${sourceId}`,
         });
+      }
+      // R12: a layer over a PMTiles archive the catalog described draws
+      // nothing without `source-layer:`; the hint names the layers it has.
+      for (const { sourceId, layerId, resolution } of resolved) {
+        const names = resolution.pmtilesLayers;
+        if (!names?.length) continue;
+        const bare = document.layers
+          .filter((l) => (layerId ? l.id === layerId : l.source === sourceId) && !(l as { "source-layer"?: string })["source-layer"])
+          .map((l) => `\`${l.id}\``);
+        if (!bare.length) continue;
+        const many = bare.length > 1;
+        const hint = `Layer${many ? "s" : ""} ${bare.join(", ")} read${many ? "" : "s"} tiles from \`${sourceId}\` without \`source-layer:\`; the archive has: ${names.join(", ")}.`;
+        console.warn(`[maplibre-yaml] ${hint}`);
+        this.reportProblem(hint, { kind: "hint", about: `source:${sourceId}` });
       }
       return { ...document, extents };
     } catch {

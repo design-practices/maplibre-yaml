@@ -313,16 +313,16 @@ describe("the collection walk (R6)", () => {
       url: CATALOG,
       document: { kind: "catalog", id: "fixtures" },
       wanted: undefined,
-      children: ["boundaries/districts", "raster/imagery"],
+      children: ["boundaries/districts", "boundaries/s3-only", "raster/imagery"],
     });
-    expect(e.message).toBe("Catalog `fixtures` is a STAC catalog; add `collection:` to name one of its collections: boundaries/districts, raster/imagery.");
+    expect(e.message).toBe("Catalog `fixtures` is a STAC catalog; add `collection:` to name one of its collections: boundaries/districts, boundaries/s3-only, raster/imagery.");
   });
 
   it("an unknown collection lists the ids found, with did-you-mean", async () => {
     const { resolve } = resolver();
     const e = await failure(resolve({ href: CATALOG, collection: "raster/imagary" }, "raster"));
-    expect(e.failure).toMatchObject({ code: "stac-collection", wanted: "raster/imagary", children: ["boundaries/districts", "raster/imagery"], suggestion: "raster/imagery" });
-    expect(e.message).toBe("No collection `raster/imagary` was found under catalog `fixtures`; it has: boundaries/districts, raster/imagery. Did you mean `raster/imagery`?");
+    expect(e.failure).toMatchObject({ code: "stac-collection", wanted: "raster/imagary", children: ["boundaries/districts", "boundaries/s3-only", "raster/imagery"], suggestion: "raster/imagery" });
+    expect(e.message).toBe("No collection `raster/imagary` was found under catalog `fixtures`; it has: boundaries/districts, boundaries/s3-only, raster/imagery. Did you mean `raster/imagery`?");
   });
 
   it("fetches each document once (a child linked from two catalogs), breadth-first, and stops at maxDocuments", async () => {

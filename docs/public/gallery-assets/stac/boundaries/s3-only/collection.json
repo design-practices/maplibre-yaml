@@ -1,0 +1,59 @@
+{
+  "type": "Collection",
+  "stac_version": "1.1.0",
+  "id": "boundaries/s3-only",
+  "description": "A collection whose only data asset sits in a bucket (fixture): browsers cannot fetch s3:// (R10).",
+  "license": "CC0-1.0",
+  "providers": [
+    {
+      "name": "maplibre-yaml fixtures",
+      "roles": [
+        "producer",
+        "licensor"
+      ],
+      "url": "https://github.com/design-practices/maplibre-yaml"
+    }
+  ],
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          10,
+          42,
+          10.4,
+          42.3
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "../../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "parent",
+      "href": "../catalog.json",
+      "type": "application/json"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "s3://fixtures-bucket/boundaries/districts.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Districts (GeoParquet, in the bucket)"
+    }
+  }
+}

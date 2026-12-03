@@ -269,3 +269,38 @@ describe("update() re-resolves (R13)", () => {
     expect(first().update).toHaveBeenCalledTimes(0);
   });
 });
+
+describe("a vector source from a `rel: pmtiles` link names its layers (R12)", () => {
+  it("one hint per source names the layers without source-layer and the archive's layer names; layers with one are not named", async () => {
+    const el = mount(
+      doc({
+        layers: [
+          { id: "outlines", type: "line", source: "outlines" },
+          { id: "labels", type: "symbol", source: "outlines" },
+          { id: "fills", type: "fill", source: "outlines", "source-layer": "districts" },
+          { id: "inl", type: "circle", source: { type: "vector", stac: DISTRICTS } },
+        ],
+      })
+    );
+    await settle(80);
+    expect(renderers).toHaveLength(1);
+    const notice = noticeText(el);
+    expect(notice).toContain("Layers outlines, labels read tiles from outlines without source-layer:; the archive has: districts, points.");
+    expect(notice).toContain("Layer inl reads tiles from inl-source without source-layer:; the archive has: districts, points.");
+    expect(notice).not.toMatch(/fills/);
+    expect(notice).not.toMatch(/didn't load/);
+    expect(el.querySelectorAll(".ml-map-notice li")).toHaveLength(2);
+    // On the console too, as every author hint is.
+    expect(warnSpy.mock.calls.map(String).join("\n")).toMatch(/Layers `outlines`, `labels` read tiles from `outlines`/);
+  });
+
+  it("is an author hint: not on the page where hints are off; nothing for a geojson source", async () => {
+    hintsOn = false;
+    const el = mount(doc({ layers: [{ id: "outlines", type: "line", source: "outlines" }, { id: "districts", type: "fill", source: "districts" }] }));
+    await settle(80);
+    expect(renderers).toHaveLength(1);
+    expect(noticeText(el)).toBe("");
+    expect(warnSpy.mock.calls.map(String).join("\n")).toMatch(/without `source-layer:`/);
+    expect(warnSpy.mock.calls.map(String).join("\n")).not.toMatch(/`districts` without/);
+  });
+});
