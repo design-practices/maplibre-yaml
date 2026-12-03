@@ -576,10 +576,32 @@ describe("fetching: the memo, the caps and aborts (R13)", () => {
         "http://d.test/c.json": [1, 2],
       },
     });
-    const cors = await failure(resolve({ href: "http://a.test/c.json" }));
-    expect(cors.failure).toMatchObject({ code: "cors", format: "stac" });
-    expect(cors.message).toContain("Access-Control-Allow-Origin");
-    expect(cors.message).not.toContain("Range");
+    // In Node (no `document`) a refused fetch is the host, not CORS, and the wording says so (U3).
+    const down = await failure(resolve({ href: "http://a.test/c.json" }));
+    expect(down.failure).toMatchObject({ code: "stac-unreachable", format: "stac", detail: "Failed to fetch" });
+    expect(down.message).toBe("`http://a.test/c.json` couldn't be reached (Failed to fetch). Check the address, and that the catalog's host is up.");
+    // Node's fetch names the cause: carried as the detail.
+    const refused = await failure(
+      resolver({
+        overrides: {
+          "http://e.test/c.json": () => {
+            throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect ECONNREFUSED" } });
+          },
+        },
+      }).resolve({ href: "http://e.test/c.json" })
+    );
+    expect(refused.failure).toMatchObject({ code: "stac-unreachable", detail: "ECONNREFUSED" });
+    expect(refused.message).toContain("couldn't be reached (ECONNREFUSED)");
+    // In a browser (a `document`), the same rejection is a CORS refusal or an unreachable host.
+    vi.stubGlobal("document", {});
+    try {
+      const cors = await failure(resolve({ href: "http://a.test/c.json" }));
+      expect(cors.failure).toMatchObject({ code: "cors", format: "stac" });
+      expect(cors.message).toContain("Access-Control-Allow-Origin");
+      expect(cors.message).not.toContain("Range");
+    } finally {
+      vi.unstubAllGlobals();
+    }
     const json = await failure(resolve({ href: "http://b.test/c.json" }));
     expect(json.failure).toMatchObject({ code: "stac-fetch", detail: "not JSON" });
     expect(json.message).toBe(

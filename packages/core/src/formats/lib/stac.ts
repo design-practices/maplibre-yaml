@@ -375,6 +375,14 @@ function classify(error: unknown, url: string, host: StacHost, limits: StacLimit
   }
   if (e?.name === "SyntaxError") return host.formatError({ ...base, code: "stac-fetch", detail: "not JSON" });
   if (e?.name === "TimeoutError") return host.formatError({ ...base, code: "stac-fetch", detail: String(e.message) });
+  // Node's fetch says why (`cause.code`: ECONNREFUSED, ENOTFOUND…); a
+  // browser's can't tell a CORS refusal from a host that is down. Without a
+  // `document` there is no page for CORS to protect: the host is what failed.
+  const cause = (e as { cause?: { code?: unknown; message?: unknown } } | null)?.cause;
+  const code = typeof cause?.code === "string" ? cause.code : undefined;
+  if (code !== undefined || typeof document === "undefined") {
+    return host.formatError({ ...base, code: "stac-unreachable", detail: code ?? String(cause?.message ?? e?.message ?? error) });
+  }
   return host.formatError({ ...base, code: "cors", detail: String(e?.message ?? error) });
 }
 

@@ -116,11 +116,9 @@ layers:
     expect(inline.errors[0]!.message).toContain('has no asset `nope`');
   });
 
-  // Core's resolver scans `sources`/`layers` at the document root, so a
-  // format v2 document (`style.sources.<id>.runtime.stac`) is not resolved
-  // yet: this test documents the gap and flips to a failure the day the
-  // resolver sees v2 — drop `.fails` then.
-  it.fails('--resolve: a format v2 runtime.stac is reported at style.sources.<id>.runtime.stac', async () => {
+  // Core's resolver scans `style.sources` / `style.layers` for a format v2
+  // document, with `stac` under the source's `runtime` (U3).
+  it('--resolve: a format v2 runtime.stac is resolved and reported at style.sources.<id>.runtime.stac', async () => {
     const v2 = await validateFile(
       await write(`
 type: map

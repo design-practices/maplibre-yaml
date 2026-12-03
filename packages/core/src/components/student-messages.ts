@@ -953,6 +953,8 @@ function describeStacFailure(f: FormatFailure): string {
     }
     case "stac-version":
       return `${Subject} has no \`version-${f.wanted}\` asset; ${f.versions?.length ? `its versions are: ${list(f.versions)}` : "it has no versioned assets"}.`;
+    case "stac-unreachable":
+      return `\`${f.url}\` couldn't be reached${f.detail ? ` (${f.detail})` : ""}. Check the address, and that the catalog's host is up.`;
     case "stac-scheme":
     default:
       return `${Subject} keeps ${f.wanted ? `asset \`${f.wanted}\`` : "the asset"} at \`${f.href ?? f.url}\`, which browsers cannot fetch; publish the asset over https.`;

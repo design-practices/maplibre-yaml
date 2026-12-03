@@ -21,12 +21,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   resolveStacSources,
   hasStacSources,
-  type StacFormat,
+  typeReadsFormat,
   type StacResolveFailure,
   type StacResolveOptions,
   type StacResolveResult,
   type StacResolvedSource,
-  type StacSourceType,
 } from '@maplibre-yaml/core';
 import { FETCH_TIMEOUT_MS } from './data-loader.js';
 
@@ -132,29 +131,16 @@ export function stacSourcePath(document: unknown, failure: { sourceId: string; l
 }
 
 /**
- * The source types that read each format a `stac:` asset can name — core's
- * `FORMAT_INFO[format].types` (formats/detect.ts) plus plain GeoJSON, which
- * only a `geojson` source holds. Core's `typeReadsFormat` is not on its
- * public surface yet; this mirrors it until it is.
- */
-const READERS: Readonly<Record<StacFormat, readonly StacSourceType[]>> = {
-  geoparquet: ['geojson'],
-  flatgeobuf: ['geojson'],
-  geojson: ['geojson'],
-  pmtiles: ['vector', 'raster', 'raster-dem'],
-  cog: ['raster', 'raster-dem'],
-};
-
-/**
  * The resolved asset's format is one the source type cannot read (`asset:
  * visual` — PMTiles — on a `geojson` source): the sentence, or undefined
  * when the type reads it or the format is unknown (the renderer sniffs
- * the URL then, as for a plain `url:`).
+ * the URL then, as for a plain `url:`). Core's `typeReadsFormat` judges the
+ * cloud-native formats; plain GeoJSON is only a `geojson` source's.
  */
 export function unreadableAssetMessage(source: StacResolvedSource): string | undefined {
   const { format, assetKey } = source.resolution;
   if (format === undefined) return undefined;
-  const reads = READERS[format]?.includes(source.sourceType) ?? true;
+  const reads = format === 'geojson' ? source.sourceType === 'geojson' : typeReadsFormat(source.sourceType, format);
   if (reads) return undefined;
   const asset = assetKey !== undefined ? `asset \`${assetKey}\`` : 'the asset';
   return `${asset} is ${format}, which a ${source.sourceType} source cannot read`;

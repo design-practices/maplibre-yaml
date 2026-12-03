@@ -84,6 +84,13 @@ export type FormatFailureCode =
   | "stac-version"
   /** STAC: the asset's href isn't `http:` or `https:` (`href` is it). */
   | "stac-scheme"
+  /**
+   * STAC: the host couldn't be reached, where that is known for sure — in
+   * Node (no `document`), or when the fetch error says why (`cause.code`,
+   * such as `ECONNREFUSED`, carried as `detail`). In a browser the same
+   * rejection can't be told from a CORS refusal and stays `cors`.
+   */
+  | "stac-unreachable"
   /** Anything else the reader reported while decoding. */
   | "read";
 

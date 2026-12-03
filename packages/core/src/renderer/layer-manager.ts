@@ -40,6 +40,7 @@ import {
   cloudReaders,
   loadedCloudReaders,
   loadModeOf,
+  placeholderTileSpec,
   sizeLimits,
   startFlatGeobufOpen,
   startGeoParquetTail,
@@ -538,6 +539,28 @@ export class LayerManager {
       stac,
       ...mapLibreSpec
     } = spec as Record<string, unknown>;
+    // A `stac:` nobody resolved (R17): the host skipped `resolveStacSources`,
+    // so there is no url to give MapLibre. Reported once, against the
+    // source; an empty source of the same type stands in so its layers
+    // still add, and the source counts as failed for `reload()`.
+    if (stac !== undefined && mapLibreSpec["url"] === undefined && mapLibreSpec["tiles"] === undefined && mapLibreSpec["data"] === undefined) {
+      if (sourceId) {
+        this.failed.add(sourceId);
+        this.callbacks.onSourceError?.(
+          sourceId,
+          Object.assign(
+            new Error(
+              "it names a STAC catalog (`stac:`) that wasn't resolved. Call `resolveStacSources()` on the document " +
+                "before creating the renderer (`<ml-map>` does this itself)."
+            ),
+            { name: "StacUnresolved" }
+          )
+        );
+      }
+      return mapLibreSpec["type"] === "geojson"
+        ? { type: "geojson", data: { type: "FeatureCollection", features: [] } }
+        : placeholderTileSpec(mapLibreSpec["type"]);
+    }
     // Same-origin vector tile paths must be absolute by the time MapLibre's
     // worker fetches them (see utils/tile-url).
     return absolutizeVectorTiles(
@@ -1456,6 +1479,9 @@ export class LayerManager {
         if (geojsonSource.attribution !== undefined) sourceSpec.attribution = geojsonSource.attribution;
 
         this.addMapSource(sourceId, sourceSpec);
+      } else if ("stac" in source) {
+        // A `stac:` nobody resolved (ml-37r.10 R17): reported and stood in for.
+        this.addMapSource(sourceId, this.toMapLibreSourceSpec(source as unknown as Record<string, unknown>, sourceId));
       }
       // No stream-only branch: validation refuses a GeoJSON source with only
       // `stream:` (it starts from `url:` or `data:`), so one never reaches

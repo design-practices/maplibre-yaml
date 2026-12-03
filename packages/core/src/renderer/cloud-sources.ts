@@ -207,9 +207,10 @@ const TRANSPARENT_PNG =
 /**
  * A tile source of `type` that draws nothing and requests nothing: its
  * bounds are a sliver at the edge of the world, and the one tile it names
- * is a transparent pixel (MapLibre needs a non-empty `tiles` list).
+ * is a transparent pixel (MapLibre needs a non-empty `tiles` list). Also
+ * what stands in for a `stac:` source nobody resolved (ml-37r.10 R17).
  */
-function placeholderTileSpec(type: unknown): Obj {
+export function placeholderTileSpec(type: unknown): Obj {
   return {
     type,
     tiles: [TRANSPARENT_PNG],
