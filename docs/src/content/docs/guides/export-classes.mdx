@@ -62,7 +62,7 @@ then what doesn't export.
 | `format.pmtiles` | `exports` | A `pmtiles://` URL. A `contract` warning: the page must register the PMTiles protocol. |
 | `format.cog` | `exports` | A `cog://` URL in the form the map uses (`#dem` on elevation, a `colorRamp:` as `#color:`). A `contract` warning: the page must register the COG protocol. See [COG](/guides/cog/). |
 | `source.format` / `source.colorRamp` | `exports` | Carried by the exported source's URL or data; the keys themselves are not in the style. |
-| `source.stac` | `exports` | The STAC catalog is read before export and the asset it names becomes the source's URL (then the format's own export applies); the key itself is not in the style. A source that reaches export unresolved has no URL and is `lossy`. |
+| `source.stac` | `exports` | The STAC catalog is read before export and the asset it names becomes the source's URL (then the format's own export applies); the key itself is not in the style. A source that reaches export unresolved has no URL and is `lossy`. See [STAC catalogs](/guides/stac/#check-and-publish). |
 | `markers` | `exports-with-fallback` | A symbol layer with generated pin images (`--sprite-base` needed). Dragging and marker popups don't export (`lossy`). |
 | `fitTo` | `exports-with-fallback` | A fixed camera: computed from the data when the source is inline, for a 1024×768 view (`lossy`, since a live map fits its own size). For a fetched or tiled source the written `center` and `zoom` stand in (`lossy`). |
 | `layer.effect` | `exports-with-fallback` | *Experimental.* The layer's own static style, with one `lossy` warning per effect. See [Effects](/guides/effects/). |
