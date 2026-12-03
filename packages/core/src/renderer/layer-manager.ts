@@ -533,6 +533,9 @@ export class LayerManager {
       loading,
       stream,
       fetchStrategy,
+      // The STAC reference the url was resolved from (ml-37r.10); the
+      // format keys go in resolveTileSource / withoutFormatKeys.
+      stac,
       ...mapLibreSpec
     } = spec as Record<string, unknown>;
     // Same-origin vector tile paths must be absolute by the time MapLibre's

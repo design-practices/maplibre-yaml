@@ -462,6 +462,8 @@ const FORMAT_LABELS: Record<string, string> = {
   // A grid source (any encoding): the `expected` fact names the file kind
   // where it matters (`not-format`), the label stands in elsewhere.
   grid: "grid",
+  // A `stac:` source's catalog, collection or item JSON (STAC sources U2).
+  stac: "STAC",
 };
 
 /** The file name at the end of a URL, for command examples. */
@@ -741,6 +743,7 @@ export function describeFormatFailure(failure: FormatFailure): string {
   // The live-data chunk (polling and streaming) is no file-format reader:
   // its own words, before the reader label (FORMAT_LABELS has no entry).
   if (isLiveChunkFailure(failure)) return describeLiveCodeFailure(failure.url);
+  if (failure.code.startsWith("stac-")) return describeStacFailure(failure);
   const label = FORMAT_LABELS[failure.format] ?? failure.format;
   const file = `\`${failure.url}\``;
   switch (failure.code) {
@@ -756,11 +759,11 @@ export function describeFormatFailure(failure: FormatFailure): string {
         "`npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
       );
     case "cors":
-      if (failure.format === "grid") {
+      if (failure.format === "grid" || failure.format === "stac") {
         // Fetched whole: no Range header to allow.
         return (
           `The browser couldn't read ${file}: the server didn't allow this page to load it ` +
-          "(CORS), or it couldn't be reached. A grid file on another site needs that site to " +
+          `(CORS), or it couldn't be reached. A ${label} file on another site needs that site to ` +
           "send `Access-Control-Allow-Origin`."
         );
       }
@@ -783,6 +786,13 @@ export function describeFormatFailure(failure: FormatFailure): string {
       // A grid is fetched and decoded whole: no by-view read, no conversion
       // to tiles — the ways out are a coarser grid or a smaller extent.
       if (failure.format === "grid") return describeGridTooLarge(failure);
+      if (failure.format === "stac") {
+        // A catalog document is read whole and is small by nature: nothing to tune.
+        return (
+          `${file} is ${failure.size !== undefined ? `${megabytes(failure.size)}, ` : ""}larger than the ` +
+          `${failure.limits?.bytes !== undefined ? megabytes(failure.limits.bytes) : "size"} a STAC document may be.`
+        );
+      }
       // The cause first (a count when that is what decided, ml-37r.16: the
       // bytes on the wire say little about the decoded size), then why it
       // can't be read by view, then every way to make it draw — each with
@@ -891,6 +901,61 @@ export function describeFormatFailure(failure: FormatFailure): string {
         `${file} couldn't be read as ${failure.format === "grid" ? "a grid" : label}` +
         (failure.detail ? `: ${failure.detail.replace(/[.\s]+$/, "")}.` : ".")
       );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// STAC sources (U2): what the resolver found in the catalog instead of what
+// the source asked for, listing what is there (R9).
+// ---------------------------------------------------------------------------
+
+/** The document a STAC failure is about: "collection `boundaries/districts`", else its URL. */
+function stacSubject(failure: FormatFailure): string {
+  const d = failure.document;
+  return d?.id ? `${d.kind} \`${d.id}\`` : d ? `the ${d.kind} at \`${failure.url}\`` : `\`${failure.url}\``;
+}
+
+/** The `stac-*` codes' sentences. */
+function describeStacFailure(f: FormatFailure): string {
+  const subject = stacSubject(f);
+  const Subject = subject[0]!.toUpperCase() + subject.slice(1);
+  const list = (xs: readonly string[] | undefined) => xs?.join(", ") ?? "";
+  const mean = f.suggestion ? ` Did you mean \`${f.suggestion}\`?` : "";
+  switch (f.code) {
+    case "stac-fetch":
+      return (
+        `\`${f.url}\` couldn't be read as a STAC catalog, collection or item${f.detail ? ` (${f.detail})` : ""}. ` +
+        "`stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+      );
+    case "stac-collection":
+      if (f.wanted === undefined) {
+        return (
+          `${Subject} is a STAC catalog; add \`collection:\` to name one of its collections` +
+          (f.children?.length ? `: ${list(f.children)}.` : " (none were found under it).")
+        );
+      }
+      if (f.document?.kind !== "catalog") {
+        return `\`${f.url}\` is ${f.document?.kind === "item" ? "an item of " : ""}collection \`${f.children?.[0] ?? "?"}\`, not \`${f.wanted}\`.`;
+      }
+      return `No collection \`${f.wanted}\` was found under ${subject}; it has: ${f.children?.length ? list(f.children) : "no collections"}.${mean}`;
+    case "stac-item":
+      if (f.document?.kind === "item") return `\`${f.url}\` is item \`${f.document.id ?? "?"}\`, not \`${f.wanted}\`.`;
+      return f.items?.length
+        ? `${Subject} has no item \`${f.wanted}\`; its items are: ${list(f.items)}.`
+        : `${Subject} has no items, so \`item: ${f.wanted}\` names nothing.`;
+    case "stac-asset": {
+      const assets = (f.assets ?? []).map((a) => `${a.key} (${[a.format, ...a.roles].filter(Boolean).join(", ")})`);
+      const has = assets.length ? `; it has: ${assets.join(", ")}` : "; it has no assets";
+      if (f.ambiguous) return `${Subject} has ${assets.length} assets with role \`${f.wanted}\`: ${assets.join(", ")}; name one by its key with \`asset:\`.`;
+      if (f.wanted !== undefined) return `${Subject} has no asset \`${f.wanted}\` (as a key or a role)${has}.${mean}`;
+      const items = f.itemCount ? ` Its ${f.itemCount} item${f.itemCount === 1 ? "" : "s"} carry the data: add \`item:\` to name one.` : "";
+      return `${Subject} has no asset for a ${f.sourceType ?? "map"} source${has}.${items}`;
+    }
+    case "stac-version":
+      return `${Subject} has no \`version-${f.wanted}\` asset; ${f.versions?.length ? `its versions are: ${list(f.versions)}` : "it has no versioned assets"}.`;
+    case "stac-scheme":
+    default:
+      return `${Subject} keeps ${f.wanted ? `asset \`${f.wanted}\`` : "the asset"} at \`${f.href ?? f.url}\`, which browsers cannot fetch; publish the asset over https.`;
   }
 }
 

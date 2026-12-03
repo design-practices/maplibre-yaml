@@ -30,6 +30,9 @@ import { GridSourceSchema, type GridSource } from "./sources/grid";
 
 export {
   SourceFormatSchema,
+  StacSchema,
+  type StacReference,
+  addStacExclusivityIssue,
   ColorRampSchema,
   SourceLoadSchema,
   SourceColumnsSchema,

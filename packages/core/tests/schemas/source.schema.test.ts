@@ -953,3 +953,194 @@ layers:
     expect(result.warnings.filter((w) => /Unknown key/.test(w.message))).toEqual([]);
   });
 });
+
+describe('stac: a STAC catalog, collection or item instead of a URL (ml-37r.10, U1)', () => {
+  const HREF = 'https://data.example.org/catalog/boundaries/collection.json';
+  const object = { href: HREF, collection: 'boundaries/us-counties', item: 'r1', asset: 'data', version: '2026-08-26' };
+  const typed = [
+    ['geojson', GeoJSONSourceSchema],
+    ['vector', VectorSourceSchema],
+    ['raster', RasterSourceSchema],
+    ['raster-dem', RasterDEMSourceSchema],
+  ] as const;
+
+  describe.each(typed)('type: %s', (type, schema) => {
+    it('accepts the string form and satisfies the url/tiles/data requirement', () => {
+      const result = schema.safeParse({ type, stac: HREF });
+      expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      expect((result.data as Record<string, unknown>)['stac']).toBe(HREF);
+    });
+
+    it('accepts the object form with every key', () => {
+      const result = schema.safeParse({ type, stac: object });
+      expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      expect((result.data as Record<string, unknown>)['stac']).toEqual(object);
+    });
+
+    it('accepts a relative href (resolved against the document base later)', () => {
+      expect(schema.safeParse({ type, stac: 'data/catalog.json' }).success).toBe(true);
+      expect(schema.safeParse({ type, stac: { href: './collection.json' } }).success).toBe(true);
+    });
+
+    it('the object form requires href', () => {
+      const result = schema.safeParse({ type, stac: { collection: 'x' } });
+      expect(result.success).toBe(false);
+    });
+
+    it('stac: beside url: is an error at stac, naming both keys', () => {
+      const result = schema.safeParse({ type, url: 'https://x.org/a.json', stac: HREF });
+      expect(result.success).toBe(false);
+      const issue = result.error!.issues.find((i) => i.path.join('.') === 'stac');
+      expect(issue?.message).toContain('url:');
+      expect(issue?.message).toContain('stac:');
+      expect(issue?.message).toContain('not both');
+    });
+  });
+
+  it('stac: beside tiles: (tile sources) and data: (geojson) is the same error', () => {
+    for (const [type, schema] of typed.slice(1)) {
+      const result = schema.safeParse({ type, tiles: ['https://x.org/{z}/{x}/{y}.pbf'], stac: HREF });
+      expect(result.success, type).toBe(false);
+      expect(result.error!.issues.find((i) => i.path.join('.') === 'stac')?.message).toMatch(/tiles:.*stac:|stac:.*tiles:/);
+    }
+    const geo = GeoJSONSourceSchema.safeParse({ type: 'geojson', data: { type: 'FeatureCollection', features: [] }, stac: HREF });
+    expect(geo.success).toBe(false);
+    expect(geo.error!.issues.find((i) => i.path.join('.') === 'stac')?.message).toMatch(/data:.*stac:|stac:.*data:/);
+  });
+
+  it('image, video and grid sources do not take stac (the parser says so, see stac-checks)', () => {
+    // The schemas themselves are passthrough; the parse-time check owns the error.
+    expect(ImageSourceSchema.shape).not.toHaveProperty('stac');
+    expect(VideoSourceSchema.shape).not.toHaveProperty('stac');
+  });
+
+  it('a misspelt object key gets a did-you-mean', () => {
+    const result = YAMLParser.safeParseMapBlock(`type: map
+id: m
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "https://demotiles.maplibre.org/style.json"
+sources:
+  counties:
+    type: geojson
+    stac:
+      href: ${HREF}
+      collecton: boundaries/us-counties
+layers: []
+`);
+    const findings = [...result.errors, ...result.warnings].filter((f) => f.path === 'sources.counties.stac.collecton');
+    expect(findings.length, JSON.stringify([...result.errors, ...result.warnings])).toBeGreaterThan(0);
+    expect(findings[0]!.suggestion).toBe('collection');
+    expect(findings[0]!.message).toContain('collection');
+  });
+
+  it('v1: both forms parse with no warnings, on a named and an inline source', () => {
+    const result = YAMLParser.safeParseMapBlock(`type: map
+id: m
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "https://demotiles.maplibre.org/style.json"
+sources:
+  counties:
+    type: geojson
+    stac: ${HREF}
+  imagery:
+    type: raster
+    stac: { href: https://data.example.org/catalog.json, collection: raster/scenes, item: r1c1 }
+layers:
+  - id: counties
+    type: fill
+    source: counties
+  - id: roads
+    type: line
+    source-layer: roads
+    source:
+      type: vector
+      stac: { href: ${HREF}, version: 2026-08-26 }
+`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    const data = result.data as unknown as { sources: Record<string, Record<string, unknown>>; layers: { source: Record<string, unknown> }[] };
+    expect(data.sources['counties']!['stac']).toBe(HREF);
+    expect(data.layers[1]!.source['stac']).toEqual({ href: HREF, version: '2026-08-26' });
+  });
+
+  it('v2: stac goes under runtime:, on every type, with no warnings', () => {
+    const result = YAMLParser.safeParseMapBlock(`version: 2
+type: map
+id: m
+style:
+  basemap: "https://demotiles.maplibre.org/style.json"
+  center: [0, 0]
+  zoom: 2
+  sources:
+    counties:
+      type: geojson
+      runtime:
+        stac: ${HREF}
+    roads:
+      type: vector
+      runtime:
+        stac: { href: ${HREF}, asset: visual }
+    imagery:
+      type: raster
+      runtime:
+        stac: { href: ${HREF}, item: r1 }
+    terrain:
+      type: raster-dem
+      runtime:
+        stac: ${HREF}
+  layers: []
+`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    const sources = (result.data as unknown as { style: { sources: Record<string, { runtime: Record<string, unknown> }> } }).style.sources;
+    expect(sources['counties']!.runtime['stac']).toBe(HREF);
+    expect(sources['imagery']!.runtime['stac']).toEqual({ href: HREF, item: 'r1' });
+  });
+
+  it('v2: stac in the style body gets the runtime: hint, not "Unknown key"', () => {
+    const result = YAMLParser.safeParseMapBlock(`version: 2
+type: map
+id: m
+style:
+  basemap: "https://demotiles.maplibre.org/style.json"
+  center: [0, 0]
+  zoom: 2
+  sources:
+    counties:
+      type: geojson
+      url: https://x.org/a.geojson
+      stac: ${HREF}
+  layers: []
+`);
+    const hint = result.warnings.find((w) => w.path === 'style.sources.counties.stac');
+    expect(hint, JSON.stringify(result.warnings)).toBeDefined();
+    expect(hint!.message).toContain('stac: is a maplibre-yaml key');
+    expect(hint!.message).toContain('runtime: { stac: … }');
+    expect(hint!.message).not.toMatch(/^Unknown key/);
+  });
+
+  it('v2: a geojson or tile source with only runtime.stac satisfies the url/tiles/data guard; url beside it is an error', () => {
+    const doc = (body: string) => `version: 2
+type: map
+id: m
+style:
+  basemap: "https://demotiles.maplibre.org/style.json"
+  sources:
+    s:
+${body}
+  layers: []
+`;
+    expect(YAMLParser.safeParseMapBlock(doc(`      type: vector\n      runtime: { stac: ${HREF} }`)).success).toBe(true);
+    expect(YAMLParser.safeParseMapBlock(doc(`      type: geojson\n      runtime: { stac: ${HREF} }`)).success).toBe(true);
+    const clash = YAMLParser.safeParseMapBlock(doc(`      type: raster\n      tiles: ["https://x.org/{z}/{x}/{y}.png"]\n      runtime: { stac: ${HREF} }`));
+    expect(clash.success).toBe(false);
+    expect(clash.errors.map((e) => e.path)).toContain('style.sources.s.runtime.stac');
+    const geo = YAMLParser.safeParseMapBlock(doc(`      type: geojson\n      url: https://x.org/a.geojson\n      runtime: { stac: ${HREF} }`));
+    expect(geo.success).toBe(false);
+    expect(geo.errors.find((e) => e.path === 'style.sources.s.runtime.stac')?.message).toContain('not both');
+  });
+});

@@ -171,6 +171,17 @@ exportClasses.register("source.colorRamp", {
     "fragment, with the palette written out as colours); the key does not appear in style.json.",
 });
 
+// A STAC reference (ml-37r.10): `mlym emit` resolves it to the asset URL
+// before projection, so the emitted source carries that URL (then the
+// format's own lowering: pmtiles://, cog://, inlined data). Exports once
+// resolved; a source that reaches emit unresolved renders empty (lossy).
+exportClasses.register("source.stac", {
+  class: "exports",
+  onEmit:
+    "The STAC catalog is read before emit and the asset it names becomes the source's " +
+    "URL (then the format's own lowering applies); the key does not appear in style.json.",
+});
+
 // A grid source (ml-nb1.2): a raster field maplibre-yaml samples itself, never
 // a MapLibre source. The projection drops it from `sources` and stashes the
 // declaration under metadata["maplibre-yaml:grid-sources"] (lower-grid.ts);

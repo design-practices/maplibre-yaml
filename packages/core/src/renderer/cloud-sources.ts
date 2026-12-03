@@ -130,8 +130,12 @@ export {
   type LoadMode,
 } from "../formats/detect";
 
-/** Keys that are ours, never MapLibre's: stripped before a source reaches it. */
-export const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp"] as const;
+/**
+ * Keys that are ours, never MapLibre's: stripped before a source reaches it.
+ * `stac` (ml-37r.10) is resolved to a `url` by the host before the renderer
+ * is built; an unresolved one must not reach MapLibre as an unknown key.
+ */
+export const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp", "stac"] as const;
 
 type Obj = Record<string, unknown>;
 
