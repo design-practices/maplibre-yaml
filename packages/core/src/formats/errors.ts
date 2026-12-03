@@ -61,14 +61,46 @@ export type FormatFailureCode =
    * (`gridSize` carries both).
    */
   | "dimensions"
+  /**
+   * STAC (`stac:` sources): the fetched body isn't a STAC catalog, collection
+   * or item (`detail` says why: not JSON, no `type`, a timeout). Transport
+   * failures reuse `http`, `cors` and `too-large` with format `"stac"`.
+   */
+  | "stac-fetch"
+  /**
+   * STAC: no collection fits — the href is a catalog and `collection:` was
+   * not given, no collection with that id was reached through `child` links,
+   * or the document is another collection (`children` lists the ids found).
+   */
+  | "stac-collection"
+  /** STAC: the collection has no item with that id (`items` lists the first ones). */
+  | "stac-item"
+  /**
+   * STAC: no asset fits the source type or the `asset:` key or role, or a
+   * role names several (`assets` lists what the document has).
+   */
+  | "stac-asset"
+  /** STAC: no `version-<version>` asset (`versions` lists the ones the document has). */
+  | "stac-version"
+  /** STAC: the asset's href isn't `http:` or `https:` (`href` is it). */
+  | "stac-scheme"
   /** Anything else the reader reported while decoding. */
   | "read";
 
 /**
- * What a failure is about: a cloud-native format, or a grid source (any
- * encoding — the `expected` and `image` facts say which file kind).
+ * What a failure is about: a cloud-native format, a grid source (any
+ * encoding — the `expected` and `image` facts say which file kind), or a
+ * `stac:` source's catalog resolution (`url` is then the STAC document).
  */
-export type FailureFormat = CloudFormat | "grid";
+export type FailureFormat = CloudFormat | "grid" | "stac";
+
+/** One asset of a STAC document, as a `stac-asset` listing names it. */
+export interface StacAssetFact {
+  key: string;
+  /** The format its media type or extension names, else the media type itself, when either is known. */
+  format?: string | undefined;
+  roles: readonly string[];
+}
 
 /** The facts behind one failure; the message is built from these. */
 export interface FormatFailure {
@@ -113,8 +145,33 @@ export interface FormatFailure {
   crs?: string;
   /** The geometry encoding a GeoParquet file uses (`encoding`), e.g. "point". */
   encoding?: string;
-  /** The underlying library message (`read`, `decoder`, `chunk`). */
+  /** The underlying library message (`read`, `decoder`, `chunk`, `stac-fetch`). */
   detail?: string;
+  /**
+   * STAC: the document the failure is about — its kind and `id` — so the
+   * message can say "collection `boundaries/districts`" rather than its URL.
+   */
+  document?: { kind: "catalog" | "collection" | "item"; id?: string | undefined } | undefined;
+  /** STAC: what the source asked for — the collection id, item id, asset key or role, or version. */
+  wanted?: string | undefined;
+  /** STAC: the source `type:` the asset was chosen for (`stac-asset` without `asset:`). */
+  sourceType?: string | undefined;
+  /** `stac-asset`: the assets the document has. */
+  assets?: readonly StacAssetFact[] | undefined;
+  /** `stac-asset`: how many items the collection links when none was named (`item:` names one). */
+  itemCount?: number | undefined;
+  /** `stac-item`: the first item ids (or hrefs) the collection links. */
+  items?: readonly string[] | undefined;
+  /** `stac-version`: the versions the document's `version-*` assets carry. */
+  versions?: readonly string[] | undefined;
+  /** `stac-collection`: the collection ids found in the walk. */
+  children?: readonly string[] | undefined;
+  /** `stac-asset`, `stac-collection`: the nearest known key or id to `wanted`. */
+  suggestion?: string | undefined;
+  /** `stac-asset`: `wanted` is a role several assets carry (`assets` lists them), so none was chosen. */
+  ambiguous?: boolean | undefined;
+  /** `stac-scheme`: the asset href as resolved. */
+  href?: string | undefined;
 }
 
 /**
