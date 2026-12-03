@@ -15,12 +15,26 @@ import {
 } from '@maplibre-yaml/core';
 import type { ValidationResult, ValidationError } from '../types.js';
 import { tomlReaderFailureMessage } from './formatter.js';
+import { resolveDocumentStac, stacSourcePath, unreadableAssetMessage, type StacFetchJson } from './stac.js';
+
+/** What `validateFile` may be asked beyond the parse. */
+export interface ValidateFileOptions {
+  /**
+   * `--resolve`: read each `stac:` source's catalog and report a source that
+   * doesn't resolve, or resolves to an asset its type can't read, as an
+   * error. Off by default — `mlym validate` never touches the network
+   * unless asked (R19).
+   */
+  resolve?: boolean | undefined;
+  /** An injectable JSON fetch for the resolution, for tests. */
+  fetchJson?: StacFetchJson | undefined;
+}
 
 /**
  * Validate a single map or story document, in YAML, JSON or TOML (the file
  * extension picks the format; a file with another extension is sniffed).
  */
-export async function validateFile(filePath: string): Promise<ValidationResult> {
+export async function validateFile(filePath: string, options: ValidateFileOptions = {}): Promise<ValidationResult> {
   const absolutePath = resolve(filePath);
   
   // Check file exists
@@ -97,10 +111,16 @@ export async function validateFile(filePath: string): Promise<ValidationResult> 
   }
 
   if (result.success) {
+    // --resolve (R19): the parse is the offline half; this is the half that
+    // reads the catalogs. A failure is an error, not a warning — the map
+    // would show the source empty — in the resolver's words, at the stac key.
+    const errors = options.resolve
+      ? await resolveStacErrors(result.data, absolutePath, options.fetchJson)
+      : [];
     return {
       file: filePath,
-      valid: true,
-      errors: [],
+      valid: errors.length === 0,
+      errors,
       warnings,
     };
   }
@@ -128,6 +148,33 @@ export async function validateFile(filePath: string): Promise<ValidationResult> 
 }
 
 /**
+ * The errors `--resolve` finds: each `stac:` source whose catalog couldn't
+ * be read or doesn't hold what it asked for (the resolver's message, which
+ * lists what the catalog has), and each that resolved to an asset the
+ * source type cannot read (`asset: visual` — PMTiles — on a `geojson`
+ * source). Nothing is fetched for a document without `stac:` sources.
+ */
+async function resolveStacErrors(
+  document: unknown,
+  documentPath: string,
+  fetchJson: StacFetchJson | undefined
+): Promise<ValidationError[]> {
+  const { resolved, failures } = await resolveDocumentStac(document, { documentPath, fetchJson });
+  const errors: ValidationError[] = failures.map((failure) => ({
+    path: stacSourcePath(document, failure),
+    message: failure.error.message,
+    severity: 'error' as const,
+    kind: 'resolve' as const,
+  }));
+  for (const source of resolved) {
+    const message = unreadableAssetMessage(source);
+    if (message === undefined) continue;
+    errors.push({ path: stacSourcePath(document, source), message, severity: 'error', kind: 'resolve' });
+  }
+  return errors;
+}
+
+/**
  * Whether an error's location is only the document's first key, standing in
  * for a top-level key that is missing (`config: Expected object, got
  * undefined` "at line 1, column 1"). The parser points at the nearest node
@@ -150,8 +197,8 @@ function isRootFallback(err: ParseError, lines: string[], format: DocumentFormat
 /**
  * Validate multiple files
  */
-export async function validateFiles(filePaths: string[]): Promise<ValidationResult[]> {
-  return Promise.all(filePaths.map(validateFile));
+export async function validateFiles(filePaths: string[], options: ValidateFileOptions = {}): Promise<ValidationResult[]> {
+  return Promise.all(filePaths.map((file) => validateFile(file, options)));
 }
 
 /**
@@ -159,7 +206,8 @@ export async function validateFiles(filePaths: string[]): Promise<ValidationResu
  */
 export async function validateFilesParallel(
   files: string[],
-  concurrency = 10
+  concurrency = 10,
+  options: ValidateFileOptions = {}
 ): Promise<ValidationResult[]> {
   const results: ValidationResult[] = [];
 
@@ -167,7 +215,7 @@ export async function validateFilesParallel(
   for (let i = 0; i < files.length; i += concurrency) {
     const batch = files.slice(i, i + concurrency);
     const batchResults = await Promise.all(
-      batch.map(file => validateFile(file))
+      batch.map(file => validateFile(file, options))
     );
     results.push(...batchResults);
   }

@@ -79,6 +79,12 @@ const VALIDATE_ARGS = {
     default: false,
     description: 'List the JSON and TOML files a folder search skipped because they are not map or story documents',
   },
+  resolve: {
+    type: 'boolean',
+    default: false,
+    description:
+      'Read the STAC catalogs that stac: sources name and report a source that does not resolve, or resolves to an asset its type cannot read, as an error (validation is offline without this)',
+  },
 } satisfies ArgsDef;
 
 /**
@@ -113,7 +119,12 @@ export const validateCommand = defineCommand({
       'strict-deprecations': strictDeprecations,
       watch: watchMode,
       verbose,
+      resolve: resolveStac,
     } = mergedArgs;
+    // --resolve (R19): the one way validate reaches the network, and only
+    // when asked; every validateFile call below carries it.
+    const fileOptions = { resolve: resolveStac === true };
+    const validateOne = (file: string) => validateFile(file, fileOptions);
 
     // Strict resolution (decision D9): an explicit `--strict`/`--no-strict`
     // always wins; otherwise warnings are promoted to errors when running in CI.
@@ -197,8 +208,8 @@ export const validateCommand = defineCommand({
           for (const file of files) {
             // Use cache in watch mode for better performance
             const result = watchMode
-              ? await validateWithCache(file, validateFile)
-              : await validateFile(file);
+              ? await validateWithCache(file, validateOne)
+              : await validateOne(file);
             results.push(result);
             progress.update();
           }
@@ -208,10 +219,10 @@ export const validateCommand = defineCommand({
           // Use cache in watch mode
           if (watchMode) {
             results = await Promise.all(
-              files.map(file => validateWithCache(file, validateFile))
+              files.map(file => validateWithCache(file, validateOne))
             );
           } else {
-            results = await validateFilesParallel(files);
+            results = await validateFilesParallel(files, 10, fileOptions);
           }
         }
 

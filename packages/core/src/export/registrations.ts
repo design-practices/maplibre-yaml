@@ -307,9 +307,10 @@ exportClasses.register("fitTo", {
   class: "exports-with-fallback",
   onEmit:
     "The fit-to-data camera lowers to a concrete center/zoom when the named " +
-    "source's GeoJSON is inline (computed for a 1024×768 reference viewport — " +
-    "lossy, a live map fits its own container); for fetched or tiled sources " +
-    "the authored center/zoom stand in.",
+    "source's GeoJSON is inline, or its extent is known from a resolved stac: " +
+    "catalog (computed for a 1024×768 reference viewport — lossy, a live map " +
+    "fits its own container); for other fetched or tiled sources the authored " +
+    "center/zoom stand in.",
   export: (ctx) => {
     if (!ctx.model) {
       return {
@@ -326,7 +327,7 @@ exportClasses.register("fitTo", {
         ],
       };
     }
-    const { camera, warnings } = buildFitToLowering(ctx.value as FitToConfig, ctx.model);
+    const { camera, warnings } = buildFitToLowering(ctx.value as FitToConfig, ctx.model, ctx.extents);
     return { ...(camera ? { camera } : {}), warnings };
   },
 });

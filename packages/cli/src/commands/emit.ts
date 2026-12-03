@@ -43,6 +43,7 @@ import { lineColumnSuffix, tomlReaderFailureMessage } from '../lib/formatter.js'
 import { logger } from '../lib/logger.js';
 import { resolveDataRefs, type DataReader } from '../lib/data-refs.js';
 import { createDataLoader } from '../lib/data-loader.js';
+import { resolveDocumentStac, stacFailureLine, type StacFetchJson } from '../lib/stac.js';
 import { EXIT_CODES } from '../types.js';
 
 /**
@@ -50,10 +51,13 @@ import { EXIT_CODES } from '../types.js';
  *
  * @remarks
  * Kept separate from the command so it is testable without a process exit. The
- * steps are the arc in miniature: normalize to the model, project the style
- * half, gate `state:` on the target runtime, then merge the basemap in — merge
- * last because it is the only step that reaches the network, so everything that
- * can fail cheaply fails first.
+ * steps are the arc in miniature: resolve `stac:` sources to URLs, normalize
+ * to the model, project the style half, gate `state:` on the target runtime,
+ * then merge the basemap in. The STAC resolution is the one networked step
+ * that comes first, because every later step reads the URL it produces
+ * (classify data, the format lowering, `fitTo`); the basemap merge is last
+ * because nothing depends on it, so everything that can fail cheaply fails
+ * before it.
  */
 export async function emitStyle(
   block: unknown,
@@ -73,6 +77,8 @@ export async function emitStyle(
     documentPath?: string;
     /** An injectable FlatGeobuf / GeoParquet file reader, for tests. */
     reader?: DataReader;
+    /** An injectable JSON fetch for the STAC resolution, for tests. */
+    fetchJson?: StacFetchJson;
   } = {},
 ): Promise<{
   style: Record<string, unknown>;
@@ -80,7 +86,25 @@ export async function emitStyle(
   assets?: EmitAsset[];
   images?: EmitImageRef[];
 }> {
-  let model = toModel(block as never);
+  // stac: sources (ml-37r.10, R20) are resolved to the asset URL the source
+  // type reads BEFORE anything else looks at the document: classify data is
+  // loaded from that URL, the format lowering reads it, and the catalog's
+  // extent lets `fitTo` frame a source whose data isn't inline. A source
+  // whose catalog can't be read has no honest fallback — a style with no
+  // data URL renders the source empty while looking complete — so, like
+  // classify data that can't be loaded, it fails the export in both modes
+  // with the resolver's own words.
+  const stac = await resolveDocumentStac(block, {
+    ...(options.documentPath ? { documentPath: options.documentPath } : {}),
+    ...(options.fetchJson ? { fetchJson: options.fetchJson } : {}),
+  });
+  if (stac.failures.length > 0) {
+    throw new EmitError(
+      `Export failed: ${stac.failures.length} stac: source(s) could not be resolved.\n` +
+        stac.failures.map((f) => `  ${stacFailureLine(f)}`).join('\n'),
+    );
+  }
+  let model = toModel(stac.document as never);
 
   // classify: breaks a `method:` computes from fetched data are baked now,
   // in both modes. A classed map whose classes are unknown has no honest
@@ -109,8 +133,9 @@ export async function emitStyle(
     loweringAssets = lowered.assets;
     loweringImages = lowered.images;
     loweringWarnings = lowered.warnings;
-    // fitTo → a concrete camera computed from inline source data (U14).
-    const fitted = lowerFitTo(model);
+    // fitTo → a concrete camera computed from inline source data (U14), or
+    // from the extent a resolved stac: source's catalog declares (KTD6).
+    const fitted = lowerFitTo(model, { extents: stac.extents });
     model = fitted.model;
     loweringWarnings = [...loweringWarnings, ...fitted.warnings];
   }

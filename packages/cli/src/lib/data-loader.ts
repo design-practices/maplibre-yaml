@@ -23,8 +23,8 @@ import {
   type CloudFormat,
 } from '@maplibre-yaml/core';
 
-/** How long one data fetch may take at export. */
-const FETCH_TIMEOUT_MS = 30_000;
+/** How long one data fetch may take at export (shared with the STAC resolution, lib/stac.ts). */
+export const FETCH_TIMEOUT_MS = 30_000;
 
 /** The folders from `dir` up towards the filesystem root (at most `limit`). */
 function ancestors(dir: string, limit = 8): string[] {

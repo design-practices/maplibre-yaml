@@ -99,6 +99,14 @@ export function cameraForBounds(
   return { center: [round(lng, 6), round(lat, 6)], zoom: round(zoom, 2) };
 }
 
+/**
+ * Extents known before any data is read, by source id, as MapLibre orders a
+ * bbox: `[west, south, east, north]`. `mlym emit` fills this from the STAC
+ * resolution (`resolveStacSources(...).extents`); a host with its own
+ * knowledge of a source's bounds may pass them the same way.
+ */
+export type KnownExtents = Readonly<Record<string, readonly [number, number, number, number]>>;
+
 /** What a `fitTo` lowering produces. */
 export interface FitToLowering {
   /** The computed camera, when the source's data is inline. */
@@ -110,8 +118,12 @@ export interface FitToLowering {
  * Build the lowering for a `fitTo` against a model's sources. The single
  * implementation behind both {@link lowerFitTo} and the registry's
  * `export()` hook.
+ *
+ * @param extents - Extents known ahead of the data (a resolved `stac:`
+ *   source's catalog bbox): a source listed here is fit from that box
+ *   whatever its type, so a tiled or fetched source frames too.
  */
-export function buildFitToLowering(fitTo: FitToConfig, model: MapModel): FitToLowering {
+export function buildFitToLowering(fitTo: FitToConfig, model: MapModel, extents?: KnownExtents): FitToLowering {
   const source = model.style.sources[fitTo.source];
   const keep = (reason: string): FitToLowering => ({
     warnings: [
@@ -130,17 +142,8 @@ export function buildFitToLowering(fitTo: FitToConfig, model: MapModel): FitToLo
 
   if (!source) return keep(`names "${fitTo.source}", which is not an entry in \`sources:\``);
   const spec = source.spec as Record<string, unknown>;
-  if (spec["type"] !== "geojson") {
-    return keep(
-      `names a ${String(spec["type"])} source — only GeoJSON sources carry a ` +
-        "client-side extent"
-    );
-  }
-  if (spec["data"] === undefined) {
-    return keep(`names "${fitTo.source}", whose data is fetched (\`url:\`) rather than inline`);
-  }
-  const bounds = geojsonBounds(spec["data"]);
-  if (!bounds) return keep(`names "${fitTo.source}", whose inline data has no coordinates`);
+  const bounds = boundsFor(fitTo.source, spec, extents);
+  if (typeof bounds === "string") return keep(bounds);
 
   const camera = cameraForBounds(
     bounds,
@@ -167,6 +170,30 @@ export function buildFitToLowering(fitTo: FitToConfig, model: MapModel): FitToLo
   };
 }
 
+/**
+ * The bounds a source can be fit from at compile time: a known extent first
+ * (the catalog's bbox, whatever the source type), else its inline GeoJSON.
+ * A string is the reason there are none, in `keep()`'s voice.
+ */
+function boundsFor(id: string, spec: Record<string, unknown>, extents: KnownExtents | undefined): Bounds | string {
+  const known = extents?.[id];
+  if (known && known.length === 4 && known.every((n) => Number.isFinite(n))) {
+    const [west, south, east, north] = known;
+    return [
+      [west, south],
+      [east, north],
+    ];
+  }
+  if (spec["type"] !== "geojson") {
+    return `names a ${String(spec["type"])} source — only GeoJSON sources carry a client-side extent`;
+  }
+  if (spec["data"] === undefined) {
+    return `names "${id}", whose data is fetched (\`url:\`) rather than inline`;
+  }
+  const bounds = geojsonBounds(spec["data"]);
+  return bounds ?? `names "${id}", whose inline data has no coordinates`;
+}
+
 /** What the pre-pass produced. */
 export interface LoweredFitTo {
   /** The rewritten model: `fitTo` gone from runtime, camera replaced if computable. */
@@ -177,12 +204,15 @@ export interface LoweredFitTo {
 /**
  * Lower `runtime.fitTo` into the model's camera. A model without `fitTo`
  * passes through untouched (same reference).
+ *
+ * @param options.extents - Extents known ahead of the data (see
+ *   {@link KnownExtents}); `mlym emit` passes the STAC resolution's.
  */
-export function lowerFitTo(model: MapModel): LoweredFitTo {
+export function lowerFitTo(model: MapModel, options: { extents?: KnownExtents | undefined } = {}): LoweredFitTo {
   const fitTo = model.runtime.fitTo;
   if (!fitTo) return { model, warnings: [] };
 
-  const { camera, warnings } = buildFitToLowering(fitTo, model);
+  const { camera, warnings } = buildFitToLowering(fitTo, model, options.extents);
   const runtime = { ...model.runtime };
   delete runtime.fitTo;
 
