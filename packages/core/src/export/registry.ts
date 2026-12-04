@@ -64,6 +64,12 @@ export interface ExportContext {
    * needs it must keep the authored value and warn when it is missing.
    */
   model?: MapModel;
+  /**
+   * Source extents known before any data is read (`fitTo` frames a resolved
+   * `stac:` source from its catalog bbox), by source id as
+   * `[west, south, east, north]`. Optional, as `model` is.
+   */
+  extents?: Readonly<Record<string, readonly [number, number, number, number]>>;
 }
 
 /** A construct's declared export behavior. */

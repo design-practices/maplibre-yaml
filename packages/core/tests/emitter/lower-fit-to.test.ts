@@ -122,6 +122,36 @@ describe("lowerFitTo (pre-pass)", () => {
     expect(missing.warnings[0]!.message).toMatch(/not an entry in `sources:`/);
   });
 
+  it("a known extent (a resolved stac: source's bbox) fits a tiled or fetched source (KTD6)", () => {
+    const extents = { tiles: [10, 42, 10.4, 42.3] as const };
+    const vector = lowerFitTo(
+      doc({ tiles: { type: "vector", url: "pmtiles://https://example.com/d.pmtiles" } }, { source: "tiles" }),
+      { extents }
+    );
+    expect(vector.model.runtime.fitTo).toBeUndefined();
+    // Centered on the box (Mercator midpoint), zoomed in on it.
+    expect(vector.model.style.camera.center[0]).toBeCloseTo(10.2, 3);
+    expect(vector.model.style.camera.center[1]).toBeCloseTo(42.15, 1);
+    expect(vector.model.style.camera.zoom).toBeGreaterThan(9);
+    expect(vector.warnings[0]!.message).toMatch(/lowered to center/);
+
+    // The extent wins over inline data too (it is the catalog's word), and
+    // a source not listed falls back to the inline / fetched rules.
+    const fetched = lowerFitTo(
+      doc({ route: { type: "geojson", url: "https://example.com/r.parquet" }, other: { type: "geojson", url: "x" } }, { source: "other" }),
+      { extents: { route: [0, 0, 1, 1] } }
+    );
+    expect(fetched.warnings[0]!.message).toMatch(/fetched/);
+
+    // The registry hook sees the same extents through its context.
+    const model = doc({ tiles: { type: "vector", url: "https://example.com/t.json" } }, { source: "tiles" });
+    const hook = exportClasses.require("fitTo").export!({ value: model.runtime.fitTo, path: "fitTo", model, extents });
+    expect(hook.camera).toEqual({
+      center: lowerFitTo(model, { extents }).model.style.camera.center,
+      zoom: lowerFitTo(model, { extents }).model.style.camera.zoom,
+    });
+  });
+
   it("a model without fitTo passes through by reference", () => {
     const model = doc({}, undefined as never);
     expect(lowerFitTo(model).model).toBe(model);

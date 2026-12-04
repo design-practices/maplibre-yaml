@@ -129,6 +129,10 @@ const LOADERS = {
   // nullschool JSON, and GeoTIFF through the `cog` chunk's band reader,
   // awaited by the renderer for the first `type: grid` source on a page.
   grid: () => import("./lib/grid"),
+  // The STAC resolver (formats/lib/stac, STAC sources U2): the catalog walk,
+  // item lookup, asset rules and media-type map, awaited by a host for the
+  // `stac:` sources of a document before its renderer is built.
+  stac: () => import("./lib/stac"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /** The library module behind each on-demand name. */

@@ -58,7 +58,10 @@ reload the page.
   line numbers and did-you-mean hints, and notes (`ℹ note`) that explain how
   a valid value is read without counting as warnings. `-f` sets the output (`human`, `json`,
   `sarif`, `vscode`), `--strict` fails on warnings (on by default in CI), `-w`
-  watches. Exit code `0` valid, `1` errors, `2` no file matched.
+  watches. Validation is offline; `--resolve` also reads the STAC catalogs
+  that `stac:` sources name and reports one that doesn't resolve, or
+  resolves to an asset its type can't read, as an error. Exit code `0`
+  valid, `1` errors, `2` no file matched.
 - **`preview <config>`** serves one `type: map` file with hot reload and an
   error overlay, rendered with the core and maplibre-gl installed alongside
   the CLI (maplibre-gl 6 from the CDN when none is). `--port`, `--no-open`,
@@ -67,7 +70,9 @@ reload the page.
   `style.json` that opens in Maputnik and renders in plain maplibre-gl.
   `-o dist/` writes a file, `--strict` fails on any loss, `--target 5.6.0`
   checks against a maplibre-gl version, `--sprite-base <url>` places generated
-  sprites.
+  sprites. `stac:` sources are resolved from their catalogs first and the
+  asset URL is written into the style; without the catalog the export fails
+  with the resolver's message.
 - **`convert <file> --to yaml|json|toml`** rewrites a document in another
   format, listing on stderr what the target can't keep (comments, anchors,
   nulls). `-o` writes a file, `--strict` fails on any loss

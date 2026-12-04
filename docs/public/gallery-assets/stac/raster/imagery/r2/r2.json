@@ -1,0 +1,69 @@
+{
+  "type": "Feature",
+  "stac_version": "1.1.0",
+  "id": "r2",
+  "collection": "raster/imagery",
+  "bbox": [
+    10,
+    42,
+    10.4,
+    42.3
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          10,
+          42
+        ],
+        [
+          10.4,
+          42
+        ],
+        [
+          10.4,
+          42.3
+        ],
+        [
+          10,
+          42.3
+        ],
+        [
+          10,
+          42
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2026-01-01T00:00:00Z"
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "../../../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "parent",
+      "href": "../collection.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "collection",
+      "href": "../collection.json",
+      "type": "application/json"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "../../../../cloud-native/elevation.cog.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Elevation scene"
+    }
+  }
+}

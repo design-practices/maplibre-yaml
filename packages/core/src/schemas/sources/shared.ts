@@ -106,6 +106,123 @@ export const SourceFormatSchema = z
   );
 
 /**
+ * A STAC catalog, collection or item to read the data URL from (ml-37r.10).
+ *
+ * @remarks
+ * Instead of `url:`, a geojson, vector, raster or raster-dem source may name
+ * a static STAC JSON document; before the map is built the asset that fits
+ * the source `type:` is resolved to a URL and the usual cloud-native path
+ * runs. The catalog's extent frames `fitTo` before any data is read, and its
+ * providers and license become the attribution unless the source sets one.
+ * Keys follow STAC's own vocabulary:
+ *
+ * - `href` — the catalog, collection or item JSON (a URL, or a path on your
+ *   site; relative paths resolve like `url:`). The string form is `href`
+ *   alone.
+ * - `collection` — a collection id, when `href` is a catalog whose `child`
+ *   links lead to it (Portolan ids are paths: `boundaries/us-counties`).
+ * - `item` — an item id within the collection, when the data is per item.
+ * - `asset` — an asset key, or a role (`data`, `visual`); otherwise the asset
+ *   is picked by the source type.
+ * - `version` — a date (`2026-08-26`) or any suffix of a `version-<suffix>`
+ *   asset key: resolve that archived asset instead of the current one.
+ *
+ * `url:` (or `tiles:` / `data:`) and `stac:` are not written together.
+ * `format:` beside `stac:` wins over the asset's media type. A source key in
+ * v1; under the source's `runtime:` in a v2 document.
+ *
+ * @example
+ * ```yaml
+ * sources:
+ *   counties:
+ *     type: geojson
+ *     stac: https://data.example.org/stac/boundaries/us-counties/collection.json
+ *   imagery:
+ *     type: raster
+ *     stac:
+ *       href: https://data.example.org/stac/catalog.json
+ *       collection: raster/sample-scenes
+ *       item: sample-scenes-r1c1
+ * ```
+ */
+export const StacSchema = z
+  .union([
+    ResourceURLSchema.describe(
+      "The href of a STAC catalog, collection or item JSON to read the data URL from"
+    ),
+    z.object({
+      href: ResourceURLSchema.describe(
+        "The STAC catalog, collection or item JSON (a URL, or a path on your site, resolved like url:)"
+      ),
+      collection: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "The collection id to find from a catalog href, following its child links (Portolan ids are paths: boundaries/us-counties)"
+        ),
+      item: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("The item id within the collection whose asset to read"),
+      asset: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "The asset to read: a key, or a role (data, visual); by default the one that fits the source type"
+        ),
+      version: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "Read an archived version instead: a date (2026-08-26) or any suffix of a version-<suffix> asset key"
+        ),
+    }),
+  ])
+  .describe(
+    "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+  );
+
+/** The `stac:` key's value, either form. */
+export type StacReference = z.infer<typeof StacSchema>;
+
+/**
+ * The keys a source names its data with, which `stac:` replaces. Writing
+ * one beside `stac:` is an error at `stac` naming both (R2).
+ */
+const STAC_EXCLUSIVE_KEYS = ["url", "tiles", "data"] as const;
+
+/**
+ * Report `stac:` written beside `url:`, `tiles:` or `data:` on one source.
+ *
+ * @param source - The source object (a v1 source, or a v2 spec body).
+ * @param stac - The `stac` value (on the source in v1, under `runtime:` in v2).
+ * @param path - Where `stac` sits (`["stac"]` or `["runtime", "stac"]`).
+ * @returns Whether an issue was added.
+ */
+export function addStacExclusivityIssue(
+  source: Record<string, unknown>,
+  stac: unknown,
+  path: (string | number)[],
+  ctx: z.RefinementCtx
+): boolean {
+  if (stac === undefined) return false;
+  const other = STAC_EXCLUSIVE_KEYS.find((key) => source[key] !== undefined);
+  if (!other) return false;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path,
+    message:
+      `stac: and ${other}: both say where this source's data comes from: ` +
+      `write ${other}: or stac:, not both (stac: resolves to the URL at load).`,
+  });
+  return true;
+}
+
+/**
  * Colours for a single-band Cloud Optimized GeoTIFF (0.9, ml-cnv.2).
  *
  * @remarks

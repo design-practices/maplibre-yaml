@@ -178,6 +178,7 @@ are synthesised, not files on disk.
 | `08-u6-hillshade.html` | U6 | hillshade layer added from a raster-dem source, no console error |
 | `02-controls-legend.html` | U3 regression | a map configuring NO attribution still shows MapLibre's own |
 | `layer-blend.html` | ml-vwz | `fill-layer-blend: multiply` turns the overlap of a yellow and a cyan square green on maplibre-gl 6.18+; before 6.18 the key is dropped with one console notice and the overlap stays cyan (the layer is not refused) |
+| `stac-sources.html` | ml-37r.10 | three maps whose sources say `stac:` (a catalog, collection or item URL) instead of `url:`: each is framed on the island from the catalog's bbox at load, its caption shows the URL the catalog resolved to (GeoParquet, `pmtiles://`, `cog://`) and the attribution built from providers and license; the middle map's hint names the archive's layers for the layer without `source-layer:`. `?case=missing-asset`, `bad-version`, `bad-item`, `not-found`, `host-down`, `scheme`: one notice each, listing what the catalog has (`e2e/stac-sources.spec.ts`) |
 
 The last row is load-bearing: an earlier form of the U3 guard always set
 `attributionControl`, so an unconfigured map received `undefined`, which MapLibre

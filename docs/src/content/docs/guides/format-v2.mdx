@@ -119,7 +119,7 @@ If you know a v1 document, this table is the whole migration.
 | `config.hash` / `attributionControl` / `logoPosition` / `trackResize` | `runtime.map.*` |
 | top-level `sources` | `style.sources` |
 | source `refresh` / `stream` / `cache` / `loading` | source `runtime.*` |
-| source `format` / `load` / `columns` / `colorRamp` | source `runtime.*` |
+| source `format` / `load` / `columns` / `colorRamp` / `stac` | source `runtime.*` |
 | top-level `layers` | `style.layers` |
 | layer `classify` / `before` | unchanged: on the layer |
 | layer `interactive` / `legend` / `label` / `toggleable` / `effect` | layer `runtime.*` |
@@ -207,8 +207,9 @@ runtime:
 A source's live-data settings (`refresh`, `stream`, `cache`, `loading`) go
 under that source's own `runtime:`, as do the keys that say how a
 [large-data file](/guides/cloud-native-data/#format-v2) is read: `format`,
-`load`, `columns` and `colorRamp`. They sit beside the fields they act on,
-so a source is still one thing to edit.
+`load`, `columns`, `colorRamp` and `stac` (a [STAC catalog](/guides/stac/)
+the URL is read from). They sit beside the fields they act on, so a source
+is still one thing to edit.
 
 ```yaml
 version: 2

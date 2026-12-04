@@ -12,6 +12,8 @@ import { z } from "zod/v3";
 import {
   ResourceURLSchema,
   SourceFormatSchema,
+  StacSchema,
+  addStacExclusivityIssue,
   ColorRampSchema,
   TileURLTemplateSchema,
 } from "./shared";
@@ -42,6 +44,7 @@ export const RasterSourceSchema = z
       "TileJSON URL, a PMTiles archive (.pmtiles or pmtiles://), or a COG (.tif or cog://)"
     ),
     format: SourceFormatSchema.optional(),
+    stac: StacSchema.optional(),
     colorRamp: ColorRampSchema.optional(),
     tiles: z
       .array(TileURLTemplateSchema)
@@ -80,10 +83,18 @@ export const RasterSourceSchema = z
       .describe("Skip the tile cache (MapLibre `volatile`); for frequently changing tiles"),
   })
   .passthrough()
-  .refine((data) => data.url || data.tiles, {
-    message:
-      'Raster source requires either "url" (TileJSON) or "tiles" (tile URL array). ' +
-      "Provide at least one of these properties.",
+  // One ZodEffects, as before (a second chained refine pushes the layer
+  // union past TS7056): the url/tiles requirement, which `stac:` satisfies
+  // (it resolves to a URL at load, ml-37r.10), and stac/url exclusivity.
+  .superRefine((data, ctx) => {
+    if (addStacExclusivityIssue(data, data.stac, ["stac"], ctx)) return;
+    if (data.url || data.tiles || data.stac !== undefined) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        'Raster source requires either "url" (TileJSON) or "tiles" (tile URL array). ' +
+        "Provide at least one of these properties.",
+    });
   });
 
 /** Inferred type for raster source. */

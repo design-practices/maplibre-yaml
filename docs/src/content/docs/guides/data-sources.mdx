@@ -223,6 +223,10 @@ To zoom into a cluster when it's clicked, see the gallery's
 - **Large files** (tens of megabytes and up, imagery, elevation): PMTiles,
   FlatGeobuf, GeoParquet and Cloud Optimized GeoTIFF read only the part in
   view. See [Large data](/guides/cloud-native-data/).
+- **Data published in a STAC catalog** (Portolan, or any static STAC
+  catalog): `stac:` in place of `url:` names the collection or item, and the
+  file URL, the extent for `fitTo` and the attribution come from the
+  catalog. See [STAC catalogs](/guides/stac/).
 - **Data that changes**: see [Live data](/guides/live-data/).
 - **A field of values to read, not draw** (elevation, temperature,
   density, a current): `type: grid` decodes a raster once and gives page
@@ -275,6 +279,8 @@ For a layer that stays empty, read the map's notice:
 - [Popups, hover & controls](/guides/popups/): show a feature's properties
   when it's clicked.
 - [Large data](/guides/cloud-native-data/): files too big to download whole.
+- [STAC catalogs](/guides/stac/): name a collection instead of copying its
+  file URL.
 - [Basic map](/examples/basic-map/): a complete map of five cities with
   popups.
 - Gallery: [Draw GeoJSON points](/examples/gallery/draw-geojson-points/),

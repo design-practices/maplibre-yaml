@@ -113,6 +113,7 @@ directly.
 | `--strict-deprecations` | | boolean | `false` | Also treat deprecation warnings as errors (`--strict` leaves them as warnings) |
 | `--watch`  | `-w`  | boolean | `false` | Keep running and re-validate each file when it changes. Only changed files are checked again |
 | `--verbose` | | boolean | `false` | List the `.json` and `.toml` files a folder search skipped because they are not map or story documents |
+| `--resolve` | | boolean | `false` | Read the STAC catalogs that [`stac:` sources](/guides/stac/) name, and report a source that doesn't resolve, or resolves to an asset its type can't read, as an error ([below](#resolving-stac-sources)) |
 
 `validate` reports three kinds of finding:
 
@@ -122,6 +123,27 @@ directly.
   mode they count as errors.
 - **notes**: how a valid value is read, such as a basemap written as just a
   `.pmtiles` file. A note never makes a file invalid, even in strict mode.
+
+#### Resolving `stac:` sources \{#resolving-stac-sources}
+
+`validate` is offline: a source written as `stac:` (a STAC catalog,
+collection or item instead of a file URL) is checked for shape — the keys,
+`stac:` beside `url:`, `stac:` on a source type that can't take it — but the
+catalog is not read, so a document validates without the network and in CI.
+With `--resolve` each `stac:` source is resolved the way the map and `emit` do
+it — a story's too — and a catalog that doesn't answer, a collection, item or
+asset it doesn't hold (the error lists what it has), or an asset the source
+type can't read (a PMTiles asset on a `geojson` source) is an error at the
+source's `stac` key. `--strict` is unchanged: these are errors, not promoted
+warnings. A relative `stac:` resolves against the YAML file's location on
+disk, so a site-relative href (`/gallery-assets/…`) points at the root of
+the file system: use an absolute `https://` href, or the path of a local
+catalog.
+
+```bash
+npx maplibre-yaml@latest validate map.yaml             # offline: shape only
+npx maplibre-yaml@latest validate map.yaml --resolve   # also read the catalogs
+```
 
 #### JSON and TOML files in a folder \{#folders-json-toml}
 
@@ -266,6 +288,19 @@ resolves against the YAML file's folder, then the current folder and its
   basemap, become `pmtiles://` and `cog://` URLs that the page showing the
   style must register. See
   [Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style).
+- A [`stac:` source](/guides/stac/) has its catalog read first, and the asset
+  the source type reads becomes the source's URL — then the lowering above
+  applies to that URL (a GeoParquet asset is inlined, a PMTiles link becomes
+  `pmtiles://`, a COG item becomes `cog://`), the catalog's extent frames a
+  `fitTo` on the source, and its producers and license become the
+  attribution. The `stac` key does not appear in the style. A relative
+  `stac:` resolves against the YAML file on disk (a site-relative
+  `/gallery-assets/…` href means the file system's root there), so use an
+  absolute `https://` href or a local catalog's path; a local catalog's
+  assets are written as paths relative to the YAML file. If the catalog
+  can't be reached, or doesn't hold what the source asked for, the export
+  fails with the resolver's message (exit `1`) in both modes: a source with
+  no data URL has no fallback.
 
 ```bash
 npx maplibre-yaml@latest emit map.yaml                       # print the style

@@ -70,6 +70,8 @@ import {
   LoadingConfigSchema,
   SourceColumnsSchema,
   SourceFormatSchema,
+  StacSchema,
+  addStacExclusivityIssue,
   ColorRampSchema,
   SourceLoadSchema,
   STREAM_START_HINT,
@@ -148,6 +150,8 @@ export const SourceRuntimeSchema = z
     load: SourceLoadSchema.optional(),
     columns: SourceColumnsSchema.optional(),
     colorRamp: ColorRampSchema.optional(),
+    // A STAC catalog the URL is resolved from (ml-37r.10).
+    stac: StacSchema.optional(),
   })
   .passthrough()
   .describe("Per-source live-data configuration (v2 `source.runtime`)");
@@ -222,17 +226,21 @@ function requireUrlOrTiles(
   schema: z.ZodTypeAny,
   label: string
 ): z.ZodTypeAny {
-  return schema.refine(
-    (d) => {
-      const o = d as Record<string, unknown>;
-      return Boolean(o["url"] || o["tiles"]);
-    },
-    {
+  return schema.superRefine((d, ctx) => {
+    const o = d as Record<string, unknown>;
+    // `runtime.stac` resolves to a URL at load (ml-37r.10): it satisfies the
+    // requirement, and is not written beside url:/tiles:.
+    const runtime = o["runtime"] as Record<string, unknown> | undefined;
+    const stac = runtime?.["stac"];
+    if (addStacExclusivityIssue(o, stac, ["runtime", "stac"], ctx)) return;
+    if (o["url"] || o["tiles"] || stac !== undefined) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
       message:
         `${label} source requires either "url" (TileJSON) or "tiles" (tile URL array). ` +
         "Provide at least one of these properties.",
-    }
-  );
+    });
+  });
 }
 
 /**
@@ -267,10 +275,14 @@ export const SourceV2Schema: z.ZodTypeAny = z.union([
     // `runtime:` in v2, so check there; `url`/`data` remain in the spec body.
     const o = d as Record<string, unknown>;
     const runtime = o["runtime"] as Record<string, unknown> | undefined;
+    // `runtime.stac` resolves to a URL at load (ml-37r.10): it satisfies the
+    // requirement, and is not written beside url:/data:.
+    if (addStacExclusivityIssue(o, runtime?.["stac"], ["runtime", "stac"], ctx)) return;
     if (
       !o["url"] &&
       o["data"] === undefined &&
-      (runtime === undefined || runtime["prefetchedData"] === undefined)
+      (runtime === undefined ||
+        (runtime["prefetchedData"] === undefined && runtime["stac"] === undefined))
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -285,15 +297,15 @@ export const SourceV2Schema: z.ZodTypeAny = z.union([
   // `format` is a runtime key (it says how the file is read): v2 writes it
   // under `runtime:`, so the spec bodies drop the v1 flat spelling.
   requireUrlOrTiles(
-    withSourceRuntime(baseObject(VectorSourceSchema).omit({ format: true })),
+    withSourceRuntime(baseObject(VectorSourceSchema).omit({ format: true, stac: true })),
     "Vector"
   ),
   requireUrlOrTiles(
-    withSourceRuntime(baseObject(RasterSourceSchema).omit({ format: true, colorRamp: true })),
+    withSourceRuntime(baseObject(RasterSourceSchema).omit({ format: true, colorRamp: true, stac: true })),
     "Raster"
   ),
   requireUrlOrTiles(
-    withSourceRuntime(baseObject(RasterDEMSourceSchema).omit({ format: true })),
+    withSourceRuntime(baseObject(RasterDEMSourceSchema).omit({ format: true, stac: true })),
     "Raster DEM"
   ),
   withSourceRuntime(baseObject(ImageSourceSchema)),

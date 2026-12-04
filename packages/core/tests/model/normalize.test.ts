@@ -21,6 +21,7 @@ import {
 } from "../../src/model";
 import type { V1MapInput } from "../../src/model";
 import { YAMLParser } from "../../src/parser/yaml-parser";
+import { toModel } from "../../src/model/to-model";
 
 const minimalInput = (over: Partial<V1MapInput> = {}): V1MapInput =>
   ({
@@ -418,5 +419,51 @@ layers: []`);
     const block = result.data as unknown as Record<string, Record<string, unknown>>;
     // The default lives in one place only — `parameters` carries no `default`.
     expect(block["parameters"]!["scenario"]).not.toHaveProperty("default");
+  });
+});
+
+describe("normalizeSource — stac: is a runtime key (ml-37r.10)", () => {
+  it("partitions stac (string or object) to the runtime half, on every type", () => {
+    for (const type of ["geojson", "vector", "raster", "raster-dem"]) {
+      const model = normalizeSource({ type, stac: "https://x.org/collection.json", attribution: "x" } as never);
+      expect(model.spec).toEqual({ type, attribution: "x" });
+      expect(model.runtime).toEqual({ stac: "https://x.org/collection.json" });
+    }
+    const object = normalizeSource({
+      type: "raster",
+      stac: { href: "https://x.org/catalog.json", collection: "raster/scenes", item: "r1" },
+    } as never);
+    expect(object.spec).toEqual({ type: "raster" });
+    expect(object.runtime).toEqual({
+      stac: { href: "https://x.org/catalog.json", collection: "raster/scenes", item: "r1" },
+    });
+  });
+
+  it("round-trips through denormalizeSources, and a v2 document reads it from runtime:", () => {
+    const v1 = normalizeMapBlock(
+      minimalInput({
+        sources: { s: { type: "vector", stac: { href: "https://x.org/collection.json", version: "2026-08-26" } } },
+      } as never)
+    );
+    expect(denormalizeSources(v1)).toEqual({
+      s: { type: "vector", stac: { href: "https://x.org/collection.json", version: "2026-08-26" } },
+    });
+    const v2 = YAMLParser.safeParseMapBlock(`version: 2
+type: map
+id: m
+style:
+  basemap: https://demotiles.maplibre.org/style.json
+  sources:
+    s:
+      type: geojson
+      runtime:
+        stac: https://x.org/collection.json
+  layers: []
+`);
+    expect(v2.errors).toEqual([]);
+    const model = toModel(v2.data as never);
+    expect(model.style.sources["s"]!.spec).toEqual({ type: "geojson" });
+    // The runtime half also carries the geojson schema's default fetchStrategy.
+    expect(model.style.sources["s"]!.runtime["stac"]).toBe("https://x.org/collection.json");
   });
 });

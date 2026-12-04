@@ -296,6 +296,7 @@ import { SOURCE_RUNTIME_KEYS } from "../model/normalize";
 import { checkSourceFormats } from "./format-checks";
 import { applyCogDefaults, checkCogSources } from "./cog-checks";
 import { checkGridSources } from "./grid-checks";
+import { checkStacSources } from "./stac-checks";
 import { reservedPrefixWarnings } from "./reserved-prefix";
 import { boundsProblem } from "../utils/bounds";
 import { explainIndentationError, explainQuoteError } from "./yaml-errors";
@@ -1926,9 +1927,12 @@ function withFormatChecks<T>(
   // a layer drawn over a grid.
   const grid = checkGridSources(value, version, positions);
   checks.errors.push(...grid.errors);
-  // A specific colorRamp warning, or a grid error (`format:` on a grid),
-  // replaces the generic "Unknown key" one at the same key.
-  const specific = new Set([...cog.warnings, ...grid.errors].map((w) => w.path));
+  // STAC references (ml-37r.10): `stac:` on a source type that cannot use it.
+  const stac = checkStacSources(value, version, positions);
+  checks.errors.push(...stac.errors);
+  // A specific colorRamp warning, or a grid error (`format:` on a grid), or a
+  // stac error, replaces the generic "Unknown key" one at the same key.
+  const specific = new Set([...cog.warnings, ...grid.errors, ...stac.errors].map((w) => w.path));
   result = { ...result, warnings: result.warnings.filter((w) => !specific.has(w.path)) };
   checks.warnings.push(...cog.warnings);
   if (checks.errors.length === 0 && checks.warnings.length === 0) return result;

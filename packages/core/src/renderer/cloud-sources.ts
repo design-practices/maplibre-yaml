@@ -130,8 +130,12 @@ export {
   type LoadMode,
 } from "../formats/detect";
 
-/** Keys that are ours, never MapLibre's: stripped before a source reaches it. */
-export const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp"] as const;
+/**
+ * Keys that are ours, never MapLibre's: stripped before a source reaches it.
+ * `stac` (ml-37r.10) is resolved to a `url` by the host before the renderer
+ * is built; an unresolved one must not reach MapLibre as an unknown key.
+ */
+export const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp", "stac"] as const;
 
 type Obj = Record<string, unknown>;
 
@@ -203,9 +207,10 @@ const TRANSPARENT_PNG =
 /**
  * A tile source of `type` that draws nothing and requests nothing: its
  * bounds are a sliver at the edge of the world, and the one tile it names
- * is a transparent pixel (MapLibre needs a non-empty `tiles` list).
+ * is a transparent pixel (MapLibre needs a non-empty `tiles` list). Also
+ * what stands in for a `stac:` source nobody resolved (ml-37r.10 R17).
  */
-function placeholderTileSpec(type: unknown): Obj {
+export function placeholderTileSpec(type: unknown): Obj {
   return {
     type,
     tiles: [TRANSPARENT_PNG],
