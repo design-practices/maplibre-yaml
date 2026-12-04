@@ -43,7 +43,7 @@ import { lineColumnSuffix, tomlReaderFailureMessage } from '../lib/formatter.js'
 import { logger } from '../lib/logger.js';
 import { resolveDataRefs, type DataReader } from '../lib/data-refs.js';
 import { createDataLoader } from '../lib/data-loader.js';
-import { resolveDocumentStac, stacFailureLine, type StacFetchJson } from '../lib/stac.js';
+import { relativizeFileUrls, resolveDocumentStac, stacFailureLine, type StacFetchJson } from '../lib/stac.js';
 import { EXIT_CODES } from '../types.js';
 
 /**
@@ -104,6 +104,8 @@ export async function emitStyle(
         stac.failures.map((f) => `  ${stacFailureLine(f)}`).join('\n'),
     );
   }
+  // A local catalog's assets: paths relative to the document, as a local `url:` is written.
+  relativizeFileUrls(stac, options.documentPath);
   let model = toModel(stac.document as never);
 
   // classify: breaks a `method:` computes from fetched data are baked now,

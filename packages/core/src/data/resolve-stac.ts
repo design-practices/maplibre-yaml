@@ -137,11 +137,14 @@ export function hasStacSources(document: unknown): boolean {
 function resolvedSource(source: Obj, r: StacResolution, attribution: boolean): Obj {
   const { stac: _stac, runtime, ...rest } = source;
   const next: Obj = { ...rest, url: r.url };
+  // A v2 source (`runtime:`) keeps `format` under it: its body is the style half, and style.json has no `format`.
+  let kept: Obj = next;
   if (isObj(runtime)) {
-    const { stac: _runtimeStac, ...kept } = runtime;
-    if (Object.keys(kept).length) next["runtime"] = kept;
+    kept = { ...runtime };
+    delete kept["stac"];
   }
-  if (r.format && r.format !== "geojson" && next["format"] === undefined) next["format"] = r.format;
+  if (r.format && r.format !== "geojson" && kept["format"] === undefined) kept["format"] = r.format;
+  if (kept !== next && Object.keys(kept).length) next["runtime"] = kept;
   if (attribution && r.attribution && next["attribution"] === undefined) next["attribution"] = r.attribution;
   // A COG draws 256-pixel tiles: the schema's 512 default (or none) gives way, as applyCogDefaults does at parse time.
   if (r.format === "cog" && (next["tileSize"] === undefined || next["tileSize"] === 512)) next["tileSize"] = COG_TILE_SIZE;
@@ -161,8 +164,15 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
   const sites = sitesOf(input);
   const result: StacResolveResult<T> = { document: input, resolved: [], failures: [], extents: {} };
   if (sites.length === 0) return result;
-  const { resolveStac } = await getDecoder("stac");
   const { signal } = options;
+  let resolveStac;
+  try {
+    ({ resolveStac } = await getDecoder("stac"));
+  } catch (error) {
+    // The chunk didn't load (a `chunk` FormatError, worded): every stac source says so.
+    for (const { sourceId, layerId } of sites) result.failures.push({ sourceId, ...(layerId ? { layerId } : {}), error: error as Error });
+    return result;
+  }
   const base = options.baseUrl ?? (typeof document === "undefined" ? undefined : document.baseURI);
   const host: StacHost = {
     fetchJson:
@@ -172,7 +182,7 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
       try {
         return new URL(href, b ?? base).href;
       } catch {
-        throw new Error(`\`${href}\` is a relative URL and nothing to resolve it against was given (baseUrl).`);
+        throw new Error(`\`${href}\` is relative and no baseUrl was given`);
       }
     },
     formatError,

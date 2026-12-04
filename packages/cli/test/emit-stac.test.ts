@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { YAMLParser, EmitError } from '@maplibre-yaml/core';
 import { emitStyle } from '../src/commands/emit';
-import { serveFixtures, type FixtureServer } from './helpers/fixture-server';
+import { serveFixtures, GALLERY_ASSETS, type FixtureServer } from './helpers/fixture-server';
+import { withFileGuard } from '../src/lib/stac';
 
 const execAsync = promisify(exec);
 const CLI = join(process.cwd(), 'dist/cli.js');
@@ -132,6 +133,80 @@ describe('emit: stac: sources are resolved before projection', () => {
       // The resolver's own sentence for a host that doesn't answer.
       expect(failure!.message).toMatch(/couldn't be reached|couldn't read|fetch failed/i);
     }
+  });
+
+  it('format v2: the derived format stays out of the emitted style source', async () => {
+    const v2 = YAMLParser.safeParseMapBlock(`
+type: map
+version: 2
+id: stac
+runtime:
+  map: { center: [0, 0], zoom: 1 }
+style:
+  sources:
+    tiles:
+      type: vector
+      runtime: { stac: ${server.origin}/stac/boundaries/districts/collection.json }
+    scene:
+      type: raster
+      runtime: { stac: { href: ${server.origin}/stac/raster/imagery/collection.json, item: r1 } }
+  layers:
+    - { id: t, type: line, source: tiles, source-layer: districts }
+    - { id: s, type: raster, source: scene }
+`);
+    if (!v2.success) throw new Error(JSON.stringify(v2.errors));
+    const { style } = await emitStyle(v2.data, 'strict', { trust: 'untrusted' }, { documentPath: docPath() });
+    const sources = style.sources as Sources;
+    expect(sources.tiles!.url).toBe(`pmtiles://${server.origin}/cloud-native/districts.pmtiles`);
+    expect(String(sources.scene!.url)).toMatch(/^cog:\/\//);
+    for (const id of ['tiles', 'scene']) {
+      expect(sources[id]).not.toHaveProperty('format');
+      expect(sources[id]).not.toHaveProperty('runtime');
+    }
+  });
+
+  it('a local catalog (a path, not a URL): GeoParquet inlined, PMTiles and COG as paths relative to the document', async () => {
+    const local = `${GALLERY_ASSETS}/stac`;
+    const { style, warnings } = await emitStyle(
+      parse(`
+type: map
+id: stac
+config: { center: [0, 0], zoom: 1 }
+sources:
+  districts: { type: geojson, stac: ${local}/boundaries/districts/collection.json }
+  tiles: { type: vector, stac: ${local}/boundaries/districts/collection.json }
+  scene: { type: raster, stac: { href: ${local}/catalog.json, collection: raster/imagery, item: r1 } }
+layers:
+  - { id: d, type: fill, source: districts }
+  - { id: t, type: line, source: tiles, source-layer: districts }
+  - { id: s, type: raster, source: scene }
+`),
+      'strict',
+      { trust: 'untrusted' },
+      { documentPath: docPath() }
+    );
+    const sources = style.sources as Sources;
+    expect((sources.districts!.data as { features: unknown[] }).features.length).toBeGreaterThan(0);
+    expect(String(sources.tiles!.url)).toMatch(/^pmtiles:\/\/\.{1,2}\/.*cloud-native\/districts\.pmtiles$/);
+    expect(String(sources.scene!.url)).toMatch(/^cog:\/\/\.{1,2}\/.*cloud-native\/imagery\.cog\.tif/);
+    expect(JSON.stringify(style)).not.toContain('file:');
+    expect(warnings.filter((w) => w.kind === 'lossy')).toEqual([]);
+  });
+
+  it('a remote catalog cannot make the CLI read a local file (the fetch refuses file: unless the stac: href is local)', async () => {
+    const reads: string[] = [];
+    const inner = async (url: string) => {
+      reads.push(url);
+      return {};
+    };
+    const remote = { sources: { a: { type: 'geojson', stac: `${server.origin}/stac/catalog.json` } } };
+    const guarded = withFileGuard(inner, remote, undefined);
+    await expect(guarded('file:///etc/passwd', {})).rejects.toThrow(/file:/);
+    expect(reads).toEqual([]);
+    const localDoc = { sources: { a: { type: 'geojson', stac: './catalog.json' } } };
+    await guarded(`${server.origin}/x.json`, {});
+    await withFileGuard(inner, localDoc, 'file:///tmp/map.yaml')('file:///tmp/catalog.json', {});
+    expect(reads).toEqual([`${server.origin}/x.json`, 'file:///tmp/catalog.json']);
   });
 
   describe('through the CLI (needs dist/cli.js)', () => {

@@ -50,7 +50,10 @@ const summary = () => ({ added: [], removed: [], moved: [], replaced: [], proper
 vi.mock("../../src/renderer/map-renderer", () => ({
   MapRenderer: vi.fn().mockImplementation((_container, config, layers, options, sources) => {
     const handlers = new Map<string, Array<(payload?: any) => void>>();
-    const map = { on: vi.fn(), off: vi.fn(), once: vi.fn(), remove: vi.fn(), resize: vi.fn(), jumpTo: vi.fn() };
+    const map = {
+      on: vi.fn(), off: vi.fn(), once: vi.fn(), remove: vi.fn(), resize: vi.fn(), jumpTo: vi.fn(),
+      getCenter: () => ({ lng: 0, lat: 0 }), getZoom: () => 1, getBearing: () => 0, getPitch: () => 0,
+    };
     let loaded = false;
     const r: FakeRenderer = {
       config,
@@ -86,11 +89,21 @@ vi.mock("../../src/renderer/map-renderer", () => ({
     (r as any).pause = vi.fn();
     (r as any).resume = vi.fn();
     (r as any).setCameraOwner = vi.fn();
+    // The fallback rebuild's seams (a basemap change, KTD8).
+    (r as any).rebuildSeed = () => ({});
+    (r as any).mountHostChrome = vi.fn();
     renderers.push(r);
     return r;
   }),
 }));
 
+vi.mock("../../src/formats/decoders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+  return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
+});
+
+import { getDecoder } from "../../src/formats/decoders";
+import { FormatError } from "../../src/formats/errors";
 import { MLMap } from "../../src/components/ml-map";
 import { clearStacMemo } from "../../src/formats/lib/stac";
 
@@ -103,11 +116,18 @@ const BBOX = [10, 42, 10.4, 42.3];
 
 /** `fetch` over the fixture tree; `down` paths answer 404. */
 const down = new Set<string>();
+/** A path whose fetch never answers; the signals it was given. */
+const HANG = "/gallery-assets/stac/hang/collection.json";
+const hung: (AbortSignal | null | undefined)[] = [];
 const fetched: string[] = [];
 function stubFetch() {
-  globalThis.fetch = vi.fn(async (input: string | URL) => {
+  globalThis.fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), document.baseURI);
     fetched.push(url.pathname);
+    if (url.pathname === HANG) {
+      hung.push(init?.signal);
+      return new Promise<Response>(() => undefined);
+    }
     const file = join(ASSETS_DIR, url.pathname.replace(/^\/gallery-assets\//, ""));
     if (down.has(url.pathname) || !url.pathname.startsWith("/gallery-assets/") || !existsSync(file)) {
       return new Response("not here", { status: 404, statusText: "Not Found" });
@@ -152,6 +172,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
   renderers.length = 0;
   fetched.length = 0;
+  hung.length = 0;
   down.clear();
   clearStacMemo();
   hintsOn = true;
@@ -302,5 +323,58 @@ describe("a vector source from a `rel: pmtiles` link names its layers (R12)", ()
     expect(noticeText(el)).toBe("");
     expect(warnSpy.mock.calls.map(String).join("\n")).toMatch(/without `source-layer:`/);
     expect(warnSpy.mock.calls.map(String).join("\n")).not.toMatch(/`districts` without/);
+  });
+});
+
+describe("review round: notices that must not go missing", () => {
+  it("the stac chunk doesn't load: every stac source says so on the notice", async () => {
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      Promise.reject(new FormatError({ code: "chunk", format: name as never, url: `chunks/${name}.js`, detail: "offline" }))) as never);
+    try {
+      const el = mount(doc());
+      await settle(80);
+      expect(renderers).toHaveLength(1);
+      const notice = noticeText(el);
+      for (const id of ["districts", "outlines", "imagery-source"]) expect(notice).toMatch(new RegExp(`Source ${id} didn't load: .*chunks/stac\\.js`));
+    } finally {
+      vi.mocked(getDecoder).mockReset();
+      vi.mocked(getDecoder).mockImplementation((await vi.importActual<typeof import("../../src/formats/decoders")>("../../src/formats/decoders")).getDecoder);
+    }
+  });
+
+  it("the renderer's unresolved-stac report shows for a source the element hasn't reported", async () => {
+    const el = mount(doc());
+    await settle(80);
+    const before = el.querySelectorAll(".ml-map-notice li").length;
+    first().options.onError(Object.assign(new Error("its `stac:` wasn't resolved"), { name: "StacUnresolved" }), false, { kind: "source", sourceId: "ghost" });
+    expect(el.querySelectorAll(".ml-map-notice li").length).toBe(before + 1);
+  });
+
+  it("a basemap change keeps the stac failure on the notice once the new map shows", async () => {
+    down.add(DISTRICTS);
+    const el = mount(doc());
+    await settle(80);
+    first().load();
+    expect(noticeText(el)).toMatch(/Source districts didn't load/);
+    el.config = doc({ config: { ...doc().config, mapStyle: "https://example.com/b.json" } }) as any;
+    await settle(80);
+    expect(renderers).toHaveLength(2);
+    renderers[1]!.load();
+    await settle();
+    expect(el.getRenderer()).toBe(renderers[1]);
+    expect(noticeText(el)).toMatch(/Source districts didn't load/);
+  });
+
+  it("an update's resolution is cancelled when the element goes", async () => {
+    const el = mount(doc());
+    await settle(80);
+    first().load();
+    const next = doc();
+    (next.sources.districts as any).stac = HANG;
+    el.config = next as any;
+    await settle(30);
+    expect(hung).toHaveLength(1);
+    el.remove();
+    expect(hung[0]?.aborted).toBe(true);
   });
 });

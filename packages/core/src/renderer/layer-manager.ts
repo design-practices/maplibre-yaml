@@ -549,10 +549,7 @@ export class LayerManager {
         this.callbacks.onSourceError?.(
           sourceId,
           Object.assign(
-            new Error(
-              "it names a STAC catalog (`stac:`) that wasn't resolved. Call `resolveStacSources()` on the document " +
-                "before creating the renderer (`<ml-map>` does this itself)."
-            ),
+            new Error("its `stac:` wasn't resolved: call `resolveStacSources()` first."),
             { name: "StacUnresolved" }
           )
         );

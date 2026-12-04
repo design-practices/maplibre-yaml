@@ -245,7 +245,7 @@ describe("AE2: a vector source over the same collection", () => {
     expect(e.failure).toMatchObject({ code: "stac-asset", sourceType: "vector", itemCount: 2 });
     expect(e.message).toBe(
       "Collection `raster/imagery` has no asset for a vector source; it has: overview (cog, visual, overview). " +
-        "Its 2 items carry the data: add `item:` to name one."
+        "Its 2 items hold the data: name one with `item:`."
     );
   });
 });
@@ -298,7 +298,7 @@ describe("AE3: a raster source through the catalog to an item", () => {
     const { resolve } = resolver({ overrides: { [IMAGERY]: doc } });
     const e = await failure(resolve({ href: IMAGERY }, "raster"));
     expect(e.failure).toMatchObject({ code: "stac-asset", itemCount: 2, assets: [] });
-    expect(e.message).toBe("Collection `raster/imagery` has no asset for a raster source; it has no assets. Its 2 items carry the data: add `item:` to name one.");
+    expect(e.message).toBe("Collection `raster/imagery` has no asset for a raster source; it has: none. Its 2 items hold the data: name one with `item:`.");
   });
 });
 
@@ -315,14 +315,14 @@ describe("the collection walk (R6)", () => {
       wanted: undefined,
       children: ["boundaries/districts", "boundaries/s3-only", "raster/imagery"],
     });
-    expect(e.message).toBe("Catalog `fixtures` is a STAC catalog; add `collection:` to name one of its collections: boundaries/districts, boundaries/s3-only, raster/imagery.");
+    expect(e.message).toBe("Catalog `fixtures` is a catalog: add `collection:` naming one of its collections (boundaries/districts, boundaries/s3-only, raster/imagery).");
   });
 
   it("an unknown collection lists the ids found, with did-you-mean", async () => {
     const { resolve } = resolver();
     const e = await failure(resolve({ href: CATALOG, collection: "raster/imagary" }, "raster"));
     expect(e.failure).toMatchObject({ code: "stac-collection", wanted: "raster/imagary", children: ["boundaries/districts", "boundaries/s3-only", "raster/imagery"], suggestion: "raster/imagery" });
-    expect(e.message).toBe("No collection `raster/imagary` was found under catalog `fixtures`; it has: boundaries/districts, boundaries/s3-only, raster/imagery. Did you mean `raster/imagery`?");
+    expect(e.message).toBe("Catalog `fixtures` has no collection `raster/imagary`; it has: boundaries/districts, boundaries/s3-only, raster/imagery. Did you mean `raster/imagery`?");
   });
 
   it("fetches each document once (a child linked from two catalogs), breadth-first, and stops at maxDocuments", async () => {
@@ -354,7 +354,7 @@ describe("the collection walk (R6)", () => {
     const under = await failure(capped.resolve({ href: root, collection: "deeper" }));
     expect(under.failure).toMatchObject({ code: "stac-collection", wanted: "deeper", children: [] });
     expect(capped.fetched()).toHaveLength(3);
-    expect(under.message).toBe("No collection `deeper` was found under catalog `root`; it has: no collections.");
+    expect(under.message).toBe("Catalog `root` has no collection `deeper`; it has: none.");
   });
 
   it("an item href with a `collection:` that isn't the item's is refused", async () => {
@@ -413,7 +413,7 @@ describe("the item lookup (R7)", () => {
     const { resolve } = resolver();
     const e = await failure(resolve({ href: DISTRICTS, item: "r1" }));
     expect(e.failure).toMatchObject({ code: "stac-item", items: [] });
-    expect(e.message).toBe("Collection `boundaries/districts` has no items, so `item: r1` names nothing.");
+    expect(e.message).toBe("Collection `boundaries/districts` has no item `r1`; its items are: none.");
   });
 
   it("an item href is checked against `item:`", async () => {
@@ -431,8 +431,8 @@ describe("asset: by key, then by role (R8, R9)", () => {
   it("a key wins, whatever the type rules would pick", async () => {
     const { resolve } = resolver();
     expect(await resolve({ href: DISTRICTS, asset: "data-fgb" })).toMatchObject({ url: `${CLOUD}districts.fgb`, format: "flatgeobuf", assetKey: "data-fgb" });
-    // Not type-checked: the host reports a format the type can't read.
-    expect(await resolve({ href: DISTRICTS, asset: "visual" })).toMatchObject({ format: "pmtiles", assetKey: "visual" });
+    // A key the type can read (a format it can't is refused: see "an explicit asset: must be a format the type reads").
+    expect(await resolve({ href: DISTRICTS, asset: "visual" }, "vector")).toMatchObject({ format: "pmtiles", assetKey: "visual" });
     // An absolute https href is kept as it is.
     expect(await resolve({ href: DISTRICTS, asset: "source" })).toMatchObject({ url: "https://example.invalid/districts.zip", format: undefined });
   });
@@ -450,8 +450,8 @@ describe("asset: by key, then by role (R8, R9)", () => {
     expect(e.failure).toMatchObject({ code: "stac-asset", wanted: "archive", ambiguous: true });
     expect(e.failure.assets?.map((a) => a.key)).toEqual(["version-2026-01-01", "version-2026-02-02"]);
     expect(e.message).toBe(
-      "Collection `boundaries/districts` has 2 assets with role `archive`: version-2026-01-01 (geoparquet, archive), " +
-        "version-2026-02-02 (geoparquet, archive); name one by its key with `asset:`."
+      "Collection `boundaries/districts` has several assets with role `archive`: version-2026-01-01 (geoparquet, archive), " +
+        "version-2026-02-02 (geoparquet, archive); name one by key."
     );
   });
 
@@ -493,7 +493,7 @@ describe("AE4: version: pins an archive asset", () => {
     expect(e.message).toBe("Collection `boundaries/districts` has no `version-2026-08-26` asset; its versions are: 2026-01-01.");
     const none = await failure(resolve({ href: IMAGERY, version: "2026-01-01" }, "raster"));
     expect(none.failure).toMatchObject({ code: "stac-version", versions: [] });
-    expect(none.message).toBe("Collection `raster/imagery` has no `version-2026-01-01` asset; it has no versioned assets.");
+    expect(none.message).toBe("Collection `raster/imagery` has no `version-2026-01-01` asset; its versions are: none.");
   });
 
   it("asset: narrows within the version", async () => {
@@ -513,7 +513,7 @@ describe("hrefs and schemes (R10)", () => {
     const { resolve } = resolver({ overrides: { [DISTRICTS]: doc } });
     const e = await failure(resolve({ href: DISTRICTS }));
     expect(e.failure).toMatchObject({ code: "stac-scheme", url: DISTRICTS, wanted: "data", href: "s3://bucket/districts.parquet" });
-    expect(e.message).toBe("Collection `boundaries/districts` keeps asset `data` at `s3://bucket/districts.parquet`, which browsers cannot fetch; publish the asset over https.");
+    expect(e.message).toBe("Collection `boundaries/districts` keeps asset `data` at `s3://bucket/districts.parquet`, which browsers cannot fetch; publish it over https.");
   });
 
   it("a link's href is resolved against the document too, and http: is accepted", async () => {
@@ -560,7 +560,7 @@ describe("fetching: the memo, the caps and aborts (R13)", () => {
     expect(fetchJson.mock.calls[0]![1]).toMatchObject({ maxBytes: 100 });
     expect(e.failure).toMatchObject({ code: "too-large", format: "stac", url: DISTRICTS, limits: { bytes: 100 }, sizeIsFile: true });
     expect(e.failure.size).toBeGreaterThan(100);
-    expect(e.message).toMatch(/a STAC document may be\.$/);
+    expect(e.message).toMatch(/^`[^`]+` is \d+(\.\d)? MB, more than a page loads whole \(0\.0 MB transferred\)\.$/);
   });
 
   it("a refused fetch is CORS or unreachable; a body that isn't JSON or isn't STAC says so", async () => {
@@ -767,5 +767,123 @@ describe("attribution (R16) and bbox (R15)", () => {
     clearStacMemo();
     const other = resolver({ overrides: { [IMAGERY]: col, [R2]: noBox } });
     expect((await other.resolve({ href: IMAGERY, item: "r2" }, "raster")).bbox).toEqual([-180, -90, 180, 90]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review round (ml-37r.10): schemes on links, the memo after content
+// failures, explicit asset: readability, the per-resolution byte cap,
+// signal-less waiters, pmtiles:// link hrefs.
+// ---------------------------------------------------------------------------
+
+describe("links follow only http(s) or the root's own scheme", () => {
+  it("a remote catalog's file: child is refused as stac-scheme, and never fetched", async () => {
+    const cat = fixture(CATALOG);
+    cat["links"] = [{ rel: "child", href: "file:///etc/passwd" }];
+    const { resolve, fetched } = resolver({ overrides: { [CATALOG]: cat } });
+    const e = await failure(resolve({ href: CATALOG, collection: "x" }));
+    expect(e.failure).toMatchObject({ code: "stac-scheme", url: CATALOG, href: "file:///etc/passwd" });
+    expect(fetched()).toEqual([CATALOG]);
+  });
+
+  it("a remote collection's file: item link and an item's file: collection link are refused too", async () => {
+    const col = fixture(IMAGERY);
+    col["links"] = [{ rel: "item", href: "file:///tmp/r1.json" }];
+    const { resolve } = resolver({ overrides: { [IMAGERY]: col } });
+    expect((await failure(resolve({ href: IMAGERY, item: "r1" }, "raster"))).failure).toMatchObject({ code: "stac-scheme", href: "file:///tmp/r1.json" });
+
+    clearStacMemo();
+    const item = fixture(R1);
+    item["links"] = [{ rel: "collection", href: "file:///tmp/collection.json" }];
+    delete item["bbox"];
+    const other = resolver({ overrides: { [R1]: item } });
+    expect((await failure(other.resolve({ href: R1 }, "raster"))).failure).toMatchObject({ code: "stac-scheme", href: "file:///tmp/collection.json" });
+    expect(other.fetched()).toEqual([R1]);
+  });
+
+  it("a file: root walks its file: children and takes its file: assets (the CLI's local catalog)", async () => {
+    const FILE = `file://${ASSETS_DIR}/`;
+    const fetchJson = vi.fn(async (url: string) => JSON.parse(readFileSync(fileURLToPath(url), "utf8")));
+    const host: StacHost = { fetchJson, absoluteUrl: (href, base) => new URL(href, base ?? FILE).href, formatError };
+    const r = await resolveStac({ href: `${FILE}stac/catalog.json`, collection: "boundaries/districts" }, "geojson", host);
+    expect(r.url).toBe(`${FILE}cloud-native/districts.parquet`);
+    expect(fetchJson).toHaveBeenCalledWith(`${FILE}stac/boundaries/catalog.json`, expect.anything());
+  });
+});
+
+describe("the memo after a content failure", () => {
+  const without = (...keys: string[]) => {
+    const doc = fixture(DISTRICTS);
+    for (const key of keys) delete (doc["assets"] as Obj)[key];
+    return doc;
+  };
+  it("a collection fixed in place is read afresh on the next resolution", async () => {
+    let fixed = false;
+    const { resolve, fetchJson } = resolver({
+      overrides: { [DISTRICTS]: () => (fixed ? fixture(DISTRICTS) : without("data", "data-fgb", "visual", "version-2026-01-01")) },
+    });
+    expect((await failure(resolve({ href: DISTRICTS, asset: "data" }))).failure.code).toBe("stac-asset");
+    fixed = true;
+    expect(await resolve({ href: DISTRICTS, asset: "data" })).toMatchObject({ assetKey: "data" });
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an explicit asset: must be a format the type reads", () => {
+  it("asset: visual (PMTiles) on a geojson source is a stac-asset failure with the listing", async () => {
+    const { resolve } = resolver();
+    const e = await failure(resolve({ href: DISTRICTS, asset: "visual" }));
+    expect(e.failure).toMatchObject({ code: "stac-asset", wanted: "visual", sourceType: "geojson", detail: "pmtiles" });
+    expect(e.message).toContain("asset `visual` is pmtiles, which a geojson source cannot read");
+    expect(e.message).toContain("data (geoparquet, data)");
+    // An unknown format is not judged: the host reads the URL as today.
+    expect(await resolve({ href: DISTRICTS, asset: "source" })).toMatchObject({ assetKey: "source" });
+  });
+});
+
+describe("the per-resolution byte cap", () => {
+  it("documents past maxTotalBytes together end the walk as too-large", async () => {
+    const { resolve } = resolver({ limits: { maxTotalBytes: 1500 } });
+    const e = await failure(resolve({ href: CATALOG, collection: "raster/imagery", item: "r1" }, "raster"));
+    expect(e.failure).toMatchObject({ code: "too-large", format: "stac", limits: { bytes: 1500 } });
+    expect(e.failure.size).toBeGreaterThan(1500);
+  });
+
+  it("defaults to 32 MiB", () => {
+    expect(STAC_LIMITS.maxTotalBytes).toBe(32 * 1024 * 1024);
+  });
+});
+
+describe("a waiter without a signal", () => {
+  it("is counted: another waiter's abort leaves the shared fetch running", async () => {
+    const seen: { signal?: AbortSignal } = {};
+    let deliver: (() => void) | undefined;
+    const { resolve } = resolver({
+      overrides: {
+        [DISTRICTS]: (opts: { signal?: AbortSignal | undefined }) =>
+          new Promise<unknown>((resolveDoc) => {
+            seen.signal = opts.signal;
+            deliver = () => resolveDoc(fixture(DISTRICTS));
+          }),
+      },
+    });
+    const plain = resolve({ href: DISTRICTS }, "geojson");
+    const a = new AbortController();
+    const aborted = resolve({ href: DISTRICTS }, "vector", a.signal);
+    await Promise.resolve();
+    a.abort();
+    await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen.signal?.aborted).toBe(false);
+    deliver!();
+    expect(await plain).toMatchObject({ assetKey: "data" });
+  });
+});
+
+describe("a rel: pmtiles link written as pmtiles://", () => {
+  it("is read as its https URL, format pmtiles", async () => {
+    const doc = fixture(DISTRICTS);
+    doc["links"] = [{ rel: "pmtiles", href: "pmtiles://https://tiles.test/d.pmtiles", "pmtiles:layers": ["districts"] }];
+    const { resolve } = resolver({ overrides: { [DISTRICTS]: doc } });
+    expect(await resolve({ href: DISTRICTS }, "vector")).toMatchObject({ url: "https://tiles.test/d.pmtiles", format: "pmtiles" });
   });
 });

@@ -15,7 +15,7 @@ import {
 } from '@maplibre-yaml/core';
 import type { ValidationResult, ValidationError } from '../types.js';
 import { tomlReaderFailureMessage } from './formatter.js';
-import { resolveDocumentStac, stacSourcePath, unreadableAssetMessage, type StacFetchJson } from './stac.js';
+import { resolveDocumentStac, stacSourcePath, type StacFetchJson } from './stac.js';
 
 /** What `validateFile` may be asked beyond the parse. */
 export interface ValidateFileOptions {
@@ -159,19 +159,14 @@ async function resolveStacErrors(
   documentPath: string,
   fetchJson: StacFetchJson | undefined
 ): Promise<ValidationError[]> {
-  const { resolved, failures } = await resolveDocumentStac(document, { documentPath, fetchJson });
-  const errors: ValidationError[] = failures.map((failure) => ({
+  // An asset the source type can't read is one of the failures (the resolver checks it, with the listing).
+  const { failures } = await resolveDocumentStac(document, { documentPath, fetchJson });
+  return failures.map((failure) => ({
     path: stacSourcePath(document, failure),
     message: failure.error.message,
     severity: 'error' as const,
     kind: 'resolve' as const,
   }));
-  for (const source of resolved) {
-    const message = unreadableAssetMessage(source);
-    if (message === undefined) continue;
-    errors.push({ path: stacSourcePath(document, source), message, severity: 'error', kind: 'resolve' });
-  }
-  return errors;
 }
 
 /**

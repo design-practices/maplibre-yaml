@@ -786,13 +786,8 @@ export function describeFormatFailure(failure: FormatFailure): string {
       // A grid is fetched and decoded whole: no by-view read, no conversion
       // to tiles — the ways out are a coarser grid or a smaller extent.
       if (failure.format === "grid") return describeGridTooLarge(failure);
-      if (failure.format === "stac") {
-        // A catalog document is read whole and is small by nature: nothing to tune.
-        return (
-          `${file} is ${failure.size !== undefined ? `${megabytes(failure.size)}, ` : ""}larger than the ` +
-          `${failure.limits?.bytes !== undefined ? megabytes(failure.limits.bytes) : "size"} a STAC document may be.`
-        );
-      }
+      // A catalog's JSON is read whole and is small by nature: the cause, nothing to tune.
+      if (failure.format === "stac") return `${file} ${wholeFileCause(failure).text}.`;
       // The cause first (a count when that is what decided, ml-37r.16: the
       // bytes on the wire say little about the decoded size), then why it
       // can't be read by view, then every way to make it draw — each with
@@ -909,18 +904,15 @@ export function describeFormatFailure(failure: FormatFailure): string {
 // the source asked for, listing what is there (R9).
 // ---------------------------------------------------------------------------
 
-/** The document a STAC failure is about: "collection `boundaries/districts`", else its URL. */
-function stacSubject(failure: FormatFailure): string {
-  const d = failure.document;
-  return d?.id ? `${d.kind} \`${d.id}\`` : d ? `the ${d.kind} at \`${failure.url}\`` : `\`${failure.url}\``;
-}
-
-/** The `stac-*` codes' sentences. */
+/** The `stac-*` codes' sentences, about "Collection `boundaries/districts`" (else the document's URL). */
 function describeStacFailure(f: FormatFailure): string {
-  const subject = stacSubject(f);
-  const Subject = subject[0]!.toUpperCase() + subject.slice(1);
-  const list = (xs: readonly string[] | undefined) => xs?.join(", ") ?? "";
+  const d = f.document;
+  const s = d?.id ? `${d.kind} \`${d.id}\`` : d ? `the ${d.kind} at \`${f.url}\`` : `\`${f.url}\``;
+  const S = s[0]!.toUpperCase() + s.slice(1);
+  const list = (xs: readonly string[] | undefined) => (xs?.length ? xs.join(", ") : "none");
   const mean = f.suggestion ? ` Did you mean \`${f.suggestion}\`?` : "";
+  const assets = list(f.assets?.map((a) => `${a.key} (${[a.format, ...a.roles].filter(Boolean).join(", ")})`));
+  const has = `; it has: ${assets}`;
   switch (f.code) {
     case "stac-fetch":
       return (
@@ -928,36 +920,25 @@ function describeStacFailure(f: FormatFailure): string {
         "`stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
       );
     case "stac-collection":
-      if (f.wanted === undefined) {
-        return (
-          `${Subject} is a STAC catalog; add \`collection:\` to name one of its collections` +
-          (f.children?.length ? `: ${list(f.children)}.` : " (none were found under it).")
-        );
-      }
-      if (f.document?.kind !== "catalog") {
-        return `\`${f.url}\` is ${f.document?.kind === "item" ? "an item of " : ""}collection \`${f.children?.[0] ?? "?"}\`, not \`${f.wanted}\`.`;
-      }
-      return `No collection \`${f.wanted}\` was found under ${subject}; it has: ${f.children?.length ? list(f.children) : "no collections"}.${mean}`;
+      if (d?.kind !== "catalog") return `\`${f.url}\` is ${d?.kind === "item" ? "an item of " : ""}collection \`${f.children?.[0] ?? "?"}\`, not \`${f.wanted}\`.`;
+      return f.wanted === undefined
+        ? `${S} is a catalog: add \`collection:\` naming one of its collections (${list(f.children)}).`
+        : `${S} has no collection \`${f.wanted}\`; it has: ${list(f.children)}.${mean}`;
     case "stac-item":
-      if (f.document?.kind === "item") return `\`${f.url}\` is item \`${f.document.id ?? "?"}\`, not \`${f.wanted}\`.`;
-      return f.items?.length
-        ? `${Subject} has no item \`${f.wanted}\`; its items are: ${list(f.items)}.`
-        : `${Subject} has no items, so \`item: ${f.wanted}\` names nothing.`;
-    case "stac-asset": {
-      const assets = (f.assets ?? []).map((a) => `${a.key} (${[a.format, ...a.roles].filter(Boolean).join(", ")})`);
-      const has = assets.length ? `; it has: ${assets.join(", ")}` : "; it has no assets";
-      if (f.ambiguous) return `${Subject} has ${assets.length} assets with role \`${f.wanted}\`: ${assets.join(", ")}; name one by its key with \`asset:\`.`;
-      if (f.wanted !== undefined) return `${Subject} has no asset \`${f.wanted}\` (as a key or a role)${has}.${mean}`;
-      const items = f.itemCount ? ` Its ${f.itemCount} item${f.itemCount === 1 ? "" : "s"} carry the data: add \`item:\` to name one.` : "";
-      return `${Subject} has no asset for a ${f.sourceType ?? "map"} source${has}.${items}`;
-    }
+      if (d?.kind === "item") return `\`${f.url}\` is item \`${d.id ?? "?"}\`, not \`${f.wanted}\`.`;
+      return `${S} has no item \`${f.wanted}\`; its items are: ${list(f.items)}.`;
+    case "stac-asset":
+      if (f.ambiguous) return `${S} has several assets with role \`${f.wanted}\`: ${assets}; name one by key.`;
+      if (f.detail) return `${S}: asset \`${f.wanted}\` is ${f.detail}, which a ${f.sourceType} source cannot read${has}.`;
+      if (f.wanted !== undefined) return `${S} has no asset \`${f.wanted}\` (as a key or a role)${has}.${mean}`;
+      return `${S} has no asset for a ${f.sourceType} source${has}.${f.itemCount ? ` Its ${f.itemCount} items hold the data: name one with \`item:\`.` : ""}`;
     case "stac-version":
-      return `${Subject} has no \`version-${f.wanted}\` asset; ${f.versions?.length ? `its versions are: ${list(f.versions)}` : "it has no versioned assets"}.`;
+      return `${S} has no \`version-${f.wanted}\` asset; its versions are: ${list(f.versions)}.`;
     case "stac-unreachable":
       return `\`${f.url}\` couldn't be reached${f.detail ? ` (${f.detail})` : ""}. Check the address, and that the catalog's host is up.`;
     case "stac-scheme":
     default:
-      return `${Subject} keeps ${f.wanted ? `asset \`${f.wanted}\`` : "the asset"} at \`${f.href ?? f.url}\`, which browsers cannot fetch; publish the asset over https.`;
+      return `${S} ${f.wanted ? `keeps asset \`${f.wanted}\` at` : "links to"} \`${f.href ?? f.url}\`, which browsers cannot fetch; publish it over https.`;
   }
 }
 

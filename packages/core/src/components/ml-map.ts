@@ -340,9 +340,10 @@ interface FitPrefetch {
  * A document's `stac:` sources resolved (ml-37r.10, R17): the sources and
  * layers the renderer is given in place of the model's own (each `stac`
  * now a `url`), and the catalog extents `fitTo` frames with (R15), by the
- * renderer's source ids.
+ * renderer's source ids; and the notice lines the resolution reported, which
+ * a basemap change's next map carries over (its swap clears the notice).
  */
-type StacResolved = Pick<AppliedDocument, "sources" | "layers"> & { extents: Record<string, [number, number, number, number]> };
+type StacResolved = Pick<AppliedDocument, "sources" | "layers"> & { extents: Record<string, [number, number, number, number]>; notices: NoticeLine[] };
 
 /**
  * Start loading the data `fitTo` frames, when it is a fetched GeoJSON
@@ -1225,8 +1226,16 @@ export class MLMap extends BaseElement {
     // a source that failed last time (`reload()`) gets another try.
     let stac: StacResolved | null = null;
     if (hasStacSources(next)) {
-      stac = await this.resolveStac(next);
-      if (this.renderer !== renderer) return { outcome: "superseded" };
+      // Cancelled with the element, as the first render's resolution is.
+      const controller = new AbortController();
+      const cancel = this.cancelDeferredRender;
+      const ours = (this.cancelDeferredRender = () => {
+        controller.abort();
+        cancel?.();
+      });
+      stac = await this.resolveStac(next, controller.signal);
+      if (controller.signal.aborted || this.renderer !== renderer) return { outcome: "superseded" };
+      if (this.cancelDeferredRender === ours) this.cancelDeferredRender = cancel;
       next = { ...next, sources: stac.sources, layers: stac.layers };
     }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
@@ -1350,7 +1359,8 @@ export class MLMap extends BaseElement {
         resolve(this.rejectUpdate("validation", toUpdateErrors("validation", errors), describeRejectedUpdate(errors)));
         return;
       }
-      this.swap = { renderer, container, mapBlock, model, keepCamera, wasLoaded, failed: false, notices: [], resolve };
+      // What the resolution reported goes on the next map's notice too (commitSwap clears the old one's).
+      this.swap = { renderer, container, mapBlock, model, keepCamera, wasLoaded, failed: false, notices: [...(stac?.notices ?? [])], resolve };
     });
   }
 
@@ -1605,11 +1615,14 @@ export class MLMap extends BaseElement {
     const pageUrl = this.ownerDocument.baseURI;
     try {
       const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
+      const notices: NoticeLine[] = [];
+      const report = (...line: NoticeLine) => {
+        notices.push(line);
+        this.reportProblem(...line);
+      };
+      // (A `stac` chunk that didn't load is a failure of every stac source, in the chunk error's words.)
       for (const { sourceId, error } of failures) {
-        this.reportProblem(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), {
-          log: true,
-          about: `source:${sourceId}`,
-        });
+        report(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });
       }
       // R12: a layer over a PMTiles archive the catalog described draws
       // nothing without `source-layer:`; the hint names the layers it has.
@@ -1623,11 +1636,12 @@ export class MLMap extends BaseElement {
         const many = bare.length > 1;
         const hint = `Layer${many ? "s" : ""} ${bare.join(", ")} read${many ? "" : "s"} tiles from \`${sourceId}\` without \`source-layer:\`; the archive has: ${names.join(", ")}.`;
         console.warn(`[maplibre-yaml] ${hint}`);
-        this.reportProblem(hint, { kind: "hint", about: `source:${sourceId}` });
+        report(hint, { kind: "hint", about: `source:${sourceId}` });
       }
-      return { ...document, extents };
+      return { ...document, extents, notices };
     } catch {
-      return { ...doc, extents: {} };
+      // Aborted: the element (or its document) has gone on without it.
+      return { ...doc, extents: {}, notices: [] };
     }
   }
 
@@ -1741,9 +1755,10 @@ export class MLMap extends BaseElement {
       },
       onError: (error, fatal, context) => {
         // A `stac:` source the element itself couldn't resolve (ml-37r.10):
-        // the renderer stands an empty source in and says so; the failure
-        // is already on the notice, in the catalog's own words.
-        if (error.name === "StacUnresolved") return;
+        // the renderer stands an empty source in and says so; when the
+        // failure is already on the notice, in the catalog's own words,
+        // that is enough.
+        if (error.name === "StacUnresolved" && this.noticeEntries.some((e) => e.about === `source:${context?.sourceId}`)) return;
         // The next map of a fallback rebuild (KTD8), or a map already
         // replaced or abandoned, which has nothing more to say. What the
         // next map reports goes on the notice once it is the one showing.

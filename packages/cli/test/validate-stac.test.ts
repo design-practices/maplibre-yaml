@@ -13,7 +13,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateFile } from '../src/lib/validator';
-import { serveFixtures, type FixtureServer } from './helpers/fixture-server';
+import { serveFixtures, GALLERY_ASSETS, type FixtureServer } from './helpers/fixture-server';
 
 const execRaw = promisify(exec);
 const execAsync = (command: string) =>
@@ -92,9 +92,10 @@ describe('validate: stac: sources', () => {
       { resolve: true }
     );
     expect(result.valid).toBe(false);
-    expect(result.errors.map((e) => e.message)).toContainEqual(
-      expect.stringContaining('asset `visual` is pmtiles, which a geojson source cannot read')
-    );
+    // The resolver refuses it (the chunk checks an explicit asset: against the type), with the listing.
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.message).toContain('asset `visual` is pmtiles, which a geojson source cannot read');
+    expect(result.errors[0]!.message).toContain('it has: data (geoparquet, data)');
     expect(result.errors[0]!.path).toBe('sources.districts.stac');
   });
 
@@ -151,6 +152,39 @@ style:
     expect(result.valid).toBe(false);
     expect(result.errors[0]!.kind).toBe('resolve');
     expect(result.errors[0]!.message).toMatch(/couldn't be reached|couldn't read|fetch failed/i);
+  });
+
+  // A story keeps its sources and layers at its root (chapters name layer ids only): --resolve reads them too.
+  it('--resolve: a scrollytelling story\'s stac sources are resolved', async () => {
+    const story = (stac: string) => `
+type: scrollytelling
+id: story
+config: { center: [10.2, 42.15], zoom: 10, mapStyle: https://demotiles.maplibre.org/style.json }
+sources:
+  districts: { type: geojson, stac: ${stac} }
+layers:
+  - { id: d, type: fill, source: districts }
+  - id: i
+    type: raster
+    source: { type: raster, stac: { href: ${server.origin}/stac/raster/imagery/collection.json, item: r9 } }
+chapters:
+  - { id: one, title: One, center: [10.2, 42.15], zoom: 10 }
+`;
+    const before = server.requests.length;
+    const bad = await validateFile(await write(story(`{ href: ${collection()}, asset: nope }`)), { resolve: true });
+    expect(server.requests.length).toBeGreaterThan(before);
+    expect(bad.valid).toBe(false);
+    expect(bad.errors.map((e) => [e.path, e.kind])).toEqual([
+      ['sources.districts.stac', 'resolve'],
+      ['layers.1.source.stac', 'resolve'],
+    ]);
+    expect(bad.errors[1]!.message).toContain('has no item `r9`');
+  });
+
+  it('--resolve over a local catalog (a path beside the document): its children and file: assets resolve', async () => {
+    const result = await validateFile(await write(doc(`${GALLERY_ASSETS}/stac/boundaries/districts/collection.json`)), { resolve: true });
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
   });
 
   describe('through the CLI (needs dist/cli.js)', () => {

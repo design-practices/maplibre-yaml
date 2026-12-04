@@ -24,7 +24,8 @@
  *    `visual`, then `data`; a `raster` or `raster-dem` source a COG with role
  *    `data`, then `visual` or `overview`.
  * 4. **Href** (R10, R11): resolved against the document that holds it;
- *    `http:` and `https:` only. The format comes from the media type
+ *    `http:` and `https:` only, or the root document's own scheme (a local
+ *    `file:` catalog in the CLI) — for every link the walk follows too. The format comes from the media type
  *    ({@link MEDIA_TYPE_FORMATS}), else the host reads the extension as today.
  *
  * The resolution also carries what the host frames and credits with: the
@@ -45,7 +46,7 @@
 import type { CloudFormat } from "../detect";
 import type { FormatFailure, StacAssetFact } from "../errors";
 import type { StacHost, StacLimits } from "../../renderer/stac-host";
-import { formatFromUrl } from "../detect";
+import { formatFromUrl, schemeFormat, stripScheme } from "../detect";
 import { suggest } from "../../utils/suggest";
 
 export type { StacHost, StacLimits };
@@ -89,7 +90,7 @@ export interface StacResolution {
 }
 
 /** The caps a resolution runs under unless the host says otherwise (R13). */
-export const STAC_LIMITS: StacLimits = { maxDocuments: 64, maxItemFetches: 200, maxBytes: 8 * 1024 * 1024 };
+export const STAC_LIMITS: StacLimits = { maxDocuments: 64, maxItemFetches: 200, maxBytes: 8 * 1024 * 1024, maxTotalBytes: 32 * 1024 * 1024 };
 
 // ---------------------------------------------------------------------------
 // Media types (R11)
@@ -269,7 +270,9 @@ function stemOf(url: string): string {
 // ---------------------------------------------------------------------------
 // Fetching: one promise per absolute URL per page, shared by every waiter
 // (R13). A waiter's abort leaves the fetch to the others; the last waiter's
-// cancels it. A failed fetch is dropped, so the next resolution asks again.
+// cancels it. A failed fetch is dropped, so the next resolution asks again;
+// so is every document a resolution read when what they hold failed it
+// (a collection fixed in place answers `reload()`).
 // ---------------------------------------------------------------------------
 
 interface Memo {
@@ -323,7 +326,7 @@ function fetchDocument(url: string, host: StacHost, limits: StacLimits, signal: 
     memo.set(url, made);
     entry = made;
   }
-  if (!signal) return entry.promise;
+  // Every waiter counts, with a signal or without: only the last one's abort cancels the fetch.
   const shared = entry;
   shared.waiting++;
   return new Promise((resolve, reject) => {
@@ -331,7 +334,7 @@ function fetchDocument(url: string, host: StacHost, limits: StacLimits, signal: 
     const leave = () => {
       if (!active) return;
       active = false;
-      signal.removeEventListener("abort", onAbort);
+      signal?.removeEventListener("abort", onAbort);
       shared.waiting--;
     };
     const onAbort = () => {
@@ -340,9 +343,9 @@ function fetchDocument(url: string, host: StacHost, limits: StacLimits, signal: 
         shared.controller.abort();
         if (memo.get(url) === shared) memo.delete(url);
       }
-      reject(abortReason(signal));
+      reject(abortReason(signal!));
     };
-    signal.addEventListener("abort", onAbort, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
     shared.promise.then(
       (doc) => {
         leave();
@@ -386,13 +389,53 @@ function classify(error: unknown, url: string, host: StacHost, limits: StacLimit
   return host.formatError({ ...base, code: "cors", detail: String(e?.message ?? error) });
 }
 
+/** One resolution's state: what it runs under, the root's scheme, what it has read. */
+interface Ctx {
+  host: StacHost;
+  limits: StacLimits;
+  signal: AbortSignal | undefined;
+  /** The root document's scheme (`https:`, or `file:` for the CLI's local catalog). */
+  scheme: string;
+  /** The URLs read, dropped from the memo when what they hold fails the resolution. */
+  touched: string[];
+  /** The bytes of JSON read so far (R13's per-resolution cap). */
+  bytes: number;
+}
+
+/** A URL's scheme, lower-cased, with its colon. */
+const schemeOf = (url: string): string => url.slice(0, url.indexOf(":") + 1).toLowerCase();
+
+/**
+ * `href` made absolute against `node`'s URL, refused as `stac-scheme`
+ * unless it is `http:`, `https:` or the root's own scheme: a remote catalog
+ * can't send the walk to a `file:` path, a local catalog walks its own.
+ */
+function follow(href: string, node: Loaded, ctx: Ctx, wanted?: string): string {
+  const url = ctx.host.absoluteUrl(href, node.url);
+  const scheme = schemeOf(url);
+  if (scheme === "http:" || scheme === "https:" || scheme === ctx.scheme) return url;
+  throw ctx.host.formatError({ code: "stac-scheme", format: "stac", url: node.url, document: documentFact(node), wanted, href: url });
+}
+
+const sizes = new WeakMap<object, number>();
+
 /** The STAC document at `url`: fetched, parsed, and of a kind the resolver works in. */
-async function loadDocument(url: string, host: StacHost, limits: StacLimits, signal: AbortSignal | undefined): Promise<Loaded> {
+async function loadDocument(url: string, ctx: Ctx): Promise<Loaded> {
+  const { host, limits } = ctx;
   let raw: unknown;
   try {
-    raw = await fetchDocument(url, host, limits, signal);
+    raw = await fetchDocument(url, host, limits, ctx.signal);
   } catch (error) {
     throw classify(error, url, host, limits);
+  }
+  ctx.touched.push(url);
+  if (typeof raw === "object" && raw !== null) {
+    let size = sizes.get(raw);
+    if (size === undefined) sizes.set(raw, (size = JSON.stringify(raw).length));
+    ctx.bytes += size;
+    if (limits.maxTotalBytes && ctx.bytes > limits.maxTotalBytes) {
+      throw host.formatError({ code: "too-large", format: "stac", url, size: ctx.bytes, limits: { bytes: limits.maxTotalBytes }, sizeIsFile: true });
+    }
   }
   if (!isObject(raw)) {
     throw host.formatError({ code: "stac-fetch", format: "stac", url, detail: Array.isArray(raw) ? "a JSON array, not an object" : "not a JSON object" });
@@ -419,13 +462,8 @@ async function loadDocument(url: string, host: StacHost, limits: StacLimits, sig
  * or when the cap is reached first, the failure lists the collection ids
  * the walk found.
  */
-async function findCollection(
-  root: Loaded,
-  wanted: string | undefined,
-  host: StacHost,
-  limits: StacLimits,
-  signal: AbortSignal | undefined
-): Promise<Loaded> {
+async function findCollection(root: Loaded, wanted: string | undefined, ctx: Ctx): Promise<Loaded> {
+  const { host, limits } = ctx;
   const found: string[] = [];
   const seen = new Set<string>([root.url]);
   const queue: string[] = [];
@@ -433,7 +471,7 @@ async function findCollection(
     const id = str(node.doc["id"]);
     if (node.kind === "collection" && id !== undefined) found.push(id);
     for (const link of linksOf(node.doc, "child")) {
-      const url = host.absoluteUrl(link.href, node.url);
+      const url = follow(link.href, node, ctx);
       if (!seen.has(url)) {
         seen.add(url);
         queue.push(url);
@@ -443,7 +481,7 @@ async function findCollection(
   visit(root);
   let fetched = 1;
   while (queue.length > 0 && fetched < limits.maxDocuments) {
-    const node = await loadDocument(queue.shift()!, host, limits, signal);
+    const node = await loadDocument(queue.shift()!, ctx);
     fetched++;
     if (wanted !== undefined && node.kind === "collection" && node.doc["id"] === wanted) return node;
     visit(node);
@@ -465,8 +503,8 @@ async function findCollection(
  * in order, at most `maxItemFetches` in all. The failure lists the first
  * twenty items by id (or by file name, where one wasn't fetched).
  */
-async function findItem(collection: Loaded, wanted: string, host: StacHost, limits: StacLimits, signal: AbortSignal | undefined): Promise<Loaded> {
-  const links = [...new Set(linksOf(collection.doc, "item").map((link) => host.absoluteUrl(link.href, collection.url)))];
+async function findItem(collection: Loaded, wanted: string, ctx: Ctx): Promise<Loaded> {
+  const links = [...new Set(linksOf(collection.doc, "item").map((link) => follow(link.href, collection, ctx)))];
   const likely = links.filter((url) => {
     const path = pathOf(url);
     return path.includes(`/${wanted}.json`) || path.includes(`/${wanted}/`);
@@ -475,14 +513,14 @@ async function findItem(collection: Loaded, wanted: string, host: StacHost, limi
   const ids = new Map<string, string>();
   let fetched = 0;
   for (const url of ordered) {
-    if (fetched >= limits.maxItemFetches) break;
-    const node = await loadDocument(url, host, limits, signal);
+    if (fetched >= ctx.limits.maxItemFetches) break;
+    const node = await loadDocument(url, ctx);
     fetched++;
     const id = str(node.doc["id"]);
     if (node.kind === "item" && id === wanted) return node;
     if (id !== undefined) ids.set(url, id);
   }
-  throw host.formatError({
+  throw ctx.host.formatError({
     code: "stac-item",
     format: "stac",
     url: collection.url,
@@ -533,7 +571,8 @@ function byType(target: Loaded, assets: Asset[], sourceType: StacSourceType, wit
       return undefined;
     case "vector": {
       const link = withLinks ? linksOf(target.doc, "pmtiles")[0] : undefined;
-      if (link) return { href: link.href, type: link.type ?? "application/vnd.pmtiles", layers: link.layers };
+      // `pmtiles://https://…` is MapLibre's spelling of the same archive.
+      if (link) return { href: stripScheme(link.href), type: link.type ?? "application/vnd.pmtiles", layers: link.layers };
       return firstWith(assets, "pmtiles", ["visual"]) ?? firstWith(assets, "pmtiles", ["data"]);
     }
     case "raster":
@@ -572,10 +611,11 @@ function pickAsset(target: Loaded, sourceType: StacSourceType, spec: StacSpec, h
   }
   if (spec.asset !== undefined) {
     const wanted = spec.asset;
-    const byKey = candidates.find((a) => a.key === wanted);
-    if (byKey) return byKey;
     const byRole = candidates.filter((a) => a.roles.includes(wanted));
-    if (byRole.length === 1) return byRole[0]!;
+    const chosen = candidates.find((a) => a.key === wanted) ?? (byRole.length === 1 ? byRole[0] : undefined);
+    // A format the type can't read is refused here, not drawn empty; an unknown one is left to the URL, as for `url:`.
+    if (chosen?.format !== undefined && !READS[sourceType].includes(chosen.format)) throw fail({ wanted, detail: chosen.format });
+    if (chosen) return chosen;
     if (byRole.length > 1) throw fail({ wanted, assets: byRole.map(assetFact), ambiguous: true });
     throw fail({ wanted, suggestion: suggest(wanted, candidates.map((a) => a.key)) });
   }
@@ -668,20 +708,29 @@ function withTimeout(signal: AbortSignal | undefined, ms: number | undefined): {
 export async function resolveStac(spec: StacSpec, sourceType: StacSourceType, host: StacHost, signal?: AbortSignal): Promise<StacResolution> {
   const limits: StacLimits = { ...STAC_LIMITS, ...host.limits };
   const timed = withTimeout(signal, limits.timeoutMs);
+  const root = host.absoluteUrl(spec.href);
+  const ctx: Ctx = { host, limits, signal: timed.signal, scheme: schemeOf(root), touched: [], bytes: 0 };
   try {
-    return await resolve(spec, sourceType, host, limits, timed.signal);
+    return await resolve(root, spec, sourceType, ctx);
+  } catch (error) {
+    // What the documents hold failed it (not their transport): read them afresh next time.
+    if (/^stac-(?!unreachable)/.test((error as { failure?: { code?: string } }).failure?.code ?? "")) {
+      for (const url of ctx.touched) memo.delete(url);
+    }
+    throw error;
   } finally {
     timed.dispose();
   }
 }
 
-async function resolve(spec: StacSpec, sourceType: StacSourceType, host: StacHost, limits: StacLimits, signal: AbortSignal | undefined): Promise<StacResolution> {
-  const first = await loadDocument(host.absoluteUrl(spec.href), host, limits, signal);
+async function resolve(root: string, spec: StacSpec, sourceType: StacSourceType, ctx: Ctx): Promise<StacResolution> {
+  const { host } = ctx;
+  const first = await loadDocument(root, ctx);
   let collection: Loaded | undefined;
   let target: Loaded;
   switch (first.kind) {
     case "catalog":
-      collection = await findCollection(first, spec.collection, host, limits, signal);
+      collection = await findCollection(first, spec.collection, ctx);
       target = collection;
       break;
     case "collection": {
@@ -712,20 +761,11 @@ async function resolve(spec: StacSpec, sourceType: StacSourceType, host: StacHos
       target = first;
     }
   }
-  if (target.kind === "collection" && spec.item !== undefined) target = await findItem(target, spec.item, host, limits, signal);
+  if (target.kind === "collection" && spec.item !== undefined) target = await findItem(target, spec.item, ctx);
 
   const picked = pickAsset(target, sourceType, spec, host);
-  const url = host.absoluteUrl(picked.href, target.url);
-  if (!/^https?:/i.test(url)) {
-    throw host.formatError({
-      code: "stac-scheme",
-      format: "stac",
-      url: target.url,
-      document: documentFact(target),
-      wanted: picked.key,
-      href: url,
-    });
-  }
+  // http(s), or a local catalog's own `file:` (the CLI inlines or references it as a local path).
+  const url = follow(stripScheme(picked.href), target, ctx, picked.key);
 
   // An item reached directly: its collection (the `collection` link, else
   // `parent`) frames and credits it when the item itself doesn't. Best
@@ -737,7 +777,7 @@ async function resolve(spec: StacSpec, sourceType: StacSourceType, host: StacHos
   if (item && own && collection === undefined && (bbox === undefined || own.names.length === 0 || own.license === undefined)) {
     const link = linksOf(item.doc, "collection")[0] ?? linksOf(item.doc, "parent")[0];
     if (link) {
-      collection = await loadDocument(host.absoluteUrl(link.href, item.url), host, limits, signal).then(
+      collection = await loadDocument(follow(link.href, item, ctx), ctx).then(
         (node) => (node.kind === "collection" ? node : undefined),
         (error: unknown) => {
           if (isAbort(error)) throw error;
@@ -751,7 +791,7 @@ async function resolve(spec: StacSpec, sourceType: StacSourceType, host: StacHos
 
   return {
     url,
-    format: formatOfMediaType(picked.type),
+    format: formatOfMediaType(picked.type) ?? schemeFormat(picked.href),
     attribution,
     bbox,
     pmtilesLayers: picked.layers,

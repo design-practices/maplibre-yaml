@@ -27,6 +27,8 @@ export interface StacLimits {
   maxItemFetches: number;
   /** Bytes above which a JSON document isn't read. */
   maxBytes: number;
+  /** Bytes of JSON one resolution may read in all (default 32 MiB). */
+  maxTotalBytes?: number | undefined;
   /**
    * Milliseconds after which a resolution gives up (the same per-source
    * notice as an unreachable host). Absent, the caller's signal alone ends

@@ -196,19 +196,19 @@ describe("resolveStacSources", () => {
     expect(r.document).not.toBe(v2);
     expect(r.document.style).not.toBe(v2.style);
     expect(r.document.runtime).toBe(v2.runtime);
+    // A v2 source body is the style half: the derived `format` is a runtime key (no `format` in style.json).
     expect(r.document.style.sources.districts).toEqual({
       type: "geojson",
       url: `${CLOUD}districts.parquet`,
-      format: "geoparquet",
       attribution: "maplibre-yaml fixtures · CC0-1.0",
-      runtime: { cache: true },
+      runtime: { cache: true, format: "geoparquet" },
     });
     expect(r.document.style.layers[1]!.source).toEqual({
       type: "raster",
       url: `${CLOUD}imagery.cog.tif`,
-      format: "cog",
       attribution: "maplibre-yaml fixtures · CC-BY-4.0",
       tileSize: 256,
+      runtime: { format: "cog" },
     });
     expect(r.document.style.layers[0]).toBe(v2.style.layers[0]);
     expect(v2.style.sources.districts.runtime.stac).toBe(DISTRICTS);
@@ -224,9 +224,8 @@ describe("resolveStacSources", () => {
     expect(r.document.sources.a).toEqual({
       type: "geojson",
       url: `${CLOUD}districts.parquet`,
-      format: "geoparquet",
       attribution: "maplibre-yaml fixtures · CC0-1.0",
-      runtime: { cache: true },
+      runtime: { cache: true, format: "geoparquet" },
     });
   });
 
@@ -295,5 +294,26 @@ describe("resolveStacSources", () => {
     const based = await resolveStacSources(doc, { fetchJson: makeFetch().fetchJson, baseUrl: ORIGIN });
     expect(based.failures).toEqual([]);
     expect((based.document.sources.a as Obj)["url"]).toBe(`${CLOUD}districts.parquet`);
+  });
+});
+
+describe("the stac chunk doesn't load", () => {
+  it("every stac source is a failure carrying the chunk's FormatError; the document is returned as it was", async () => {
+    const { FormatError } = await import("../../src/formats/errors");
+    vi.mocked(getDecoder).mockImplementationOnce((() =>
+      Promise.reject(new FormatError({ code: "chunk", format: "stac", url: "chunks/stac.js", detail: "offline" }))) as never);
+    const doc = {
+      sources: { a: { type: "geojson", stac: DISTRICTS } },
+      layers: [{ id: "i", type: "raster", source: { type: "raster", stac: DISTRICTS } }],
+    };
+    const r = await resolve(doc).result;
+    expect(r.document).toBe(doc);
+    expect(r.resolved).toEqual([]);
+    expect(r.failures.map((f) => [f.sourceId, f.layerId])).toEqual([
+      ["a", undefined],
+      ["i-source", "i"],
+    ]);
+    expect(isFormatError(r.failures[0]!.error)).toBe(true);
+    expect(r.failures[0]!.error.message).toContain("chunks/stac.js");
   });
 });

@@ -249,7 +249,7 @@ test.describe("the unhappy paths: one notice each, in the catalog's own words", 
     const errors = await guard(page, EXPECTED_CONSOLE);
     await open(page, "scheme");
     const text = await noticeText(page, "map", "Source districts didn't load");
-    expect(text).toContain("Collection boundaries/s3-only keeps asset data at s3://fixtures-bucket/boundaries/districts.parquet, which browsers cannot fetch; publish the asset over https.");
+    expect(text).toContain("Collection boundaries/s3-only keeps asset data at s3://fixtures-bucket/boundaries/districts.parquet, which browsers cannot fetch; publish it over https.");
     expect(errors).toEqual([]);
   });
 

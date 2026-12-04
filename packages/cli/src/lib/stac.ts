@@ -16,16 +16,14 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   resolveStacSources,
   hasStacSources,
-  typeReadsFormat,
   type StacResolveFailure,
   type StacResolveOptions,
   type StacResolveResult,
-  type StacResolvedSource,
 } from '@maplibre-yaml/core';
 import { FETCH_TIMEOUT_MS } from './data-loader.js';
 
@@ -93,11 +91,84 @@ export async function resolveDocumentStac<T>(
   if (!hasStacSources(document)) {
     return { document, resolved: [], failures: [], extents: {} };
   }
+  const baseUrl = options.documentPath ? pathToFileURL(resolve(options.documentPath)).href : undefined;
   return resolveStacSources(document, {
-    ...(options.documentPath ? { baseUrl: pathToFileURL(resolve(options.documentPath)).href } : {}),
-    fetchJson: options.fetchJson ?? fetchJsonNode,
+    ...(baseUrl ? { baseUrl } : {}),
+    fetchJson: withFileGuard(options.fetchJson ?? fetchJsonNode, document, baseUrl),
     ...(options.signal ? { signal: options.signal } : {}),
   });
+}
+
+/** Where a document keeps its sources and layers: under `style:` (format v2), else at the root (v1, stories). */
+function rootOf(document: unknown): [Obj, string] {
+  const doc = isObject(document) ? document : {};
+  return isObject(doc['style']) && doc['sources'] === undefined ? [doc['style'], 'style.'] : [doc, ''];
+}
+
+/** Every source object of a document that carries `stac` (named, then inline), with where it sits. */
+function stacSourcesOf(document: unknown): { source: Obj; sourceId: string; layerId?: string }[] {
+  const [root] = rootOf(document);
+  const out: { source: Obj; sourceId: string; layerId?: string }[] = [];
+  const stacOf = (s: Obj) => s['stac'] ?? (isObject(s['runtime']) ? s['runtime']['stac'] : undefined);
+  if (isObject(root['sources'])) {
+    for (const [sourceId, source] of Object.entries(root['sources'])) {
+      if (isObject(source) && stacOf(source) !== undefined) out.push({ source, sourceId });
+    }
+  }
+  if (Array.isArray(root['layers'])) {
+    for (const layer of root['layers']) {
+      if (isObject(layer) && typeof layer['id'] === 'string' && isObject(layer['source']) && stacOf(layer['source']) !== undefined) {
+        out.push({ source: layer['source'], sourceId: `${layer['id']}-source`, layerId: layer['id'] });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `fetchJson` that reads a `file:` URL only when one of the document's own
+ * `stac:` hrefs is local (resolved against `baseUrl`): a catalog on the web
+ * can't send the CLI to a file on this machine. The resolver refuses such a
+ * link itself (`stac-scheme`); this is the second lock.
+ */
+export function withFileGuard(fetchJson: StacFetchJson, document: unknown, baseUrl: string | undefined): StacFetchJson {
+  const local = stacSourcesOf(document).some(({ source }) => {
+    const stac = source['stac'] ?? (source['runtime'] as Obj | undefined)?.['stac'];
+    const href = isObject(stac) ? stac['href'] : stac;
+    try {
+      return typeof href === 'string' && new URL(href, baseUrl).protocol === 'file:';
+    } catch {
+      return false;
+    }
+  });
+  if (local) return fetchJson;
+  return (url, options) =>
+    /^file:/i.test(url)
+      ? Promise.reject(new Error(`a catalog on the web links to \`${url}\`, a local file; it isn't read`))
+      : fetchJson(url, options);
+}
+
+/**
+ * A local catalog's assets resolve to `file:` URLs; the style names them as
+ * paths relative to the document instead, as an authored local `url:` is
+ * written (then GeoParquet and FlatGeobuf are read from disk and inlined,
+ * PMTiles becomes `pmtiles://<path>`, a COG `cog://<path>`). Rewrites the
+ * resolved copy in place (its resolved sources are its own objects).
+ */
+export function relativizeFileUrls<T>(result: StacResolveResult<T>, documentPath: string | undefined): void {
+  const dir = documentPath ? dirname(resolve(documentPath)) : process.cwd();
+  const [root] = rootOf(result.document);
+  for (const { sourceId, layerId, resolution } of result.resolved) {
+    if (!/^file:/i.test(resolution.url)) continue;
+    // A resolved source no longer has `stac`: find it where it sits.
+    const layer = layerId !== undefined && Array.isArray(root['layers'])
+      ? root['layers'].find((l) => isObject(l) && l['id'] === layerId)
+      : undefined;
+    const source = isObject(layer) ? layer['source'] : isObject(root['sources']) ? root['sources'][sourceId] : undefined;
+    if (!isObject(source)) continue;
+    const path = relative(dir, fileURLToPath(resolution.url)).split(sep).join('/');
+    source['url'] = path.startsWith('.') ? path : `./${path}`;
+  }
 }
 
 /** `could not resolve source "<id>": <the resolver's sentence>` — one emit error line. */
@@ -116,9 +187,8 @@ const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null &
  * layer isn't found.
  */
 export function stacSourcePath(document: unknown, failure: { sourceId: string; layerId?: string | undefined }): string {
-  const doc = isObject(document) ? document : {};
   // Format v2 keeps sources and layers under `style:`; v1 at the root.
-  const [root, prefix] = isObject(doc['style']) && doc['sources'] === undefined ? [doc['style'], 'style.'] : [doc, ''];
+  const [root, prefix] = rootOf(document);
   const stacKey = (source: unknown): string =>
     isObject(source) && isObject(source['runtime']) && source['runtime']['stac'] !== undefined ? 'runtime.stac' : 'stac';
   if (failure.layerId !== undefined && Array.isArray(root['layers'])) {
@@ -128,20 +198,4 @@ export function stacSourcePath(document: unknown, failure: { sourceId: string; l
   }
   const sources = isObject(root['sources']) ? root['sources'] : {};
   return `${prefix}sources.${failure.sourceId}.${stacKey(sources[failure.sourceId])}`;
-}
-
-/**
- * The resolved asset's format is one the source type cannot read (`asset:
- * visual` — PMTiles — on a `geojson` source): the sentence, or undefined
- * when the type reads it or the format is unknown (the renderer sniffs
- * the URL then, as for a plain `url:`). Core's `typeReadsFormat` judges the
- * cloud-native formats; plain GeoJSON is only a `geojson` source's.
- */
-export function unreadableAssetMessage(source: StacResolvedSource): string | undefined {
-  const { format, assetKey } = source.resolution;
-  if (format === undefined) return undefined;
-  const reads = format === 'geojson' ? source.sourceType === 'geojson' : typeReadsFormat(source.sourceType, format);
-  if (reads) return undefined;
-  const asset = assetKey !== undefined ? `asset \`${assetKey}\`` : 'the asset';
-  return `${asset} is ${format}, which a ${source.sourceType} source cannot read`;
 }

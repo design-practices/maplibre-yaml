@@ -134,9 +134,11 @@ With no `asset:`, the source `type:` picks, in this order:
 
 A collection whose data sits on its items (one COG per scene) has no asset
 of its own for a `raster` source: the notice says how many items it has and
-that `item:` names one. An explicit `asset:` is taken as written, whatever
-its media type; `version:` narrows the choice to that one archive asset
-first.
+that `item:` names one. An explicit `asset:` must be a format the source
+type reads (a PMTiles asset on a `geojson` source is an error that lists the
+assets); an asset whose format neither its media type nor its extension
+says is read from its URL. `version:` narrows the choice to that one archive
+asset first.
 
 ### Media types
 
@@ -158,7 +160,9 @@ for an asset served under a name that says nothing (`format: cog`).
 The asset's `href` is resolved against the JSON file that holds it, so
 Portolan's relative hrefs (`./us-counties.parquet`) work. Only `http:` and
 `https:` results load: an `s3://` href is reported, since browsers can't
-fetch it.
+fetch it. The same holds for every link the walk follows (`child`, `item`,
+`collection`, `parent`), so a catalog on the web can't point the map, or the
+CLI, at a local file; a local catalog read by the CLI walks its own files.
 
 ## Extent and attribution
 
@@ -186,17 +190,21 @@ instead. The notices list what the document has, so the fix is in the
 message:
 
 ```text
-No collection `boundaries/district` was found under catalog `data`; it has:
+Catalog `data` has no collection `boundaries/district`; it has:
 boundaries/districts, raster/imagery. Did you mean `boundaries/districts`?
 
-Catalog `data` is a STAC catalog; add `collection:` to name one of its
-collections: boundaries/districts, raster/imagery.
+Catalog `data` is a catalog: add `collection:` naming one of its collections
+(boundaries/districts, raster/imagery).
 
 Collection `raster/imagery` has no item `r3`; its items are: r1, r2.
 
 Collection `raster/imagery` has no asset for a raster source; it has:
-thumbnail (image/png, thumbnail). Its 2 items carry the data: add `item:`
-to name one.
+thumbnail (image/png, thumbnail). Its 2 items hold the data: name one with
+`item:`.
+
+Collection `boundaries/districts`: asset `visual` is pmtiles, which a geojson
+source cannot read; it has: data (geoparquet, data), visual (pmtiles, visual),
+version-2026-01-01 (geoparquet, archive).
 
 Collection `boundaries/districts` has no asset `cog` (as a key or a role);
 it has: data (geoparquet, data), visual (pmtiles, visual),
@@ -206,8 +214,8 @@ Collection `boundaries/districts` has no `version-2026-08-26` asset; its
 versions are: 2026-01-01.
 
 Collection `boundaries/districts` keeps asset `data` at
-`s3://bucket/districts.parquet`, which browsers cannot fetch; publish the
-asset over https.
+`s3://bucket/districts.parquet`, which browsers cannot fetch; publish it
+over https.
 
 `https://…/collection.json` couldn't be read as a STAC catalog, collection
 or item (not JSON). `stac:` takes the URL of a `catalog.json`,
@@ -224,7 +232,8 @@ Each JSON file is fetched once per page, however many maps, sources or
 story chapters name it; the browser's HTTP cache decides when to ask the
 host again. A resolution reads at most 64 catalog documents while looking
 for a collection and at most 200 items while looking for an `item:`, reads
-no JSON file over 8 MiB, and gives up after a timeout; each limit is
+no JSON file over 8 MiB nor more than 32 MiB of JSON in all, and gives up
+after a timeout; each limit is
 reported as a notice like the ones above.
 
 ## Check and publish
@@ -250,6 +259,15 @@ catalog extent ([Large-data files in an exported style](/guides/export/#large-da
 Without network access the export fails with the resolver's message, and
 `--strict` refuses. In the [export classes](/guides/export-classes/#every-construct-classified),
 `source.stac` is `exports`.
+
+On the command line there is no page: `emit` and `validate --resolve`
+resolve a relative `stac:` against the document's own location on disk, so
+a site-relative href like the `/gallery-assets/stac/…` above points at the
+root of the file system there. Run the CLI with an absolute `https://` href,
+or with the path of a local catalog (`stac: ./catalog/collection.json`): a
+local catalog's assets are written into the style as paths relative to the
+document, as a local `url:` is (GeoParquet and FlatGeobuf read from disk and
+inlined, PMTiles and COG as `pmtiles://` and `cog://` paths).
 
 In a [format v2](/guides/format-v2/) document `stac:` goes under the source's
 `runtime:`, beside `format:` and `load:`:
