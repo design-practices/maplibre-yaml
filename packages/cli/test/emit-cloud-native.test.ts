@@ -405,12 +405,30 @@ layers:
     }
   });
 
-  it('a projected COG (EPSG:32632): lossy, drawn blank or misplaced by the stock plugin', async () => {
-    const { warnings } = await emitStyle(parse(cogDoc('imagery-32632.cog.tif')), 'with-fallbacks', { trust: 'untrusted' }, {
+  it('a projected COG (EPSG:32632, or Mollweide by parameters): lossy, drawn only by maplibre-yaml\'s runtime (reprojection U7)', async () => {
+    for (const [name, crs] of [
+      ['imagery-32632.cog.tif', 'EPSG:32632'],
+      ['imagery-moll.cog.tif', 'a projection described by parameters'],
+    ] as const) {
+      const block = parse(cogDoc(name));
+      const { warnings } = await emitStyle(block, 'with-fallbacks', { trust: 'untrusted' }, { documentPath: DOC_PATH });
+      const lossy = warnings.filter((w) => w.kind === 'lossy');
+      expect(lossy, name).toHaveLength(1);
+      expect(lossy[0]!.message).toContain(
+        `\`${name}\` is in ${crs}; the style draws it only with maplibre-yaml's runtime, not the stock maplibre-cog-protocol`
+      );
+      await expect(emitStyle(block, 'strict', { trust: 'untrusted' }, { documentPath: DOC_PATH })).rejects.toThrow(EmitError);
+    }
+  });
+
+  it('a projected COG in a method the runtime doesn\'t include (Cassini-Soldner): lossy, drawn blank or misplaced by the stock plugin', async () => {
+    const { warnings } = await emitStyle(parse(cogDoc('imagery-cass.cog.tif')), 'with-fallbacks', { trust: 'untrusted' }, {
       documentPath: DOC_PATH,
     });
     const lossy = warnings.find((w) => w.kind === 'lossy');
-    expect(lossy?.message).toContain('`imagery-32632.cog.tif` is in EPSG:32632; the stock maplibre-cog-protocol draws Web Mercator');
+    expect(lossy?.message).toContain(
+      '`imagery-cass.cog.tif` is in a projection described by parameters; the stock maplibre-cog-protocol draws Web Mercator'
+    );
   });
 
   it('an http(s) COG: one header read of its first 64 KB (reader injectable); an unreadable header is not reported', async () => {

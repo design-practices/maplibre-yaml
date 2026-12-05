@@ -12,8 +12,8 @@
         the imagery from the file's own extent.
       - v2 (top right): ndvi.cog.tif, one band of values, coloured by a
         colorRamp (red → blue); the sea has no values and stays clear.
-      - errors (middle left): a COG in a projected CRS (UTM zone 32N,
-        EPSG:32632) the reader can't draw yet, a server without range requests, a host that doesn't allow this page
+      - errors (middle left): a COG in a projection method the reader
+        doesn't include (Cassini-Soldner), a server without range requests, a host that doesn't allow this page
         to read the file (CORS), a web page saved as .tif, a missing file —
         each said in plain words in the map's notice.
       - hint (middle right): an ordinary GeoTIFF (in strips, no overviews)
@@ -107,9 +107,9 @@ config:
   zoom: 9.6
   mapStyle: "/examples/verification/configs/local-style.json"
 sources:
-  utm:
+  cass:
     type: raster
-    url: /gallery-assets/cloud-native/imagery-32632.cog.tif
+    url: /gallery-assets/cloud-native/imagery-cass.cog.tif
   norange:
     type: raster
     url: /norange/gallery-assets/cloud-native/imagery.cog.tif
@@ -123,7 +123,7 @@ sources:
     type: raster-dem
     url: /gallery-assets/cloud-native/missing.tif
 layers:
-  - { id: utm, type: raster, source: utm }
+  - { id: cass, type: raster, source: cass }
   - { id: norange, type: raster, source: norange }
   - { id: blocked, type: raster, source: blocked }
   - { id: webpage, type: raster, source: webpage }

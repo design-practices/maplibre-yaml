@@ -239,8 +239,8 @@ A `style.json` can carry a URL but not a file reader, so the
   your import map names, before the map is created.
 
   The plugin draws Web Mercator (EPSG:3857) files only. `mlym emit` reads
-  each COG's header, and a COG in another CRS (such as EPSG:4326, which
-  maplibre-yaml's own page draws) prints a `lossy` warning naming the file
+  each COG's header, and a COG in another CRS (such as EPSG:4326 or UTM,
+  which maplibre-yaml's own page draws) prints a `lossy` warning naming the file
   and its CRS, so `--strict` refuses. Write it in Web Mercator with
   `gdalwarp -t_srs EPSG:3857 -of COG in.tif out.tif` for a style any
   MapLibre page draws.

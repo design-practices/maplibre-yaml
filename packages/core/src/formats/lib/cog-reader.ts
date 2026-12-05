@@ -25,10 +25,16 @@
  * isn't cloud-optimized (a hint: it draws, but the browser may download
  * most of it).
  *
- * The preflight's header also routes the file (reprojection U4, KTD3): a
- * Web Mercator file goes to the plugin, unchanged; a file in
- * longitude/latitude is drawn by core's own tile path (./cog-warp.ts), its
- * TileJSON and tiles answered here.
+ * The preflight's header also routes the file (reprojection U4, U7, KTD3):
+ * a Web Mercator file goes to the plugin, unchanged; a file in
+ * longitude/latitude, or in a projected CRS whose definition resolves, is
+ * drawn by core's own tile path (./cog-warp.ts), its TileJSON and tiles
+ * answered here. A projected file's definition (its EPSG code from the
+ * bundled table, the WKT its citation carries, or the PROJ string its
+ * GeoKeys describe) is resolved by the projection chunk, reached through
+ * the host, once per file: the preflight then knows the file's extent in
+ * longitude/latitude, for `fitTo`, and refuses a CRS with no definition, or
+ * a method the chunk doesn't include, by name.
  *
  * Never imports maplibre-gl: MapLibre calls the handler; nothing here calls
  * MapLibre.
@@ -40,7 +46,8 @@ import type { CogHost } from "../../renderer/cloud-host";
 import { isCloudOptimized, readCogHeaderParts, type CogHeader, type FilePart } from "../cog-header";
 import { fileUrlOf, HEADER_BYTES, type CogHintReporter, type CogRequest } from "../cog";
 import { dropFirstBlock, shareFirstBlock } from "./cog-first-block";
-import { renderWarped, tileBitmap, warpSource, warpTileJson, WarpTileCache, type WarpSource } from "./cog-warp";
+import { lonLatBounds, renderWarped, tileBitmap, warpSource, warpTileJson, WarpTileCache, type WarpSource } from "./cog-warp";
+import type { Projection } from "./proj";
 
 // ---------------------------------------------------------------------------
 // The host (renderer/cloud-host)
@@ -267,9 +274,21 @@ async function readHeader(fileUrl: string, report: CogHintReporter | undefined):
   }
   if (header === "not-tiff") throw formatError({ ...base, code: "not-format" });
   if ("missing" in header) return undefined; // the plugin reads the file as it can
-  if (!header.webMercator && !(header.geographic && header.bounds)) {
+  const projected = header.definitions ? await projectionOf(header) : undefined;
+  if (projected && "projection" in projected) {
+    projections.set(fileUrl, projected.projection);
+    const bounds = header.extent && lonLatBounds(projected.projection, header.extent);
+    if (bounds) header.bounds = bounds;
+  } else if (!header.webMercator && !(header.geographic && header.bounds)) {
     const crs = header.crs === "user-defined" ? "a user-defined projection" : header.crs;
-    throw formatError({ ...base, code: "crs", ...(crs ? { crs } : {}), ...(header.mislabelled ? { mislabelled: true } : {}) });
+    const method = projected?.method ?? header.method;
+    throw formatError({
+      ...base,
+      code: "crs",
+      ...(crs ? { crs } : {}),
+      ...(header.mislabelled ? { mislabelled: true } : {}),
+      ...(method ? { method } : {}),
+    });
   }
   if (!isCloudOptimized(header)) {
     // The error's own message is the wording (describeFormatFailure), kept in the main bundle.
@@ -280,15 +299,52 @@ async function readHeader(fileUrl: string, report: CogHintReporter | undefined):
   return header;
 }
 
-/** Files in longitude/latitude opened for warping, by file URL (once per file per page). */
+/** Projected files' transformations, by file URL: the preflight resolves each once. */
+const projections = new Map<string, Projection>();
+
+/**
+ * A projected file's transformation, through the `proj` chunk: the first of
+ * the header's definitions that resolves and builds; else the projection
+ * method a definition names that the chunk doesn't include (for the
+ * refusal), or nothing (no definition).
+ *
+ * @throws {FormatError} `chunk`, when the projection chunk can't be downloaded.
+ */
+async function projectionOf(header: CogHeader): Promise<{ projection: Projection } | { method?: string }> {
+  const lib = await host()
+    .getDecoder("proj")
+    .catch((error: unknown) => {
+      // The seam's own `chunk` failure, said as the COG reader's.
+      const failure = (error as { failure?: { url?: string; detail?: string } } | null)?.failure;
+      throw host().formatError({
+        code: "chunk",
+        format: "cog",
+        url: failure?.url ?? "chunks/proj.js",
+        ...(failure?.detail ? { detail: failure.detail } : {}),
+      });
+    });
+  let method: string | undefined;
+  for (const text of header.definitions ?? []) {
+    const def = lib.resolveDefinition(text);
+    // A projected file's definition that turns out geographic is not one this path takes.
+    if (!def || def.geographic) continue;
+    const projection = lib.projectionFor(def);
+    if (projection) return { projection };
+    method ??= lib.missingMethod(def);
+  }
+  return method ? { method } : {};
+}
+
+/** Files warped to Web Mercator (longitude/latitude or projected), opened, by file URL (once per file per page). */
 const warpSources = new Map<string, Promise<WarpSource>>();
 
 function openWarpSource(fileUrl: string): Promise<WarpSource> {
   let pending = warpSources.get(fileUrl);
   if (!pending) {
+    const projection = projections.get(fileUrl);
     // As the plugin opens a file: 64 KB blocks, the first one the preflight's.
     // (`blockSize` reaches the blocked source; geotiff.js types only the remote options.)
-    pending = fromUrl(fileUrl, { blockSize: 65536 } as Parameters<typeof fromUrl>[1]).then(warpSource);
+    pending = fromUrl(fileUrl, { blockSize: 65536 } as Parameters<typeof fromUrl>[1]).then((tiff) => warpSource(tiff, projection));
     warpSources.set(fileUrl, pending);
     pending.catch(() => {
       if (warpSources.get(fileUrl) === pending) warpSources.delete(fileUrl);
@@ -304,8 +360,8 @@ function openWarpSource(fileUrl: string): Promise<WarpSource> {
 const warpedTiles = new WarpTileCache();
 
 /**
- * A request for a file in longitude/latitude: its TileJSON, or a tile warped
- * to Web Mercator (`cog://<file>#<fragment>/{z}/{x}/{y}`, as the plugin
+ * A request for a file in longitude/latitude or a projected CRS: its
+ * TileJSON, or a tile warped to Web Mercator (`cog://<file>#<fragment>/{z}/{x}/{y}`, as the plugin
  * reads its own). A tile MapLibre cancels (`signal`) stops there: nothing
  * more is decoded or rendered for it.
  */
@@ -324,7 +380,8 @@ async function warpRequest(params: CogRequest, fileUrl: string, signal?: AbortSi
 
 /**
  * The `cog://` protocol handler: preflight on the TileJSON request, then the
- * plugin — or, for a file in longitude/latitude, core's own tile path;
+ * plugin — or, for a file in longitude/latitude or a projected CRS, core's
+ * own tile path;
  * every failure in plain words.
  *
  * @param params - MapLibre's request (`type: "json"` for the source's
@@ -354,7 +411,7 @@ export async function handle(
     shareFirstBlock(fileUrl, block);
   }
   try {
-    if (header?.geographic) return await warpRequest(params, fileUrl, abortController?.signal);
+    if (header?.geographic || projections.has(fileUrl)) return await warpRequest(params, fileUrl, abortController?.signal);
     return (await cogProtocol(params as never)) as { data: unknown };
   } catch (error) {
     throw classifyCogError(error, shown);

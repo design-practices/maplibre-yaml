@@ -188,10 +188,17 @@ describe("describeFormatFailure — the on-page sentences", () => {
     );
   });
 
-  it("a COG in a projection it can't draw yet gets the gdalwarp command (ml-cnv.2; reprojection R3/R13)", () => {
-    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:32632" })).toBe(
-      "`/d/scene.tif` is in EPSG:32632, which maplibre-yaml can't draw yet. " +
+  it("a COG in a CRS with no definition, or a method the reader lacks, gets the gdalwarp command (ml-cnv.2; reprojection R3, R13, R14)", () => {
+    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:3400" })).toBe(
+      "`/d/scene.tif` is in EPSG:3400, and maplibre-yaml has no definition for it. " +
         "Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE scene.tif out.tif` " +
+        "(GDAL 3.1 or later)."
+    );
+    expect(
+      describeFormatFailure({ code: "crs", format: "cog", url: "/d/c.tif", crs: "a user-defined projection", method: "Cassini-Soldner" })
+    ).toBe(
+      "`/d/c.tif` is in a user-defined projection, which uses a projection method maplibre-yaml doesn't include " +
+        "(Cassini-Soldner). Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE c.tif out.tif` " +
         "(GDAL 3.1 or later)."
     );
     expect(describeFormatFailure({ code: "crs", format: "cog", url: "photo.tif" })).toContain(

@@ -1,7 +1,8 @@
 /**
- * In-browser reprojection (ml-cnv.8, ml-37r.12; plan 2026-12-05-001 U6) —
- * browser verification, which is also the demo
- * (examples/verification/reprojection.html).
+ * In-browser reprojection (ml-cnv.8, ml-37r.12; plan 2026-12-05-001 U6,
+ * U7) — browser verification, which is also the demo
+ * (examples/verification/reprojection.html, and reprojection-cog.html for
+ * projected COGs: a browser keeps only 16 WebGL maps alive per page).
  *
  * @remarks
  * Each map draws a projected file (or an EPSG:4326 COG) and its
@@ -31,13 +32,18 @@ async function guard(page: Page): Promise<string[]> {
 }
 
 const PAGE = "/examples/verification/reprojection.html";
+const COG_PAGE = "/examples/verification/reprojection-cog.html";
 mkdirSync("e2e/results", { recursive: true });
 
 /** Open the page with a console log, and wait for the named maps. */
 async function open(page: Page, ...ids: string[]): Promise<string[]> {
+  return openAt(page, PAGE, ids);
+}
+
+async function openAt(page: Page, path: string, ids: string[]): Promise<string[]> {
   const lines: string[] = [];
   page.on("console", (m) => lines.push(m.text()));
-  await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+  await page.goto(path, { waitUntil: "domcontentloaded" });
   for (const id of ids) await page.evaluate((id) => (document.getElementById(id) as any).mapReady(), id);
   return lines;
 }
@@ -72,21 +78,34 @@ async function view(page: Page, id: string) {
   }, id);
 }
 
+/** `png` where `mask` is painted (black), `blank` elsewhere. */
+function clipTo(png: PNG, mask: PNG, blank: PNG): PNG {
+  const data = Buffer.from(blank.data);
+  for (let i = 0; i < png.data.length; i += 4) {
+    if (mask.data[i] === 0) for (let c = 0; c < 4; c++) data[i + c] = png.data[i + c]!;
+  }
+  return { width: png.width, height: png.height, data } as PNG;
+}
+
 /**
  * The projected layer covers what its twin covers. `painted`: the twin
- * alone against no layer, so the comparison is not vacuous.
+ * alone against no layer, so the comparison is not vacuous. `clip`: the
+ * projected file's footprint reaches past the twin's (a projected COG's box
+ * drawn around the island in its own CRS): it is compared within the
+ * twin's.
  */
 async function expectAligned(
   page: Page,
   id: string,
-  options: { radius?: number; tolerance?: number; within: number; outline?: boolean }
+  options: { radius?: number; tolerance?: number; within: number; outline?: boolean; clip?: boolean }
 ) {
   await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   const blank = await shot(page, id, "none");
   const twin = await shot(page, id, "twin");
-  const projected = await shot(page, id, "proj");
+  const drawn = await shot(page, id, "proj");
+  const projected = options.clip ? clipTo(drawn, paintedMask(blank, twin), blank) : drawn;
   await page.evaluate((id) => (window as any).__reproj.show(id, "both"), id);
-  for (const [name, png] of [["twin", twin], ["proj", projected]] as const) {
+  for (const [name, png] of [["twin", twin], ["proj", drawn]] as const) {
     writeFileSync(`e2e/results/reprojection_${id}_${name}.png`, PNG.sync.write(png));
   }
   // `outline`: compare where each draws, not its texture.
@@ -237,7 +256,37 @@ test.describe("projected data draws where its longitude/latitude twin does", () 
     expect(errors).toEqual([]);
   });
 
-  test("a CRS with no definition, and a projected COG, are refused in plain words (AE5)", async ({ page }) => {
+  test("projected COGs (UTM photo and hillshade, LAEA, a Lambert conformal conic and Mollweide by GeoKeys): warped where their Web Mercator twin draws, framed (R14)", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const errors = await guard(page);
+    const ids = ["cog-utm", "cog-utm-dem", "cog-laea", "cog-lcc", "cog-moll"];
+    const lines = await openAt(page, COG_PAGE, ids);
+    for (const id of ids) {
+      await settled(page, id);
+      // fitTo frames the island from the preflight's bounds, in lon/lat through the projection chunk.
+      await expectFramed(page, id);
+      // As the 4326 pairs (two grids of different resolution, sampled
+      // nearest), within the twin's footprint; the hillshade by outline (a
+      // coarser grid sampled nearest shades its skipped rows as lines, and
+      // the file's own box, rotated, as an edge).
+      await expectAligned(page, id, { radius: 1, tolerance: 40, within: 0.05, outline: id === "cog-utm-dem", clip: true });
+      await expect(page.locator(`#${id} .ml-map-notice`)).toHaveCount(0);
+    }
+    // At zoom 12, within a pixel.
+    await page.evaluate(() => (document.getElementById("cog-utm") as any).getMap().jumpTo({ center: [10.2, 42.15], zoom: 12 }));
+    await settled(page, "cog-utm");
+    await expectAligned(page, "cog-utm", { radius: 1, tolerance: 40, within: 0.05, clip: true });
+    // Warped per tile, not reprojected on read: no console note.
+    expect(lines.filter((l) => l.includes("reprojecting it in the browser") && l.includes(".tif"))).toEqual([]);
+    // The projection chunk was loaded, once, through the host.
+    expect(await page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /chunks\/proj\.js/.test(r.name)).length)).toBe(1);
+    await page.screenshot({ path: "e2e/results/reprojection_projected_cogs.png", fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test("a CRS with no definition, and a COG in a projection method not included, are refused in plain words (AE5)", async ({ page }) => {
     const errors = await guard(page);
     const lines = await open(page, "refusals");
     const notice = page.locator("#refusals .ml-map-notice");
@@ -250,12 +299,12 @@ test.describe("projected data draws where its longitude/latitude twin does", () 
         "maplibre-yaml has no definition for it. Reproject it: ogr2ogr -t_srs EPSG:4326 out.fgb districts-unknown-crs.fgb."
     );
     await expect(notice).toContainText(
-      "Source utm didn't load: /gallery-assets/cloud-native/imagery-32632.cog.tif is in EPSG:32632, which " +
-        "maplibre-yaml can't draw yet. Reproject it: gdalwarp -t_srs EPSG:3857 -of COG -co " +
-        "COMPRESS=DEFLATE imagery-32632.cog.tif out.tif (GDAL 3.1 or later)."
+      "Source cass didn't load: /gallery-assets/cloud-native/imagery-cass.cog.tif is in a user-defined projection, " +
+        "which uses a projection method maplibre-yaml doesn't include (Cassini-Soldner). Reproject it: gdalwarp " +
+        "-t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE imagery-cass.cog.tif out.tif (GDAL 3.1 or later)."
     );
     // Refused, not reprojected: no note for them.
-    expect(lines.filter((l) => /districts-9999|districts-unknown-crs|imagery-32632/.test(l) && l.includes("reprojecting"))).toEqual([]);
+    expect(lines.filter((l) => /districts-9999|districts-unknown-crs|imagery-cass/.test(l) && l.includes("reprojecting"))).toEqual([]);
     expect(errors).toEqual([]);
   });
 });

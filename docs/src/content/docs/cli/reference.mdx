@@ -294,7 +294,8 @@ resolves against the YAML file's folder, then the current folder and its
   for a URL). The `cog://` plugin a style names draws Web Mercator
   (EPSG:3857) files only, so a COG in another CRS prints a `lossy` warning
   naming it, and `--strict` refuses the export. maplibre-yaml's own page
-  draws an EPSG:4326 COG; a plain MapLibre page with the plugin doesn't.
+  draws a COG in EPSG:4326 or a projected CRS; a plain MapLibre page with the
+  plugin doesn't.
 - A [`stac:` source](/guides/stac/) has its catalog read first, and the asset
   the source type reads becomes the source's URL — then the lowering above
   applies to that URL (a GeoParquet asset is inlined, a PMTiles link becomes

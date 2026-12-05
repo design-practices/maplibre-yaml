@@ -91,6 +91,7 @@ function startHeaderRead(fileUrl: string): void {
 export const cogHost: CogHost = {
   formatError,
   consoleText,
+  getDecoder,
   takeHeaderRead(fileUrl) {
     const read = headerReads.get(fileUrl);
     headerReads.delete(fileUrl);

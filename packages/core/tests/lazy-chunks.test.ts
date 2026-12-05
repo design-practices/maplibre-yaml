@@ -297,6 +297,14 @@ describe("the seam", () => {
       expect(reached.filter((f) => !chunkFiles.includes(f) && !leaves.includes(f)), file).toEqual([]);
     }
     for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    // Projected COGs (reprojection U7) reach the projection chunk only through
+    // the host (`getDecoder("proj")`): ./proj as types only, no import() of it.
+    for (const file of ["formats/lib/cog-reader.ts", "formats/lib/cog-warp.ts"]) {
+      const code = readFileSync(join(PKG_ROOT, "src", file), "utf8");
+      expect(code, file).toMatch(/^import type \{[^}]*\} from "\.\/proj";$/m);
+      expect(valueImports(file).filter((s) => /(?:^|\/)proj$/.test(s)), file).toEqual([]);
+      expect(dynamicImports(code), file).toEqual([]);
+    }
   });
 
   it("the grid chunk's sources import core as types only, and reach the COG chunk only through the host (grid source U2)", () => {
@@ -499,8 +507,9 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(code.includes("MGRSPoint")).toBe(false);
     expect(code.includes("Robinson")).toBe(false);
     expect(code.includes("Equal Earth")).toBe(false);
-    // And no proj4 in the main bundle.
+    // And no proj4 in the main bundle, nor in the COG chunk (which asks its host for this one).
     expect(main.includes("+towgs84=")).toBe(false);
+    for (const marker of LIBRARY_MARKERS.proj!) expect(read("chunks/cog.js").includes(marker), `chunks/cog.js: ${marker}`).toBe(false);
   });
 
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {

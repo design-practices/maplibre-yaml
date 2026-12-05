@@ -180,9 +180,9 @@ test.describe("COG with no page JavaScript", () => {
     }
     const notice = page.locator("#cog-errors .ml-map-notice");
     await expect(notice).toContainText(
-      "Source utm didn't load: /gallery-assets/cloud-native/imagery-32632.cog.tif is in EPSG:32632, which " +
-        "maplibre-yaml can't draw yet. Reproject it: gdalwarp -t_srs EPSG:3857 -of COG -co " +
-        "COMPRESS=DEFLATE imagery-32632.cog.tif out.tif (GDAL 3.1 or later)."
+      "Source cass didn't load: /gallery-assets/cloud-native/imagery-cass.cog.tif is in a user-defined projection, " +
+        "which uses a projection method maplibre-yaml doesn't include (Cassini-Soldner). Reproject it: gdalwarp " +
+        "-t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE imagery-cass.cog.tif out.tif (GDAL 3.1 or later)."
     );
     await expect(notice).not.toContainText("imagery-4326");
     await expect(notice).toContainText(

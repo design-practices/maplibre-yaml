@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Projected COGs, warped in the browser</title>
+  <!--
+    Projected COGs (ml-37r.12; docs/plans/2026-12-05-001-feat-reprojection-plan.md U7, R14).
+    Each map draws a COG in a projected CRS over its Web Mercator twin
+    (drawn by the COG plugin), with the same paint, framed by fitTo on the
+    projected source; the projected one is warped to Web Mercator tiles in
+    the browser through a mesh. Toggle a map's buttons to see either alone:
+    PASS is no visible shift between them. A projected file's footprint is
+    the box around the island in its own CRS, so it reaches a little past
+    the twin's (Mollweide's most). Fixtures: scripts/fixtures/cog.py.
+      - UTM zone 32N by code: photo, and raster-dem (hillshade).
+      - EPSG:3035 (LAEA Europe) by code.
+      - A Lambert conformal conic described by GeoKeys, no code.
+      - Mollweide (ESRI:54009), which GDAL writes as WKT in a citation.
+    The unknown-method refusal (Cassini-Soldner) is on reprojection.html.
+    A page of its own: a browser keeps only 16 WebGL maps alive per page.
+    window.__reproj (for e2e/reprojection.spec.ts): ids, show(id, which).
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/reprojection-cog.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 8px; }
+    h2 { font-size: 13px; margin: 0 0 2px; }
+    p { font-size: 12px; margin: 0 0 4px; }
+    .toggle button { font-size: 11px; margin-left: 2px; }
+    ml-map { display: block; height: 260px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = in every map the projected COG and its Web Mercator twin draw the same island in the same place (toggle: no shift), each framed by fitTo on the projected one.</header>
+  <main>
+    <section>
+      <h2>COG, EPSG:32632 (UTM zone 32N), photo</h2>
+      <p><code>imagery-32632.cog.tif</code> over its Web Mercator twin <code>imagery.cog.tif</code>
+        <span class="toggle" data-map="cog-utm"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-utm">
+        <script type="text/yaml">
+type: map
+id: cog-utm
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery.cog.tif
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-32632.cog.tif
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:32632, raster-dem driving a hillshade</h2>
+      <p><code>elevation-32632.cog.tif</code> over its Web Mercator twin <code>elevation.cog.tif</code>
+        <span class="toggle" data-map="cog-utm-dem"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-utm-dem">
+        <script type="text/yaml">
+type: map
+id: cog-utm-dem
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster-dem
+    url: /gallery-assets/cloud-native/elevation.cog.tif
+  proj:
+    type: raster-dem
+    url: /gallery-assets/cloud-native/elevation-32632.cog.tif
+layers:
+  - { id: twin, type: hillshade, source: twin, paint: { hillshade-exaggeration: 1 } }
+  - { id: proj, type: hillshade, source: proj, paint: { hillshade-exaggeration: 1 } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:3035 (Lambert azimuthal equal area, Europe)</h2>
+      <p><code>imagery-3035.cog.tif</code> over <code>imagery.cog.tif</code>
+        <span class="toggle" data-map="cog-laea"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-laea">
+        <script type="text/yaml">
+type: map
+id: cog-laea
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery.cog.tif
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-3035.cog.tif
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, a Lambert conformal conic described by GeoKeys (no EPSG code)</h2>
+      <p><code>imagery-lcc.cog.tif</code> over <code>imagery.cog.tif</code>
+        <span class="toggle" data-map="cog-lcc"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-lcc">
+        <script type="text/yaml">
+type: map
+id: cog-lcc
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery.cog.tif
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-lcc.cog.tif
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, Mollweide (ESRI:54009), named by the WKT in its citation</h2>
+      <p><code>imagery-moll.cog.tif</code> over <code>imagery.cog.tif</code>: its footprint is wider (Mollweide's meridians lean)
+        <span class="toggle" data-map="cog-moll"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-moll">
+        <script type="text/yaml">
+type: map
+id: cog-moll
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery.cog.tif
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-moll.cog.tif
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+  </main>
+  <script>
+    /** The pair maps, and showing one layer of a pair (or both) until the map is idle. */
+    window.__reproj = {
+      ids: ["cog-utm", "cog-utm-dem", "cog-laea", "cog-lcc", "cog-moll"],
+      async show(id, which) {
+        const map = document.getElementById(id).getMap();
+        for (const layer of ["proj", "twin"]) {
+          map.setLayoutProperty(layer, "visibility", which === "both" || which === layer ? "visible" : "none");
+        }
+        await new Promise((resolve) => {
+          map.once("idle", () => resolve());
+          map.triggerRepaint();
+        });
+      },
+    };
+    for (const group of document.querySelectorAll(".toggle")) {
+      group.addEventListener("click", (event) => {
+        const which = event.target.dataset?.show;
+        if (which) window.__reproj.show(group.dataset.map, which);
+      });
+    }
+  </script>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>

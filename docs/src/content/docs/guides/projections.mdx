@@ -1,14 +1,14 @@
 ---
 title: Projected data
-description: GeoParquet and FlatGeobuf files in a projected CRS (UTM, state plane, a national grid) draw as they are, reprojected in the browser; COGs draw in Web Mercator or longitude/latitude.
+description: GeoParquet, FlatGeobuf and COG files in a projected CRS (UTM, state plane, a national grid) draw as they are, reprojected in the browser.
 ---
 
 A file in a projected coordinate reference system (CRS), such as a UTM zone,
 a US state plane zone or a national grid, draws on the map as it is:
 maplibre-yaml reprojects GeoParquet and FlatGeobuf features to
 longitude/latitude as it reads them, and warps a COG in longitude/latitude
-(EPSG:4326) to Web Mercator. You don't convert the file first, and there is
-no YAML key to write: the file says what CRS it is in.
+or a projected CRS to Web Mercator tiles. You don't convert the file first,
+and there is no YAML key to write: the file says what CRS it is in.
 
 ## Quick start
 
@@ -62,7 +62,8 @@ See it running in the gallery:
   GEOMETRY type. A file with no `crs` is longitude/latitude (`OGC:CRS84`), as
   the GeoParquet specification says.
 - **FlatGeobuf:** the header's WKT, or its EPSG code when it has no WKT.
-- **COG:** the GeoTIFF's GeoKeys.
+- **COG:** the GeoTIFF's GeoKeys: an EPSG code, or a CRS described by its
+  parameters (see [COGs](#cogs)).
 
 A full definition (PROJJSON or WKT) is used as it is, so any CRS it
 describes in one of the supported projection methods works. A file that
@@ -101,18 +102,42 @@ definition; given only by its code, it is refused rather than drawn shifted.
 
 ## COGs
 
-A COG in Web Mercator (EPSG:3857) draws through the COG plugin, as before. A
-COG in longitude/latitude (EPSG:4326) is warped to Web Mercator tiles in the
-browser, as imagery, as elevation (`type: raster-dem`) and with
-`colorRamp:`, and so is a global grid written with longitudes from 0° to
-360° (as climate data often is). A geographic COG on another prime meridian
-or in grads, and a COG in a projected CRS, aren't drawn yet (a later release
-will); the map's notice gives the command that converts it:
+A COG in Web Mercator (EPSG:3857) draws through the COG plugin, as before.
+Any other COG is warped to Web Mercator tiles in the browser, as imagery, as
+elevation (`type: raster-dem`) and with `colorRamp:`:
+
+- **Longitude/latitude** (EPSG:4326 and the other geographic codes on
+  Greenwich, in degrees), including a global grid written with longitudes
+  from 0° to 360° (as climate data often is).
+- **A projected CRS named by its EPSG code** that the [bundled
+  table](#codes-the-bundled-table-knows) knows.
+- **A projected CRS described by its parameters** (GeoKeys with no code, as
+  GDAL writes a CRS made from a PROJ string), in transverse Mercator,
+  Mercator, Lambert conformal conic (one or two standard parallels), Albers
+  equal area, Lambert azimuthal equal area, polar, oblique and plain
+  stereographic, equirectangular or Hotine oblique Mercator.
+- **Mollweide** (ESRI:54009), and any CRS GDAL stores as WKT in the file's
+  citation (`ESRI PE String = PROJCS[…]`).
+
+A CRS described by parameters is placed on its datum when the GeoKeys name
+one the library knows (WGS 84, NAD83, ETRS89 and the other GRS 1980 datums,
+OSGB36, Amersfoort, BD72, CH1903) or carry GDAL's datum shift
+(`GeogTOWGS84GeoKey`). Otherwise only its ellipsoid is known, and it is drawn
+with no datum shift: within a few metres for a modern datum, up to a few
+hundred metres for an old one. A COG on another prime meridian or in grads,
+or in a projection method the browser build doesn't include
+(Cassini-Soldner, sinusoidal, Robinson), is refused, and the map's notice
+gives the command that converts it:
 
 ```bash
 gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE input.tif output.tif
 ```
 
+Each tile is warped through a coarse grid of points projected exactly, then
+interpolated, which costs a little time per tile. For a large raster shown to
+many readers, writing it in Web Mercator once with that command is faster:
+the COG plugin then draws it directly, and an [exported
+style](/guides/export/#large-data-files-in-an-exported-style) can draw it.
 See [Cloud Optimized GeoTIFF](/guides/cog/#making-a-cog).
 
 ## Large files: write them in EPSG:4326
@@ -156,7 +181,7 @@ maplibre-yaml doesn't include (Cassini Soldner). Reproject it: …".
 `mlym emit` writes a projected GeoParquet or FlatGeobuf file's features into
 the style in longitude/latitude. A COG not in Web Mercator prints a `lossy`
 warning, because the COG plugin an exported style uses draws Web Mercator
-files only ([Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style)).
+files only: maplibre-yaml's own page draws it, a plain MapLibre page doesn't ([Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style)).
 
 ## Troubleshooting
 
@@ -171,8 +196,10 @@ See [Troubleshooting](/troubleshooting/). Problems specific to projected data:
   file says longitude/latitude, but its coordinates are metres or feet. Set
   its real CRS: `ogr2ogr -a_srs EPSG:<code> out.parquet in.parquet` (a
   vector file) or `gdal_edit.py -a_srs EPSG:<code> in.tif` (a COG).
-- **"…is in EPSG:32632, which maplibre-yaml can't draw yet"**: a COG in a
-  projected CRS. Run the `gdalwarp` command the notice gives.
+- **"…is in a user-defined projection, which uses a projection method
+  maplibre-yaml doesn't include"**: a COG described by parameters in a
+  method the browser build lacks. Run the `gdalwarp` command the notice
+  gives.
 - **Some features are missing, with a console note "…have coordinates
   outside where EPSG:… is defined"**: those features lie where the CRS has
   no place on the globe (far outside a UTM zone, say), so they are left out.

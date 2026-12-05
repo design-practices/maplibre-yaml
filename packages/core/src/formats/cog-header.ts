@@ -59,11 +59,31 @@ export interface CogHeader {
    */
   mislabelled?: true;
   /**
+   * A projected file's CRS as the COG reader resolves it through the
+   * projection chunk (formats/lib/proj `resolveDefinition`), in the order it
+   * tries them: its EPSG code (`EPSG:32632`), the WKT a citation carries
+   * (GDAL's `ESRI PE String = PROJCS[…]`), and a PROJ string built from
+   * the projection GeoKeys of a CRS described by parameters. Absent when
+   * none can be had (the file is refused).
+   */
+  definitions?: string[];
+  /**
+   * A CRS described by parameters whose projection method the reader
+   * doesn't include ("Cassini-Soldner"): named in the refusal.
+   */
+  method?: string;
+  /**
+   * A projected file's extent in its own CRS units, `[west, south, east,
+   * north]`: the reader takes it to longitude/latitude ({@link bounds}).
+   */
+  extent?: [number, number, number, number];
+  /**
    * The image's extent in longitude/latitude, `[west, south, east, north]`,
    * from its georeferencing (tie point and pixel scale, or a transformation
    * matrix) — for a Web Mercator or geographic file, latitudes held within
    * Web Mercator's ±85.0511°. What `fitTo` frames before the reader has
-   * drawn anything.
+   * drawn anything. For a projected file the COG reader's preflight sets
+   * it, through the projection chunk (this leaf can't transform).
    */
   bounds?: [number, number, number, number];
 }
@@ -94,6 +114,8 @@ const TAG = {
   TileWidth: 322,
   TileLength: 323,
   GeoKeyDirectory: 34735,
+  GeoDoubleParams: 34736,
+  GeoAsciiParams: 34737,
   ModelPixelScale: 33550,
   ModelTiepoint: 33922,
   ModelTransformation: 34264,
@@ -117,10 +139,40 @@ function mercatorToLonLat(x: number, y: number): [number, number] {
 const GEOKEY = {
   ModelType: 1024,
   RasterType: 1025,
+  Citation: 1026,
   GeographicType: 2048,
+  GeodeticDatum: 2050,
   PrimeMeridian: 2051,
   AngularUnits: 2054,
+  Ellipsoid: 2056,
+  SemiMajorAxis: 2057,
+  SemiMinorAxis: 2058,
+  InvFlattening: 2059,
+  PrimeMeridianLong: 2061,
+  // GDAL's extension: the datum's Helmert shift to WGS 84, 3 or 7 doubles.
+  ToWGS84: 2062,
   ProjectedCSType: 3072,
+  PCSCitation: 3073,
+  CoordTrans: 3075,
+  LinearUnits: 3076,
+  LinearUnitSize: 3077,
+  StdParallel1: 3078,
+  StdParallel2: 3079,
+  NatOriginLong: 3080,
+  NatOriginLat: 3081,
+  FalseEasting: 3082,
+  FalseNorthing: 3083,
+  FalseOriginLong: 3084,
+  FalseOriginLat: 3085,
+  FalseOriginEasting: 3086,
+  FalseOriginNorthing: 3087,
+  CenterLong: 3088,
+  CenterLat: 3089,
+  ScaleAtNatOrigin: 3092,
+  ScaleAtCenter: 3093,
+  AzimuthAngle: 3094,
+  StraightVertPoleLong: 3095,
+  RectifiedGridAngle: 3096,
 } as const;
 
 /** GTRasterTypeGeoKey's RasterPixelIsPoint: the tie point is a pixel's centre. */
@@ -129,6 +181,242 @@ const PIXEL_IS_POINT = 2;
 /** Greenwich (EPSG:8901), and the angular units that are degrees (EPSG:9102, 9122). */
 const GREENWICH = 8901;
 const DEGREES = new Set([9102, 9122]);
+
+/**
+ * GeoTIFF's projection methods (ProjCoordTransGeoKey), by code: the name a
+ * refusal gives one the reader doesn't include.
+ */
+const METHODS: Record<number, string> = {
+  1: "Transverse Mercator", 2: "Transverse Mercator (Alaska)", 3: "Oblique Mercator",
+  4: "Oblique Mercator (Laborde)", 5: "Oblique Mercator (Rosenmund)", 6: "Oblique Mercator (spherical)",
+  7: "Mercator", 8: "Lambert Conformal Conic", 9: "Lambert Conformal Conic (1SP)",
+  10: "Lambert Azimuthal Equal Area", 11: "Albers Equal Area", 12: "Azimuthal Equidistant",
+  13: "Equidistant Conic", 14: "Stereographic", 15: "Polar Stereographic", 16: "Oblique Stereographic",
+  17: "Equirectangular", 18: "Cassini-Soldner", 19: "Gnomonic", 20: "Miller Cylindrical",
+  21: "Orthographic", 22: "Polyconic", 23: "Robinson", 24: "Sinusoidal", 25: "Van der Grinten",
+  26: "New Zealand Map Grid", 27: "Transverse Mercator (South Orientated)", 28: "Cylindrical Equal Area",
+};
+
+/**
+ * Geographic CRSs (GeographicTypeGeoKey) and datums (GeogGeodeticDatumGeoKey)
+ * a CRS described by parameters may name, as PROJ datum terms: WGS 84,
+ * NAD83, the GRS 1980 datums within a metre of it, and the Helmert shifts
+ * the bundled table (formats/lib/epsg-table) uses for the same datums.
+ */
+const DATUMS: Record<number, string> = {};
+for (const [codes, datum] of [
+  [[4326, 6326], "+datum=WGS84"],
+  [[4269, 6269], "+datum=NAD83"],
+  // ETRS89, RGF93, GDA94, GDA2020, NZGD2000, SWEREF99, JGD2000, JGD2011, NAD83(HARN), NAD83(2011), NAD83(CSRS).
+  [[4258, 6258, 4171, 6171, 4283, 6283, 7844, 1168, 4167, 6167, 4619, 6619, 4612, 6612, 6668, 1128, 4152, 6152, 6318, 1116, 4617, 6140], "+ellps=GRS80 +towgs84=0,0,0"],
+  [[4277, 6277], "+datum=OSGB36"], // proj4's own, the table's shift
+  [[4289, 6289], "+ellps=bessel +towgs84=565.4171,50.3319,465.5524,-0.3989573882,0.3439878174,-1.87740164,4.0725"], // Amersfoort
+  [[4313, 6313], "+ellps=intl +towgs84=-106.8686,52.2978,-103.7239,0.3366,-0.457,1.8422,-1.2747"], // BD72
+  [[4149, 6149, 4150, 6150], "+datum=ch1903"], // CH1903, CH1903+: proj4's own, the table's shift
+] as const) {
+  for (const code of codes) DATUMS[code] = datum;
+}
+
+/** Ellipsoids (GeogEllipsoidGeoKey) by EPSG code, as PROJ names them. */
+const ELLIPSOIDS: Record<number, string> = {
+  7030: "WGS84", 7019: "GRS80", 7008: "clrk66", 7004: "bessel", 7001: "airy", 7022: "intl", 7024: "krass", 7043: "WGS72",
+};
+
+/** Linear units (ProjLinearUnitsGeoKey) in metres: metre, foot, US survey foot, kilometre. */
+const LINEAR_UNITS: Record<number, number> = { 9001: 1, 9002: 0.3048, 9003: 1200 / 3937, 9036: 1000 };
+
+/** Angular units (GeogAngularUnitsGeoKey) in degrees: radian, degree, arc-minute, arc-second, grad, gon. */
+const ANGULAR_UNITS: Record<number, number> = {
+  9101: 180 / Math.PI, 9102: 1, 9122: 1, 9103: 1 / 60, 9104: 1 / 3600, 9105: 0.9, 9106: 0.9,
+};
+
+/**
+ * A GeoKey's value: an inline code, or a number from GeoDoubleParams (its
+ * first; `all` for every one, as GeogTOWGS84GeoKey's three or seven).
+ */
+type NumberKey = ((key: number) => number | undefined) & { all?: (key: number) => number[] | undefined };
+/** A GeoKey's text, from GeoAsciiParams. */
+type TextKey = (key: number) => string | undefined;
+
+/**
+ * The datum of a CRS described by parameters, as PROJ terms: a geographic
+ * CRS or datum the table above knows, else its ellipsoid (by its axes, or
+ * its code) with no datum shift — the GeoKeys carry none. `undefined` for a
+ * prime meridian other than Greenwich, or a datum named only by a code
+ * that isn't known here (drawn, it could be hundreds of metres off).
+ */
+function datumOf(num: NumberKey): string | undefined {
+  const meridian = num(GEOKEY.PrimeMeridian);
+  if ((meridian !== undefined && meridian !== GREENWICH && meridian !== USER_DEFINED) || (num(GEOKEY.PrimeMeridianLong) ?? 0) !== 0) {
+    return undefined;
+  }
+  const geographic = num(GEOKEY.GeographicType);
+  const datum = num(GEOKEY.GeodeticDatum);
+  const known = DATUMS[geographic ?? 0] ?? DATUMS[datum ?? 0];
+  if (known) return known;
+  const a = num(GEOKEY.SemiMajorAxis);
+  const b = num(GEOKEY.SemiMinorAxis);
+  const rf = num(GEOKEY.InvFlattening);
+  const named = ELLIPSOIDS[num(GEOKEY.Ellipsoid) ?? 0];
+  const ellipsoid =
+    a && b ? `+a=${a} +b=${b}` : a && rf ? `+a=${a} +rf=${rf}` : named ? `+ellps=${named}` : a ? `+a=${a} +b=${a}` : undefined;
+  const coded = (code: number | undefined) => code !== undefined && code !== USER_DEFINED;
+  // Nothing said at all: WGS 84, as GDAL reads it.
+  if (!ellipsoid) return coded(geographic) || coded(datum) ? undefined : "+datum=WGS84";
+  // A shift GDAL wrote (GeogTOWGS84GeoKey); none otherwise.
+  const shift = num.all?.(GEOKEY.ToWGS84);
+  return shift && (shift.length === 3 || shift.length === 7) && shift.every(Number.isFinite)
+    ? `${ellipsoid} +towgs84=${shift.join(",")}`
+    : ellipsoid;
+}
+
+/**
+ * The PROJ string for a projection described by GeoKeys: its method
+ * (ProjCoordTransGeoKey, or Mollweide named by a citation), its parameters
+ * in degrees and metres, its datum. `null` for a method the reader doesn't
+ * include; `undefined` when the keys are incomplete (an unknown unit, an
+ * unplaceable datum).
+ */
+function projString(num: NumberKey, method: number | "moll"): string | null | undefined {
+  const linear = num(GEOKEY.LinearUnits);
+  const unit = linear === undefined ? 1 : linear === USER_DEFINED ? num(GEOKEY.LinearUnitSize) : LINEAR_UNITS[linear];
+  const angularCode = num(GEOKEY.AngularUnits);
+  const angle = angularCode === undefined ? 1 : ANGULAR_UNITS[angularCode];
+  const datum = datumOf(num);
+  if (!unit || !angle || !datum) return undefined;
+  /** The first of these angle keys present, in degrees. */
+  const deg = (...keys: number[]) => {
+    for (const key of keys) {
+      const v = num(key);
+      if (v !== undefined) return v * angle;
+    }
+    return undefined;
+  };
+  /** The first of these false easting/northing keys present, in metres (PROJ's x_0, y_0). */
+  const metres = (...keys: number[]) => {
+    for (const key of keys) {
+      const v = num(key);
+      if (v !== undefined) return v * unit;
+    }
+    return 0;
+  };
+  const K = GEOKEY;
+  const scale = num(K.ScaleAtNatOrigin) ?? num(K.ScaleAtCenter);
+  const east = metres(K.FalseEasting, K.FalseOriginEasting);
+  const north = metres(K.FalseNorthing, K.FalseOriginNorthing);
+  let params: Array<[string, number | undefined]>;
+  let name: string;
+  switch (method) {
+    case 1:
+      name = "tmerc";
+      params = [["lat_0", deg(K.NatOriginLat, K.CenterLat)], ["lon_0", deg(K.NatOriginLong, K.CenterLong)], ["k", scale ?? 1]];
+      break;
+    case 3:
+      // Hotine oblique Mercator (variant A, as GDAL reads it).
+      name = "omerc +no_uoff";
+      params = [
+        ["lat_0", deg(K.CenterLat, K.NatOriginLat)],
+        ["lonc", deg(K.CenterLong, K.NatOriginLong)],
+        ["alpha", deg(K.AzimuthAngle)],
+        ["gamma", deg(K.RectifiedGridAngle, K.AzimuthAngle)],
+        ["k", scale ?? 1],
+      ];
+      break;
+    case 7: {
+      name = "merc";
+      const latTs = deg(K.StdParallel1);
+      params = [["lon_0", deg(K.NatOriginLong, K.CenterLong)], latTs !== undefined ? ["lat_ts", latTs] : ["k", scale ?? 1]];
+      break;
+    }
+    case 8:
+      name = "lcc";
+      params = [
+        ["lat_1", deg(K.StdParallel1)],
+        ["lat_2", deg(K.StdParallel2, K.StdParallel1)],
+        ["lat_0", deg(K.FalseOriginLat, K.NatOriginLat)],
+        ["lon_0", deg(K.FalseOriginLong, K.NatOriginLong)],
+      ];
+      break;
+    case 9: {
+      name = "lcc";
+      const lat0 = deg(K.NatOriginLat, K.FalseOriginLat);
+      params = [["lat_1", lat0], ["lat_0", lat0], ["lon_0", deg(K.NatOriginLong, K.FalseOriginLong)], ["k_0", scale ?? 1]];
+      break;
+    }
+    case 10:
+      name = "laea";
+      params = [["lat_0", deg(K.CenterLat, K.NatOriginLat)], ["lon_0", deg(K.CenterLong, K.NatOriginLong)]];
+      break;
+    case 11:
+      name = "aea";
+      params = [
+        ["lat_1", deg(K.StdParallel1)],
+        ["lat_2", deg(K.StdParallel2, K.StdParallel1)],
+        ["lat_0", deg(K.NatOriginLat, K.FalseOriginLat, K.CenterLat)],
+        ["lon_0", deg(K.NatOriginLong, K.FalseOriginLong, K.CenterLong)],
+      ];
+      break;
+    case 14:
+      name = "stere";
+      params = [["lat_0", deg(K.CenterLat, K.NatOriginLat)], ["lon_0", deg(K.CenterLong, K.NatOriginLong)], ["k", scale ?? 1]];
+      break;
+    case 15: {
+      // Variant A (the pole, a scale) or B (a standard parallel), as GDAL reads it.
+      name = "stere";
+      const lat = deg(K.NatOriginLat) ?? 90;
+      params = [
+        ["lat_0", lat < 0 ? -90 : 90],
+        ...(Math.abs(lat) === 90 ? [] : ([["lat_ts", lat]] as Array<[string, number]>)),
+        ["lon_0", deg(K.StraightVertPoleLong, K.NatOriginLong)],
+        ["k", scale ?? 1],
+      ];
+      break;
+    }
+    case 16:
+      name = "sterea";
+      params = [["lat_0", deg(K.NatOriginLat, K.CenterLat)], ["lon_0", deg(K.NatOriginLong, K.CenterLong)], ["k", scale ?? 1]];
+      break;
+    case 17:
+      name = "eqc";
+      params = [["lat_ts", deg(K.StdParallel1) ?? 0], ["lat_0", deg(K.CenterLat, K.NatOriginLat)], ["lon_0", deg(K.CenterLong, K.NatOriginLong)]];
+      break;
+    case "moll":
+      name = "moll";
+      params = [["lon_0", deg(K.NatOriginLong, K.CenterLong)]];
+      break;
+    default:
+      return null;
+  }
+  const terms = [...params, ["x_0", east], ["y_0", north]] as Array<[string, number | undefined]>;
+  const units = unit === 1 ? "+units=m" : `+to_meter=${unit}`;
+  return `+proj=${name} ${terms.map(([k, v]) => `+${k}=${v ?? 0}`).join(" ")} ${datum} ${units} +no_defs`;
+}
+
+/**
+ * What a projected CRS's GeoKeys say beyond its code: the WKT a citation
+ * carries (GDAL writes a CRS GeoTIFF has no keys for, Mollweide among them,
+ * as `ESRI PE String = PROJCS[…]`), and a PROJ string from the projection
+ * keys — or the method, when the reader doesn't include it.
+ */
+function describedProjection(num: NumberKey, text: TextKey): { definitions: string[]; method?: string } {
+  const definitions: string[] = [];
+  const citations = [text(GEOKEY.PCSCitation), text(GEOKEY.Citation)];
+  for (const citation of citations) {
+    const wkt = citation && /ESRI PE String = (.+)$/s.exec(citation)?.[1]?.trim();
+    if (wkt) {
+      definitions.push(wkt);
+      break;
+    }
+  }
+  const coordTrans = num(GEOKEY.CoordTrans);
+  const mollweide = coordTrans === undefined && citations.some((c) => c && /mollweide/i.test(c));
+  if (coordTrans === undefined && !mollweide) return { definitions };
+  const proj = projString(num, mollweide ? "moll" : coordTrans!);
+  if (proj) definitions.push(proj);
+  return proj === null && definitions.length === 0
+    ? { definitions, method: METHODS[coordTrans!] ?? `GeoTIFF projection method ${coordTrans}` }
+    : { definitions };
+}
 
 /**
  * Whether a geographic extent `[w, s, e, n]` is longitude/latitude the warp
@@ -267,6 +555,17 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
     return out;
   };
 
+  /** An ASCII entry's text. */
+  const text = (entry: number): string => {
+    const n = big ? u64(entry + 4) : u32(entry + 4);
+    const valueField = entry + (big ? 12 : 8);
+    const where = n <= inlineSize ? valueField : offsetAt(valueField);
+    need(where, n);
+    let out = "";
+    for (let i = 0; i < n; i++) out += String.fromCharCode(u8(where + i));
+    return out;
+  };
+
   const tags = new Map<number, number>();
   for (let i = 0; i < count; i++) tags.set(u16(first + i * entrySize), first + i * entrySize);
   const one = (tag: number) => {
@@ -292,10 +591,32 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
     const dir = values(geoEntry);
     const keys = new Map<number, number>();
     // [version, revision, minor, count] then [key, location, count, value]…
-    // — only the values stored inline (location 0) are codes.
-    for (let i = 4; i + 3 < dir.length && keys.size < (dir[3] ?? 0); i += 4) {
-      if (dir[i + 1] === 0) keys.set(dir[i]!, dir[i + 3]!);
+    // — a value stored inline (location 0) is a code; others index the
+    // GeoDoubleParams or GeoAsciiParams tag, read only when asked for.
+    const refs = new Map<number, [location: number, count: number, value: number]>();
+    for (let i = 0, at = 4; i < (dir[3] ?? 0) && at + 3 < dir.length; i++, at += 4) {
+      refs.set(dir[at]!, [dir[at + 1]!, dir[at + 2]!, dir[at + 3]!]);
+      if (dir[at + 1] === 0) keys.set(dir[at]!, dir[at + 3]!);
     }
+    let doubles: number[] | undefined;
+    let ascii: string | undefined;
+    const all = (key: number): number[] | undefined => {
+      const ref = refs.get(key);
+      if (!ref) return undefined;
+      if (ref[0] === 0) return [ref[2]];
+      if (ref[0] !== TAG.GeoDoubleParams) return undefined;
+      const entry = tags.get(TAG.GeoDoubleParams);
+      doubles ??= entry === undefined ? [] : values(entry);
+      return doubles.slice(ref[2], ref[2] + ref[1]);
+    };
+    const num: NumberKey = Object.assign((key: number) => all(key)?.[0], { all });
+    const textKey: TextKey = (key) => {
+      const ref = refs.get(key);
+      const entry = tags.get(TAG.GeoAsciiParams);
+      if (!ref || ref[0] !== TAG.GeoAsciiParams || entry === undefined) return undefined;
+      ascii ??= text(entry);
+      return ascii.slice(ref[2], ref[2] + ref[1]).replace(/[|\0]+$/, "");
+    };
     pixelIsPoint = keys.get(GEOKEY.RasterType) === PIXEL_IS_POINT;
     const model = keys.get(GEOKEY.ModelType);
     const projected = keys.get(GEOKEY.ProjectedCSType);
@@ -303,6 +624,11 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
     if (projected !== undefined && projected !== USER_DEFINED) {
       header.crs = `EPSG:${projected}`;
       header.webMercator = WEB_MERCATOR.has(projected);
+      // The code first; the projection keys too, should the writer add them.
+      if (!header.webMercator) {
+        const keyed = refs.has(GEOKEY.CoordTrans) ? describedProjection(num, textKey).definitions : [];
+        header.definitions = [header.crs, ...keyed];
+      }
     } else if (model === 2) {
       const code = geographic !== undefined && geographic !== USER_DEFINED ? geographic : undefined;
       header.crs = code !== undefined ? `EPSG:${code}` : "longitude/latitude";
@@ -314,16 +640,24 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
       const greenwichDegrees =
         (meridian === undefined || meridian === GREENWICH) && (units === undefined || DEGREES.has(units));
       if (greenwichDegrees && (code === undefined || isLonLatCrs({ code }))) header.geographic = true;
-    } else if (model === 1 || projected === USER_DEFINED) {
-      // Projected by parameters: refused until they can be read (R13). It
-      // used to pass as Web Mercator, and drew misplaced when it wasn't.
+    } else if (model === 1 || model === USER_DEFINED || projected === USER_DEFINED) {
+      // Projected by parameters (R13, R14): the reader builds it from the
+      // keys, or the WKT a citation carries. It used to pass as Web
+      // Mercator, and drew misplaced when it wasn't — a model type of
+      // "user-defined" (GDAL's Mollweide) too.
       header.crs = "user-defined";
+      const described = describedProjection(num, textKey);
+      if (described.definitions.length > 0) header.definitions = described.definitions;
+      if (described.method) header.method = described.method;
     } else if (keys.size > 0) {
       header.crs = "user-defined";
       header.webMercator = true;
     }
   }
-  if ((header.webMercator || header.geographic) && header.width > 0 && header.height > 0) {
+  if (header.definitions && header.width > 0 && header.height > 0) {
+    const extent = modelExtent(header.width, header.height, tags, values, pixelIsPoint);
+    if (extent) header.extent = extent;
+  } else if ((header.webMercator || header.geographic) && header.width > 0 && header.height > 0) {
     const extent = modelExtent(header.width, header.height, tags, values, pixelIsPoint);
     if (extent && header.geographic && !isLonLatExtent(extent)) {
       // A "geographic" file whose extent runs past ±180/±90: mislabelled.
