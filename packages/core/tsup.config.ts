@@ -261,6 +261,10 @@ export default defineConfig([
       // bundled into its on-demand module, with its one dependency.
       "toml-eslint-parser",
       "eslint-visitor-keys",
+      // Reprojection (formats/lib/proj, the `proj` chunk): a devDependency
+      // imported file by file (a custom build), with its WKT/PROJJSON reader.
+      "proj4",
+      "wkt-parser",
     ],
     esbuildPlugins: [geotiffBrowserOnly as never],
     esbuildOptions(options) {
@@ -321,6 +325,8 @@ function browserBuild(entry: Record<string, string>, chunks: boolean): Options {
       "fzstd",
       "toml-eslint-parser",
       "eslint-visitor-keys",
+      "proj4",
+      "wkt-parser",
       // The PMTiles reader: the seam names its adapter (formats/lib/pmtiles),
       // which re-exports the library, so the package is listed here itself.
       "pmtiles",

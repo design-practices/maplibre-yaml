@@ -52,8 +52,8 @@ function isKnownProjected(code: number): boolean {
   );
 }
 
-/** Whether an EPSG code is a known geographic CRS. */
-function isGeographicCode(code: number): boolean {
+/** Whether an EPSG code is a known geographic CRS (the `proj` chunk skips these too). */
+export function isGeographicCode(code: number): boolean {
   return LON_LAT_CODES.has(code) || (code >= 4000 && code < 4400);
 }
 
