@@ -28,7 +28,10 @@ at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
     imagery-jpeg.cog.tif   the same imagery, JPEG-compressed (the codec that
                            lives in its own chunk, chunks/cog-jpeg.js)
     imagery-4326.cog.tif   the imagery as a COG in EPSG:4326 (longitude/
-                           latitude): the wrong-projection case
+                           latitude): drawn by core's own tile path
+    imagery-32632.cog.tif  the imagery as a COG in UTM zone 32N (EPSG:32632):
+                           a projection the COG reader refuses (until
+                           projected COGs are warped too)
     imagery-plain.tif      the imagery as an ordinary GeoTIFF in EPSG:3857,
                            in strips, no overviews: the not-cloud-optimized
                            case
@@ -49,6 +52,7 @@ import numpy as np
 import rasterio
 from rasterio.shutil import copy as rio_copy
 from rasterio.transform import from_bounds
+from rasterio.warp import transform as warp_points, transform_bounds
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "docs", "public", "gallery-assets", "cloud-native")
@@ -126,6 +130,26 @@ def grid_3857(size):
     gx, gy = np.meshgrid(xs, ys)
     lon, lat = lonlat(gx, gy)
     return lon, lat, from_bounds(x0, y0, x1, y1, size, size), (x1 - x0) / size
+
+
+def write_utm():
+    """The imagery in UTM zone 32N (EPSG:32632): a projected CRS, neither Web Mercator nor lon/lat."""
+    x0, y0, x1, y1 = transform_bounds("EPSG:4326", "EPSG:32632", W, S, E, N)
+    size = (160, 160)
+    xs = x0 + (np.arange(size[0]) + 0.5) * (x1 - x0) / size[0]
+    ys = y1 - (np.arange(size[1]) + 0.5) * (y1 - y0) / size[1]
+    gx, gy = np.meshgrid(xs, ys)
+    glon, glat = warp_points("EPSG:32632", "EPSG:4326", gx.ravel(), gy.ravel())
+    z = elevation(np.array(glon).reshape(gx.shape), np.array(glat).reshape(gx.shape))
+    rgb = np.moveaxis(imagery(z, (x1 - x0) / size[0]), -1, 0)
+    write(
+        os.path.join(OUT, "imagery-32632.cog.tif"),
+        rgb,
+        "EPSG:32632",
+        from_bounds(x0, y0, x1, y1, size[0], size[1]),
+        BLOCKSIZE=128,
+        COMPRESS="DEFLATE",
+    )
 
 
 def write(path, data, crs, transform, driver="COG", **options):
@@ -224,6 +248,9 @@ if __name__ == "__main__":
         COMPRESS="DEFLATE",
     )
 
+    # A projected CRS the reader can't draw yet (refused, with the gdalwarp command).
+    write_utm()
+
     # Not cloud-optimized: an ordinary GeoTIFF in strips, without overviews.
     lon, lat, transform, cell = grid_3857(384)
     z = elevation(lon, lat)
@@ -253,6 +280,7 @@ if __name__ == "__main__":
         "elevation.cog.tif",
         "ndvi.cog.tif",
         "imagery-4326.cog.tif",
+        "imagery-32632.cog.tif",
         "imagery-plain.tif",
     ):
         describe(os.path.join(OUT, name))

@@ -59,14 +59,31 @@ describe("readCogHeader — the first bytes of a GeoTIFF", () => {
     expect(h.bounds![1]).toBeCloseTo(42.0, 6);
     expect(h.bounds![2]).toBeCloseTo(10.4, 6);
     expect(h.bounds![3]).toBeCloseTo(42.3, 6);
-    // Only for Web Mercator: a longitude/latitude file is refused anyway.
-    expect((readCogHeader(head("imagery-4326.cog.tif")) as CogHeader).bounds).toBeUndefined();
   });
 
-  it("a COG in longitude/latitude is EPSG:4326, not Web Mercator", () => {
+  it("a COG in longitude/latitude is EPSG:4326, geographic, with its extent in degrees (reprojection U4)", () => {
     const h = readCogHeader(head("imagery-4326.cog.tif")) as CogHeader;
     expect(h.crs).toBe("EPSG:4326");
     expect(h.webMercator).toBe(false);
+    expect(h.geographic).toBe(true);
+    expect(h.bounds![0]).toBeCloseTo(10.0, 9);
+    expect(h.bounds![1]).toBeCloseTo(42.0, 9);
+    expect(h.bounds![2]).toBeCloseTo(10.4, 9);
+    expect(h.bounds![3]).toBeCloseTo(42.3, 9);
+    // Web Mercator and projected files are not geographic.
+    expect((readCogHeader(head("imagery.cog.tif")) as CogHeader).geographic).toBeUndefined();
+  });
+
+  it("a projection described by parameters (user-defined) is no longer taken for Web Mercator (R13)", () => {
+    for (const geo of [
+      [1, 1, 0, 1, 1024, 0, 1, 1], // model type 1 (projected), no code
+      [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 32767], // ProjectedCSType user-defined
+    ]) {
+      const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo })) as CogHeader;
+      expect(h.crs).toBe("user-defined");
+      expect(h.webMercator).toBe(false);
+      expect(h.geographic).toBeUndefined();
+    }
   });
 
   it("an ordinary GeoTIFF in strips without overviews isn't cloud-optimized", () => {
@@ -146,6 +163,8 @@ function tiff(o: {
   tile?: number;
   projected?: number;
   geographic?: number;
+  /** A GeoKey directory written out in full, instead of `projected` / `geographic`. */
+  geo?: number[];
   next?: boolean;
   ifdAt?: number;
 }): Uint8Array {
@@ -165,11 +184,12 @@ function tiff(o: {
   bytes.set(o.le ? [0x49, 0x49] : [0x4d, 0x4d]);
   v.setUint16(2, o.big ? 43 : 42, o.le);
   const geo =
-    o.projected !== undefined
+    o.geo ??
+    (o.projected !== undefined
       ? [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, o.projected]
       : o.geographic !== undefined
         ? [1, 1, 0, 2, 1024, 0, 1, 2, 2048, 0, 1, o.geographic]
-        : undefined;
+        : undefined);
   const entries: [number, number, number[]][] = [
     [256, 4, [o.width]],
     [257, 4, [o.height]],
@@ -359,9 +379,51 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("wrong projection → the gdalwarp command; the plugin never runs", async () => {
-    fetchSpy.mockResolvedValue(partial("imagery-4326.cog.tif"));
-    expect(await failureOf("https://h.org/latlon.tif")).toMatchObject({ code: "crs", crs: "EPSG:4326", format: "cog" });
+  it("a projected CRS → the gdalwarp command; the plugin never runs", async () => {
+    const file = tiff({ big: false, le: true, width: 800, height: 600, projected: 32632 });
+    fetchSpy.mockResolvedValue(respond(file, { status: 206, headers: { "content-range": `bytes 0-${file.length - 1}/${file.length}` } }));
+    expect(await failureOf("https://h.org/utm.tif")).toMatchObject({ code: "crs", crs: "EPSG:32632", format: "cog" });
+    expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
+  it("a user-defined projection is refused by name, not drawn as Web Mercator (R13)", async () => {
+    const file = tiff({ big: false, le: true, width: 800, height: 600, geo: [1, 1, 0, 1, 1024, 0, 1, 1] });
+    fetchSpy.mockResolvedValue(respond(file, { status: 206 }));
+    expect(await failureOf("https://h.org/custom.tif")).toMatchObject({ code: "crs", crs: "a user-defined projection" });
+    expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
+  it("longitude/latitude (EPSG:4326) → core's own TileJSON, not the plugin (R10)", async () => {
+    const bytes = fixture("imagery-4326.cog.tif");
+    // Every range the reader asks for, from the fixture.
+    fetchSpy.mockImplementation(async (_: unknown, init?: RequestInit) => {
+      const range = init?.headers instanceof Headers ? init.headers.get("range") : (init?.headers as Record<string, string>)?.Range ?? (init?.headers as Record<string, string>)?.range;
+      const m = /bytes=(\d+)-(\d+)/.exec(range ?? "")!;
+      const start = Number(m[1]);
+      const end = Math.min(Number(m[2]), bytes.length - 1);
+      return respond(bytes.slice(start, end + 1), {
+        status: 206,
+        headers: { "content-range": `bytes ${start}-${end}/${bytes.length}` },
+      });
+    });
+    const out = (await handle({ url: "cog://https://h.org/latlon.tif", type: "json" })) as { data: Record<string, unknown> };
+    expect(out.data).toMatchObject({ tilejson: "2.2.0", tiles: ["cog://https://h.org/latlon.tif/{z}/{x}/{y}"], maxzoom: 9 });
+    expect((out.data["bounds"] as number[])[0]).toBeCloseTo(10, 9);
+    // A tile: warped here, handed over as the plugin hands its own (a 256-pixel bitmap).
+    const bitmaps: { width: number; height: number; data: Uint8ClampedArray }[] = [];
+    vi.stubGlobal("ImageData", class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });
+    vi.stubGlobal("createImageBitmap", async (image: (typeof bitmaps)[number]) => (bitmaps.push(image), "bitmap"));
+    try {
+      const z = 10;
+      const x = Math.floor(((10.2 + 180) / 360) * 2 ** z);
+      const y = Math.floor(((1 - Math.log(Math.tan(Math.PI / 4 + (42.15 * Math.PI) / 360)) / Math.PI) / 2) * 2 ** z);
+      const tile = await handle({ url: `cog://https://h.org/latlon.tif#dem/${z}/${x}/${y}`, type: "image" });
+      expect(tile).toEqual({ data: "bitmap" });
+      expect(bitmaps[0]).toMatchObject({ width: 256, height: 256 });
+      expect(bitmaps[0]!.data[3]).toBe(255); // #dem: opaque
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(plugin.cogProtocol).not.toHaveBeenCalled();
   });
 
@@ -386,8 +448,8 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
     expect(await failureOf("https://h.org/empty.tif")).toMatchObject({ code: "not-format" });
   });
 
-  it("an 'IFD last' GeoTIFF in longitude/latitude: a second read finds the projection (ml-cnv.19)", async () => {
-    const file = tiff({ big: false, le: true, width: 800, height: 600, geographic: 4326, ifdAt: 70_000 });
+  it("an 'IFD last' GeoTIFF in a projected CRS: a second read finds the projection (ml-cnv.19)", async () => {
+    const file = tiff({ big: false, le: true, width: 800, height: 600, projected: 32632, ifdAt: 70_000 });
     fetchSpy.mockImplementation(async (_: unknown, init?: RequestInit) => {
       // A plain object, read directly (jsdom's Headers drops `Range`).
       const m = /bytes=(\d+)-(\d+)/.exec((init?.headers as Record<string, string>).Range)!;
@@ -395,7 +457,7 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
       const end = Math.min(Number(m[2]), file.length - 1);
       return respond(file.slice(start, end + 1), { status: 206 });
     });
-    expect(await failureOf("https://h.org/ifd-last.tif")).toMatchObject({ code: "crs", crs: "EPSG:4326" });
+    expect(await failureOf("https://h.org/ifd-last.tif")).toMatchObject({ code: "crs", crs: "EPSG:32632" });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect((fetchSpy.mock.calls[1]![1] as RequestInit).headers).toEqual({ Range: "bytes=70000-135535" });
     expect(plugin.cogProtocol).not.toHaveBeenCalled();

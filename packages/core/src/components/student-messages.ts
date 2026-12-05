@@ -920,8 +920,9 @@ export function describeLiveUpdatesStopped(name: string, url: string): string {
 }
 
 /**
- * A COG that isn't in Web Mercator — the one projection the COG reader
- * draws — or has no coordinates at all, with the GDAL command that fixes it.
+ * A COG in a projection the reader can't draw yet (it draws Web Mercator and
+ * longitude/latitude), or with no coordinates at all, with the GDAL command
+ * that fixes it.
  */
 function describeCogProjection(failure: FormatFailure): string {
   const file = `\`${failure.url}\``;
@@ -935,10 +936,7 @@ function describeCogProjection(failure: FormatFailure): string {
       `placed on the map. Georeference it, then make a Web Mercator COG: ${fix}`
     );
   }
-  return (
-    `${file} is in ${failure.crs}; a COG must be in Web Mercator (EPSG:3857) to be drawn. ` +
-    `Reproject it: ${fix}`
-  );
+  return `${file} is in ${failure.crs}, which maplibre-yaml can't draw yet. Reproject it: ${fix}`;
 }
 
 /**

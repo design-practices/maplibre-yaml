@@ -164,9 +164,9 @@ describe("describeFormatFailure — the on-page sentences", () => {
     );
   });
 
-  it("a COG in the wrong projection gets the gdalwarp command (ml-cnv.2)", () => {
-    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:4326" })).toBe(
-      "`/d/scene.tif` is in EPSG:4326; a COG must be in Web Mercator (EPSG:3857) to be drawn. " +
+  it("a COG in a projection it can't draw yet gets the gdalwarp command (ml-cnv.2; reprojection R3/R13)", () => {
+    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:32632" })).toBe(
+      "`/d/scene.tif` is in EPSG:32632, which maplibre-yaml can't draw yet. " +
         "Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE scene.tif out.tif` " +
         "(GDAL 3.1 or later)."
     );
