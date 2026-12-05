@@ -828,8 +828,7 @@ export function describeFormatFailure(failure: FormatFailure): string {
       if (failure.format === "cog") return describeCogProjection(failure);
       if (failure.format === "grid") return describeGridProjection(failure);
       return (
-        `${file} is in ${failure.crs ?? "a projected coordinate system"}; MapLibre needs ` +
-        "longitude/latitude (EPSG:4326). Reproject it: " +
+        `${file} is in ${failure.crs ?? "a CRS"}, and maplibre-yaml has no definition for it. Reproject it: ` +
         `\`ogr2ogr -t_srs EPSG:4326 out.${failure.format === "geoparquet" ? "parquet" : "fgb"} ` +
         `${fileNameOf(failure.url)}\`.`
       );

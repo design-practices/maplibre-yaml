@@ -203,15 +203,36 @@ test.describe("GeoParquet with no page JavaScript", () => {
         "GeoArrow (point), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it " +
         "with WKB: ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet points-geoarrow.parquet"
     );
+    // A CRS with no definition is refused, naming it (ml-cnv.8, AE5).
     await expect(notice).toContainText(
-      "Layer mercator has no data: /gallery-assets/cloud-native/districts-3857.parquet is in EPSG:3857; MapLibre " +
-        "needs longitude/latitude (EPSG:4326). Reproject it: ogr2ogr -t_srs EPSG:4326 out.parquet districts-3857.parquet."
+      "Layer nodefinition has no data: /gallery-assets/cloud-native/districts-9999.parquet is in EPSG:9999, and " +
+        "maplibre-yaml has no definition for it. Reproject it: ogr2ogr -t_srs EPSG:4326 out.parquet districts-9999.parquet."
     );
-    // Parquet's native GEOMETRY type, no geo key: the CRS in its schema is checked the same way (ml-37r.8).
-    await expect(notice).toContainText(
-      "Layer stateplane has no data: /gallery-assets/cloud-native/districts-native-2272.parquet is in EPSG:2272; MapLibre " +
-        "needs longitude/latitude (EPSG:4326). Reproject it: ogr2ogr -t_srs EPSG:4326 out.parquet districts-native-2272.parquet."
-    );
+    // Projected files draw, reprojected in the browser (ml-cnv.8): EPSG:3857 with a geo key, and Parquet's native
+    // GEOMETRY type in EPSG:2272 (ml-37r.8), over the same place as their lon/lat twin (districts.parquet's bounds).
+    await expect(notice).not.toContainText("Layer mercator");
+    await expect(notice).not.toContainText("Layer stateplane");
+    await waitForFeatures(page, "failures", "mercator");
+    await waitForFeatures(page, "failures", "stateplane");
+    await page.waitForFunction(() => (document.getElementById("failures") as any).getMap().loaded());
+    const drawn = await page.evaluate(() => {
+      const map = (document.getElementById("failures") as any).getMap();
+      const of = (source: string) => {
+        const features = map.querySourceFeatures(source);
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (const f of features) {
+          for (const ring of f.geometry.coordinates) for (const [x, y] of ring) (xs.push(x), ys.push(y));
+        }
+        // Only the columns the document reads are read (none here): the drawn extent is the check.
+        return { features: features.length, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      };
+      return { mercator: of("mercator"), stateplane: of("stateplane") };
+    });
+    for (const layer of [drawn.mercator, drawn.stateplane]) {
+      expect(layer.features).toBeGreaterThanOrEqual(48);
+      layer.bounds.forEach((v, i) => expect(Math.abs(v - [9.997525, 41.997603, 10.4, 42.3][i]!)).toBeLessThan(1e-3));
+    }
     await expect(notice).toContainText(
       "Layer plain has no data: /gallery-assets/cloud-native/plain.parquet is a Parquet file but not GeoParquet"
     );

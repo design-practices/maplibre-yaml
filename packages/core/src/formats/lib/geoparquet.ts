@@ -40,8 +40,10 @@
  *   this chunk; brotli (a large decoder) is its own chunk, loaded only when
  *   the file's footer says a column chunk uses it.
  * - **Encodings and CRS**: WKB geometry only (GeoArrow-native encodings are
- *   refused with how to rewrite the file); longitude/latitude only (the
- *   shared rule in formats/crs).
+ *   refused with how to rewrite the file). A file the shared lon/lat rule
+ *   (formats/crs) rejects is reprojected to longitude/latitude as it is
+ *   read (ml-cnv.8; the `proj` chunk, through the host), its views carried
+ *   into its CRS; one whose CRS has no definition is refused.
  * - **Facts** ({@link parquetFacts}, large data round 2 U6): what
  *   `mlym prepare` reports, from the footer alone, through any
  *   `AsyncBuffer` — naming a projected CRS or a GeoArrow encoding instead of
@@ -65,6 +67,7 @@ import type { Tail } from "../http";
 import type { LoadMode } from "../detect";
 import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from "../../renderer/cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
+import type { Projection, ProjInput } from "./proj";
 import { isLonLatCrs } from "../crs";
 import { VIEWPORT_DEFAULT_MAX_FEATURES } from "../detect";
 import { TAIL_BYTES } from "../geoparquet";
@@ -76,6 +79,7 @@ import {
   isFormatError,
   mb,
   noRangeNote,
+  reprojectNote,
   shareInView,
   ViewLoader,
   type BBox,
@@ -125,12 +129,22 @@ function propertyValue(value: unknown): unknown {
   return value;
 }
 
-/** Rows (objects) to features: the geometry column becomes the geometry. */
-export function toFeatures(rows: readonly Obj[], geometryColumn: string, columns: readonly string[]): Feature[] {
+/**
+ * Rows (objects) to features: the geometry column becomes the geometry —
+ * through `projection` to longitude/latitude, in place, for a file in a
+ * projected CRS (ml-cnv.8, KTD2: every read's rows pass here).
+ */
+export function toFeatures(
+  rows: readonly Obj[],
+  geometryColumn: string,
+  columns: readonly string[],
+  projection?: Projection
+): Feature[] {
   const features: Feature[] = [];
   for (const row of rows) {
     const geometry = row[geometryColumn] as Geometry | null | undefined;
     if (!geometry || typeof geometry !== "object") continue;
+    projection?.transformCoords(geometry);
     const properties: Obj = {};
     for (const name of columns) {
       if (name === geometryColumn) continue;
@@ -152,7 +166,19 @@ export interface GeoParquetInfo {
   geometryColumn: string;
   /** The declared CRS, e.g. "EPSG:4326", when the file names one. */
   crs?: string;
-  /** The file's extent, when the metadata records one. */
+  /**
+   * The CRS as the file declares it (PROJJSON, or a string such as
+   * `srid:2272`), for the projection chunk; absent for OGC:CRS84.
+   */
+  crsDefinition?: unknown;
+  /**
+   * A file in a projected CRS: its transformation to longitude/latitude
+   * (ml-cnv.8). Its features, its extent and every view are carried across
+   * it; {@link bbox}, {@link covering} and the row-group statistics stay in
+   * the file's CRS.
+   */
+  projection?: Projection;
+  /** The file's extent (in the file's CRS), when the metadata records one. */
   bbox?: BBox;
   /**
    * The GeoParquet 1.1 bbox covering column's leaf paths
@@ -403,7 +429,9 @@ export async function open(url: string, options: OpenOptions = {}): Promise<GeoP
   } catch (error) {
     throw readFailure(error, url);
   }
-  return { url, byteLength: tail.size, ranges: tail.ranges, metadata, info: geoInfo(metadata, url), file };
+  const info = await geoInfo(metadata, url);
+  if (info.projection) reprojectNote(url, info.crs ?? info.projection.name);
+  return { url, byteLength: tail.size, ranges: tail.ranges, metadata, info, file };
 }
 
 /**
@@ -422,7 +450,7 @@ export async function openBytes(bytes: Uint8Array, url: string): Promise<GeoParq
   } catch (error) {
     throw readFailure(error, url);
   }
-  return { url, byteLength: buffer.byteLength, ranges: false, metadata, info: geoInfo(metadata, url), file };
+  return { url, byteLength: buffer.byteLength, ranges: false, metadata, info: await geoInfo(metadata, url), file };
 }
 
 // ---------------------------------------------------------------------------
@@ -682,14 +710,19 @@ interface GeoMetadata {
 
 /**
  * Read the GeoParquet facts from a parsed footer, and refuse what this
- * version can't draw.
+ * version can't draw. A file not in longitude/latitude gets its
+ * {@link GeoParquetInfo.projection} (the `proj` chunk, loaded only then),
+ * and its overview levels' `gsd` in metres; one whose CRS has no
+ * definition is refused (`crs`).
  */
-export function geoInfo(metadata: FileMetaData, url: string): GeoParquetInfo {
+export async function geoInfo(metadata: FileMetaData, url: string): Promise<GeoParquetInfo> {
   const { info, encoding, lonLat } = geoMetadata(metadata, url);
   if (encoding.toUpperCase() !== "WKB") {
     throw host().formatError({ code: "encoding", format: "geoparquet", url, encoding });
   }
-  if (!lonLat) {
+  if (lonLat) return info;
+  const projection = await projectionOf(info.crsDefinition);
+  if (!projection) {
     throw host().formatError({
       code: "crs",
       format: "geoparquet",
@@ -697,7 +730,36 @@ export function geoInfo(metadata: FileMetaData, url: string): GeoParquetInfo {
       ...(info.crs ? { crs: info.crs } : {}),
     });
   }
+  info.projection = projection;
+  // `gsd` is in the file's linear unit (US feet for a state plane).
+  for (const level of info.overviews?.levels ?? []) {
+    if (level.gsd !== undefined) level.gsd *= projection.linearUnitMeters;
+  }
   return info;
+}
+
+/**
+ * The transformation to longitude/latitude for a CRS the lon/lat rule
+ * rejected, through the `proj` chunk; undefined when it has no definition
+ * (or is geographic after all: a mislabelled file, whose coordinates are
+ * not degrees).
+ */
+async function projectionOf(crs: unknown): Promise<Projection | undefined> {
+  let proj: typeof import("./proj");
+  try {
+    proj = await host().getDecoder("proj");
+  } catch (error) {
+    const failure = isFormatError(error) ? error.failure : undefined;
+    throw host().formatError({
+      code: "chunk",
+      format: "geoparquet",
+      url: failure?.url ?? "chunks/proj.js",
+      ...(failure?.detail ? { detail: failure.detail } : {}),
+    });
+  }
+  const def = proj.resolveDefinition(crs as ProjInput | undefined);
+  const projection = def && proj.projectionFor(def);
+  return projection && !projection.isIdentity ? projection : undefined;
 }
 
 /**
@@ -765,6 +827,7 @@ function geoMetadata(metadata: FileMetaData, url: string): GeoMetadata {
   const info: GeoParquetInfo = {
     geometryColumn: geometryColumn!,
     ...(facts.name ? { crs: facts.name } : {}),
+    ...("crs" in column ? { crsDefinition: column["crs"] } : {}),
     ...(bbox ? { bbox } : {}),
     ...(coveringPaths ? { covering: coveringPaths } : {}),
     columns: topColumns.filter((name) => name !== geometryColumn && name !== coveringColumn),
@@ -814,8 +877,14 @@ export interface GeoParquetFacts {
   geometryTypes: string[];
   /** The declared CRS, e.g. "EPSG:4326" or "EPSG:3857", when the file names one. */
   crs?: string;
-  /** Whether the CRS is longitude/latitude — what this version draws. */
+  /** Whether the CRS is longitude/latitude — what this version draws as it is. */
   lonLat: boolean;
+  /**
+   * Whether a file not in longitude/latitude has a CRS definition this
+   * version reprojects it with in the browser (ml-cnv.8); false for a
+   * lon/lat file, and for a CRS with no definition (refused).
+   */
+  reprojectable: boolean;
   /** The file's extent `[w, s, e, n]`, when the metadata records one. */
   bbox?: BBox;
   /** The GeoParquet 1.1 bbox covering column's name (`bbox`), absent without one. */
@@ -875,6 +944,7 @@ export async function parquetFacts(buffer: AsyncBuffer, name: string): Promise<G
     for (const chunk of group.columns) if (chunk.meta_data) codecs.add(chunk.meta_data.codec);
   }
   const overviews = info.overviews;
+  const reprojectable = !lonLat && (await projectionOf(info.crsDefinition).catch(() => undefined)) !== undefined;
   return {
     format: "geoparquet",
     byteLength: buffer.byteLength,
@@ -888,6 +958,7 @@ export async function parquetFacts(buffer: AsyncBuffer, name: string): Promise<G
     geometryTypes,
     ...(info.crs ? { crs: info.crs } : {}),
     lonLat,
+    reprojectable,
     ...(info.bbox ? { bbox: info.bbox } : {}),
     ...(info.covering ? { bboxColumn: info.covering.xmin.split(".")[0]! } : {}),
     spatialOrder,
@@ -955,7 +1026,8 @@ export function projectedSize(source: GeoParquetFile, columns: ColumnChoice, ban
 }
 
 /**
- * About how many rows a read of `view` returns, from the footer alone: each
+ * About how many rows a read of `view` (longitude/latitude, carried into
+ * the file's CRS by {@link inFileCrs}) returns, from the footer alone: each
  * row group's rows times the share of its covering extent the view covers
  * (rows spread evenly within a group, which is what spatially sorted groups
  * make roughly true). A group without statistics counts whole. `band`: an
@@ -963,16 +1035,17 @@ export function projectedSize(source: GeoParquetFile, columns: ColumnChoice, ban
  */
 export function rowsInView(source: GeoParquetFile, view: BBox, band?: RowBand): number {
   const extents = rowGroupExtents(source, band);
+  const fileView = inFileCrs(source, view);
   let rows = 0;
   dataRowGroups(source, band).forEach(({ group }, i) => {
     const extent = extents[i];
-    rows += Number(group.num_rows) * (extent ? shareInView(extent, view) : 1);
+    rows += Number(group.num_rows) * (extent && fileView ? shareInView(extent, fileView) : 1);
   });
   return Math.round(rows);
 }
 
 /**
- * What reading `view` decodes, from the footer alone: the row groups whose
+ * What reading `view` (longitude/latitude) decodes, from the footer alone: the row groups whose
  * covering extent the view touches (a group without statistics counts), and
  * all their rows — a reader decodes a row group whole and filters its rows
  * afterwards, so a view holding 145,000 features of a file in 100,000-row
@@ -985,6 +1058,7 @@ export function rowGroupsInView(
   band?: RowBand
 ): { groups: number; rows: number; largest: number } {
   const extents = rowGroupExtents(source, band);
+  const fileView = inFileCrs(source, view);
   let groups = 0;
   let rows = 0;
   let largest = 0;
@@ -992,7 +1066,7 @@ export function rowGroupsInView(
     const n = Number(group.num_rows);
     largest = Math.max(largest, n);
     const extent = extents[i];
-    if (extent && shareInView(extent, view) === 0) return;
+    if (extent && fileView && shareInView(extent, fileView) === 0) return;
     groups++;
     rows += n;
   });
@@ -1141,7 +1215,7 @@ async function read(
     if (options.isCurrent && !options.isCurrent()) return null;
     const data: FeatureCollection = {
       type: "FeatureCollection",
-      features: toFeatures(rows, source.info.geometryColumn, columns),
+      features: toFeatures(rows, source.info.geometryColumn, columns, source.info.projection),
     };
     // Every column the file has, read or not: what a hint suggests from.
     host().recordPropertyNames(data, source.info.columns);
@@ -1158,7 +1232,19 @@ export function readAll(source: GeoParquetFile, options: Omit<ReadOptions, "band
 }
 
 /**
- * Read only the features whose bbox intersects `bbox`: row groups whose
+ * A view (longitude/latitude) in the file's CRS, where its covering column
+ * and row-group statistics are: the view itself for a lon/lat file; for a
+ * projected one, its densified edges carried across, padded (R6); undefined
+ * when any of those points has no image there (then nothing is filtered by
+ * view).
+ */
+export function inFileCrs(source: GeoParquetFile, view: BBox): BBox | undefined {
+  const projection = source.info.projection;
+  return projection ? projection.transformBounds(view, { direction: "fromLonLat" }) : view;
+}
+
+/**
+ * Read only the features whose bbox intersects `bbox` (longitude/latitude): row groups whose
  * covering statistics lie outside it are never fetched, and the rows left
  * are filtered by their own bbox. `options.band` reads an overview level
  * instead of the canonical level.
@@ -1172,7 +1258,11 @@ export function readBbox(
 ): Promise<FeatureCollection | null> {
   const cover = source.info.covering;
   if (!cover) return Promise.reject(host().formatError({ code: "no-index", format: "geoparquet", url: source.url }));
-  const [west, south, east, north] = bbox;
+  const view = inFileCrs(source, bbox);
+  // A view with no image in the file's CRS: no spatial filter (the estimate
+  // counted every row the same way).
+  if (!view) return read(source, options);
+  const [west, south, east, north] = view;
   return read(source, options, {
     $and: [
       { [cover.xmin]: { $lte: east } },
@@ -1542,9 +1632,13 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
     return readColumns(source, names.filter((name) => read.includes(name)));
   }
 
-  /** The file's extent from its GeoParquet metadata — what `fitTo` frames when read by view. */
+  /**
+   * The file's extent from its GeoParquet metadata, in longitude/latitude —
+   * what `fitTo` frames when read by view.
+   */
   get extent(): [[number, number], [number, number]] | undefined {
-    const bbox = this.opened?.info.bbox;
+    const info = this.opened?.info;
+    const bbox = info?.bbox && (info.projection ? info.projection.transformBounds(info.bbox, { direction: "toLonLat" }) : info.bbox);
     return bbox ? [[bbox[0], bbox[1]], [bbox[2], bbox[3]]] : undefined;
   }
 

@@ -154,6 +154,9 @@ sources:
   stateplane:
     type: geojson
     url: /gallery-assets/cloud-native/districts-native-2272.parquet
+  nodefinition:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-9999.parquet
   plain:
     type: geojson
     url: /gallery-assets/cloud-native/plain.parquet
@@ -164,6 +167,7 @@ layers:
   - { id: geoarrow, type: circle, source: geoarrow }
   - { id: mercator, type: fill, source: mercator }
   - { id: stateplane, type: fill, source: stateplane }
+  - { id: nodefinition, type: fill, source: nodefinition }
   - { id: plain, type: fill, source: plain }
   - { id: webpage, type: fill, source: webpage }
         </script>

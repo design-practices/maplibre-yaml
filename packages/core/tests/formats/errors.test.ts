@@ -140,8 +140,8 @@ describe("describeFormatFailure — the on-page sentences", () => {
     expect(describeFormatFailure({ code: "http", format: "pmtiles", url: URL, status: 404 })).toBe(
       "`/data/x.pmtiles` didn't load (404 Not Found)."
     );
-    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:2263" })).toBe(
-      "`d/p.fgb` is in EPSG:2263; MapLibre needs longitude/latitude (EPSG:4326). Reproject it: " +
+    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:9999" })).toBe(
+      "`d/p.fgb` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: " +
         "`ogr2ogr -t_srs EPSG:4326 out.fgb p.fgb`."
     );
     const big = describeFormatFailure({ code: "too-large", format: "flatgeobuf", url: "p.fgb", size: 180 * 1024 * 1024 });
@@ -195,8 +195,8 @@ describe("describeFormatFailure — the on-page sentences", () => {
         "reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco " +
         'GEOMETRY_ENCODING=WKB out.parquet p.parquet`, or GeoPandas `to_parquet(..., geometry_encoding="WKB")`.'
     );
-    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "d/p.parquet", crs: "EPSG:3857" })).toBe(
-      "`d/p.parquet` is in EPSG:3857; MapLibre needs longitude/latitude (EPSG:4326). Reproject it: " +
+    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "d/p.parquet", crs: "EPSG:9999" })).toBe(
+      "`d/p.parquet` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: " +
         "`ogr2ogr -t_srs EPSG:4326 out.parquet p.parquet`."
     );
     expect(

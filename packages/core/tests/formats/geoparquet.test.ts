@@ -201,10 +201,14 @@ describe("decodeBytes: WKB geometry, properties, codecs", () => {
     expect((error as Error).message).toContain("GEOMETRY_ENCODING=WKB out.parquet points-geoarrow.parquet");
   });
 
-  it("projected data is refused with the reprojection command", async () => {
-    const error = await decodeBytes(fixture("districts-3857.parquet"), "districts-3857.parquet").catch((e) => e);
-    expect(failure(error)).toMatchObject({ code: "crs", crs: "EPSG:3857" });
-    expect((error as Error).message).toContain("ogr2ogr -t_srs EPSG:4326 out.parquet districts-3857.parquet");
+  it("projected data is reprojected to longitude/latitude (ml-cnv.8)", async () => {
+    const fc = await decodeBytes(fixture("districts-3857.parquet"), "districts-3857.parquet");
+    expect(fc.features).toHaveLength(48);
+    const [x, y] = (fc.features[0]!.geometry as { coordinates: [number, number][][] }).coordinates[0]![0]!;
+    expect(x).toBeGreaterThan(10 - 1e-6);
+    expect(x).toBeLessThan(10.4 + 1e-6);
+    expect(y).toBeGreaterThan(42 - 1e-6);
+    expect(y).toBeLessThan(42.3 + 1e-6);
   });
 
   it("plain Parquet (no geometry metadata) and a web page are named for what they are", async () => {
@@ -703,9 +707,9 @@ describe("GeoParquetLoader", () => {
     expect(failure(onError.mock.calls[0]![0])?.code).toBe("no-range");
   });
 
-  it("GeoArrow, a projected CRS and a missing file each reach onError in plain words", async () => {
+  it("GeoArrow, a CRS with no definition and a missing file each reach onError in plain words", async () => {
     expect(failure((await run("/points-geoarrow.parquet")).onError.mock.calls[0]![0])?.code).toBe("encoding");
-    expect(failure((await run("/districts-3857.parquet")).onError.mock.calls[0]![0])?.code).toBe("crs");
+    expect(failure((await run("/districts-9999.parquet")).onError.mock.calls[0]![0])?.code).toBe("crs");
     expect((await run("/missing.parquet")).onError.mock.calls[0]![0].message).toBe(
       "HTTP 404: Not Found for /missing.parquet"
     );
@@ -2053,14 +2057,7 @@ describe("Parquet's native GEOMETRY type, no geo key: its CRS is read and checke
     metadata.key_value_metadata = [...(metadata.key_value_metadata ?? []), ...kv];
     return metadata;
   }
-  const refusal = (fn: () => unknown) => {
-    try {
-      fn();
-    } catch (error) {
-      return error;
-    }
-    return undefined;
-  };
+  const refusal = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => error);
   const PROJJSON_2272 = () =>
     (parquetMetadata(fixture("districts-native-2272.parquet").slice().buffer).schema.find((e) => e.name === "geometry")!
       .logical_type as { crs: string }).crs;
@@ -2069,23 +2066,17 @@ describe("Parquet's native GEOMETRY type, no geo key: its CRS is read and checke
     vi.stubGlobal("fetch", fixtureFetch());
     const source = await open("/districts-native.parquet");
     expect(source.info).toMatchObject({ geometryColumn: "geometry", crs: "EPSG:4326" });
+    expect(source.info.projection).toBeUndefined();
     expect((await readAll(source))!.features).toHaveLength(48);
     const fc = await decodeBytes(fixture("districts-native.parquet"), "districts-native.parquet");
     expect(fc.features).toHaveLength(48);
     expect(fc.features[0]!.geometry.type).toBe("Polygon");
   });
 
-  it("a projected file (inline PROJJSON EPSG:2272) is refused with the same crs notice as the geo-key path", async () => {
-    const error = await decodeBytes(fixture("districts-native-2272.parquet"), "districts-native-2272.parquet").catch((e) => e);
-    expect(failure(error)).toMatchObject({ code: "crs", crs: "EPSG:2272" });
-    expect((error as Error).message).toContain("ogr2ogr -t_srs EPSG:4326 out.parquet districts-native-2272.parquet");
-    // The same wording as districts-3857.parquet (a geo key), its CRS and name aside.
-    const keyed = await decodeBytes(fixture("districts-3857.parquet"), "districts-3857.parquet").catch((e) => e);
-    expect((error as Error).message.replaceAll("districts-native-2272", "F").replaceAll("2272", "N")).toBe(
-      (keyed as Error).message.replaceAll("districts-3857", "F").replaceAll("3857", "N")
-    );
+  it("a projected file (inline PROJJSON EPSG:2272) opens, to be reprojected (ml-cnv.8)", async () => {
     vi.stubGlobal("fetch", fixtureFetch());
-    expect(failure(await open("/districts-native-2272.parquet").catch((e) => e))).toMatchObject({ code: "crs", crs: "EPSG:2272" });
+    const source = await open("/districts-native-2272.parquet");
+    expect(source.info).toMatchObject({ crs: "EPSG:2272", projection: { name: "EPSG:2272", isIdentity: false } });
   });
 
   it.each([
@@ -2093,19 +2084,20 @@ describe("Parquet's native GEOMETRY type, no geo key: its CRS is read and checke
     ["EPSG:2272", "EPSG:2272"],
     ["epsg:2272", "EPSG:2272"],
     ["EPSG:3857", "EPSG:3857"],
-  ])("crs %s (decided by the column's geospatial statistics when the code isn't known) is refused", (crs, named) => {
-    const error = refusal(() => geoInfo(withCrs("districts-native-2272.parquet", crs), "x.parquet"));
-    expect(failure(error)).toMatchObject({ code: "crs", crs: named });
+  ])("crs %s (decided by the column's geospatial statistics when the code isn't known) is reprojected from the bundled table", async (crs, named) => {
+    const info = await geoInfo(withCrs("districts-native-2272.parquet", crs), "x.parquet");
+    expect(info.crs).toBe(named);
+    expect(info.projection?.isIdentity).toBe(false);
   });
 
-  it("crs projjson:<key> is read from the footer's key-value metadata", () => {
+  it("crs projjson:<key> is read from the footer's key-value metadata", async () => {
     const metadata = withCrs("districts-native-2272.parquet", "projjson:projjson_crs_geometry", [
       { key: "projjson_crs_geometry", value: PROJJSON_2272() },
     ]);
-    expect(failure(refusal(() => geoInfo(metadata, "x.parquet")))).toMatchObject({ code: "crs", crs: "EPSG:2272" });
-    // A key the footer doesn't have: the statistics still say feet, not degrees.
+    expect((await geoInfo(metadata, "x.parquet")).projection?.name).toBe("EPSG:2272");
+    // A key the footer doesn't have: the statistics still say feet, not degrees, and there is no definition.
     const missing = withCrs("districts-native-2272.parquet", "projjson:nowhere");
-    expect(failure(refusal(() => geoInfo(missing, "x.parquet")))?.code).toBe("crs");
+    expect(failure(await refusal(geoInfo(missing, "x.parquet")))?.code).toBe("crs");
   });
 
   it.each([
@@ -2113,16 +2105,220 @@ describe("Parquet's native GEOMETRY type, no geo key: its CRS is read and checke
     ["OGC:CRS84", "OGC:CRS84"],
     ["EPSG:4326", "EPSG:4326"],
     ["srid:4326", "EPSG:4326"],
-  ])("a lon/lat crs (%s) reads", (crs, named) => {
-    const info = geoInfo(withCrs("districts-native.parquet", crs), "x.parquet");
+  ])("a lon/lat crs (%s) reads", async (crs, named) => {
+    const info = await geoInfo(withCrs("districts-native.parquet", crs), "x.parquet");
     expect(info.crs).toBe(named);
     expect(info.geometryColumn).toBe("geometry");
+    expect(info.projection).toBeUndefined();
   });
 
-  it("projjson:<key> naming lon/lat PROJJSON reads", () => {
+  it("projjson:<key> naming lon/lat PROJJSON reads", async () => {
     const lonLat = (parquetMetadata(fixture("districts-native.parquet").slice().buffer).schema.find((e) => e.name === "geometry")!
       .logical_type as { crs: string }).crs;
-    const info = geoInfo(withCrs("districts-native.parquet", "projjson:k", [{ key: "k", value: lonLat }]), "x.parquet");
+    const info = await geoInfo(withCrs("districts-native.parquet", "projjson:k", [{ key: "k", value: lonLat }]), "x.parquet");
     expect(info.crs).toBe("EPSG:4326");
+  });
+});
+
+describe("reprojection: a projected file draws in longitude/latitude (ml-cnv.8 U2)", () => {
+  type Ring = [number, number][];
+  /** Every position of a feature collection's polygons, by district name. */
+  const positions = (fc: { features: { properties: unknown; geometry: unknown }[] }) =>
+    new Map(
+      fc.features.map((f) => [
+        (f.properties as { name: string }).name,
+        ((f.geometry as { coordinates: Ring[] }).coordinates).flat(),
+      ])
+    );
+  const twin = () => decodeBytes(fixture("districts.parquet"), "districts.parquet");
+  /** Every position within `tolerance` degrees of the lon/lat twin's (features matched by name). */
+  async function expectTwin(fc: { features: { properties: unknown; geometry: unknown }[] }, tolerance = 1e-6) {
+    const expected = positions(await twin());
+    const got = positions(fc);
+    expect(got.size).toBe(fc.features.length);
+    for (const [name, points] of got) {
+      const want = expected.get(name)!;
+      expect(points.length, name).toBe(want.length);
+      points.forEach(([x, y], i) => {
+        expect(Math.abs(x - want[i]![0]), name).toBeLessThan(tolerance);
+        expect(Math.abs(y - want[i]![1]), name).toBeLessThan(tolerance);
+      });
+    }
+  }
+  /** A district's lon/lat bbox meets `view`. */
+  const meets = (points: [number, number][], view: number[]) => {
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    return Math.min(...xs) <= view[2]! && Math.max(...xs) >= view[0]! && Math.min(...ys) <= view[3]! && Math.max(...ys) >= view[1]!;
+  };
+  const note = (file: string) => expect.stringContaining(`"${file}" is in EPSG:2272; reprojecting it in the browser`);
+  afterEach(() => overrides.clear());
+
+  it("AE1: a native GEOMETRY file in EPSG:2272 (inline PROJJSON) decodes to the lon/lat twin's coordinates", async () => {
+    const fc = await decodeBytes(fixture("districts-native-2272.parquet"), "districts-native-2272.parquet");
+    expect(fc.features).toHaveLength(48);
+    await expectTwin(fc);
+  });
+
+  it("AE2: EPSG:3857 (a geo key) is reprojected like any other CRS", async () => {
+    await expectTwin(await decodeBytes(fixture("districts-3857.parquet"), "districts-3857.parquet"));
+  });
+
+  it("the Node path (`mlym emit`: decodeGeoParquet) reprojects too", async () => {
+    await expectTwin(await decodeGeoParquet(fixture("districts-2272.parquet"), "districts-2272.parquet"));
+  });
+
+  it("load: all — lon/lat features, and one console note per file, never a page hint", async () => {
+    // A name no other test opens: the note is once per file for the page's life.
+    overrides.set("note-2272.parquet", fixture("districts-native-2272.parquet"));
+    vi.stubGlobal("fetch", fixtureFetch());
+    const onHint = vi.fn();
+    const run = async () => {
+      const onData = vi.fn();
+      const loader = new GeoParquetLoader(fakeMap(12, [10, 42, 10.4, 42.3]) as never, "/note-2272.parquet", loadModeOf({}), "all", {
+        onData,
+        onError: (e) => {
+          throw e;
+        },
+        onHint,
+      });
+      await loader.start();
+      return onData.mock.calls[0]![0];
+    };
+    await expectTwin(await run());
+    await run();
+    const notes = vi.mocked(console.info).mock.calls.filter(([m]) => String(m).includes("reprojecting it in the browser"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]![0]).toEqual(note("/note-2272.parquet"));
+    expect(notes[0]![0]).toContain("For a large file, writing it in EPSG:4326 loads faster.");
+    expect(onHint).not.toHaveBeenCalled();
+  });
+
+  it("the extent (what fitTo frames) is in lon/lat", async () => {
+    vi.stubGlobal("fetch", fixtureFetch());
+    const loader = new GeoParquetLoader(
+      fakeMap(12, [10, 42, 10.1, 42.08]) as never,
+      "/districts-2272.parquet",
+      loadModeOf({ load: "viewport" }),
+      "all",
+      { onData: vi.fn(), onError: vi.fn() }
+    );
+    await loader.start();
+    // The file's extent in feet, carried across by its densified edges: it
+    // holds the districts (10–10.4°E, 42–42.3°N). Far from the state plane's
+    // meridian the feet grid is rotated, so its box is a little wider.
+    const [[w, s], [e, n]] = loader.extent!;
+    expect(w).toBeLessThanOrEqual(10);
+    expect(s).toBeLessThanOrEqual(42);
+    expect(e).toBeGreaterThanOrEqual(10.4);
+    expect(n).toBeGreaterThanOrEqual(42.3);
+    for (const [got, want] of [[w, 10], [s, 42], [e, 10.4], [n, 42.3]] as const) expect(Math.abs(got - want)).toBeLessThan(0.3);
+  });
+
+  it("AE3: a view of a projected, sorted file reads only the row groups in view, and every feature in it", async () => {
+    const file = fixture("districts-2272.parquet");
+    // The footer alone on open, so each row group read after it is a range request of its own.
+    const footer = new DataView(file.buffer, file.byteOffset).getUint32(file.length - 8, true) + 8;
+    const reads: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_: string, init?: RequestInit) => {
+        const m = /bytes=(\d*)-(\d*)/.exec(new Headers(init?.headers ?? {}).get("Range")!)!;
+        const start = m[1] === "" ? Math.max(0, file.length - Number(m[2])) : Number(m[1]);
+        const end = m[1] === "" ? file.length - 1 : Number(m[2]);
+        reads.push(end - start + 1);
+        return new Response(file.slice(start, end + 1), {
+          status: 206,
+          headers: { "content-range": `bytes ${start}-${end}/${file.length}` },
+        });
+      })
+    );
+    const source = await open("/districts-2272.parquet", { tailBytes: footer });
+    expect(source.metadata.row_groups).toHaveLength(6);
+    expect(canSkipByView(source)).toBe(true);
+    const VIEW: [number, number, number, number] = [10.0, 42.0, 10.12, 42.09];
+    const touched = rowGroupsInView(source, VIEW);
+    expect(touched.groups).toBeGreaterThan(0);
+    expect(touched.groups).toBeLessThan(6);
+    expect(rowsInView(source, VIEW)).toBeLessThan(48);
+    reads.length = 0;
+    const fc = (await readBbox(source, VIEW))!;
+    expect(reads.length).toBe(touched.groups);
+    // Every district the view meets (by the lon/lat twin) is read, in lon/lat.
+    const expected = [...positions(await twin())].filter(([, p]) => meets(p, VIEW)).map(([name]) => name);
+    const got = positions(fc);
+    expect(expected.length).toBeGreaterThan(0);
+    for (const name of expected) expect(got.has(name), name).toBe(true);
+    expect(got.size).toBeLessThan(48);
+    await expectTwin(fc);
+  });
+
+  it("load: viewport follows the map in lon/lat on a projected file", async () => {
+    vi.stubGlobal("fetch", fixtureFetch());
+    const onData = vi.fn();
+    const VIEW: [number, number, number, number] = [10.3, 42.2, 10.4, 42.3];
+    const loader = new GeoParquetLoader(fakeMap(12, VIEW) as never, "/districts-2272.parquet", loadModeOf({ load: "viewport" }), "all", {
+      onData,
+      onError: (e) => {
+        throw e;
+      },
+    });
+    await loader.start();
+    expect(loader.readsByView).toBe(true);
+    const fc = onData.mock.calls.at(-1)![0];
+    expect(fc.features.length).toBeLessThan(48);
+    const got = positions(fc);
+    const expected = [...positions(await twin())].filter(([, p]) => meets(p, VIEW)).map(([name]) => name);
+    expect(expected.length).toBeGreaterThan(0);
+    for (const name of expected) expect(got.has(name), name).toBe(true);
+    await expectTwin(fc);
+  });
+
+  it("a view with no finite image in the file's CRS reads with no spatial filter, not nothing", async () => {
+    vi.stubGlobal("fetch", fixtureFetch());
+    const source = await open("/districts-3857.parquet");
+    // Web Mercator has no image of the poles.
+    const WORLD: [number, number, number, number] = [-180, -90, 180, 90];
+    expect(rowsInView(source, WORLD)).toBe(48);
+    expect(rowGroupsInView(source, WORLD).groups).toBe(1);
+    expect((await readBbox(source, WORLD))!.features).toHaveLength(48);
+  });
+
+  it("AE5: a code with no definition is refused, naming it, with the reprojection command", async () => {
+    const error = await decodeBytes(fixture("districts-9999.parquet"), "districts-9999.parquet").catch((e) => e);
+    expect(failure(error)).toMatchObject({ code: "crs", crs: "EPSG:9999" });
+    expect((error as Error).message).toBe(
+      "`districts-9999.parquet` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: " +
+        "`ogr2ogr -t_srs EPSG:4326 out.parquet districts-9999.parquet`."
+    );
+    vi.stubGlobal("fetch", fixtureFetch());
+    expect(failure(await open("/districts-9999.parquet").catch((e) => e))).toMatchObject({ code: "crs", crs: "EPSG:9999" });
+  });
+
+  it("an overview level's gsd is read in the file's own unit (US feet here), converted to metres", async () => {
+    const bytes = fixture("districts-2272.parquet");
+    const metadata = parquetMetadata(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    // 3 levels over the 6 row groups; gsd in feet: the metre values of zooms 8, 10, 12 over 0.3048006.
+    const zoomGsd = (z: number) => 40075016.69 / 1024 / 2 ** z / 0.3048006096012192;
+    metadata.key_value_metadata = [
+      ...(metadata.key_value_metadata ?? []),
+      {
+        key: "geo:overviews",
+        value: JSON.stringify({
+          version: "0.2.0",
+          mode: "duplicating",
+          levels: [1, 3, 5].map((end, i) => ({ row_group_end: end, gsd: zoomGsd(8 + 2 * i) })),
+        }),
+      },
+    ];
+    const info = await geoInfo(metadata, "x.parquet");
+    expect(info.overviews!.levels.map((l) => l.gsd! * 2 ** (8 + 2 * info.overviews!.levels.indexOf(l)))).toEqual([
+      expect.closeTo(40075016.69 / 1024, 3),
+      expect.closeTo(40075016.69 / 1024, 3),
+      expect.closeTo(40075016.69 / 1024, 3),
+    ]);
+    expect(overviewBand(info.overviews, 10.5)!.level).toBe(1);
+    expect(overviewBand(info.overviews, 12)!.level).toBe(2);
+    expect(overviewBand(info.overviews, 9)!.level).toBe(0);
   });
 });

@@ -152,6 +152,24 @@ export function noRangeNote(url: string, what: string): string {
   );
 }
 
+/** The files {@link reprojectNote} has noted, for the page's life. */
+const reprojected = new Set<string>();
+
+/**
+ * The console note for a file read in a projected CRS and reprojected in
+ * the browser (ml-cnv.8, R9): once per file, never on the page.
+ */
+export function reprojectNote(url: string, crs: string): void {
+  if (reprojected.has(url)) return;
+  reprojected.add(url);
+  console.info(
+    "[maplibre-yaml] " +
+      host().consoleText(
+        `\`${url}\` is in ${crs}; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster.`
+      )
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The by-view loader both data providers extend
 // ---------------------------------------------------------------------------

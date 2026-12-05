@@ -246,6 +246,38 @@ layers:
     expect(JSON.stringify(style)).not.toContain('"columns"');
   });
 
+  it('a projected file (EPSG:2272, EPSG:3857) is inlined reprojected to longitude/latitude (ml-cnv.8)', async () => {
+    type Data = { features: { properties: { name: string }; geometry: { coordinates: [number, number][][] } }[] };
+    const emitted = async (name: string) => {
+      const { style, warnings } = await emitStyle(parse(doc(name)), 'strict', { trust: 'untrusted' }, {
+        documentPath: DOC_PATH,
+      });
+      expect(warnings.some((w) => w.kind === 'lossy'), name).toBe(false);
+      const data = (style.sources as Record<string, Record<string, unknown>>).districts.data as Data;
+      return new Map(data.features.map((f) => [f.properties.name, f.geometry.coordinates.flat()]));
+    };
+    const twin = await emitted('districts.parquet');
+    for (const name of ['districts-2272.parquet', 'districts-3857.parquet', 'districts-native-2272.parquet']) {
+      const got = await emitted(name);
+      expect(got.size, name).toBe(48);
+      for (const [district, points] of got) {
+        points.forEach(([x, y], i) => {
+          const [tx, ty] = twin.get(district)![i]!;
+          expect(Math.abs(x - tx) < 1e-6 && Math.abs(y - ty) < 1e-6, `${name} ${district}`).toBe(true);
+        });
+      }
+    }
+  });
+
+  it('a CRS with no definition: empty source, lossy, naming the code', async () => {
+    const { warnings } = await resolveDataRefs(
+      [{ source: 's', url: 'districts-9999.parquet', format: 'geoparquet' }],
+      { documentPath: DOC_PATH }
+    );
+    expect(warnings[0]!.kind).toBe('lossy');
+    expect(warnings[0]!.message).toContain('is in EPSG:9999, and maplibre-yaml has no definition for it');
+  });
+
   it('an unreadable file (GeoArrow geometry): empty source, lossy with the plain reason — --strict refuses', async () => {
     const block = parse(doc('points-geoarrow.parquet'));
     const { warnings } = await emitStyle(block, 'with-fallbacks', { trust: 'untrusted' }, {
