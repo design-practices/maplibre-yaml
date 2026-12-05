@@ -181,6 +181,11 @@ export { decodeFlatGeobuf, decodeGeoParquet } from "./renderer/cloud-sources";
 // any AsyncBuffer (large data round 2 U6, KTD12): Node-safe, on demand too.
 export { readFlatGeobufFacts, readGeoParquetFacts } from "./renderer/cloud-sources";
 export type { AsyncBuffer, FlatGeobufFacts, GeoParquetFacts, GeoParquetLevelFacts } from "./renderer/cloud-sources";
+// A GeoTIFF header's facts from its first bytes (a dependency-free leaf):
+// `mlym emit` checks that a cog:// source is in Web Mercator, the only CRS
+// the stock COG plugin draws (reprojection U5, R15).
+export { readCogHeader } from "./formats/cog-header";
+export type { CogHeader } from "./formats/cog-header";
 // Grid sources (grid source, U4): the field page code samples, and
 // `decodeGrid` for tooling — a thin async wrapper over the `grid` on-demand
 // module, so the entry never imports the chunk (formats/grid.ts).

@@ -13,11 +13,13 @@ aerial imagery, elevation models and gridded measurements (vegetation,
 temperature) are often published this way. It is one of the
 [large-data formats](/guides/cloud-native-data/).
 
-<Aside type="caution" title="COGs must be in Web Mercator (EPSG:3857)">
-maplibre-yaml draws COGs in Web Mercator, the projection of web map tiles,
-and doesn't reproject them in the browser. A COG in another projection, such
-as longitude/latitude (EPSG:4326) or a national grid, is refused with a
-notice that gives the command to convert it ([Make a COG](#making-a-cog)).
+<Aside type="caution" title="COGs in Web Mercator or longitude/latitude">
+maplibre-yaml draws a COG in Web Mercator (EPSG:3857), the projection of web
+map tiles, and one in longitude/latitude (EPSG:4326), which it warps to Web
+Mercator in the browser. A COG in another projection, such as UTM or a
+national grid, is refused with a notice that gives the command to convert it
+([Make a COG](#making-a-cog)); drawing those is planned for a later release.
+See [Projected data](/guides/projections/).
 </Aside>
 
 ## Quick start: imagery
@@ -129,7 +131,10 @@ transparent. `colorRamp:` applies to `raster` sources only.
 
 [GDAL](https://gdal.org/) (3.1 or later; it also ships with QGIS) writes
 COGs. One command reprojects any georeferenced raster to Web Mercator and
-writes it as a COG:
+writes it as a COG. Run it for a raster in a projected CRS (UTM, a national
+grid), which maplibre-yaml doesn't draw yet. A raster in EPSG:4326 draws as
+it is, but in Web Mercator it is drawn by the COG plugin directly, which
+reads less and draws faster, and an [exported style](/guides/export/#large-data-files-in-an-exported-style) can draw it:
 
 ```bash
 gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE input.tif output.tif
@@ -168,8 +173,8 @@ it.
 
 ## Troubleshooting
 
-- **"…is in EPSG:4326; a COG must be in Web Mercator (EPSG:3857)"**: run the
-  `gdalwarp` command the notice gives ([above](#making-a-cog)).
+- **"…is in EPSG:32632, which maplibre-yaml can't draw yet"** (any projected
+  CRS): run the `gdalwarp` command the notice gives ([above](#making-a-cog)).
 - **"…is a GeoTIFF but not a Cloud Optimized one"** (a note while you
   develop; it still draws): the browser may download most of the file.
   Convert it with `gdal_translate -of COG`.

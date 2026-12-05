@@ -196,6 +196,17 @@ describe("resolveDefinition", () => {
     }
   });
 
+  it("a CRS GDAL calls \"unknown\" (built from a PROJ string) is named \"a custom CRS\" in notes; its own name otherwise", () => {
+    const tmerc =
+      'PROJCS["unknown",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],' +
+      'PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],' +
+      'PARAMETER["latitude_of_origin",42.15],PARAMETER["central_meridian",10.2],PARAMETER["scale_factor",0.9996],' +
+      'PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]';
+    expect(resolveDefinition(tmerc)?.name).toBe("a custom CRS");
+    expect(resolveDefinition(tmerc.replace('"unknown"', '"Island grid"'))?.name).toBe("Island grid");
+    expect(projectionFor(resolveDefinition(tmerc)!)?.name).toBe("a custom CRS");
+  });
+
   it("an unknown code, an unknown method or text that is no CRS: undefined", () => {
     expect(resolveDefinition("EPSG:999999")).toBeUndefined();
     expect(resolveDefinition({ authority: "EPSG", code: 7405 })).toBeUndefined();

@@ -14,6 +14,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
+import { differingPixels } from "./pixels";
 
 /** Fail on page errors and off-origin requests (hermeticity). */
 async function guard(page: Page, allow: RegExp = /^$/): Promise<string[]> {
@@ -37,16 +38,6 @@ function recordRequests(page: Page, name: RegExp) {
     if (name.test(r.url())) seen.push({ url: r.url(), status: r.status(), range: r.request().headers()["range"] });
   });
   return seen;
-}
-
-/** How many pixels differ between two same-size screenshots. */
-function differingPixels(a: PNG, b: PNG): number {
-  expect([a.width, a.height]).toEqual([b.width, b.height]);
-  let n = 0;
-  for (let i = 0; i < a.data.length; i += 4) {
-    if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) n++;
-  }
-  return n;
 }
 
 /** Wait until a map element's source has rendered features. */

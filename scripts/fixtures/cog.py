@@ -29,6 +29,10 @@ at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
                            lives in its own chunk, chunks/cog-jpeg.js)
     imagery-4326.cog.tif   the imagery as a COG in EPSG:4326 (longitude/
                            latitude): drawn by core's own tile path
+    elevation-4326.cog.tif the elevation (Float32) in EPSG:4326: the
+                           raster-dem and colorRamp twins of
+                           elevation.cog.tif (examples/verification/
+                           reprojection.html)
     imagery-32632.cog.tif  the imagery as a COG in UTM zone 32N (EPSG:32632):
                            a projection the COG reader refuses (until
                            projected COGs are warped too)
@@ -247,6 +251,15 @@ if __name__ == "__main__":
         BLOCKSIZE=128,
         COMPRESS="DEFLATE",
     )
+    # The elevation on the same longitude/latitude grid, for raster-dem and colorRamp.
+    write(
+        os.path.join(OUT, "elevation-4326.cog.tif"),
+        np.round(np.maximum(z, -50), 1).astype("float32"),
+        "EPSG:4326",
+        from_bounds(W, S, E, N, size[0], size[1]),
+        BLOCKSIZE=128,
+        COMPRESS="DEFLATE",
+    )
 
     # A projected CRS the reader can't draw yet (refused, with the gdalwarp command).
     write_utm()
@@ -280,6 +293,7 @@ if __name__ == "__main__":
         "elevation.cog.tif",
         "ndvi.cog.tif",
         "imagery-4326.cog.tif",
+        "elevation-4326.cog.tif",
         "imagery-32632.cog.tif",
         "imagery-plain.tif",
     ):

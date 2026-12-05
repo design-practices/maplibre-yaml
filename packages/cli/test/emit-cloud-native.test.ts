@@ -364,3 +364,74 @@ layers:
     expect(JSON.stringify(layer.paint)).toContain('"step"');
   });
 });
+
+describe('emit: a COG the stock plugin cannot draw is lossy (reprojection U5, R15)', () => {
+  const cogDoc = (url: string, type = 'raster') => `
+type: map
+id: cog
+config:
+  center: [10.2, 42.15]
+  zoom: 10
+sources:
+  img:
+    type: ${type}
+    url: ${url}
+layers:
+  - { id: img, type: ${type === 'raster-dem' ? 'hillshade' : 'raster'}, source: img }
+`;
+
+  it('a Web Mercator COG exports with the contract note only', async () => {
+    const { style, warnings } = await emitStyle(parse(cogDoc('imagery.cog.tif')), 'strict', { trust: 'untrusted' }, {
+      documentPath: DOC_PATH,
+    });
+    expect((style.sources as Record<string, Record<string, unknown>>).img.url).toBe('cog://imagery.cog.tif');
+    expect(warnings.some((w) => w.kind === 'lossy')).toBe(false);
+    expect(warnings).toContainEqual(expect.objectContaining({ kind: 'contract', construct: 'format.cog' }));
+  });
+
+  it('an EPSG:4326 COG: lossy, naming the CRS and the stock plugin — and --strict refuses', async () => {
+    for (const [name, type] of [['imagery-4326.cog.tif', 'raster'], ['elevation-4326.cog.tif', 'raster-dem']] as const) {
+      const block = parse(cogDoc(name, type));
+      const { style, warnings } = await emitStyle(block, 'with-fallbacks', { trust: 'untrusted' }, { documentPath: DOC_PATH });
+      // The style still names the file: it draws with maplibre-yaml's runtime.
+      expect(String((style.sources as Record<string, Record<string, unknown>>).img.url)).toMatch(new RegExp(`^cog://${name}`));
+      const lossy = warnings.filter((w) => w.kind === 'lossy');
+      expect(lossy, name).toHaveLength(1);
+      expect(lossy[0]).toMatchObject({ path: 'sources.img.url', construct: 'format.cog' });
+      expect(lossy[0]!.message).toContain(
+        `\`${name}\` is in EPSG:4326; the style draws it only with maplibre-yaml's runtime, not the stock maplibre-cog-protocol`
+      );
+      await expect(emitStyle(block, 'strict', { trust: 'untrusted' }, { documentPath: DOC_PATH })).rejects.toThrow(EmitError);
+    }
+  });
+
+  it('a projected COG (EPSG:32632): lossy, drawn blank or misplaced by the stock plugin', async () => {
+    const { warnings } = await emitStyle(parse(cogDoc('imagery-32632.cog.tif')), 'with-fallbacks', { trust: 'untrusted' }, {
+      documentPath: DOC_PATH,
+    });
+    const lossy = warnings.find((w) => w.kind === 'lossy');
+    expect(lossy?.message).toContain('`imagery-32632.cog.tif` is in EPSG:32632; the stock maplibre-cog-protocol draws Web Mercator');
+  });
+
+  it('an http(s) COG: one header read of its first 64 KB (reader injectable); an unreadable header is not reported', async () => {
+    const { readFileSync } = await import('node:fs');
+    const seen: [string, number][] = [];
+    const { warnings } = await emitStyle(
+      parse(cogDoc('https://example.org/data/imagery-4326.cog.tif')),
+      'with-fallbacks',
+      { trust: 'untrusted' },
+      {
+        documentPath: DOC_PATH,
+        headReader: async (url, length) => {
+          seen.push([url, length]);
+          return new Uint8Array(readFileSync(join(FIXTURES, 'imagery-4326.cog.tif'))).subarray(0, length);
+        },
+      }
+    );
+    expect(seen).toEqual([['https://example.org/data/imagery-4326.cog.tif', 65536]]);
+    expect(warnings.filter((w) => w.kind === 'lossy')).toHaveLength(1);
+
+    const missing = await emitStyle(parse(cogDoc('missing.cog.tif')), 'strict', { trust: 'untrusted' }, { documentPath: DOC_PATH });
+    expect(missing.warnings.some((w) => w.kind === 'lossy')).toBe(false);
+  });
+});

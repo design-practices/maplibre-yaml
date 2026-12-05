@@ -170,6 +170,15 @@ function horizontal(json: Record<string, unknown>): Record<string, unknown> {
   return json;
 }
 
+/**
+ * A definition's own name, for notes: absent when empty or "unknown" (what
+ * GDAL and PROJ write for a CRS built from a PROJ string), so a note never
+ * says a file "is in unknown".
+ */
+function ownNameOf(name: unknown): string | undefined {
+  return typeof name === "string" && name.trim() && !/^unknown$/i.test(name.trim()) ? name.trim() : undefined;
+}
+
 function fromProjjson(json: Record<string, unknown>): ProjDefinition | undefined {
   if (typeof json["type"] !== "string") {
     // `{ authority, code }`, or a PROJJSON stub that only names its id.
@@ -178,7 +187,7 @@ function fromProjjson(json: Record<string, unknown>): ProjDefinition | undefined
   }
   const crs = horizontal(json);
   const code = idCode(crs["id"]) ?? idCode(json["id"]);
-  const name = code ?? (typeof crs["name"] === "string" ? crs["name"] : "a custom CRS");
+  const name = code ?? ownNameOf(crs["name"]) ?? "a custom CRS";
   const base = crs["type"] === "BoundCRS" ? (crs["source_crs"] as Record<string, unknown> | undefined) : crs;
   const type = String(base?.["type"] ?? "");
   const geographic =
@@ -197,7 +206,7 @@ function wktCode(wkt: string): string | undefined {
 function fromWkt(wkt: string): ProjDefinition {
   const code = wktCode(wkt);
   const keyword = /^\s*([A-Z_]+)\s*\[/i.exec(wkt)?.[1]?.toUpperCase() ?? "";
-  const ownName = /^\s*[A-Z_]+\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1];
+  const ownName = ownNameOf(/^\s*[A-Z_]+\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1]);
   const geographic =
     /^(GEOGCS|GEOGCRS|GEOGRAPHICCRS)$/.test(keyword) ||
     (keyword === "GEODCRS" && /ELLIPSOIDAL/i.test(wkt)) ||

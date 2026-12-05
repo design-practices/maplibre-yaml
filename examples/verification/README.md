@@ -178,6 +178,7 @@ are synthesised, not files on disk.
 | `08-u6-hillshade.html` | U6 | hillshade layer added from a raster-dem source, no console error |
 | `02-controls-legend.html` | U3 regression | a map configuring NO attribution still shows MapLibre's own |
 | `layer-blend.html` | ml-vwz | `fill-layer-blend: multiply` turns the overlap of a yellow and a cyan square green on maplibre-gl 6.18+; before 6.18 the key is dropped with one console notice and the overlap stays cyan (the layer is not refused) |
+| `reprojection.html` | ml-cnv.8, ml-37r.12 | each projected file (GeoParquet in EPSG:2272, whole and `load: viewport`, and native GEOMETRY; FlatGeobuf in EPSG:3857, UTM 32N and a WKT-only transverse Mercator; COGs in EPSG:4326 as photo, `raster-dem` hillshade and `colorRamp:`) covers the same place as its lon/lat twin (toggle each map: no shift), framed by fitTo; one console note per reprojected file naming its CRS; the last map names the three refused files (EPSG:9999, EPSG:3400, a UTM COG) in plain words. `e2e/reprojection.spec.ts` |
 
 The last row is load-bearing: an earlier form of the U3 guard always set
 `attributionControl`, so an unconfigured map received `undefined`, which MapLibre
