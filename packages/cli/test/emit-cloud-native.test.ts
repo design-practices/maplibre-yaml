@@ -87,13 +87,55 @@ describe('emit: FlatGeobuf → inline GeoJSON', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('a wrong-CRS file is lossy with the plain reason', async () => {
+  it('a projected file (EPSG:3857, a WKT-only header) is inlined reprojected to longitude/latitude (ml-cnv.8)', async () => {
+    type Data = { features: { properties: { name: string }; geometry: { coordinates: [number, number][][] } }[] };
+    const emitted = async (name: string) => {
+      const { style, warnings } = await emitStyle(parse(doc(name)), 'strict', { trust: 'untrusted' }, {
+        documentPath: DOC_PATH,
+      });
+      expect(warnings.some((w) => w.kind === 'lossy'), name).toBe(false);
+      const data = (style.sources as Record<string, Record<string, unknown>>).districts.data as Data;
+      return new Map(data.features.map((f) => [f.properties.name, f.geometry.coordinates.flat()]));
+    };
+    const twin = await emitted('districts.fgb');
+    for (const name of ['districts-3857.fgb', 'districts-tmerc-wkt.fgb']) {
+      const got = await emitted(name);
+      expect(got.size, name).toBe(48);
+      for (const [district, points] of got) {
+        points.forEach(([x, y], i) => {
+          const [tx, ty] = twin.get(district)![i]!;
+          expect(Math.abs(x - tx) < 1e-6 && Math.abs(y - ty) < 1e-6, `${name} ${district}`).toBe(true);
+        });
+      }
+    }
+  });
+
+  it('a UTM file (EPSG:32632) is inlined in longitude/latitude, matching its twin by id (ml-cnv.8)', async () => {
+    type Data = { features: { properties: { id: number }; geometry: { coordinates: [number, number] } }[] };
+    const points = async (name: string) => {
+      const { style, warnings } = await emitStyle(parse(doc(name)), 'strict', { trust: 'untrusted' }, {
+        documentPath: DOC_PATH,
+      });
+      expect(warnings.some((w) => w.kind === 'lossy'), name).toBe(false);
+      const data = (style.sources as Record<string, Record<string, unknown>>).districts.data as Data;
+      return new Map(data.features.map((f) => [f.properties.id, f.geometry.coordinates]));
+    };
+    const twin = await points('points.fgb');
+    const got = await points('points-32632.fgb');
+    expect(got.size).toBe(400);
+    for (const [id, [x, y]] of got) {
+      const [tx, ty] = twin.get(id)!;
+      expect(Math.abs(x - tx) < 1e-6 && Math.abs(y - ty) < 1e-6, `point ${id}`).toBe(true);
+    }
+  });
+
+  it('a CRS with no definition: empty source, lossy, naming the code', async () => {
     const { warnings } = await resolveDataRefs(
-      [{ source: 's', url: 'districts-3857.fgb', format: 'flatgeobuf' }],
+      [{ source: 's', url: 'districts-unknown-crs.fgb', format: 'flatgeobuf' }],
       { documentPath: DOC_PATH }
     );
     expect(warnings[0]!.kind).toBe('lossy');
-    expect(warnings[0]!.message).toContain('is in EPSG:3857');
+    expect(warnings[0]!.message).toContain('is in EPSG:3400, and maplibre-yaml has no definition for it');
   });
 
   it('classify: data loading decodes a FlatGeobuf file too (same path rules)', async () => {

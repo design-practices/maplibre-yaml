@@ -34,7 +34,14 @@ serves (gallery pages) and the e2e server serves at
     districts.fgb           48 polygons, spatial index, EPSG:4326
     points.fgb              400 points, spatial index (viewport reads)
     points-noindex.fgb      the same points without an index
-    districts-3857.fgb      the districts in Web Mercator (the wrong-CRS case)
+    districts-3857.fgb      the districts in Web Mercator (reprojected on read)
+    points-32632.fgb        the points in UTM 32N (EPSG:32632), spatial index
+                            (reprojected viewport reads: the R-tree is in metres)
+    districts-tmerc-wkt.fgb the districts in a custom transverse Mercator whose
+                            header carries only its WKT (no authority code)
+    districts-unknown-crs.fgb the Web Mercator districts relabelled EPSG:3400
+                            with the WKT blanked: a code the bundled table
+                            doesn't hold (refused, naming the code)
     not-really.pmtiles      a web page saved under a .pmtiles name
     not-really.fgb          a web page saved under a .fgb name
 
@@ -58,7 +65,8 @@ Astro example site (examples/astro/site/public/data/cloud-native/).
 
 `--geoparquet` writes only the GeoParquet files (same data, same seed), so
 the other fixtures stay byte-for-byte as committed; `--vector-ids` writes
-only districts-ids.pmtiles.
+only districts-ids.pmtiles; `--reprojection-fgb` writes only the projected
+FlatGeobuf fixtures (points-32632, districts-tmerc-wkt, districts-unknown-crs).
 """
 import gzip
 import math
@@ -125,6 +133,36 @@ def write_fgb(gdf, name, index=True):
         os.remove(path)
     gdf.to_file(path, driver="FlatGeobuf", engine="pyogrio",
                 layer_options={"SPATIAL_INDEX": "YES" if index else "NO"})
+
+
+# A transverse Mercator centred on the study area, with no authority code:
+# GDAL can't identify it, so the FlatGeobuf header carries only its WKT.
+CUSTOM_TMERC = "+proj=tmerc +lat_0=42.15 +lon_0=10.2 +k=0.9996 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs"
+
+
+def write_reprojection_fgb(d, p):
+    """The projected FlatGeobuf fixtures (in-browser reprojection, ml-cnv.8 U3)."""
+    write_fgb(p.to_crs("EPSG:32632"), "points-32632.fgb")
+    write_fgb(d.to_crs(CUSTOM_TMERC), "districts-tmerc-wkt.fgb")
+    # A file naming a code the bundled table doesn't hold: the Web Mercator
+    # districts with the header's code changed to 3400 and its WKT blanked
+    # (spaces, same length), so only the code is left to go on.
+    write_fgb(d.to_crs("EPSG:3857"), "districts-unknown-crs.fgb")
+    path = os.path.join(OUT, "districts-unknown-crs.fgb")
+    data = bytearray(open(path, "rb").read())
+    header_end = 12 + int.from_bytes(data[8:12], "little")
+    start = data.index(b"PROJCRS[", 0, header_end)
+    end = start
+    while data[end] != 0:
+        end += 1
+    data[start:end] = b" " * (end - start)
+    code = (3857).to_bytes(4, "little")
+    at = [i for i in range(12, header_end - 3) if data[i:i + 4] == code]
+    assert len(at) == 1, at
+    data[at[0]:at[0] + 4] = (3400).to_bytes(4, "little")
+    open(path, "wb").write(bytes(data))
+    for name in ("points-32632.fgb", "districts-tmerc-wkt.fgb", "districts-unknown-crs.fgb"):
+        print(f"{os.path.getsize(os.path.join(OUT, name)) / 1024:8.1f} KB  {name}")
 
 
 def write_parquet(gdf, name, **kwargs):
@@ -282,6 +320,9 @@ NOT_A_FILE = (
 if __name__ == "__main__":
     d = districts()
     p = points(400)
+    if "--reprojection-fgb" in sys.argv:
+        write_reprojection_fgb(d, p)
+        sys.exit(0)
     if "--vector-ids" in sys.argv:
         path = os.path.join(OUT, "districts-ids.pmtiles")
         vector_pmtiles(path, {"districts": d}, maxzoom=9, ids=True)
@@ -299,6 +340,7 @@ if __name__ == "__main__":
     write_fgb(p, "points.fgb")
     write_fgb(p, "points-noindex.fgb", index=False)
     write_fgb(d.to_crs("EPSG:3857"), "districts-3857.fgb")
+    write_reprojection_fgb(d, p)
     vector_pmtiles(os.path.join(OUT, "districts.pmtiles"), {"districts": d, "points": p}, maxzoom=11)
     vector_pmtiles(os.path.join(OUT, "districts-ids.pmtiles"), {"districts": d}, maxzoom=9, ids=True)
     raster_pmtiles(os.path.join(OUT, "imagery.pmtiles"), maxzoom=8)

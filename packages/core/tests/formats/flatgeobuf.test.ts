@@ -19,13 +19,19 @@ import {
   isLonLat,
   readIndexLevel,
   validNodeSize,
+  readBbox,
+  headerFacts,
+  HEADER_ONLY,
   FlatGeobufLoader,
   loadFlatGeobufWhole,
   VIEWPORT_DEBOUNCE_MS,
   viewAround,
+  useHost,
 } from "../../src/formats/lib/flatgeobuf";
 import { isFormatError } from "../../src/formats/errors";
 import {
+  cloudHost,
+  decodeFlatGeobuf,
   loadModeOf,
   cloudSourceDataLoader,
   WholeFileTooLarge,
@@ -103,6 +109,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Every position of a FeatureCollection, flattened to `[x, y]` pairs in order. */
+function positions(fc: { features: { geometry: unknown }[] }): [number, number][] {
+  const out: [number, number][] = [];
+  const walk = (c: unknown): void => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === "number") out.push([c[0], c[1] as number]);
+    else c.forEach(walk);
+  };
+  for (const f of fc.features) walk((f.geometry as { coordinates: unknown }).coordinates);
+  return out;
+}
+
+/** Two reads of the same features, in the same order, coincide within 1e-6 degrees. */
+function expectSameCoordinates(a: { features: { geometry: unknown }[] }, b: { features: { geometry: unknown }[] }) {
+  const pa = positions(a);
+  const pb = positions(b);
+  expect(pa.length).toBe(pb.length);
+  expect(pa.length).toBeGreaterThan(0);
+  let worst = 0;
+  for (let i = 0; i < pa.length; i++) {
+    worst = Math.max(worst, Math.abs(pa[i]![0] - pb[i]![0]), Math.abs(pa[i]![1] - pb[i]![1]));
+  }
+  expect(worst).toBeLessThan(1e-6);
+}
+
 const REPO_ROOT_FOR_ZSTD = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 describe("decodeBytes", () => {
@@ -113,9 +144,10 @@ describe("decodeBytes", () => {
     expect(fc.features[0]!.properties).toMatchObject({ name: expect.stringMatching(/^District /) });
   });
 
-  it("refuses projected data with the reprojection command", async () => {
-    const error = await decodeBytes(fixture("districts-3857.fgb"), "districts-3857.fgb").catch((e) => e);
-    expect(isFormatError(error) && error.failure).toMatchObject({ code: "crs", crs: "EPSG:3857" });
+  it("reprojects Web Mercator data to longitude/latitude (ml-cnv.8 U3, AE2)", async () => {
+    const fc = await decodeBytes(fixture("districts-3857.fgb"), "districts-3857.fgb");
+    expect(fc.features).toHaveLength(48);
+    expectSameCoordinates(fc, await decodeBytes(fixture("districts.fgb"), "districts.fgb"));
   });
 
   it("names a Zstandard-compressed file instead of 'not a FlatGeobuf file' (ml-aot.109)", async () => {
@@ -834,5 +866,173 @@ describe("hint nits (ml-cnv.35)", () => {
     const dense = await run(50);
     expect(dense).toContain("Further out its views hold more than \"maxFeatures\", so a lower \"minzoom\" wouldn't draw it");
     expect(dense).not.toContain("lower \"minzoom\" to");
+  });
+});
+
+describe("reprojection: a projected file is drawn in longitude/latitude (ml-cnv.8 U3)", () => {
+  const AREA: [number, number, number, number] = [10.0, 42.0, 10.4, 42.3];
+  const VIEW: [number, number, number, number] = [10.0, 42.0, 10.1, 42.08];
+
+  /** The lon/lat twin's points, `[x, y]` by `id`. */
+  async function twinPoints(): Promise<Map<number, [number, number]>> {
+    const fc = await decodeBytes(fixture("points.fgb"), "points.fgb");
+    return new Map(
+      fc.features.map((f) => [Number(f.properties!["id"]), (f.geometry as { coordinates: [number, number] }).coordinates])
+    );
+  }
+
+  it("a UTM file read whole coincides with its lon/lat twin", async () => {
+    const fc = await decodeBytes(fixture("points-32632.fgb"), "points-32632.fgb");
+    // The index orders features along a curve in each file's own CRS: match by id.
+    const byId = (c: typeof fc) => ({
+      ...c,
+      features: [...c.features].sort((a, b) => Number(a.properties!["id"]) - Number(b.properties!["id"])),
+    });
+    expectSameCoordinates(byId(fc), byId(await decodeBytes(fixture("points.fgb"), "points.fgb")));
+  });
+
+  it("a header carrying only its WKT (no authority code) is read by its WKT", async () => {
+    const fc = await decodeBytes(fixture("districts-tmerc-wkt.fgb"), "districts-tmerc-wkt.fgb");
+    expectSameCoordinates(fc, await decodeBytes(fixture("districts.fgb"), "districts.fgb"));
+  });
+
+  it("a code the bundled table doesn't hold is refused, naming the code (AE5)", async () => {
+    const error = await decodeBytes(fixture("districts-unknown-crs.fgb"), "districts-unknown-crs.fgb").catch((e) => e);
+    expect(isFormatError(error) && error.failure).toMatchObject({ code: "crs", format: "flatgeobuf", crs: "EPSG:3400" });
+    expect((error as Error).message).toContain("EPSG:3400");
+  });
+
+  it("the Node decoder (mlym emit) reprojects too", async () => {
+    const fc = await decodeFlatGeobuf(fixture("districts-3857.fgb"), "districts-3857.fgb");
+    expectSameCoordinates(fc, await decodeBytes(fixture("districts.fgb"), "districts.fgb"));
+  });
+
+  it("load: all streams the file and reprojects it, with one console note naming the CRS", async () => {
+    vi.stubGlobal("fetch", fixtureFetch());
+    const onData = vi.fn();
+    const onError = vi.fn();
+    const loader = new FlatGeobufLoader(fakeMap(12, AREA) as never, "/districts-3857.fgb", loadModeOf({}), { onData, onError });
+    await loader.start();
+    expect(onError).not.toHaveBeenCalled();
+    expectSameCoordinates(onData.mock.calls[0]![0], await decodeBytes(fixture("districts.fgb"), "districts.fgb"));
+    const notes = [...vi.mocked(console.info).mock.calls, ...vi.mocked(console.warn).mock.calls]
+      .map((c) => String(c[0]))
+      .filter((m) => m.includes("/districts-3857.fgb") && m.includes("EPSG:3857"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("reprojecting it in the browser");
+  });
+
+  it("load: viewport reads through the R-tree in the file's CRS: only the features in view", async () => {
+    const log: { url: string; range?: string; status: number }[] = [];
+    vi.stubGlobal("fetch", fixtureFetch(log));
+    const onData = vi.fn();
+    const onError = vi.fn();
+    const loader = new FlatGeobufLoader(fakeMap(12, VIEW) as never, "/points-32632.fgb", loadModeOf({ load: "viewport" }), {
+      onData,
+      onError,
+    });
+    await loader.start();
+    expect(onError).not.toHaveBeenCalled();
+    expect(loader.readsByView).toBe(true);
+    const fc = onData.mock.calls.at(-1)![0];
+    const twin = await twinPoints();
+    const inView = [...twin].filter(([, [x, y]]) => x >= VIEW[0] && x <= VIEW[2] && y >= VIEW[1] && y <= VIEW[3]);
+    expect(inView.length).toBeGreaterThan(0);
+    // Every point in view is read (the view, densified into the file's CRS,
+    // and padded, covers it), and few beyond it.
+    const read = new Map<number, [number, number]>(
+      fc.features.map((f: { properties: { id: number }; geometry: { coordinates: [number, number] } }) => [
+        f.properties.id,
+        f.geometry.coordinates,
+      ])
+    );
+    for (const [id, [x, y]] of inView) {
+      expect(read.get(id)?.[0]).toBeCloseTo(x, 6);
+      expect(read.get(id)?.[1]).toBeCloseTo(y, 6);
+    }
+    expect(read.size).toBeLessThan(inView.length * 2);
+    expect(log.every((r) => r.status === 206)).toBe(true);
+    // fitTo frames the whole file: its header extent, in longitude/latitude.
+    const [[w, s], [e, n]] = loader.extent!;
+    expect(w).toBeCloseTo(10.0, 1);
+    expect(s).toBeCloseTo(42.0, 1);
+    expect(e).toBeCloseTo(10.4, 1);
+    expect(n).toBeCloseTo(42.3, 1);
+  });
+
+  it("the per-view estimate compares the index with the view in the file's CRS", async () => {
+    vi.stubGlobal("fetch", fixtureFetch());
+    const onData = vi.fn();
+    const onTooDense = vi.fn();
+    const loader = new FlatGeobufLoader(fakeMap(12, AREA) as never, "/points-32632.fgb", loadModeOf({ load: { mode: "viewport", maxFeatures: 50 } }), {
+      onData,
+      onError: vi.fn(),
+      onTooDense,
+    });
+    await loader.start();
+    // The whole area holds all 400 points: over the 50 budget, so not read.
+    expect(onTooDense).toHaveBeenLastCalledWith(true);
+    expect(onData.mock.calls.at(-1)![0].features).toHaveLength(0);
+  });
+
+  it("the header-only probe reads no features of a projected file", async () => {
+    const log: { url: string; range?: string; status: number }[] = [];
+    vi.stubGlobal("fetch", fixtureFetch(log));
+    const fc = await readBbox("/points-32632.fgb", HEADER_ONLY);
+    expect(fc!.features).toHaveLength(0);
+    const fetched = log.reduce((sum, r) => {
+      const m = /bytes=(\d+)-(\d+)/.exec(r.range ?? "");
+      return sum + (m ? Number(m[2]) - Number(m[1]) + 1 : 0);
+    }, 0);
+    expect(fetched).toBeLessThan(fixture("points-32632.fgb").length / 2);
+  });
+
+  it("a read by view started before the projection chunk arrives reads again, in the file's CRS, once it has", async () => {
+    // A fresh host: nothing loaded through it yet.
+    const getDecoder = vi.fn(cloudHost.getDecoder);
+    useHost({ ...cloudHost, getDecoder } as typeof cloudHost);
+    try {
+      vi.stubGlobal("fetch", fixtureFetch());
+      const fc = await readBbox("/points-32632.fgb", VIEW);
+      const twin = await twinPoints();
+      const inView = [...twin].filter(([, [x, y]]) => x >= VIEW[0] && x <= VIEW[2] && y >= VIEW[1] && y <= VIEW[3]);
+      const ids = new Set(fc!.features.map((f) => Number(f.properties!["id"])));
+      for (const [id] of inView) expect(ids.has(id)).toBe(true);
+      expect(ids.size).toBeLessThan(inView.length * 2);
+      expect(getDecoder.mock.calls.filter(([name]) => name === "proj")).toHaveLength(1);
+    } finally {
+      useHost(cloudHost);
+    }
+  });
+
+  it("a lon/lat file never requests the projection chunk", async () => {
+    const spy = vi.spyOn(cloudHost, "getDecoder");
+    vi.stubGlobal("fetch", fixtureFetch());
+    await decodeBytes(fixture("districts.fgb"), "districts.fgb");
+    await readBbox("/points.fgb", VIEW);
+    const loader = new FlatGeobufLoader(fakeMap(12, VIEW) as never, "/points.fgb", loadModeOf({ load: "viewport" }), {
+      onData: vi.fn(),
+      onError: vi.fn(),
+    });
+    await loader.start();
+    expect(spy.mock.calls.filter(([name]) => name === "proj")).toHaveLength(0);
+  });
+
+  it("the facts name the CRS and whether it can be reprojected (for mlym prepare)", async () => {
+    const buffer = (name: string) => {
+      const bytes = fixture(name);
+      return { byteLength: bytes.length, slice: async (a: number, b?: number) => bytes.slice(a, b).buffer };
+    };
+    expect(await headerFacts(buffer("districts-3857.fgb"), "districts-3857.fgb")).toMatchObject({
+      crs: "EPSG:3857",
+      lonLat: false,
+      reprojectable: true,
+    });
+    expect(await headerFacts(buffer("districts-unknown-crs.fgb"), "districts-unknown-crs.fgb")).toMatchObject({
+      crs: "EPSG:3400",
+      lonLat: false,
+      reprojectable: false,
+    });
+    expect(await headerFacts(buffer("districts.fgb"), "districts.fgb")).toMatchObject({ lonLat: true, reprojectable: false });
   });
 });
