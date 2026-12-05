@@ -28,16 +28,25 @@ declare module "proj4/lib/Proj.js" {
     to_meter?: number;
     units?: string;
     long0?: number;
+    /** A Hotine oblique Mercator's centre longitude (radians), where it has no `long0`. */
+    longc?: number;
+    /** The prime meridian's longitude east of Greenwich (radians), when it isn't Greenwich. */
+    from_greenwich?: number;
     lat0?: number;
     x0?: number;
     y0?: number;
     title?: string;
     name?: string;
-    static projections: { add(family: ProjectionFamily): unknown };
+    static projections: { add(family: ProjectionFamily): unknown; get(name: string): unknown };
   }
   export default Proj;
 }
 declare module "proj4/lib/projections/*.js" {
   const family: import("proj4/lib/Proj.js").ProjectionFamily;
   export default family;
+}
+declare module "proj4/lib/parseCode.js" {
+  /** A definition (PROJ string, WKT, PROJJSON) read into proj4's parameters, without building it. */
+  function parseCode(code: string | object): { projName?: string } | undefined;
+  export default parseCode;
 }

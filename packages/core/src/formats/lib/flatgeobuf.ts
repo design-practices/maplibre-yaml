@@ -54,10 +54,11 @@ import type { LoadMode } from "../detect";
 import type { OpenedFile } from "../flatgeobuf";
 import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../../renderer/cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
-import type { Projection, resolveDefinition, projectionFor } from "./proj";
+import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";
 import {
   costLimits,
+  droppedNote,
   host,
   isAbortError,
   isFormatError,
@@ -206,6 +207,9 @@ function toHeader(raw: RawHeader): FlatGeobufHeader {
  * ./crs: a known code, else the extent decides).
  */
 export function isLonLat(header: FlatGeobufHeader, raw?: RawHeader): boolean {
+  // A projected WKT says so itself, whatever its code (or none) and with no
+  // envelope to judge by: never drawn as degrees.
+  if (/^\s*(PROJCS|PROJCRS|PROJECTEDCRS)\s*\[/i.test(raw?.crs?.wkt ?? "")) return false;
   return isLonLatCrs({
     org: raw?.crs?.org,
     code: raw?.crs?.code,
@@ -269,6 +273,7 @@ function readFailure(error: unknown, url: string): unknown {
 interface ProjLib {
   resolveDefinition: typeof resolveDefinition;
   projectionFor: typeof projectionFor;
+  missingMethod: typeof missingMethod;
 }
 
 /** The `proj` chunk, per host: requested once, and kept for synchronous use once it has arrived. */
@@ -284,7 +289,20 @@ function projChunk(): { lib?: ProjLib; loading: Promise<ProjLib> } {
   let entry = projLibs.get(h);
   if (!entry) {
     const created: { lib?: ProjLib; loading: Promise<ProjLib> } = {
-      loading: h.getDecoder("proj").then((lib) => (created.lib = lib)),
+      loading: h.getDecoder("proj").then(
+        (lib) => (created.lib = lib),
+        (error: unknown) => {
+          // The seam's "chunk" failure names the `proj` reader: it is the
+          // FlatGeobuf reader's part that didn't download (as GeoParquet says it).
+          const failure = isFormatError(error) ? error.failure : undefined;
+          throw h.formatError({
+            code: "chunk",
+            format: "flatgeobuf",
+            url: failure?.url ?? "chunks/proj.js",
+            ...(failure?.detail ? { detail: failure.detail } : {}),
+          });
+        }
+      ),
     };
     created.loading.catch(() => projLibs.delete(h));
     projLibs.set(h, (entry = created));
@@ -297,20 +315,36 @@ function projChunk(): { lib?: ProjLib; loading: Promise<ProjLib> } {
  * `ORG:code` / code string looked up in the bundled table.
  *
  * @throws The `crs` {@link FormatError} — naming the code — when neither
- *   gives a definition (R3), or the definition is longitude/latitude while
- *   the extent says otherwise (a mislabelled file: drawing it as lon/lat
+ *   gives a definition (R3), or one in a projection method this build
+ *   doesn't include (`method`), or the definition is longitude/latitude
+ *   while the extent says otherwise (`mislabelled`: drawing it as lon/lat
  *   would misplace it).
  */
 function projectionOf(lib: ProjLib, url: string, header: FlatGeobufHeader, raw: RawHeader): Projection {
+  let crs = header.crs;
+  let method: string | undefined;
+  let mislabelled = false;
   for (const input of [raw.crs?.wkt, header.crs]) {
     const def = input?.trim() ? lib.resolveDefinition(input) : undefined;
     const projection = def && lib.projectionFor(def);
     if (projection) {
-      if (projection.isIdentity) break;
-      return projection;
+      if (!projection.isIdentity) return projection;
+      mislabelled = true;
+      crs ??= projection.name;
+      break;
+    }
+    if (def) {
+      crs ??= def.name;
+      method ??= lib.missingMethod(def);
     }
   }
-  throw host().formatError({ code: "crs", format: "flatgeobuf", url, ...(header.crs ? { crs: header.crs } : {}) });
+  throw host().formatError({
+    code: "crs",
+    format: "flatgeobuf",
+    url,
+    ...(crs ? { crs } : {}),
+    ...(mislabelled ? { mislabelled } : method ? { method } : {}),
+  });
 }
 
 /**
@@ -324,6 +358,8 @@ interface Reprojection {
   pending?: Promise<Projection>;
   /** No console note (R9 is the browser's: `mlym emit` decodes in memory, quietly). */
   quiet?: boolean;
+  /** The file, for the note on features left out (set by the header hook). */
+  url?: string;
 }
 
 /** A rectangle no node intersects, whatever the CRS: just the header and the index root are read. */
@@ -368,6 +404,7 @@ function headerCheck(
       });
     }
     const projected = !isLonLat(header, raw);
+    reprojection.url = url;
     if (projected) {
       const chunk = projChunk();
       const found = (projection: Projection) => {
@@ -405,18 +442,27 @@ async function collect(
   reprojection: Reprojection = {}
 ): Promise<FeatureCollection | null> {
   const features: Feature[] = [];
+  let dropped = 0;
   for await (const feature of iterator) {
     if (!isCurrent()) return null;
     if (reprojection.pending && !reprojection.projection) {
       await reprojection.pending;
       if (!isCurrent()) return null;
     }
-    reprojection.projection?.transformCoords((feature as Feature).geometry);
+    const projection = reprojection.projection;
+    // A feature with a position that has no place in lon/lat is left out (said once, below).
+    if (projection && (feature as Feature).geometry && projection.transformCoords((feature as Feature).geometry) === null) {
+      dropped++;
+      continue;
+    }
     features.push(feature as Feature);
   }
   // A projected file with no features (or a header-only read) still
   // learns its transformation — or is refused.
   if (reprojection.pending) await reprojection.pending;
+  if (dropped > 0 && !reprojection.quiet && reprojection.url && reprojection.projection) {
+    droppedNote(reprojection.url, reprojection.projection.name, dropped);
+  }
   return { type: "FeatureCollection", features };
 }
 

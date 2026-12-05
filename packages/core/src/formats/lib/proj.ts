@@ -38,6 +38,7 @@ import laea from "proj4/lib/projections/laea.js";
 import somerc from "proj4/lib/projections/somerc.js";
 import krovak from "proj4/lib/projections/krovak.js";
 import omerc from "proj4/lib/projections/omerc.js";
+import parseCode from "proj4/lib/parseCode.js";
 import { isGeographicCode } from "../crs";
 import { EPSG_ALIASES, EPSG_TABLE } from "./epsg-table";
 
@@ -97,12 +98,21 @@ export interface Projection {
   isIdentity: boolean;
   /** Metres per unit of the CRS's x/y (0.3048006096… for US survey feet); for longitude/latitude, a degree at the equator. */
   linearUnitMeters: number;
-  /** A point in the CRS to `[lon, lat]` (`NaN`s where it has none). */
+  /**
+   * A point in the CRS to `[lon, lat]` (non-finite where it has none). The
+   * longitude is kept within 180° of the projection's central meridian, not
+   * wrapped to ±180°: a file across the antimeridian (Alaska, NAD83 UTM
+   * zone 1) stays one piece, west of −180° or east of 180°.
+   */
   toLonLat(x: number, y: number): [number, number];
   /** `[lon, lat]` to the CRS (`NaN`s where it has none). */
   fromLonLat(lon: number, lat: number): [number, number];
-  /** Every position of a GeoJSON geometry (any type, collections included) to longitude/latitude, in place; returns it. */
-  transformCoords<G extends GeometryLike | null | undefined>(geometry: G): G;
+  /**
+   * Every position of a GeoJSON geometry (any type, collections included) to
+   * longitude/latitude, in place; returns it — or `null` when any position
+   * has no finite image (the reader then drops the feature).
+   */
+  transformCoords<G extends GeometryLike | null | undefined>(geometry: G): G | null;
   /**
    * A bbox through the transformation by densified edges (R6, R7): `densify`
    * points per edge, the centre, the projection's origin and a pole when they
@@ -162,12 +172,45 @@ function idCode(id: unknown): string | undefined {
   return normaliseCode(`${authority}:${code}`);
 }
 
-/** The horizontal CRS of a PROJJSON compound or bound CRS; the CRS itself otherwise. */
+/** The horizontal CRS of a PROJJSON compound CRS; the CRS itself otherwise (a BoundCRS kept: its transformation is the datum shift). */
 function horizontal(json: Record<string, unknown>): Record<string, unknown> {
   if (json["type"] === "CompoundCRS" && Array.isArray(json["components"]) && json["components"][0]) {
     return horizontal(json["components"][0] as Record<string, unknown>);
   }
   return json;
+}
+
+/** The CRS a PROJJSON compound or bound CRS describes (a BoundCRS's `source_crs`): what names it and says what kind it is. */
+function described(json: Record<string, unknown>): Record<string, unknown> {
+  const crs = horizontal(json);
+  const source = crs["source_crs"];
+  return crs["type"] === "BoundCRS" && source && typeof source === "object" ? described(source as Record<string, unknown>) : crs;
+}
+
+/** A PROJJSON unit (`"degree"`, `{ name: "grad", … }`) by name. */
+function unitName(unit: unknown): string {
+  if (typeof unit === "string") return unit;
+  return unit && typeof unit === "object" ? String((unit as { name?: unknown }).name ?? "") : "";
+}
+
+/**
+ * Whether a geographic PROJJSON CRS is on Greenwich, in degrees: what
+ * MapLibre draws as-is. EPSG:4807 (NTF Paris, in grads) or EPSG:4818
+ * (S-JTSK, Ferro) is not: proj4 transforms those.
+ */
+function greenwichDegreesJson(crs: Record<string, unknown>): boolean {
+  const datum = (crs["datum"] ?? crs["datum_ensemble"]) as { prime_meridian?: { longitude?: unknown } } | undefined;
+  const pm = datum?.prime_meridian?.longitude;
+  const pmValue = typeof pm === "number" ? pm : Number((pm as { value?: unknown } | undefined)?.value ?? 0);
+  if (pmValue !== 0) return false;
+  const axes = (crs["coordinate_system"] as { axis?: Array<{ unit?: unknown }> } | undefined)?.axis ?? [];
+  return axes.every((a) => a.unit === undefined || /^deg/i.test(unitName(a.unit)));
+}
+
+/** The same for WKT1/WKT2: no prime meridian but Greenwich, no angular unit but degrees. */
+function greenwichDegreesWkt(wkt: string): boolean {
+  for (const m of wkt.matchAll(/PRIMEM\[\s*"[^"]*"\s*,\s*([-+\d.eE]+)/gi)) if (Number(m[1]) !== 0) return false;
+  return !/(?:ANGLEUNIT|UNIT)\[\s*"(?:grad|gon|radian|arc-second|arc-minute)/i.test(wkt);
 }
 
 /**
@@ -186,14 +229,15 @@ function fromProjjson(json: Record<string, unknown>): ProjDefinition | undefined
     return code ? byCode(code) : undefined;
   }
   const crs = horizontal(json);
-  const code = idCode(crs["id"]) ?? idCode(json["id"]);
-  const name = code ?? ownNameOf(crs["name"]) ?? "a custom CRS";
-  const base = crs["type"] === "BoundCRS" ? (crs["source_crs"] as Record<string, unknown> | undefined) : crs;
-  const type = String(base?.["type"] ?? "");
+  const base = described(json);
+  const code = idCode(base["id"]) ?? idCode(crs["id"]) ?? idCode(json["id"]);
+  const name = code ?? ownNameOf(base["name"]) ?? ownNameOf(crs["name"]) ?? "a custom CRS";
+  const type = String(base["type"] ?? "");
   const geographic =
-    type === "GeographicCRS" ||
-    (type === "GeodeticCRS" && (base?.["coordinate_system"] as { subtype?: unknown } | undefined)?.subtype === "ellipsoidal") ||
-    (code !== undefined && byCode(code)?.geographic === true);
+    (type === "GeographicCRS" ||
+      (type === "GeodeticCRS" && (base["coordinate_system"] as { subtype?: unknown } | undefined)?.subtype === "ellipsoidal") ||
+      (code !== undefined && byCode(code)?.geographic === true)) &&
+    greenwichDegreesJson(base);
   return { name, code, geographic, source: crs };
 }
 
@@ -208,9 +252,10 @@ function fromWkt(wkt: string): ProjDefinition {
   const keyword = /^\s*([A-Z_]+)\s*\[/i.exec(wkt)?.[1]?.toUpperCase() ?? "";
   const ownName = ownNameOf(/^\s*[A-Z_]+\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1]);
   const geographic =
-    /^(GEOGCS|GEOGCRS|GEOGRAPHICCRS)$/.test(keyword) ||
-    (keyword === "GEODCRS" && /ELLIPSOIDAL/i.test(wkt)) ||
-    (code !== undefined && byCode(code)?.geographic === true);
+    (/^(GEOGCS|GEOGCRS|GEOGRAPHICCRS)$/.test(keyword) ||
+      (keyword === "GEODCRS" && /ELLIPSOIDAL/i.test(wkt)) ||
+      (code !== undefined && byCode(code)?.geographic === true)) &&
+    greenwichDegreesWkt(wkt);
   return { name: code ?? ownName ?? "a custom CRS", code, geographic, source: wkt };
 }
 
@@ -238,7 +283,8 @@ export function resolveDefinition(input: ProjInput | null | undefined): ProjDefi
     return json && typeof json === "object" && !Array.isArray(json) ? fromProjjson(json as Record<string, unknown>) : undefined;
   }
   if (text.startsWith("+")) {
-    const geographic = /\+proj=(longlat|latlong|lonlat|latlon)\b/.test(text);
+    const pm = /\+pm=(\S+)/.exec(text)?.[1];
+    const geographic = /\+proj=(longlat|latlong|lonlat|latlon)\b/.test(text) && (!pm || /^(greenwich|0+(\.0*)?)$/i.test(pm));
     return { name: text, geographic, source: text };
   }
   if (/^\s*[A-Z_]+\s*\[/i.test(text)) return fromWkt(text);
@@ -281,16 +327,54 @@ function through(convert: (p: { x: number; y: number }) => { x: number; y: numbe
   }
 }
 
-/** Every position under `coords` (nested GeoJSON coordinate arrays), through `f`, in place. */
-function walk(coords: unknown, f: (x: number, y: number) => [number, number]): void {
-  if (!Array.isArray(coords) || coords.length === 0) return;
+/** Every position under `coords` (nested GeoJSON coordinate arrays), through `f`, in place: false when any has no finite image. */
+function walk(coords: unknown, f: (x: number, y: number) => [number, number]): boolean {
+  if (!Array.isArray(coords) || coords.length === 0) return true;
   if (typeof coords[0] === "number") {
     const [x, y] = f(coords[0], coords[1] as number);
     coords[0] = x;
     coords[1] = y;
-    return;
+    return Number.isFinite(x) && Number.isFinite(y);
   }
-  for (const c of coords) walk(c, f);
+  let finite = true;
+  for (const c of coords) if (!walk(c, f)) finite = false;
+  return finite;
+}
+
+/** How many degrees one unit of a geographic CRS's angles is (grads: 0.9). */
+function angularDegrees(units: string | undefined): number {
+  if (!units) return 1;
+  if (/^(grad|gon)/i.test(units)) return 0.9;
+  if (/^rad/i.test(units)) return R2D;
+  return 1;
+}
+
+/**
+ * The projection method of a definition proj4 reads but this build can't
+ * project (Cassini, equidistant conic, polyconic, Robinson: R3 names it
+ * instead of saying there's no definition); `undefined` when it builds, or
+ * when it can't be read at all.
+ */
+export function missingMethod(def: ProjDefinition): string | undefined {
+  if (def.geographic || projectionFor(def)) return undefined;
+  let projName: string | undefined;
+  try {
+    const source = typeof def.source === "string" ? def.source : (JSON.parse(JSON.stringify(def.source)) as object);
+    projName = parseCode(source)?.projName;
+  } catch {
+    return undefined;
+  }
+  if (!projName || Proj.projections.get(projName)) return undefined;
+  // The method as the definition names it, for the message.
+  const src = def.source;
+  let named: string | undefined;
+  if (typeof src === "string") {
+    named = /(?:METHOD|PROJECTION)\[\s*"([^"]+)"/i.exec(src)?.[1] ?? /\+proj=(\S+)/.exec(src)?.[1];
+  } else {
+    const method = (described(src)["conversion"] as { method?: { name?: unknown } } | undefined)?.method?.name;
+    if (typeof method === "string") named = method;
+  }
+  return (named ?? projName).replace(/_/g, " ");
 }
 
 /**
@@ -307,14 +391,32 @@ export function projectionFor(def: ProjDefinition): Projection | undefined {
     if (fallback && !fallback.geographic && fallback.source !== def.source) proj = build(fallback.source);
   }
   if (!proj) return undefined;
-  if (proj.projName === "longlat") return identity(def);
+  // Longitude/latitude in degrees on Greenwich: as MapLibre draws it. On
+  // another prime meridian (Paris, Ferro) or in grads, proj4 shifts it
+  // (it reads the angles as degrees: the unit is applied here).
+  const angular = proj.projName === "longlat" ? angularDegrees(proj.units) : 1;
+  if (proj.projName === "longlat" && !proj.from_greenwich && angular === 1) return identity(def);
   wgs84 ??= new Proj("WGS84");
   const inverse = core(proj, wgs84);
   const forward = core(wgs84, proj);
-  const toLonLat = (x: number, y: number) => through(inverse.forward, x, y);
-  const fromLonLat = (lon: number, lat: number) => through(forward.forward, lon, lat);
-  // The natural origin, in degrees (proj4 keeps it in radians).
-  const origin: [number, number] = [(proj.long0 ?? 0) * R2D, (proj.lat0 ?? 0) * R2D];
+  // The natural origin, in degrees (proj4 keeps it in radians, from the prime meridian).
+  const origin: [number, number] = [
+    ((proj.long0 || proj.longc || 0) + (proj.from_greenwich ?? 0)) * R2D,
+    (proj.lat0 ?? 0) * R2D,
+  ];
+  // proj4 wraps longitudes to ±180°: unwrapped to within 180° of the central
+  // meridian, so a file across the antimeridian stays one piece (MapLibre
+  // and geojson-vt draw longitudes past ±180°).
+  const unwrap = (lon: number) =>
+    lon < origin[0] - 180 || lon > origin[0] + 180 ? lon - 360 * Math.floor((lon - origin[0] + 180) / 360) : lon;
+  const toLonLat = (x: number, y: number): [number, number] => {
+    const [lon, lat] = through(inverse.forward, x * angular, y * angular);
+    return [Number.isFinite(lon) ? unwrap(lon) : lon, lat];
+  };
+  const fromLonLat = (lon: number, lat: number): [number, number] => {
+    const [x, y] = through(forward.forward, lon, lat);
+    return angular === 1 ? [x, y] : [x / angular, y / angular];
+  };
 
   const transformBounds = (bbox: readonly number[], options: BoundsOptions): Bbox | undefined => {
     let [w, s, e, n] = bbox as [number, number, number, number];
@@ -369,9 +471,10 @@ export function projectionFor(def: ProjDefinition): Projection | undefined {
     const dy = (maxY - minY) * pad;
     const out: Bbox = [minX - dx, minY - dy, maxX + dx, maxY + dy];
     if (toLL) {
-      out[0] = Math.max(-180, out[0]);
+      // Longitudes stay unwrapped (an extent across 180° keeps its west
+      // past −180°), unless they go all the way round.
+      if (out[2] - out[0] >= 360) [out[0], out[2]] = [-180, 180];
       out[1] = Math.max(-90, out[1]);
-      out[2] = Math.min(180, out[2]);
       out[3] = Math.min(90, out[3]);
     }
     return out;
@@ -385,12 +488,13 @@ export function projectionFor(def: ProjDefinition): Projection | undefined {
     fromLonLat,
     transformCoords(geometry) {
       if (!geometry) return geometry;
+      let finite = true;
       if (geometry.type === "GeometryCollection") {
-        for (const g of geometry.geometries ?? []) this.transformCoords(g);
+        for (const g of geometry.geometries ?? []) if (g && this.transformCoords(g) === null) finite = false;
       } else {
-        walk(geometry.coordinates, toLonLat);
+        finite = walk(geometry.coordinates, toLonLat);
       }
-      return geometry;
+      return finite ? geometry : null;
     },
     transformBounds,
   };

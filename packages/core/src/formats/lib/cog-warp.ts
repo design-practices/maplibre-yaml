@@ -92,9 +92,18 @@ function alphaSample(extraSamples: ArrayLike<number> | undefined, samplesPerPixe
  */
 export async function warpSource(tiff: GeoTIFF): Promise<WarpSource> {
   const first = await tiff.getImage(0);
-  const [west, north] = first.getOrigin() as number[];
   const [resX, negResY] = first.getResolution() as number[];
   const resY = -negResY!;
+  // The image's north-west corner, as the header reader takes it
+  // (formats/cog-header): the tie point's raster (i, j) carried back to
+  // pixel (0, 0) — geotiff.js's getOrigin() ignores it — and, for
+  // PixelIsPoint, half a pixel further west and north.
+  const tie = first.fileDirectory.getValue("ModelTiepoint") as ArrayLike<number> | undefined;
+  let [west, north] = tie && tie.length >= 6 ? [tie[3]! - tie[0]! * resX!, tie[4]! + tie[1]! * resY] : (first.getOrigin() as number[]);
+  if (first.getGeoKeys()?.GTRasterTypeGeoKey === 2) {
+    west = west! - resX! / 2;
+    north = north! + resY / 2;
+  }
   if (![west, north, resX, resY].every((v) => Number.isFinite(v)) || !(resX! > 0) || !(resY > 0)) {
     throw new Error("the GeoTIFF's georeferencing (a pixel size and an origin, without rotation) can't be read");
   }
@@ -129,10 +138,14 @@ export async function warpSource(tiff: GeoTIFF): Promise<WarpSource> {
   const width = first.getWidth();
   const height = first.getHeight();
   const clampLat = (lat: number) => Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat));
+  const east = west! + width * resX!;
+  // A grid past 180° east (0–360° longitudes, as climate data is written) is
+  // read modulo 360° (readWarpedTile): its tiles are the whole world's.
+  const wraps = east > 180.5 || west! < -180.5;
   const bounds: [number, number, number, number] = [
-    Math.max(-180, west!),
+    wraps ? -180 : Math.max(-180, west!),
     clampLat(north! - height * resY),
-    Math.min(180, west! + width * resX!),
+    wraps ? 180 : Math.min(180, east),
     clampLat(north!),
   ];
   return {
@@ -228,11 +241,13 @@ function windowOf(cols: Int32Array, rows: Int32Array): [number, number, number, 
  * Read one Web Mercator tile's pixels from the file.
  *
  * @param pool - geotiff.js's worker pool (none: decode on this thread).
+ * @param signal - Cancels the read (a tile MapLibre no longer wants).
  */
 export async function readWarpedTile(
   source: WarpSource,
   { z, x, y }: { z: number; x: number; y: number },
-  pool?: Pool
+  pool?: Pool,
+  signal?: AbortSignal
 ): Promise<WarpedTile> {
   const index = overviewFor(source, z, y);
   const image = source.images[index]!;
@@ -241,7 +256,10 @@ export async function readWarpedTile(
   const resX = (source.resX * source.width) / width;
   const resY = (source.resY * source.height) / height;
   const n = TILE_SIZE * 2 ** z;
-  const cols = sourceIndexes((i) => (longitudeAt(x * TILE_SIZE + i + 0.5, n) - source.west) / resX, width);
+  // Longitude east of the file's west edge, modulo 360°: a 0–360° grid's
+  // eastern half is the map's west of 0° (a grid within ±180° reads as before).
+  const east = (lon: number) => (((lon - source.west) % 360) + 360) % 360;
+  const cols = sourceIndexes((i) => east(longitudeAt(x * TILE_SIZE + i + 0.5, n)) / resX, width);
   const rows = sourceIndexes((j) => (source.north - latitudeAt(y * TILE_SIZE + j + 0.5, n)) / resY, height);
   const window = windowOf(cols, rows);
 
@@ -255,8 +273,10 @@ export async function readWarpedTile(
     raster.fill(fill);
     return { raster, covered, mask: undefined };
   }
+  // A 0–360° grid's tile across 0° takes columns from both ends: the window
+  // is then the rows' whole width.
   const read = async (from: GeoTIFFImage) =>
-    (await from.readRasters({ window, interleave: true, ...(pool ? { pool } : {}) })) as unknown as Raster;
+    (await from.readRasters({ window, interleave: true, ...(pool ? { pool } : {}), ...(signal ? { signal } : {}) })) as unknown as Raster;
   const maskImage = source.masks.find((m) => m.getWidth() === width && m.getHeight() === height);
   const [data, maskData] = await Promise.all([read(image), maskImage ? read(maskImage) : undefined]);
 
@@ -301,7 +321,11 @@ export async function renderWarpedTile(
   hash: string,
   pool?: Pool
 ): Promise<Uint8ClampedArray> {
-  const { raster, covered, mask } = await readWarpedTile(source, tile, pool);
+  return renderWarped(source, await readWarpedTile(source, tile, pool), hash);
+}
+
+/** A tile's raster (read, or from the {@link WarpTileCache}) rendered by the URL fragment, as {@link renderWarpedTile}. Leaves the raster as it is. */
+export function renderWarped(source: WarpSource, { raster, covered, mask }: WarpedTile, hash: string): Uint8ClampedArray {
   const meta = source.metadata;
   // GDAL's precedence (RFC 15), as the plugin applies it: a mask band, then noData, then alpha.
   const rgba = renderRaster(raster, mask ? { ...meta, noData: undefined } : meta, hash);
@@ -321,7 +345,93 @@ export async function renderWarpedTile(
   return rgba;
 }
 
-/** geotiff.js's worker pool for this path, started on first use in a browser (none in Node). */
+/** An `AbortError`, as fetch rejects with it. */
+function aborted(): Error {
+  return Object.assign(new Error("The tile request was aborted"), { name: "AbortError" });
+}
+
+/** A promise that rejects with an `AbortError` once `signal` aborts (and never otherwise). */
+function onAbort(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(aborted()), { once: true }));
+}
+
+/**
+ * Warped tiles' rasters by file and tile: each decoded once, whatever reads
+ * it — a `#dem` hillshade and a `#color:` ramp on the same file share it —
+ * with the requests still waiting for one sharing its decode, the
+ * {@link maxEntries} most recently used kept (and at most {@link maxBytes}
+ * of them). A request MapLibre cancels stops waiting; the decode itself is
+ * cancelled once no request waits for it.
+ */
+export class WarpTileCache {
+  private readonly done = new Map<string, WarpedTile>();
+  private bytes = 0;
+  private readonly flights = new Map<string, { promise: Promise<WarpedTile>; controller: AbortController; waiting: number }>();
+
+  constructor(
+    readonly maxEntries = 256,
+    readonly maxBytes = 64 * 1024 * 1024
+  ) {}
+
+  /**
+   * One tile's raster: from the cache, from a decode already under way, or read now.
+   *
+   * @param key - The file (its URL): the tile is added to it.
+   */
+  async get(key: string, source: WarpSource, tile: { z: number; x: number; y: number }, signal?: AbortSignal): Promise<WarpedTile> {
+    const id = `${key}/${tile.z}/${tile.x}/${tile.y}`;
+    const hit = this.done.get(id);
+    if (hit) {
+      // Most recently used: to the end.
+      this.done.delete(id);
+      this.done.set(id, hit);
+      return hit;
+    }
+    if (signal?.aborted) throw aborted();
+    let flight = this.flights.get(id);
+    if (!flight) {
+      const controller = new AbortController();
+      const promise = readWarpedTile(source, tile, workerPool(), controller.signal);
+      const started = { promise, controller, waiting: 0 };
+      flight = started;
+      this.flights.set(id, started);
+      promise.then(
+        (read) => {
+          if (this.flights.get(id) === started) this.flights.delete(id);
+          this.keep(id, read);
+        },
+        () => {
+          if (this.flights.get(id) === started) this.flights.delete(id);
+        }
+      );
+    }
+    const current = flight;
+    current.waiting++;
+    try {
+      return await (signal ? Promise.race([current.promise, onAbort(signal)]) : current.promise);
+    } finally {
+      // The last request waiting gave up: nobody wants the decode.
+      if (--current.waiting === 0 && signal?.aborted && this.flights.get(id) === current) {
+        this.flights.delete(id);
+        current.controller.abort();
+      }
+    }
+  }
+
+  private keep(id: string, tile: WarpedTile): void {
+    const size = tile.raster.byteLength + tile.covered.byteLength + (tile.mask?.byteLength ?? 0);
+    if (size > this.maxBytes) return;
+    this.done.set(id, tile);
+    this.bytes += size;
+    for (const [old, kept] of this.done) {
+      if (this.done.size <= this.maxEntries && this.bytes <= this.maxBytes) break;
+      this.done.delete(old);
+      this.bytes -= kept.raster.byteLength + kept.covered.byteLength + (kept.mask?.byteLength ?? 0);
+    }
+  }
+}
+
+/** geotiff.js's worker pool for this path: one, started on first use in a browser (none in Node). */
 let workers: Pool | undefined;
 
 export function workerPool(): Pool | undefined {

@@ -15,10 +15,14 @@
       - GeoParquet: EPSG:2272 read whole and with load: viewport (only the
         row groups in view; fewer than the file's 48 districts at this
         zoom), and Parquet's native GEOMETRY type in EPSG:2272.
-      - FlatGeobuf: EPSG:3857, UTM zone 32N points (indexed), and a
-        transverse Mercator the header gives only as WKT.
+      - FlatGeobuf: EPSG:3857, UTM zone 32N points (indexed), a
+        transverse Mercator the header gives only as WKT, and Alaska
+        Albers (EPSG:3338) boxes either side of 180° and across it: one
+        piece each, framed on the Aleutians, not bands round the world
+        (fixtures: scripts/fixtures/reprojection-edge.py).
       - COG in EPSG:4326: photo, raster-dem (hillshade) and colorRamp,
-        each over its Web Mercator twin.
+        each over its Web Mercator twin; and a global grid written with
+        longitudes 0–360° (climate data), drawn round the whole world.
       - Refused (last map): a code with no definition (EPSG:9999 GeoParquet,
         EPSG:3400 FlatGeobuf) and a projected COG (EPSG:32632, drawn in a
         later release), one notice line each.
@@ -202,6 +206,32 @@ layers:
       </ml-map>
     </section>
     <section>
+      <h2>FlatGeobuf, EPSG:3338 (Alaska Albers) across 180°</h2>
+      <p><code>aleutians-3338.fgb</code> over its lon/lat twin <code>aleutians.geojson</code> (longitudes past −180°): three boxes, the middle one across 180°
+        <span class="toggle" data-map="fgb-3338"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="fgb-3338">
+        <script type="text/yaml">
+type: map
+id: fgb-3338
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    data: /gallery-assets/cloud-native/aleutians.geojson
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/aleutians-3338.fgb
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
       <h2>COG, EPSG:4326, photo (RGB)</h2>
       <p><code>imagery-4326.cog.tif</code> over its lon/lat twin <code>imagery.cog.tif</code>
         <span class="toggle" data-map="cog-photo"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
@@ -282,6 +312,27 @@ layers:
       </ml-map>
     </section>
     <section>
+      <h2>COG, EPSG:4326 with longitudes 0–360° (a climate grid)</h2>
+      <p><code>global-0360.cog.tif</code>: 5° cells coloured by column, from 0° east round to 360°; west of 0° is the grid's eastern half</p>
+      <ml-map id="cog-0360">
+        <script type="text/yaml">
+type: map
+id: cog-0360
+config:
+  center: [0, 0]
+  zoom: 0
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  global:
+    type: raster
+    url: /gallery-assets/cloud-native/global-0360.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 71 }
+layers:
+  - { id: global, type: raster, source: global }
+        </script>
+      </ml-map>
+    </section>
+    <section>
       <h2>Refused: no definition, or a projected COG</h2>
       <p><code>districts-9999.parquet</code>, <code>districts-unknown-crs.fgb</code>, <code>imagery-32632.cog.tif</code>: one notice line each.</p>
       <ml-map id="refusals">
@@ -313,7 +364,7 @@ layers:
   <script>
     /** The pair maps, and showing one layer of a pair (or both) until the map is idle. */
     window.__reproj = {
-      ids: ["gp-2272", "gp-2272-view", "gp-native-2272", "fgb-3857", "fgb-32632", "fgb-wkt", "cog-photo", "cog-dem", "cog-ramp"],
+      ids: ["gp-2272", "gp-2272-view", "gp-native-2272", "fgb-3857", "fgb-32632", "fgb-wkt", "fgb-3338", "cog-photo", "cog-dem", "cog-ramp"],
       async show(id, which) {
         const map = document.getElementById(id).getMap();
         for (const layer of ["proj", "twin"]) {

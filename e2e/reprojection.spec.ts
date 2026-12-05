@@ -186,6 +186,57 @@ test.describe("projected data draws where its longitude/latitude twin does", () 
     expect(errors).toEqual([]);
   });
 
+  test("across the antimeridian: Alaska Albers features stay one piece, framed on the Aleutians, not banded round the world", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const errors = await guard(page);
+    const lines = await open(page, "fgb-3338");
+    await settled(page, "fgb-3338");
+    // fitTo frames the boxes (176°E to 168°W), not the world.
+    const v = await view(page, "fgb-3338");
+    const lng = ((((v.lng + 180) % 360) + 360) % 360) - 180;
+    expect(Math.abs(lng - -176), JSON.stringify(v)).toBeLessThan(2);
+    expect(Math.abs(v.lat - 52.7), JSON.stringify(v)).toBeLessThan(1);
+    expect(v.zoom).toBeGreaterThan(3);
+    // Drawn where the unwrapped lon/lat twin is: the box across 180° is one box, not a band.
+    await expectAligned(page, "fgb-3338", { radius: 1, tolerance: 24, within: 0.02 });
+    await expect(page.locator("#fgb-3338 .ml-map-notice")).toHaveCount(0);
+    expect(lines.filter((l) => l.includes("/aleutians-3338.fgb\"") && l.includes("is in EPSG:3338; reprojecting it"))).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a COG in 0–360° longitudes draws round the whole world, both hemispheres", async ({ page }) => {
+    const errors = await guard(page);
+    await open(page, "cog-0360");
+    await page.waitForFunction(
+      () => {
+        const map = (document.getElementById("cog-0360") as any)?.getMap?.();
+        return map && map.getSource("global") && map.loaded() && map.areTilesLoaded() && !map.isMoving();
+      },
+      undefined,
+      { timeout: 60_000 }
+    );
+    await page.locator("#cog-0360").scrollIntoViewIfNeeded();
+    const png = PNG.sync.read(await page.locator("#cog-0360 canvas.maplibregl-canvas").screenshot());
+    // Opaque, coloured pixels on both sides of 0°, and of 180°: the grid's eastern half drawn west of 0°.
+    const painted = (x0: number, x1: number) => {
+      let n = 0;
+      const y = Math.floor(png.height / 2);
+      for (let x = Math.floor(x0 * png.width); x < Math.floor(x1 * png.width); x++) {
+        const i = (y * png.width + x) * 4;
+        if (png.data[i + 3]! > 200 && Math.abs(png.data[i]! - png.data[i + 2]!) > 30) n++;
+      }
+      return n;
+    };
+    const left = painted(0.05, 0.45);
+    const right = painted(0.55, 0.95);
+    expect(left, `west of 0°: ${left}, east: ${right}`).toBeGreaterThan(0.3 * png.width * 0.4);
+    expect(right, `west of 0°: ${left}, east: ${right}`).toBeGreaterThan(0.3 * png.width * 0.4);
+    await expect(page.locator("#cog-0360 .ml-map-notice")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test("a CRS with no definition, and a projected COG, are refused in plain words (AE5)", async ({ page }) => {
     const errors = await guard(page);
     const lines = await open(page, "refusals");

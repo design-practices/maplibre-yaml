@@ -86,6 +86,69 @@ describe("readCogHeader — the first bytes of a GeoTIFF", () => {
     }
   });
 
+  /** A geographic GeoTIFF header: model type 2, `keys` more GeoKeys, `extent` by tie point and pixel scale over 100 × 50 pixels. */
+  const geographicTiff = (keys: number[], extent = [10, 40, 20, 45], tie = [0, 0]) => {
+    const [w, s, e, n] = extent as [number, number, number, number];
+    const sx = (e - w) / 100;
+    const sy = (n - s) / 50;
+    const geo = [1, 1, 0, 1 + keys.length / 4, 1024, 0, 1, 2, ...keys];
+    return readCogHeader(
+      tiff({ big: false, le: true, width: 100, height: 50, geo, scale: [sx, sy, 0], tie: [tie[0]!, tie[1]!, 0, w + tie[0]! * sx, n - tie[1]! * sy, 0] })
+    ) as CogHeader;
+  };
+
+  it("a geographic GeoTIFF on Greenwich in degrees draws; another prime meridian or grads are refused, not drawn shifted", () => {
+    expect(geographicTiff([2048, 0, 1, 4326]).geographic).toBe(true);
+    expect(geographicTiff([2048, 0, 1, 4326, 2051, 0, 1, 8901, 2054, 0, 1, 9122]).geographic).toBe(true);
+    expect(geographicTiff([2048, 0, 1, 32767, 2051, 0, 1, 8901, 2054, 0, 1, 9102]).geographic).toBe(true);
+    for (const keys of [
+      [2048, 0, 1, 4807], // NTF (Paris), by code
+      [2048, 0, 1, 4801], // CH1903 (Bern)
+      [2048, 0, 1, 4818], // S-JTSK (Ferro)
+      [2048, 0, 1, 32767, 2051, 0, 1, 8903], // user-defined, Paris meridian
+      [2048, 0, 1, 32767, 2051, 0, 1, 32767], // user-defined meridian
+      [2048, 0, 1, 4326, 2054, 0, 1, 9105], // grads
+    ]) {
+      const h = geographicTiff(keys);
+      expect(h.geographic, JSON.stringify(keys)).toBeUndefined();
+      expect(h.webMercator).toBe(false);
+    }
+  });
+
+  it("a 'geographic' file whose extent runs past ±180/±90 is mislabelled (said, not called a CRS with no definition)", () => {
+    const h = geographicTiff([2048, 0, 1, 4326], [-2e6, 4e6, 2e6, 6e6]);
+    expect(h.geographic).toBeUndefined();
+    expect(h.mislabelled).toBe(true);
+    expect(h.crs).toBe("EPSG:4326");
+  });
+
+  it("a global grid in 0–360° longitudes (climate data) is geographic: the whole world in TileJSON's terms", () => {
+    const global = geographicTiff([2048, 0, 1, 4326], [0, -90, 360, 90]);
+    expect(global.geographic).toBe(true);
+    expect(global.mislabelled).toBeUndefined();
+    expect(global.bounds).toEqual([-180, expect.closeTo(-85.051129, 5), 180, expect.closeTo(85.051129, 5)]);
+    const pacific = geographicTiff([2048, 0, 1, 4326], [120, -30, 290, 30]);
+    expect(pacific.geographic).toBe(true);
+    // fitTo frames the Pacific, across 180°.
+    expect(pacific.bounds![0]).toBeCloseTo(120, 9);
+    expect(pacific.bounds![2]).toBeCloseTo(290, 9);
+  });
+
+  it("PixelIsPoint (GTRasterTypeGeoKey 2): the tie point is a pixel's centre, so the extent is half a pixel wider", () => {
+    const area = geographicTiff([1025, 0, 1, 1, 2048, 0, 1, 4326]);
+    expect(area.bounds![0]).toBeCloseTo(10, 9);
+    expect(area.bounds![3]).toBeCloseTo(45, 9);
+    const point = geographicTiff([1025, 0, 1, 2, 2048, 0, 1, 4326]);
+    expect(point.bounds![0]).toBeCloseTo(10 - 0.05, 9);
+    expect(point.bounds![2]).toBeCloseTo(20 - 0.05, 9);
+    expect(point.bounds![3]).toBeCloseTo(45 + 0.05, 9);
+    expect(point.bounds![1]).toBeCloseTo(40 + 0.05, 9);
+    // The tie point's raster (i, j) is honoured too.
+    const tied = geographicTiff([2048, 0, 1, 4326], [10, 40, 20, 45], [20, 10]);
+    expect(tied.bounds![0]).toBeCloseTo(10, 9);
+    expect(tied.bounds![3]).toBeCloseTo(45, 9);
+  });
+
   it("an ordinary GeoTIFF in strips without overviews isn't cloud-optimized", () => {
     const h = readCogHeader(head("imagery-plain.tif")) as CogHeader;
     expect(h.tileWidth).toBeUndefined();
@@ -165,6 +228,9 @@ function tiff(o: {
   geographic?: number;
   /** A GeoKey directory written out in full, instead of `projected` / `geographic`. */
   geo?: number[];
+  /** ModelPixelScale and ModelTiepoint (doubles). */
+  scale?: number[];
+  tie?: number[];
   next?: boolean;
   ifdAt?: number;
 }): Uint8Array {
@@ -195,7 +261,10 @@ function tiff(o: {
     [257, 4, [o.height]],
   ];
   if (o.tile) entries.push([322, 3, [o.tile]], [323, 3, [o.tile]]);
+  if (o.scale) entries.push([33550, 12, o.scale]);
+  if (o.tie) entries.push([33922, 12, o.tie]);
   if (geo) entries.push([34735, 3, geo]);
+  entries.sort((a, b) => a[0] - b[0]);
   if (o.big) {
     v.setUint16(4, 8, o.le);
     v.setUint16(6, 0, o.le);
@@ -214,14 +283,20 @@ function tiff(o: {
     v.setUint16(at + 2, type, o.le);
     field(at + 4, values.length);
     const valueField = at + (o.big ? 12 : 8);
-    const width = type === 3 ? 2 : 4;
+    const width = type === 3 ? 2 : type === 12 ? 8 : 4;
     const inline = values.length * width <= (o.big ? 8 : 4);
     const target = inline ? valueField : extra;
     if (!inline) {
       field(valueField, extra);
       extra += values.length * width;
     }
-    values.forEach((n, j) => (width === 2 ? v.setUint16(target + j * 2, n, o.le) : v.setUint32(target + j * 4, n, o.le)));
+    values.forEach((n, j) =>
+      width === 2
+        ? v.setUint16(target + j * 2, n, o.le)
+        : width === 8
+          ? v.setFloat64(target + j * 8, n, o.le)
+          : v.setUint32(target + j * 4, n, o.le)
+    );
   });
   const nextAt = first + entries.length * size;
   if (o.next) field(nextAt, ifd + 900);
@@ -393,6 +468,16 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
     expect(plugin.cogProtocol).not.toHaveBeenCalled();
   });
 
+  it("a 'longitude/latitude' file whose extent is in metres: mislabelled, with gdal_edit.py, not \"can't draw EPSG:4326\"", async () => {
+    const file = tiff({
+      big: false, le: true, width: 100, height: 100, geographic: 4326,
+      scale: [100, 100, 0], tie: [0, 0, 0, 500000, 4500000, 0],
+    });
+    fetchSpy.mockResolvedValue(respond(file, { status: 206, headers: { "content-range": `bytes 0-${file.length - 1}/${file.length}` } }));
+    expect(await failureOf("https://h.org/metres.tif")).toMatchObject({ code: "crs", crs: "EPSG:4326", mislabelled: true });
+    expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
   it("longitude/latitude (EPSG:4326) → core's own TileJSON, not the plugin (R10)", async () => {
     const bytes = fixture("imagery-4326.cog.tif");
     // Every range the reader asks for, from the fixture.
@@ -425,6 +510,30 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
       vi.unstubAllGlobals();
     }
     expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
+  it("a tile MapLibre cancels on core's own path is neither decoded nor drawn (its abort signal is honoured)", async () => {
+    const bytes = fixture("imagery-4326.cog.tif");
+    fetchSpy.mockImplementation(async (_: unknown, init?: RequestInit) => {
+      const range = (init?.headers as Record<string, string>)?.Range ?? (init?.headers instanceof Headers ? init.headers.get("range") : undefined);
+      const m = /bytes=(\d+)-(\d+)/.exec(range ?? "")!;
+      const start = Number(m[1]);
+      const end = Math.min(Number(m[2]), bytes.length - 1);
+      return respond(bytes.slice(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${bytes.length}` } });
+    });
+    await handle({ url: "cog://https://h.org/cancel.tif", type: "json" });
+    const bitmap = vi.fn(async () => "bitmap");
+    vi.stubGlobal("ImageData", class { constructor(readonly data: Uint8ClampedArray) {} });
+    vi.stubGlobal("createImageBitmap", bitmap);
+    try {
+      const cancelled = new AbortController();
+      cancelled.abort();
+      await expect(handle({ url: "cog://https://h.org/cancel.tif/10/540/377", type: "image" }, cancelled)).rejects.toMatchObject({ name: "AbortError" });
+      expect(bitmap).not.toHaveBeenCalled();
+      expect(await handle({ url: "cog://https://h.org/cancel.tif/10/540/377", type: "image" }, new AbortController())).toEqual({ data: "bitmap" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("no range support, a 404, CORS, a web page", async () => {

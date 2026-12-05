@@ -42,6 +42,7 @@ import { decodeGeoParquet } from "../../src/index";
 import { isFormatError } from "../../src/formats/errors";
 import { parquetMetadata, type FileMetaData } from "hyparquet";
 import {
+  cloudHost,
   loadModeOf,
   cloudSourceDataLoader,
   WholeFileTooLarge,
@@ -2320,5 +2321,111 @@ describe("reprojection: a projected file draws in longitude/latitude (ml-cnv.8 U
     expect(overviewBand(info.overviews, 10.5)!.level).toBe(1);
     expect(overviewBand(info.overviews, 12)!.level).toBe(2);
     expect(overviewBand(info.overviews, 9)!.level).toBe(0);
+  });
+});
+
+describe("reprojection: what the CRS says, and doesn't (review fixes)", () => {
+  /** A native fixture's footer, its geometry `crs` replaced, and (with `stats: false`) its geospatial statistics removed. */
+  function footer(name: string, crs: string | undefined, { stats = true } = {}): FileMetaData {
+    const bytes = fixture(name);
+    const metadata = parquetMetadata(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const logical = metadata.schema.find((e) => e.name === "geometry")!.logical_type as { crs?: string };
+    if (crs === undefined) delete logical.crs;
+    else logical.crs = crs;
+    if (!stats) {
+      for (const group of metadata.row_groups) {
+        for (const chunk of group.columns) if (chunk.meta_data) delete (chunk.meta_data as { geospatial_statistics?: unknown }).geospatial_statistics;
+      }
+    }
+    return metadata;
+  }
+  const PROJJSON_2272 = () =>
+    JSON.parse(
+      (parquetMetadata(fixture("districts-native-2272.parquet").slice().buffer).schema.find((e) => e.name === "geometry")!
+        .logical_type as { crs: string }).crs
+    ) as Record<string, unknown>;
+  const refusal = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => error);
+
+  it("a projected CRS with no recorded extent is still projected: srid:2272, a CompoundCRS, a BoundCRS (not drawn as degrees)", async () => {
+    const compound = { type: "CompoundCRS", name: "NAD83 / PA South (ftUS) + NAVD88 height (ftUS)", components: [PROJJSON_2272(), { type: "VerticalCRS", name: "NAVD88 height (ftUS)" }] };
+    const bound = {
+      type: "BoundCRS",
+      source_crs: PROJJSON_2272(),
+      target_crs: { type: "GeographicCRS", name: "WGS 84", id: { authority: "EPSG", code: 4326 } },
+      transformation: { name: "NAD83 to WGS 84", method: { name: "Geocentric translations (geog2D domain)" }, parameters: [] },
+    };
+    for (const crs of ["srid:2272", "EPSG:2272", JSON.stringify(compound), JSON.stringify(bound)]) {
+      const info = await geoInfo(footer("districts-native-2272.parquet", crs, { stats: false }), "x.parquet");
+      expect(info.projection?.isIdentity, crs.slice(0, 30)).toBe(false);
+      expect(info.projection?.name, crs.slice(0, 30)).toBe("EPSG:2272");
+    }
+    // A lon/lat code without an extent stays lon/lat.
+    expect((await geoInfo(footer("districts-native.parquet", "srid:4326", { stats: false }), "x.parquet")).projection).toBeUndefined();
+  });
+
+  it("a file that says longitude/latitude but whose coordinates are feet: mislabelled, not \"no definition\"", async () => {
+    for (const crs of ["EPSG:4326", "srid:4326", "OGC:CRS84", undefined]) {
+      const error = await refusal(geoInfo(footer("districts-native-2272.parquet", crs), "x.parquet"));
+      expect(failure(error), crs).toMatchObject({ code: "crs", mislabelled: true, crs: crs === undefined ? "OGC:CRS84" : expect.any(String) });
+      expect((error as Error).message).toContain("but its coordinates run past ±180/±90; set its real CRS:");
+    }
+  });
+
+  it("a definition in a projection method this build doesn't include names the method", async () => {
+    const eqdc = {
+      type: "ProjectedCRS",
+      name: "USA_Contiguous_Equidistant_Conic",
+      base_crs: { name: "NAD83", datum: { type: "GeodeticReferenceFrame", name: "North American Datum 1983", ellipsoid: { name: "GRS 1980", semi_major_axis: 6378137, inverse_flattening: 298.257222101 } }, coordinate_system: { subtype: "ellipsoidal", axis: [{ name: "Latitude", abbreviation: "lat", direction: "north", unit: "degree" }, { name: "Longitude", abbreviation: "lon", direction: "east", unit: "degree" }] } },
+      conversion: { name: "USA_Contiguous_Equidistant_Conic", method: { name: "Equidistant Conic" }, parameters: [{ name: "Latitude of false origin", value: 39, unit: "degree" }, { name: "Longitude of false origin", value: -96, unit: "degree" }, { name: "Latitude of 1st standard parallel", value: 33, unit: "degree" }, { name: "Latitude of 2nd standard parallel", value: 45, unit: "degree" }, { name: "Easting at false origin", value: 0, unit: "metre" }, { name: "Northing at false origin", value: 0, unit: "metre" }] },
+      coordinate_system: { subtype: "Cartesian", axis: [{ name: "Easting", abbreviation: "E", direction: "east", unit: "metre" }, { name: "Northing", abbreviation: "N", direction: "north", unit: "metre" }] },
+      id: { authority: "ESRI", code: 102005 },
+    };
+    const error = await refusal(geoInfo(footer("districts-native-2272.parquet", JSON.stringify(eqdc)), "x.parquet"));
+    expect(failure(error)).toMatchObject({ code: "crs", crs: "ESRI:102005", method: "Equidistant Conic" });
+    expect((error as Error).message).toContain("which uses a projection method maplibre-yaml doesn't include (Equidistant Conic)");
+  });
+
+  it("features with no finite image are left out, with one console note per file (browser only)", async () => {
+    overrides.set("dropped-2272.parquet", fixture("districts-native-2272.parquet"));
+    vi.stubGlobal("fetch", fixtureFetch());
+    /** The source's projection, made to find no image for its first two features. */
+    const sabotage = (source: { info: { projection?: { transformCoords: (g: never) => unknown } } }) => {
+      const projection = source.info.projection!;
+      let n = 0;
+      const real = projection.transformCoords.bind(projection);
+      projection.transformCoords = (g: never) => (n++ < 2 ? null : real(g));
+    };
+    const source = await open("/dropped-2272.parquet");
+    sabotage(source);
+    expect((await readAll(source))!.features).toHaveLength(46);
+    await readAll(source);
+    const notes = vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).includes("left out"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]![0]).toContain("2 features have coordinates outside where EPSG:2272 is defined, so they were left out.");
+    // The Node path (`mlym emit`) leaves them out quietly.
+    vi.mocked(console.warn).mockClear();
+    const node = await openBytes(fixture("districts-native-2272.parquet"), "node-2272.parquet");
+    sabotage(node);
+    expect((await readAll(node))!.features).toHaveLength(46);
+    expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).includes("left out"))).toHaveLength(0);
+    overrides.clear();
+  });
+
+  it("a lon/lat file never requests the projection chunk", async () => {
+    const spy = vi.spyOn(cloudHost, "getDecoder");
+    vi.stubGlobal("fetch", fixtureFetch());
+    await decodeBytes(fixture("districts.parquet"), "districts.parquet");
+    await decodeBytes(fixture("districts-native.parquet"), "districts-native.parquet");
+    const source = await open("/districts.parquet");
+    await readBbox(source, [10, 42, 10.1, 42.1]);
+    const loader = new GeoParquetLoader(fakeMap(12, [10, 42, 10.1, 42.1]) as never, "/districts.parquet", loadModeOf({ load: "viewport" }), "all", {
+      onData: vi.fn(),
+      onError: vi.fn(),
+    });
+    await loader.start();
+    for (const crs of [undefined, "OGC:CRS84", "srid:4326", "EPSG:4269"]) {
+      await geoInfo(footer("districts-native.parquet", crs, { stats: false }), "x.parquet");
+    }
+    expect(spy.mock.calls.filter(([name]) => name === "proj")).toHaveLength(0);
   });
 });

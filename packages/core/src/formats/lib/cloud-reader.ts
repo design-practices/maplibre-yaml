@@ -170,6 +170,27 @@ export function reprojectNote(url: string, crs: string): void {
   );
 }
 
+/** The files {@link droppedNote} has noted, for the page's life. */
+const dropped = new Set<string>();
+
+/**
+ * The console note for a reprojected file some of whose features have no
+ * place in longitude/latitude (coordinates outside the CRS's area, which
+ * the transformation sends to infinity): they are left out, said once per
+ * file, never on the page (browser only: `mlym emit` decodes quietly).
+ */
+export function droppedNote(url: string, crs: string, count: number): void {
+  if (count === 0 || dropped.has(url)) return;
+  dropped.add(url);
+  console.warn(
+    "[maplibre-yaml] " +
+      host().consoleText(
+        `\`${url}\`: ${count} ${count === 1 ? "feature has" : "features have"} coordinates outside where ${crs} ` +
+          `is defined, so ${count === 1 ? "it was" : "they were"} left out.`
+      )
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The by-view loader both data providers extend
 // ---------------------------------------------------------------------------

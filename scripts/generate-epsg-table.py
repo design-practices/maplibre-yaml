@@ -143,6 +143,10 @@ def helmert_to_wgs84(crs):
         vals = [float(params.get(k, 0)) for k in ("x", "y", "z", "rx", "ry", "rz", "s")]
         if params.get("convention") == "coordinate_frame":
             vals[3:6] = [-v for v in vals[3:6]]
+        if re.search(r"\+inv\b", steps[0]):
+            # The step runs WGS 84 -> datum, inverted: towgs84 is its inverse,
+            # every parameter negated (exact to first order, as towgs84 is).
+            vals = [-v for v in vals]
         if all(v == 0 for v in vals[3:]):
             vals = vals[:3]
         return [round(v, 10) for v in vals], short(t.description)
@@ -227,7 +231,7 @@ def main():
         if d > worst[0]:
             worst = (d, key)
         if d > 10:
-            print(f"warning: {key} through its towgs84 is {d:.1f} m from PROJ's default at the area's centre")
+            raise SystemExit(f"{key} through its towgs84 is {d:.1f} m from PROJ's default at the area's centre")
 
     # UTM by formula: checked against PROJ for every zone, a few kept as fixtures.
     utm_points = {}

@@ -157,6 +157,30 @@ describe("describeFormatFailure — the on-page sentences", () => {
     );
   });
 
+  it("a file whose CRS says longitude/latitude but whose coordinates don't: set its real CRS (not \"no definition\")", () => {
+    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:4326", mislabelled: true })).toBe(
+      "`d/p.fgb` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`ogr2ogr -a_srs EPSG:xxxx out.fgb p.fgb`."
+    );
+    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "p.parquet", crs: "OGC:CRS84", mislabelled: true })).toBe(
+      "`p.parquet` declares OGC:CRS84, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`ogr2ogr -a_srs EPSG:xxxx out.parquet p.parquet`."
+    );
+    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:4326", mislabelled: true })).toBe(
+      "`/d/scene.tif` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`gdal_edit.py -a_srs EPSG:xxxx scene.tif`."
+    );
+  });
+
+  it("a definition in a projection method this build doesn't include names the method", () => {
+    expect(
+      describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:30200", method: "Cassini Soldner" })
+    ).toBe(
+      "`d/p.fgb` is in EPSG:30200, which uses a projection method maplibre-yaml doesn't include (Cassini Soldner). " +
+        "Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb p.fgb`."
+    );
+  });
+
   it("a recognized format this version can't read says so, with what to do", () => {
     expect(describeFormatFailure({ code: "unsupported", format: "geoparquet", url: "w.parquet" })).toBe(
       "`w.parquet` is a GeoParquet file, which this version of maplibre-yaml can't read. " +

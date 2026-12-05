@@ -84,12 +84,21 @@ Datum shifts are the seven-parameter (Helmert) kind, so a file on an older
 datum (OSGB36, Amersfoort, BD72) draws within a few metres. Grid-based shifts
 (OSTN15, NTv2) are not applied.
 
+A file across the 180° meridian (Alaska Albers, NAD83 UTM zone 1) keeps its
+longitudes within 180° of the CRS's central meridian, past −180° if need be,
+so the Aleutians draw in one piece and `fitTo` frames them, not the world.
+A geographic CRS on another prime meridian (NTF Paris, S-JTSK Ferro) or in
+grads is converted to Greenwich degrees when the file carries its full
+definition; given only by its code, it is refused rather than drawn shifted.
+
 ## COGs
 
 A COG in Web Mercator (EPSG:3857) draws through the COG plugin, as before. A
 COG in longitude/latitude (EPSG:4326) is warped to Web Mercator tiles in the
 browser, as imagery, as elevation (`type: raster-dem`) and with
-`colorRamp:`. A COG in a projected CRS isn't drawn yet (a later release
+`colorRamp:`, and so is a global grid written with longitudes from 0° to
+360° (as climate data often is). A geographic COG on another prime meridian
+or in grads, and a COG in a projected CRS, aren't drawn yet (a later release
 will); the map's notice gives the command that converts it:
 
 ```bash
@@ -129,6 +138,11 @@ Layer districts has no data: districts.parquet is in EPSG:9999, and maplibre-yam
 Run the command, or write the file again with a tool that stores the full
 definition (GDAL and GeoPandas do).
 
+A definition in a projection method the browser build doesn't include
+(Cassini-Soldner, equidistant conic, polyconic, Robinson) is refused the same
+way, naming the method: "…is in EPSG:30200, which uses a projection method
+maplibre-yaml doesn't include (Cassini Soldner). Reproject it: …".
+
 ## Export to style.json
 
 `mlym emit` writes a projected GeoParquet or FlatGeobuf file's features into
@@ -145,5 +159,13 @@ See [Troubleshooting](/troubleshooting/). Problems specific to projected data:
   longitude/latitude.
   Set the right one with `ogr2ogr -a_srs EPSG:<code> out.parquet in.parquet`
   (`-a_srs` labels the data; `-t_srs` converts it).
+- **"…declares EPSG:4326, but its coordinates run past ±180/±90"**: the
+  file says longitude/latitude, but its coordinates are metres or feet. Set
+  its real CRS: `ogr2ogr -a_srs EPSG:<code> out.parquet in.parquet` (a
+  vector file) or `gdal_edit.py -a_srs EPSG:<code> in.tif` (a COG).
 - **"…is in EPSG:32632, which maplibre-yaml can't draw yet"**: a COG in a
   projected CRS. Run the `gdalwarp` command the notice gives.
+- **Some features are missing, with a console note "…have coordinates
+  outside where EPSG:… is defined"**: those features lie where the CRS has
+  no place on the globe (far outside a UTM zone, say), so they are left out.
+  Check the file's CRS.

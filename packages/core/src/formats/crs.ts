@@ -10,7 +10,8 @@
  *
  * - a known geographic EPSG code (4326, the national datums) or `CRS84`:
  *   yes — unless the extent says otherwise (a mislabelled file);
- * - a known projected code (Web Mercator, UTM): no;
+ * - a known projected code (Web Mercator, UTM), or a geographic code on a
+ *   prime meridian other than Greenwich (Paris, Ferro): no;
  * - any other code, or none: the extent decides — within ±180/±90 is
  *   longitude/latitude; a projected file's coordinates run far past it.
  *   With no extent either, the file is given the benefit of the doubt.
@@ -30,7 +31,7 @@ const LON_LAT_CODES = new Set([
   4258, 4937, // ETRS89
   4283, 7844, // GDA94, GDA2020
   4612, 6668, // JGD2000, JGD2011
-  4617, 4619, 4148, 4674, 4686, 4490, 4167, 4624, 4171, 5340, 4818, 9777,
+  4617, 4619, 4148, 4674, 4686, 4490, 4167, 4624, 4171, 5340, 9777,
 ]);
 
 /**
@@ -50,6 +51,16 @@ function isKnownProjected(code: number): boolean {
     (code >= 25828 && code <= 25838) || // ETRS89 / UTM
     (code >= 26901 && code <= 26923) // NAD83 / UTM
   );
+}
+
+/**
+ * Geographic EPSG codes on a prime meridian other than Greenwich (Paris,
+ * Ferro, Bern, Rome, Jakarta…; EPSG:4801–4821 and 4901–4904), some in
+ * grads: their longitudes are not MapLibre's, so they are never taken as
+ * longitude/latitude (a definition, if the file carries one, transforms them).
+ */
+export function isNonGreenwichCode(code: number): boolean {
+  return (code >= 4801 && code <= 4821) || (code >= 4901 && code <= 4904);
 }
 
 /** Whether an EPSG code is a known geographic CRS (the `proj` chunk skips these too). */
@@ -85,7 +96,7 @@ export function isLonLatCrs(facts: CrsFacts): boolean {
   const code = typeof facts.code === "string" ? Number(facts.code) : facts.code;
   if (code && Number.isFinite(code) && org === "EPSG") {
     if (isGeographicCode(code)) return true;
-    if (isKnownProjected(code)) return false;
+    if (isKnownProjected(code) || isNonGreenwichCode(code)) return false;
   }
   return true;
 }

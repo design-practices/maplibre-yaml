@@ -328,8 +328,9 @@ describe("the seam", () => {
     };
     for (const file of chunkFiles) {
       const imports = valueImports(file);
-      // proj4 file by file (no `proj4` index: it registers every projection and MGRS).
-      expect(imports.filter((s) => !s.startsWith(".") && !/^proj4\/lib\/(core|Proj|projections\/\w+)\.js$/.test(s)), file).toEqual([]);
+      // proj4 file by file (no `proj4` index: it registers every projection and MGRS);
+      // parseCode is what Proj itself reads definitions with (no new code).
+      expect(imports.filter((s) => !s.startsWith(".") && !/^proj4\/lib\/(core|Proj|parseCode|projections\/\w+)\.js$/.test(s)), file).toEqual([]);
       const reached = imports
         .filter((spec) => spec.startsWith("."))
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");

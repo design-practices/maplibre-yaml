@@ -14,6 +14,7 @@ fixtures are committed; CI never runs this script. rasterio's wheels bundle
 GDAL (with its COG driver), so no system GDAL is needed:
 
     uv run scripts/fixtures/cog.py
+    uv run scripts/fixtures/cog.py global-0360   # that one file only
 
 Writes to docs/public/gallery-assets/cloud-native/ (served by the docs site
 at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
@@ -36,6 +37,9 @@ at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
     imagery-32632.cog.tif  the imagery as a COG in UTM zone 32N (EPSG:32632):
                            a projection the COG reader refuses (until
                            projected COGs are warped too)
+    global-0360.cog.tif    a global grid in EPSG:4326 with longitudes 0–360°
+                           (as climate data is written): 72×36 cells of 5°,
+                           one byte band holding each cell's column (0–71)
     imagery-plain.tif      the imagery as an ordinary GeoTIFF in EPSG:3857,
                            in strips, no overviews: the not-cloud-optimized
                            case
@@ -198,7 +202,28 @@ NOT_A_FILE = (
     "saved under a data file's name.</p></body></html>\n"
 )
 
+def write_global_0360():
+    """A 0–360° longitude grid: each cell holds its column, so a reader's column lookup is visible."""
+    cols, rows = 72, 36
+    data = np.tile(np.arange(cols, dtype="uint8"), (rows, 1))
+    write(
+        os.path.join(OUT, "global-0360.cog.tif"),
+        data,
+        "EPSG:4326",
+        from_bounds(0, -90, 360, 90, cols, rows),
+        BLOCKSIZE=256,
+        COMPRESS="DEFLATE",
+    )
+
+
 if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] == ["global-0360"]:
+        write_global_0360()
+        describe(os.path.join(OUT, "global-0360.cog.tif"))
+        sys.exit(0)
+
     cog = dict(BLOCKSIZE=256, COMPRESS="DEFLATE", PREDICTOR="YES", OVERVIEWS="AUTO")
 
     lon, lat, transform, cell = grid_3857(512)
@@ -264,6 +289,9 @@ if __name__ == "__main__":
     # A projected CRS the reader can't draw yet (refused, with the gdalwarp command).
     write_utm()
 
+    # Longitudes 0–360° (climate grids): drawn, the column looked up modulo 360°.
+    write_global_0360()
+
     # Not cloud-optimized: an ordinary GeoTIFF in strips, without overviews.
     lon, lat, transform, cell = grid_3857(384)
     z = elevation(lon, lat)
@@ -295,6 +323,7 @@ if __name__ == "__main__":
         "imagery-4326.cog.tif",
         "elevation-4326.cog.tif",
         "imagery-32632.cog.tif",
+        "global-0360.cog.tif",
         "imagery-plain.tif",
     ):
         describe(os.path.join(OUT, name))

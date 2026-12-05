@@ -9,12 +9,12 @@
  * and imagery-4326.cog.tif (the same island in longitude/latitude), from
  * scripts/fixtures/cog.py.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fromArrayBuffer, Pool, type GeoTIFF } from "geotiff";
+import { fromArrayBuffer, Pool, writeArrayBuffer, type GeoTIFF } from "geotiff";
 
 import {
   MAX_LATITUDE,
@@ -22,6 +22,7 @@ import {
   longitudeAt,
   overviewFor,
   readWarpedTile,
+  WarpTileCache,
   renderWarpedTile,
   warpSource,
   warpTileJson,
@@ -201,5 +202,169 @@ describe("warping imagery-4326.cog.tif", () => {
     }
     expect(count).toBeGreaterThan(1000);
     expect(sum / (count * 3)).toBeLessThan(5); // measured 1.8
+  });
+});
+
+describe("a 0–360° global grid (climate data): drawn, the column looked up modulo 360°", () => {
+  let source: WarpSource;
+  beforeAll(async () => {
+    source = await warpSource(await open("global-0360.cog.tif"));
+  });
+
+  it("TileJSON covers the world in −180…180°", () => {
+    expect(source.bounds[0]).toBe(-180);
+    expect(source.bounds[2]).toBe(180);
+    expect((warpTileJson(source, "cog://x.tif")["bounds"] as number[])[0]).toBe(-180);
+  });
+
+  it("each tile pixel reads the cell its longitude falls in, west of 0° from the grid's eastern half", async () => {
+    // Each cell holds its column (5° each, from 0° east).
+    const z = 1;
+    const at = async (lon: number, lat: number) => {
+      const tile = tileOf(lon, lat, z);
+      const { raster, covered } = await readWarpedTile(source, tile);
+      const i = Math.floor((((lon + 180) / 360) * 512) % 256);
+      const j = Math.floor(rowOf(lat, z) % 256);
+      expect(covered[j * 256 + i], `${lon}`).toBe(1);
+      return raster[j * 256 + i];
+    };
+    expect(await at(12.5, 10)).toBe(2);
+    expect(await at(177.5, 10)).toBe(35);
+    expect(await at(-177.5, 10)).toBe(36); // 182.5° east
+    expect(await at(-45, -20)).toBe(63); // 315° east
+    expect(await at(-2.5, 60)).toBe(71);
+  });
+});
+
+/** A one-band 10 × 10 GeoTIFF in EPSG:4326 (each pixel its column), georeferenced by `tie` and `scale`, `pixelIsPoint` optional. */
+async function tiny(tie: number[], scale = [0.1, 0.1, 0], pixelIsPoint = false): Promise<GeoTIFF> {
+  const values = new Uint8Array(100).map((_, i) => i % 10);
+  const buffer = writeArrayBuffer(values, {
+    width: 10,
+    height: 10,
+    ModelTiepoint: tie,
+    ModelPixelScale: scale,
+    GeographicTypeGeoKey: 4326,
+    GTModelTypeGeoKey: 2,
+    GTRasterTypeGeoKey: pixelIsPoint ? 2 : 1,
+  } as never);
+  return fromArrayBuffer(buffer);
+}
+
+describe("the warp source's georeferencing (as the header reads it)", () => {
+  it("a tie point at raster (i, j) other than (0, 0): the origin is carried back to the image's corner", async () => {
+    const plain = await warpSource(await tiny([0, 0, 0, 10, 43, 0]));
+    const tied = await warpSource(await tiny([4, 2, 0, 10.4, 42.8, 0]));
+    expect(tied.west).toBeCloseTo(plain.west, 9);
+    expect(tied.north).toBeCloseTo(plain.north, 9);
+    expect(tied.bounds[0]).toBeCloseTo(10, 9);
+    expect(tied.bounds[3]).toBeCloseTo(43, 9);
+  });
+
+  it("PixelIsPoint: the tie point is a pixel's centre, so the image's corner is half a pixel west and north", async () => {
+    const point = await warpSource(await tiny([0, 0, 0, 10, 43, 0], [0.1, 0.1, 0], true));
+    expect(point.west).toBeCloseTo(9.95, 9);
+    expect(point.north).toBeCloseTo(43.05, 9);
+    expect(point.bounds[2]).toBeCloseTo(10.95, 9);
+  });
+});
+
+describe("tiles across rows of the map (ml-sgj): no seam of our making at tile edges", () => {
+  it("the edge pixel rows of two tiles one above the other hold the source rows the closed form gives (no off-by-one)", async () => {
+    const source = await warpSource(await open("elevation-4326.cog.tif"));
+    const image = source.images[0]!;
+    const full = (await image.readRasters({ interleave: true })) as unknown as Float32Array;
+    const width = image.getWidth();
+    for (const z of [9, 10, 11]) {
+      const top = tileOf(10.2, 42.1, z);
+      const below = { ...top, y: top.y + 1 };
+      expect(overviewFor(source, z, top.y)).toBe(0);
+      expect(overviewFor(source, z, below.y)).toBe(0);
+      const n = 256 * 2 ** z;
+      const rowAt = (gy: number) => Math.floor((source.north - latitudeAt(gy + 0.5, n)) / source.resY);
+      const colAt = (gx: number) => Math.floor((longitudeAt(gx + 0.5, n) - source.west) / source.resX);
+      const [a, b] = await Promise.all([readWarpedTile(source, top), readWarpedTile(source, below)]);
+      for (const [tile, raster, j] of [[top, a.raster, 255], [below, b.raster, 0]] as const) {
+        const row = rowAt(tile.y * 256 + j);
+        for (let i = 0; i < 256; i++) {
+          const col = colAt(tile.x * 256 + i);
+          if (col < 0 || col >= width || row < 0 || row >= image.getHeight()) continue;
+          expect(raster[j * 256 + i], `z ${z} tile row ${j} pixel ${i}`).toBe(full[row * width + col]);
+        }
+      }
+      // Consecutive pixel rows across the edge: at most one source row apart at these zooms (no gap, no jump).
+      const step = rowAt(below.y * 256) - rowAt(top.y * 256 + 255);
+      expect(step, `z ${z}`).toBeGreaterThanOrEqual(0);
+      expect(step, `z ${z}`).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe("the tile cache: decoded once, shared by every source on the file, cancellable", () => {
+  let source: WarpSource;
+  beforeAll(async () => {
+    source = await warpSource(await open("imagery-4326.cog.tif"));
+  });
+  const tile = tileOf(10.2, 42.15, 10);
+
+  it("two requests for the same tile (a #dem and a #color source) decode it once; a later one comes from the cache", async () => {
+    const spy = vi.spyOn(source.images[0]!, "readRasters");
+    try {
+      const cache = new WarpTileCache(4);
+      const [a, b] = await Promise.all([cache.get("f", source, tile), cache.get("f", source, tile)]);
+      expect(a).toBe(b);
+      expect(await cache.get("f", source, tile)).toBe(a);
+      expect(spy).toHaveBeenCalledTimes(1);
+      // Another file's (or another tile's) key is its own.
+      await cache.get("g", source, tile);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps at most its size, least recently used out first", async () => {
+    const cache = new WarpTileCache(2);
+    const spy = vi.spyOn(source.images[0]!, "readRasters");
+    try {
+      await cache.get("a", source, tile);
+      await cache.get("b", source, tile);
+      await cache.get("a", source, tile); // a is now the most recent
+      await cache.get("c", source, tile); // b goes
+      expect(spy).toHaveBeenCalledTimes(3);
+      await cache.get("a", source, tile);
+      expect(spy).toHaveBeenCalledTimes(3);
+      await cache.get("b", source, tile);
+      expect(spy).toHaveBeenCalledTimes(4);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a request already cancelled decodes nothing; cancelling the only request cancels the decode", async () => {
+    const cache = new WarpTileCache(4);
+    const spy = vi.spyOn(source.images[0]!, "readRasters");
+    try {
+      const done = new AbortController();
+      done.abort();
+      await expect(cache.get("x", source, tile, done.signal)).rejects.toMatchObject({ name: "AbortError" });
+      expect(spy).not.toHaveBeenCalled();
+      const one = new AbortController();
+      const pending = cache.get("y", source, tile, one.signal);
+      one.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      const signal = (spy.mock.calls[0]![0] as { signal?: AbortSignal }).signal;
+      expect(signal?.aborted).toBe(true);
+      // While another request still waits, one cancelling doesn't stop the decode.
+      const keep = new AbortController();
+      const drop = new AbortController();
+      const kept = cache.get("z", source, tile, keep.signal);
+      const dropped = cache.get("z", source, tile, drop.signal);
+      drop.abort();
+      await expect(dropped).rejects.toMatchObject({ name: "AbortError" });
+      expect((await kept).raster.length).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

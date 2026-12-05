@@ -40,7 +40,7 @@ import type { CogHost } from "../../renderer/cloud-host";
 import { isCloudOptimized, readCogHeaderParts, type CogHeader, type FilePart } from "../cog-header";
 import { fileUrlOf, HEADER_BYTES, type CogHintReporter, type CogRequest } from "../cog";
 import { dropFirstBlock, shareFirstBlock } from "./cog-first-block";
-import { renderWarpedTile, tileBitmap, warpSource, warpTileJson, workerPool, type WarpSource } from "./cog-warp";
+import { renderWarped, tileBitmap, warpSource, warpTileJson, WarpTileCache, type WarpSource } from "./cog-warp";
 
 // ---------------------------------------------------------------------------
 // The host (renderer/cloud-host)
@@ -269,7 +269,7 @@ async function readHeader(fileUrl: string, report: CogHintReporter | undefined):
   if ("missing" in header) return undefined; // the plugin reads the file as it can
   if (!header.webMercator && !(header.geographic && header.bounds)) {
     const crs = header.crs === "user-defined" ? "a user-defined projection" : header.crs;
-    throw formatError({ ...base, code: "crs", ...(crs ? { crs } : {}) });
+    throw formatError({ ...base, code: "crs", ...(crs ? { crs } : {}), ...(header.mislabelled ? { mislabelled: true } : {}) });
   }
   if (!isCloudOptimized(header)) {
     // The error's own message is the wording (describeFormatFailure), kept in the main bundle.
@@ -298,11 +298,18 @@ function openWarpSource(fileUrl: string): Promise<WarpSource> {
 }
 
 /**
+ * Warped tiles' rasters, by file and tile, for the page: a `#dem` and a
+ * `#color:` source on the same file decode each tile once (./cog-warp).
+ */
+const warpedTiles = new WarpTileCache();
+
+/**
  * A request for a file in longitude/latitude: its TileJSON, or a tile warped
  * to Web Mercator (`cog://<file>#<fragment>/{z}/{x}/{y}`, as the plugin
- * reads its own).
+ * reads its own). A tile MapLibre cancels (`signal`) stops there: nothing
+ * more is decoded or rendered for it.
  */
-async function warpRequest(params: CogRequest, fileUrl: string): Promise<{ data: unknown }> {
+async function warpRequest(params: CogRequest, fileUrl: string, signal?: AbortSignal): Promise<{ data: unknown }> {
   const source = await openWarpSource(fileUrl);
   if (params.type === "json") return { data: warpTileJson(source, params.url) };
   if (params.type !== "image") throw new Error(`Unsupported request type '${params.type}'`);
@@ -310,7 +317,9 @@ async function warpRequest(params: CogRequest, fileUrl: string): Promise<{ data:
   if (!tile) throw new Error(`Invalid COG protocol URL '${params.url}'`);
   const hash = tile[1]!.split("#").slice(1).join("#");
   const [z, x, y] = [tile[2], tile[3], tile[4]].map(Number) as [number, number, number];
-  return { data: await tileBitmap(await renderWarpedTile(source, { z, x, y }, hash, workerPool())) };
+  const warped = await warpedTiles.get(fileUrl, source, { z, x, y }, signal);
+  if (signal?.aborted) throw Object.assign(new Error("The tile request was aborted"), { name: "AbortError" });
+  return { data: await tileBitmap(renderWarped(source, warped, hash)) };
 }
 
 /**
@@ -320,12 +329,13 @@ async function warpRequest(params: CogRequest, fileUrl: string): Promise<{ data:
  *
  * @param params - MapLibre's request (`type: "json"` for the source's
  *   TileJSON, `"image"` for a tile).
- * @param _abortController - MapLibre's (the plugin reads through its own cache).
+ * @param abortController - MapLibre's: a tile it cancels is no longer read on
+ *   core's own path (the plugin reads through its own cache, as it does).
  * @param report - Where a not-cloud-optimized hint goes.
  */
 export async function handle(
   params: CogRequest,
-  _abortController?: AbortController,
+  abortController?: AbortController,
   report?: CogHintReporter
 ): Promise<{ data: unknown }> {
   const fileUrl = fileUrlOf(params.url);
@@ -344,7 +354,7 @@ export async function handle(
     shareFirstBlock(fileUrl, block);
   }
   try {
-    if (header?.geographic) return await warpRequest(params, fileUrl);
+    if (header?.geographic) return await warpRequest(params, fileUrl, abortController?.signal);
     return (await cogProtocol(params as never)) as { data: unknown };
   } catch (error) {
     throw classifyCogError(error, shown);

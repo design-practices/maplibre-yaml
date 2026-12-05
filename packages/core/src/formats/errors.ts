@@ -111,6 +111,10 @@ export interface FormatFailure {
   blocker?: "no-bbox" | "unsorted" | "no-index" | "no-range" | "no-size" | undefined;
   /** The CRS the file declares (`crs`), e.g. "EPSG:3857". */
   crs?: string;
+  /** `crs`: the file declares longitude/latitude, but its coordinates run past ±180/±90 (its CRS is wrong). */
+  mislabelled?: boolean;
+  /** `crs`: the definition was read, but uses a projection method this build doesn't include ("Cassini Soldner"). */
+  method?: string;
   /** The geometry encoding a GeoParquet file uses (`encoding`), e.g. "point". */
   encoding?: string;
   /** The underlying library message (`read`, `decoder`, `chunk`). */

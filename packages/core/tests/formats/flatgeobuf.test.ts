@@ -197,6 +197,15 @@ describe("isLonLat: which CRS a header declares", () => {
     const { header, raw } = head(4326, METRES);
     expect(isLonLat(header, raw)).toBe(false);
   });
+
+  it("a projected WKT (PROJCS / PROJCRS) with no known code and no envelope is not lon/lat", () => {
+    const header = { featuresCount: 1, indexed: false, nodeSize: 0 };
+    for (const wkt of ['PROJCS["Island grid",GEOGCS["WGS 84"]]', 'PROJCRS["Island grid",BASEGEOGCRS["WGS 84"]]']) {
+      expect(isLonLat(header, { crs: { wkt } }), wkt).toBe(false);
+      expect(isLonLat(header, { crs: { org: "EPSG", code: 6565, wkt } }), wkt).toBe(false);
+    }
+    expect(isLonLat(header, { crs: { wkt: 'GEOGCS["WGS 84"]' } })).toBe(true);
+  });
 });
 
 describe("probe / openWhole", () => {
@@ -1034,5 +1043,64 @@ describe("reprojection: a projected file is drawn in longitude/latitude (ml-cnv.
       reprojectable: false,
     });
     expect(await headerFacts(buffer("districts.fgb"), "districts.fgb")).toMatchObject({ lonLat: true, reprojectable: false });
+  });
+});
+
+describe("reprojection: what the header says, and doesn't (review fixes)", () => {
+  /** scripts/fixtures/reprojection-edge.py */
+  const edge = (name: string) =>
+    new Uint8Array(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fixtures/reprojection", name)));
+  const refusal = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => error);
+
+  it("a header that says EPSG:4326 over coordinates in metres: mislabelled, not \"no definition\"", async () => {
+    const error = await refusal(decodeBytes(edge("mislabelled-4326.fgb"), "mislabelled-4326.fgb"));
+    expect(isFormatError(error) && error.failure).toMatchObject({ code: "crs", crs: "EPSG:4326", mislabelled: true });
+    expect((error as Error).message).toBe(
+      "`mislabelled-4326.fgb` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`ogr2ogr -a_srs EPSG:xxxx out.fgb mislabelled-4326.fgb`."
+    );
+  });
+
+  it("a projected WKT with no code and no envelope is reprojected, not drawn as degrees", async () => {
+    const fc = await decodeBytes(edge("tmerc-wkt-noindex.fgb"), "tmerc-wkt-noindex.fgb");
+    const points = positions(fc);
+    expect(points).toHaveLength(3);
+    expect(points[0]![0]).toBeCloseTo(10.1, 6);
+    expect(points[0]![1]).toBeCloseTo(42.1, 6);
+  });
+
+  it("a definition in a projection method this build doesn't include (Cassini) names the method", async () => {
+    const error = await refusal(decodeBytes(edge("cassini-30200.fgb"), "cassini-30200.fgb"));
+    expect(isFormatError(error) && error.failure).toMatchObject({ code: "crs", crs: "EPSG:30200", method: expect.stringMatching(/cassini/i) });
+    expect((error as Error).message).toContain("which uses a projection method maplibre-yaml doesn't include (");
+  });
+
+  it("a feature with no finite image is left out, with one console note per file in the browser (none for mlym emit)", async () => {
+    const node = await decodeBytes(edge("offworld-32618.fgb"), "offworld-32618.fgb");
+    expect(node.features.map((f) => f.properties!["id"]).sort()).toEqual([1, 3]);
+    expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).includes("left out"))).toHaveLength(0);
+    for (let i = 0; i < 2; i++) {
+      const fc = await decodeStream({ response: new Response(edge("offworld-32618.fgb")) } as never, "/offworld-32618.fgb");
+      expect(fc!.features).toHaveLength(2);
+      for (const [x, y] of positions(fc!)) expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+    }
+    const notes = vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).includes("left out"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]![0]).toContain("1 feature has coordinates outside where EPSG:32618 is defined, so it was left out.");
+  });
+
+  it("the projection chunk failing to download is the FlatGeobuf reader's notice, not \"the proj reader\"", async () => {
+    const getDecoder = ((name: string) =>
+      name === "proj"
+        ? Promise.reject(cloudHost.formatError({ code: "chunk", format: "proj" as never, url: "chunks/proj.js", detail: "Failed to fetch" }))
+        : cloudHost.getDecoder(name as never)) as typeof cloudHost.getDecoder;
+    useHost({ ...cloudHost, getDecoder });
+    try {
+      const error = await refusal(decodeBytes(fixture("points-32632.fgb"), "points-32632.fgb"));
+      expect(isFormatError(error) && error.failure).toMatchObject({ code: "chunk", format: "flatgeobuf", url: "chunks/proj.js" });
+      expect((error as Error).message).toMatch(/^The FlatGeobuf reader \(`chunks\/proj\.js`\) couldn't be downloaded/);
+    } finally {
+      useHost(cloudHost);
+    }
   });
 });

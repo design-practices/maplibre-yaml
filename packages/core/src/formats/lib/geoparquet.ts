@@ -68,7 +68,7 @@ import type { LoadMode } from "../detect";
 import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from "../../renderer/cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
 import type { Projection, ProjInput } from "./proj";
-import { isLonLatCrs } from "../crs";
+import { isGeographicCode, isLonLatCrs } from "../crs";
 import { VIEWPORT_DEFAULT_MAX_FEATURES } from "../detect";
 import { TAIL_BYTES } from "../geoparquet";
 import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
@@ -80,6 +80,7 @@ import {
   mb,
   noRangeNote,
   reprojectNote,
+  droppedNote,
   shareInView,
   ViewLoader,
   type BBox,
@@ -138,13 +139,18 @@ export function toFeatures(
   rows: readonly Obj[],
   geometryColumn: string,
   columns: readonly string[],
-  projection?: Projection
+  projection?: Projection,
+  /** Counts the features left out because a position has no finite image in lon/lat. */
+  left?: { dropped: number }
 ): Feature[] {
   const features: Feature[] = [];
   for (const row of rows) {
     const geometry = row[geometryColumn] as Geometry | null | undefined;
     if (!geometry || typeof geometry !== "object") continue;
-    projection?.transformCoords(geometry);
+    if (projection && projection.transformCoords(geometry) === null) {
+      if (left) left.dropped++;
+      continue;
+    }
     const properties: Obj = {};
     for (const name of columns) {
       if (name === geometryColumn) continue;
@@ -254,6 +260,8 @@ export interface GeoParquetFile {
   info: GeoParquetInfo;
   /** The reader hyparquet reads through. */
   file: AsyncBuffer;
+  /** No console notes (`mlym emit` reads in memory, quietly). */
+  quiet?: boolean;
 }
 
 
@@ -450,7 +458,7 @@ export async function openBytes(bytes: Uint8Array, url: string): Promise<GeoParq
   } catch (error) {
     throw readFailure(error, url);
   }
-  return { url, byteLength: buffer.byteLength, ranges: false, metadata, info: await geoInfo(metadata, url), file };
+  return { url, byteLength: buffer.byteLength, ranges: false, metadata, info: await geoInfo(metadata, url), file, quiet: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -481,6 +489,13 @@ function crsFacts(crs: unknown): { org?: string; code?: number | string; name?: 
     return { name: text };
   }
   if (!isObject(crs)) return {};
+  // A compound CRS (horizontal + vertical) or GDAL's BoundCRS (a CRS and its
+  // datum shift): the horizontal / source CRS is what names and places it.
+  if (crs["type"] === "CompoundCRS" && Array.isArray(crs["components"]) && isObject(crs["components"][0])) {
+    const inner = crsFacts(crs["components"][0]);
+    return typeof crs["name"] === "string" && !inner.code ? { ...inner, name: crs["name"] } : inner;
+  }
+  if (crs["type"] === "BoundCRS" && isObject(crs["source_crs"])) return crsFacts(crs["source_crs"]);
   const id = (isObject(crs["id"]) ? crs["id"] : Array.isArray(crs["ids"]) ? crs["ids"][0] : undefined) as
     | { authority?: unknown; code?: unknown }
     | undefined;
@@ -704,6 +719,12 @@ interface GeoMetadata {
   encoding: string;
   /** Whether the CRS is longitude/latitude (the shared rule in ../crs). */
   lonLat: boolean;
+  /**
+   * Longitude/latitude only for want of evidence: a CRS that isn't a known
+   * geographic one, and no extent to judge by. {@link geoInfo} asks its
+   * definition (`srid:2272` is projected, whatever the extent).
+   */
+  undecided: boolean;
   /** The column's declared `geometry_types` (empty when it declares none). */
   geometryTypes: string[];
 }
@@ -716,18 +737,21 @@ interface GeoMetadata {
  * definition is refused (`crs`).
  */
 export async function geoInfo(metadata: FileMetaData, url: string): Promise<GeoParquetInfo> {
-  const { info, encoding, lonLat } = geoMetadata(metadata, url);
+  const { info, encoding, lonLat, undecided } = geoMetadata(metadata, url);
   if (encoding.toUpperCase() !== "WKB") {
     throw host().formatError({ code: "encoding", format: "geoparquet", url, encoding });
   }
-  if (lonLat) return info;
-  const projection = await projectionOf(info.crsDefinition);
+  if (lonLat && !(undecided && (await isProjectedDefinition(info.crsDefinition)))) return info;
+  const found = await projectionOf(info.crsDefinition);
+  const projection = found.projection;
   if (!projection) {
+    const crs = info.crs ?? found.name;
     throw host().formatError({
       code: "crs",
       format: "geoparquet",
       url,
-      ...(info.crs ? { crs: info.crs } : {}),
+      ...(crs ? { crs } : {}),
+      ...(found.mislabelled ? { mislabelled: true } : found.method ? { method: found.method } : {}),
     });
   }
   info.projection = projection;
@@ -738,16 +762,10 @@ export async function geoInfo(metadata: FileMetaData, url: string): Promise<GeoP
   return info;
 }
 
-/**
- * The transformation to longitude/latitude for a CRS the lon/lat rule
- * rejected, through the `proj` chunk; undefined when it has no definition
- * (or is geographic after all: a mislabelled file, whose coordinates are
- * not degrees).
- */
-async function projectionOf(crs: unknown): Promise<Projection | undefined> {
-  let proj: typeof import("./proj");
+/** The `proj` chunk, through the host; a download failure said as the GeoParquet reader's. */
+async function projLib(): Promise<typeof import("./proj")> {
   try {
-    proj = await host().getDecoder("proj");
+    return await host().getDecoder("proj");
   } catch (error) {
     const failure = isFormatError(error) ? error.failure : undefined;
     throw host().formatError({
@@ -757,9 +775,34 @@ async function projectionOf(crs: unknown): Promise<Projection | undefined> {
       ...(failure?.detail ? { detail: failure.detail } : {}),
     });
   }
+}
+
+/** Whether a CRS the lon/lat rule let through for want of an extent has a definition that is projected. */
+async function isProjectedDefinition(crs: unknown): Promise<boolean> {
+  const def = (await projLib()).resolveDefinition(crs as ProjInput | undefined);
+  return def !== undefined && !def.geographic;
+}
+
+/**
+ * The transformation to longitude/latitude for a CRS the lon/lat rule
+ * rejected, through the `proj` chunk; without one, why: no definition,
+ * a projection method this build doesn't include (`method`), or a
+ * geographic definition after all (`mislabelled`: its coordinates are not
+ * degrees).
+ */
+async function projectionOf(
+  crs: unknown
+): Promise<{ projection?: Projection; name?: string; mislabelled?: boolean; method?: string }> {
+  // No `crs` at all is OGC:CRS84 (the spec's default): coordinates past
+  // ±180/±90 mean the file left out its CRS.
+  if (crs === undefined) return { name: "OGC:CRS84", mislabelled: true };
+  const proj = await projLib();
   const def = proj.resolveDefinition(crs as ProjInput | undefined);
-  const projection = def && proj.projectionFor(def);
-  return projection && !projection.isIdentity ? projection : undefined;
+  if (!def) return {};
+  const projection = proj.projectionFor(def);
+  if (projection) return projection.isIdentity ? { name: def.name, mislabelled: true } : { projection };
+  const method = proj.missingMethod(def);
+  return { name: def.name, ...(method ? { method } : {}) };
 }
 
 /**
@@ -803,6 +846,11 @@ function geoMetadata(metadata: FileMetaData, url: string): GeoMetadata {
   // `crs` absent means OGC:CRS84 (the spec's default); `null` means unknown.
   const facts = "crs" in column ? crsFacts(column["crs"]) : { org: "OGC", code: "CRS84" };
   const lonLat = !facts.projected && isLonLatCrs({ org: facts.org, code: facts.code, envelope: bbox ?? statsExtent });
+  const knownLonLat =
+    !("crs" in column) ||
+    (String(facts.org ?? "EPSG").toUpperCase() === "OGC" && /^CRS(84|83|27)H?$/i.test(String(facts.code ?? ""))) ||
+    (String(facts.org ?? "EPSG").toUpperCase() === "EPSG" && isGeographicCode(Number(facts.code)));
+  const undecided = lonLat && !knownLonLat && !(bbox ?? statsExtent) && column["crs"] !== null && column["crs"] !== undefined;
   const types = column["geometry_types"];
   const geometryTypes = Array.isArray(types) ? types.filter((t): t is string => typeof t === "string") : [];
 
@@ -835,7 +883,7 @@ function geoMetadata(metadata: FileMetaData, url: string): GeoMetadata {
     rows: band ? band.rowEnd - band.rowStart : Number(metadata.num_rows),
     ...(overviews ? { overviews } : {}),
   };
-  return { info, encoding, lonLat, geometryTypes };
+  return { info, encoding, lonLat, undecided, geometryTypes };
 }
 
 // ---------------------------------------------------------------------------
@@ -933,7 +981,9 @@ export async function parquetFacts(buffer: AsyncBuffer, name: string): Promise<G
   } catch (error) {
     throw readFailure(error, name);
   }
-  const { info, encoding, lonLat, geometryTypes } = geoMetadata(metadata, name);
+  const meta = geoMetadata(metadata, name);
+  const { info, encoding, geometryTypes } = meta;
+  const lonLat = meta.lonLat && !(meta.undecided && (await isProjectedDefinition(info.crsDefinition).catch(() => false)));
   const source: GeoParquetFile = { url: name, byteLength: buffer.byteLength, ranges: true, metadata, info, file: buffer };
   const counts = dataRowGroups(source).map(({ group }) => Number(group.num_rows));
   const extents = rowGroupExtents(source);
@@ -944,7 +994,7 @@ export async function parquetFacts(buffer: AsyncBuffer, name: string): Promise<G
     for (const chunk of group.columns) if (chunk.meta_data) codecs.add(chunk.meta_data.codec);
   }
   const overviews = info.overviews;
-  const reprojectable = !lonLat && (await projectionOf(info.crsDefinition).catch(() => undefined)) !== undefined;
+  const reprojectable = !lonLat && (await projectionOf(info.crsDefinition).catch(() => undefined))?.projection !== undefined;
   return {
     format: "geoparquet",
     byteLength: buffer.byteLength,
@@ -1213,10 +1263,14 @@ async function read(
       ...(filter ? { filter: filter as never } : {}),
     })) as Obj[];
     if (options.isCurrent && !options.isCurrent()) return null;
+    const left = { dropped: 0 };
     const data: FeatureCollection = {
       type: "FeatureCollection",
-      features: toFeatures(rows, source.info.geometryColumn, columns, source.info.projection),
+      features: toFeatures(rows, source.info.geometryColumn, columns, source.info.projection, left),
     };
+    if (left.dropped > 0 && !source.quiet) {
+      droppedNote(source.url, source.info.crs ?? source.info.projection!.name, left.dropped);
+    }
     // Every column the file has, read or not: what a hint suggests from.
     host().recordPropertyNames(data, source.info.columns);
     return data;
