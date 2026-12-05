@@ -142,9 +142,11 @@ describe("readCogHeader — the first bytes of a GeoTIFF", () => {
     const moll = readCogHeader(head("imagery-moll.cog.tif")) as CogHeader;
     expect(moll.crs).toBe("user-defined");
     expect(moll.webMercator).toBe(false); // it used to pass as Web Mercator, and drew misplaced
+    expect(moll.definitions).toHaveLength(1);
     expect(moll.definitions![0]).toMatch(/^PROJCS\["World_Mollweide",/);
-    expect(moll.definitions![1]).toBe("+proj=moll +lon_0=0 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs");
-    const [a, b] = moll.definitions!.map((d) => projectionFor(resolveDefinition(d)!)!.fromLonLat(10.2, 42.15));
+    const [a, b] = [moll.definitions![0]!, "+proj=moll +lon_0=0 +datum=WGS84 +units=m"].map((d) =>
+      projectionFor(resolveDefinition(d)!)!.fromLonLat(10.2, 42.15)
+    );
     expect(Math.hypot(a![0] - b![0], a![1] - b![1])).toBeLessThan(1e-6);
   });
 
@@ -164,13 +166,106 @@ describe("readCogHeader — the first bytes of a GeoTIFF", () => {
       tiff({ big: false, le: true, width: 10, height: 10, geo: [1, 1, 0, 3, 1024, 0, 1, 1, 3072, 0, 1, 32767, 3075, 0, 1, 24] })
     ) as CogHeader;
     expect(sinu.method).toBe("Sinusoidal");
-    // A transverse Mercator on ED50 by code (no shift known here), or on the Paris meridian.
-    for (const datum of [[2048, 0, 1, 4230], [2051, 0, 1, 8903]]) {
+    // A transverse Mercator on ED50 by code (no shift known here), or on the Paris meridian: the refusal names which.
+    for (const [datum, named] of [
+      [[2048, 0, 1, 4230], "EPSG:4230"],
+      [[2051, 0, 1, 8903], "prime meridian EPSG:8903"],
+    ] as const) {
       const geo = [1, 1, 0, 4, 1024, 0, 1, 1, ...datum, 3072, 0, 1, 32767, 3075, 0, 1, 1];
       const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo })) as CogHeader;
       expect(h.definitions, JSON.stringify(datum)).toBeUndefined();
       expect(h.method).toBeUndefined();
+      expect(h.datum).toBe(named);
     }
+  });
+
+  it("a datum named by a code the library doesn't know is refused, even with its ellipsoid (ED50 on International 1924 is 100–200 m off unshifted)", () => {
+    // GeographicType user-defined, GeodeticDatum 6230 (ED50), Ellipsoid 7022 (International 1924), a transverse Mercator.
+    const geo = [1, 1, 0, 6, 1024, 0, 1, 1, 2048, 0, 1, 32767, 2050, 0, 1, 6230, 2056, 0, 1, 7022, 3072, 0, 1, 32767, 3075, 0, 1, 1];
+    const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo })) as CogHeader;
+    expect(h.definitions).toBeUndefined();
+    expect(h.datum).toBe("datum EPSG:6230");
+    // With GDAL's own shift for it, it is placed.
+    const shifted = [1, 1, 0, 7, 1024, 0, 1, 1, 2048, 0, 1, 32767, 2050, 0, 1, 6230, 2056, 0, 1, 7022, 2062, 34736, 3, 0, 3072, 0, 1, 32767, 3075, 0, 1, 1];
+    const placed = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo: shifted, doubles: [-87, -98, -121] })) as CogHeader;
+    expect(placed.definitions![0]).toContain("+ellps=intl +towgs84=-87,-98,-121");
+  });
+
+  it("a GeoAsciiParams of 64 KB of separators before another character is read in linear time", () => {
+    const ascii = "|".repeat(65_000) + "x"; // a GeoKey count is 16-bit
+    const geo = [1, 1, 0, 4, 1024, 0, 1, 1, 1026, 34737, ascii.length, 0, 3072, 0, 1, 32767, 3075, 0, 1, 1];
+    const started = performance.now();
+    readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo, ascii }));
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("polar stereographic variant B (a standard parallel) is written without a scale; variant A keeps its scale", () => {
+    const polar = (lat: number, scale: number) =>
+      (readCogHeader(
+        tiff({
+          big: false, le: true, width: 10, height: 10,
+          geo: [1, 1, 0, 5, 1024, 0, 1, 1, 3072, 0, 1, 32767, 3075, 0, 1, 15, 3081, 34736, 1, 0, 3092, 34736, 1, 1],
+          doubles: [lat, scale],
+        })
+      ) as CogHeader).definitions![0]!;
+    expect(polar(70, 1)).not.toContain("+k=");
+    expect(polar(70, 1)).toContain("+lat_ts=70");
+    expect(polar(90, 0.994)).toContain("+k=0.994");
+  });
+
+  it("a citation's WKT is the only definition: no Mollweide-on-Greenwich fallback that would drop its central meridian", () => {
+    const wkt =
+      'PROJCS["World_Mollweide_Pacific",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
+      'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Mollweide"],PARAMETER["False_Easting",0.0],' +
+      'PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",150.0],UNIT["Meter",1.0]]';
+    const ascii = `ESRI PE String = ${wkt}|`;
+    const geo = [1, 1, 0, 2, 1024, 0, 1, 32767, 3073, 34737, ascii.length, 0];
+    const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo, ascii })) as CogHeader;
+    expect(h.definitions).toEqual([wkt]);
+    const [x, y] = projectionFor(resolveDefinition(h.definitions![0]!)!)!.fromLonLat(150, 0);
+    expect(Math.hypot(x, y)).toBeLessThan(1e-6);
+  });
+
+  it("a parameter that isn't a finite number leaves no definition (refused, not drawn from NaN)", () => {
+    const geo = [1, 1, 0, 4, 1024, 0, 1, 1, 3072, 0, 1, 32767, 3075, 0, 1, 1, 3080, 34736, 1, 0];
+    const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo, doubles: [Infinity] })) as CogHeader;
+    expect(h.definitions).toBeUndefined();
+  });
+
+  it("a ProjectedCSType that is a geographic code (EPSG:4326 in the projected key) is read as longitude/latitude", () => {
+    const h = readCogHeader(
+      tiff({
+        big: false, le: true, width: 100, height: 50,
+        geo: [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 4326],
+        scale: [0.1, 0.1, 0], tie: [0, 0, 0, 10, 45, 0],
+      })
+    ) as CogHeader;
+    expect(h).toMatchObject({ crs: "EPSG:4326", geographic: true, webMercator: false });
+    expect(h.definitions).toBeUndefined();
+    expect(h.bounds).toEqual([10, 40, 20, 45]);
+  });
+
+  /** A point by PROJ 9.8 (pyproj) in GDAL's variant B Hotine (latitude 42, centre 10.2, azimuth and rectified angle 30, k 0.9999, false origin 1000, 2000; GRS80). */
+  const OMERC_B = [10.0, 42.0, -15568.4943, 2019.3415] as const;
+
+  it("GDAL's Hotine oblique Mercator variant B (CoordTrans 9815) is drawn, as PROJ projects it", () => {
+    const geo = [1, 1, 0, 11, 1024, 0, 1, 1, 2048, 0, 1, 32767, 2056, 0, 1, 7019, 3072, 0, 1, 32767, 3075, 0, 1, 9815,
+      3082, 34736, 1, 0, 3083, 34736, 1, 1, 3088, 34736, 1, 2, 3089, 34736, 1, 3, 3093, 34736, 1, 4, 3094, 34736, 1, 5, 3096, 34736, 1, 6];
+    const h = readCogHeader(tiff({ big: false, le: true, width: 10, height: 10, geo, doubles: [1000, 2000, 10.2, 42, 0.9999, 30, 30] })) as CogHeader;
+    const projection = projectionFor(resolveDefinition(h.definitions![0]!)!)!;
+    const [x, y] = projection.fromLonLat(OMERC_B[0], OMERC_B[1]);
+    expect(Math.hypot(x - OMERC_B[2], y - OMERC_B[3])).toBeLessThan(0.01);
+  });
+
+  it("a rotated pixel grid (ModelTransformation with rotation) is flagged: the reader refuses it rather than draw it unrotated", () => {
+    const h = readCogHeader(
+      tiff({
+        big: false, le: true, width: 10, height: 10, projected: 32632,
+        transformation: [100, 10, 0, 500000, 10, -100, 0, 4600000, 0, 0, 0, 0, 0, 0, 0, 1],
+      })
+    ) as CogHeader;
+    expect(h.extent).toBeUndefined();
+    expect(h.rotated).toBe(true);
   });
 
   /** A geographic GeoTIFF header: model type 2, `keys` more GeoKeys, `extent` by tie point and pixel scale over 100 × 50 pixels. */
@@ -318,6 +413,8 @@ function tiff(o: {
   /** ModelPixelScale and ModelTiepoint (doubles). */
   scale?: number[];
   tie?: number[];
+  /** ModelTransformation (16 doubles). */
+  transformation?: number[];
   /** GeoDoubleParams and GeoAsciiParams, which GeoKeys stored by reference index. */
   doubles?: number[];
   ascii?: string;
@@ -325,7 +422,8 @@ function tiff(o: {
   ifdAt?: number;
 }): Uint8Array {
   const ifd = o.ifdAt ?? (o.big ? 16 : 8);
-  const buf = new ArrayBuffer(Math.max(1024, ifd + 1024));
+  const outOfLine = (o.doubles?.length ?? 0) * 8 + (o.ascii?.length ?? 0) + (o.tie?.length ?? 0) * 8 + (o.transformation?.length ?? 0) * 8 + 64;
+  const buf = new ArrayBuffer(Math.max(1024, ifd + 1024 + outOfLine));
   const v = new DataView(buf);
   const bytes = new Uint8Array(buf);
   /** A BigTIFF 64-bit field, high word first on a big-endian file. */
@@ -353,6 +451,7 @@ function tiff(o: {
   if (o.tile) entries.push([322, 3, [o.tile]], [323, 3, [o.tile]]);
   if (o.scale) entries.push([33550, 12, o.scale]);
   if (o.tie) entries.push([33922, 12, o.tie]);
+  if (o.transformation) entries.push([34264, 12, o.transformation]);
   if (geo) entries.push([34735, 3, geo]);
   if (o.doubles) entries.push([34736, 12, o.doubles]);
   if (o.ascii) entries.push([34737, 2, [...o.ascii].map((c) => c.charCodeAt(0))]);
@@ -598,6 +697,24 @@ describe("the reader's preflight: one 64 KB read, every failure in plain words",
     serveRanges(fixture("imagery-cass.cog.tif"));
     expect(await failureOf("https://h.org/cass.tif")).toMatchObject({ code: "crs", crs: "a user-defined projection", method: "Cassini-Soldner" });
     expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
+  it("a projected file whose pixel grid is rotated is refused, not drawn unrotated", async () => {
+    const file = tiff({
+      big: false, le: true, width: 800, height: 600, projected: 32632,
+      transformation: [100, 10, 0, 500000, 10, -100, 0, 4600000, 0, 0, 0, 0, 0, 0, 0, 1],
+    });
+    fetchSpy.mockResolvedValue(respond(file, { status: 206, headers: { "content-range": `bytes 0-${file.length - 1}/${file.length}` } }));
+    expect(await failureOf("https://h.org/rotated.tif")).toMatchObject({ code: "crs", crs: "EPSG:32632", method: "a rotated pixel grid" });
+    expect(plugin.cogProtocol).not.toHaveBeenCalled();
+  });
+
+  it("a projection by parameters on a datum the reader can't place names the datum", async () => {
+    const geo = [1, 1, 0, 6, 1024, 0, 1, 1, 2048, 0, 1, 32767, 2050, 0, 1, 6230, 2056, 0, 1, 7022, 3072, 0, 1, 32767, 3075, 0, 1, 1];
+    const file = tiff({ big: false, le: true, width: 800, height: 600, geo, scale: [100, 100, 0], tie: [0, 0, 0, 500000, 4600000, 0] });
+    fetchSpy.mockResolvedValue(respond(file, { status: 206, headers: { "content-range": `bytes 0-${file.length - 1}/${file.length}` } }));
+    const failure = await failureOf("https://h.org/ed50.tif");
+    expect(failure).toMatchObject({ code: "crs", crs: "a user-defined projection on datum EPSG:6230" });
   });
 
   it("a user-defined projection with nothing to build it from is refused by name, not drawn as Web Mercator (R13)", async () => {

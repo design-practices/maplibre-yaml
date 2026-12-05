@@ -274,14 +274,16 @@ async function readHeader(fileUrl: string, report: CogHintReporter | undefined):
   }
   if (header === "not-tiff") throw formatError({ ...base, code: "not-format" });
   if ("missing" in header) return undefined; // the plugin reads the file as it can
-  const projected = header.definitions ? await projectionOf(header) : undefined;
+  // A rotated or sheared pixel grid is refused, not drawn unrotated.
+  const projected = header.definitions && !header.rotated ? await projectionOf(header) : undefined;
   if (projected && "projection" in projected) {
     projections.set(fileUrl, projected.projection);
     const bounds = header.extent && lonLatBounds(projected.projection, header.extent);
     if (bounds) header.bounds = bounds;
   } else if (!header.webMercator && !(header.geographic && header.bounds)) {
-    const crs = header.crs === "user-defined" ? "a user-defined projection" : header.crs;
-    const method = projected?.method ?? header.method;
+    // A datum the GeoKeys name but nothing here can place is named with the CRS.
+    const crs = header.crs === "user-defined" ? `a user-defined projection${header.datum ? ` on ${header.datum}` : ""}` : header.crs;
+    const method = header.rotated ? "a rotated pixel grid" : (projected?.method ?? header.method);
     throw formatError({
       ...base,
       code: "crs",
@@ -323,16 +325,7 @@ async function projectionOf(header: CogHeader): Promise<{ projection: Projection
         ...(failure?.detail ? { detail: failure.detail } : {}),
       });
     });
-  let method: string | undefined;
-  for (const text of header.definitions ?? []) {
-    const def = lib.resolveDefinition(text);
-    // A projected file's definition that turns out geographic is not one this path takes.
-    if (!def || def.geographic) continue;
-    const projection = lib.projectionFor(def);
-    if (projection) return { projection };
-    method ??= lib.missingMethod(def);
-  }
-  return method ? { method } : {};
+  return lib.firstProjection(header.definitions ?? []);
 }
 
 /** Files warped to Web Mercator (longitude/latitude or projected), opened, by file URL (once per file per page). */

@@ -102,31 +102,42 @@ function alphaSample(extraSamples: ArrayLike<number> | undefined, samplesPerPixe
 }
 
 /**
- * A projected extent in longitude/latitude: by densified edges (formats/lib/proj
- * `transformBounds`, padded 1 % so no edge tile is left out), or, when part
- * of it lies outside the projection's domain (the corners of a whole-world
- * Mollweide), by the finite points of a 33 × 33 grid over it. Latitudes held
- * within ±{@link MAX_LATITUDE}; `undefined` when nothing of it can be placed.
+ * A projected extent in longitude/latitude: its edges (129 points each) and
+ * a 33 × 33 grid over it, each taken to longitude/latitude and kept only if
+ * the projection takes it back to where it was — outside its domain (the
+ * corners of a whole-world Mollweide) proj4 answers with a clamped point
+ * elsewhere, which would cut the extent short. Padded 1 % (no edge tile is
+ * left out); longitudes as the projection gives them (past ±180° across
+ * 180°), or every longitude when they go all the way round (a world file,
+ * a pole inside); latitudes within ±{@link MAX_LATITUDE}. `undefined` when
+ * nothing of it can be placed.
  */
 export function lonLatBounds(projection: Projection, extent: readonly number[]): [number, number, number, number] | undefined {
-  let bounds = projection.transformBounds(extent, { direction: "toLonLat", densify: 21 });
-  if (!bounds) {
-    const [x0, y0, x1, y1] = extent as [number, number, number, number];
-    let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let j = 0; j <= 32; j++) {
-      for (let i = 0; i <= 32; i++) {
-        const [lon, lat] = projection.toLonLat(x0 + ((x1 - x0) * i) / 32, y0 + ((y1 - y0) * j) / 32);
-        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-        [w, s, e, n] = [Math.min(w, lon), Math.min(s, lat), Math.max(e, lon), Math.max(n, lat)];
-      }
-    }
-    if (!(w < e && s < n)) return undefined;
-    const [dx, dy] = [(e - w) * 0.01, (n - s) * 0.01];
-    bounds = [Math.max(-180, w - dx), s - dy, Math.min(180, e + dx), n + dy];
+  const [x0, y0, x1, y1] = extent as [number, number, number, number];
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return undefined;
+  const tolerance = 1e-7 * Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  const take = (x: number, y: number) => {
+    const [lon, lat] = projection.toLonLat(x, y);
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+    const [bx, by] = projection.fromLonLat(lon, lat);
+    if (!(Math.abs(bx - x) <= tolerance && Math.abs(by - y) <= tolerance)) return;
+    [w, s, e, n] = [Math.min(w, lon), Math.min(s, lat), Math.max(e, lon), Math.max(n, lat)];
+  };
+  for (let i = 0; i <= 128; i++) {
+    const [x, y] = [x0 + ((x1 - x0) * i) / 128, y0 + ((y1 - y0) * i) / 128];
+    take(x, y0);
+    take(x, y1);
+    take(x0, y);
+    take(x1, y);
   }
+  for (let j = 1; j < 32; j++) for (let i = 1; i < 32; i++) take(x0 + ((x1 - x0) * i) / 32, y0 + ((y1 - y0) * j) / 32);
+  if (!(w < e && s < n)) return undefined;
+  const [dx, dy] = [(e - w) * 0.01, (n - s) * 0.01];
   const clamp = (lat: number) => Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat));
-  const out: [number, number, number, number] = [bounds[0], clamp(bounds[1]), bounds[2], clamp(bounds[3])];
-  return out[0] < out[2] && out[1] < out[3] ? out : undefined;
+  // All the way round once padded: every longitude (not a band past ±180°).
+  const round = e - w + 2 * dx >= 360;
+  return [round ? -180 : w - dx, clamp(s - dy), round ? 180 : e + dx, clamp(n + dy)];
 }
 
 /**
@@ -222,11 +233,14 @@ function lonDelta(a: number, b: number): number {
 }
 
 /**
- * An image's pixel size in metres at a point: its larger side. In
- * longitude/latitude, a degree of longitude is `cos(latitude)` of a degree
- * of latitude; in a projected CRS, the pixel's sides are taken through the
- * projection to longitude/latitude, so its scale factor there counts (the
- * pixel's nominal size in the CRS's unit when the point has no image).
+ * An image's pixel size in metres at a point. In longitude/latitude, its
+ * larger side (a degree of longitude is `cos(latitude)` of a degree of
+ * latitude). In a projected CRS, the side of a square of the pixel's ground
+ * area: its sides are taken through the projection to longitude/latitude,
+ * so its scale factor there counts, and so does shear — at Mollweide's
+ * outer meridians a pixel is a long thin parallelogram, and its longer side
+ * would choose an image four times too fine. (The pixel's nominal size in
+ * the CRS's unit when the point has no image.)
  */
 function pixelMetres(source: WarpSource, image: GeoTIFFImage, lon: number, lat: number): number {
   const resX = (source.resX * source.width) / image.getWidth();
@@ -235,11 +249,14 @@ function pixelMetres(source: WarpSource, image: GeoTIFFImage, lon: number, lat: 
   const projection = source.projection;
   if (!projection) return Math.max(resX * cos, resY) * METRES_PER_DEGREE;
   const [x, y] = projection.fromLonLat(lon, lat);
-  const side = (dx: number, dy: number) => {
+  /** A step in the CRS as a ground vector, in metres east and north. */
+  const step = (dx: number, dy: number) => {
     const [l, b] = projection.toLonLat(x + dx, y + dy);
-    return Math.hypot(lonDelta(l, lon) * cos, b - lat) * METRES_PER_DEGREE;
+    return [lonDelta(l, lon) * cos * METRES_PER_DEGREE, (b - lat) * METRES_PER_DEGREE] as const;
   };
-  const metres = Math.max(side(resX, 0), side(0, resY));
+  const [ax, ay] = step(resX, 0);
+  const [bx, by] = step(0, resY);
+  const metres = Math.sqrt(Math.abs(ax * by - ay * bx));
   return Number.isFinite(metres) && metres > 0 ? metres : Math.max(resX, resY) * projection.linearUnitMeters;
 }
 
@@ -329,19 +346,58 @@ function sourceIndexes(at: (i: number) => number, size: number): Int32Array {
   return out;
 }
 
-/** The smallest window `[left, top, right, bottom]` holding every pixel's source pixel, or undefined for none. */
-function windowOf(cols: Int32Array, rows: Int32Array): [number, number, number, number] | undefined {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (let p = 0; p < PIXELS; p++) {
-    const col = cols[p]!;
-    const row = rows[p]!;
-    if (col < 0 || row < 0) continue;
-    if (col < left) left = col;
-    if (col > right) right = col;
-    if (row < top) top = row;
-    if (row > bottom) bottom = row;
-  }
-  return right < 0 ? undefined : [left, top, right + 1, bottom + 1];
+/** A pixel window of an image, `[left, top, right, bottom]` (right and bottom exclusive). */
+type Window = [number, number, number, number];
+
+function inside(window: Window, col: number, row: number): boolean {
+  return col >= window[0] && col < window[2] && row >= window[1] && row < window[3];
+}
+
+function areaOf(windows: readonly Window[]): number {
+  return windows.reduce((sum, w) => sum + (w[2] - w[0]) * (w[3] - w[1]), 0);
+}
+
+/** Columns (or rows) further apart than this, with nothing taken between them, are read as separate windows. */
+const WINDOW_GAP = 256;
+
+/**
+ * The windows to read for a tile's source pixels (`−1`: none): their
+ * bounding box — or, when the pixels lie in groups far apart (a tile across
+ * the seam of a world file centred off Greenwich takes both of its edges; a
+ * 0–360° grid's tile across 0° likewise), one window per group, split on a
+ * gap of more than {@link WINDOW_GAP} columns, then within each group on a
+ * gap in rows. Empty for none.
+ */
+function windowsOf(cols: Int32Array, rows: Int32Array): Window[] {
+  const used: number[] = [];
+  for (let p = 0; p < PIXELS; p++) if (cols[p]! >= 0 && rows[p]! >= 0) used.push(p);
+  if (used.length === 0) return [];
+  /** Groups of the pixels `of`, split where `key` (sorted) jumps by more than the gap. */
+  const groups = (of: number[], key: Int32Array): number[][] => {
+    const sorted = of.slice().sort((a, b) => key[a]! - key[b]!);
+    const out: number[][] = [[]];
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && key[sorted[i]!]! - key[sorted[i - 1]!]! > WINDOW_GAP) out.push([]);
+      out[out.length - 1]!.push(sorted[i]!);
+    }
+    return out;
+  };
+  const box = (of: number[]): Window => {
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of of) {
+      const col = cols[p]!;
+      const row = rows[p]!;
+      if (col < left) left = col;
+      if (col > right) right = col;
+      if (row < top) top = row;
+      if (row > bottom) bottom = row;
+    }
+    return [left, top, right + 1, bottom + 1];
+  };
+  // One box when it is compact (the usual tile): no sorting.
+  const whole = box(used);
+  if ((whole[2] - whole[0]) <= 4 * TILE_SIZE && whole[3] - whole[1] <= 4 * TILE_SIZE) return [whole];
+  return groups(used, cols).flatMap((group) => groups(group, rows).map(box));
 }
 
 /** Cells of the mesh along each side of a tile (each {@link TILE_SIZE} / 16 = 16 pixels). */
@@ -541,41 +597,55 @@ export async function readWarpedTile(
   pool?: Pool,
   signal?: AbortSignal
 ): Promise<WarpedTile> {
-  const { index, ratio } = levelFor(source, z, y, x);
-  const image = source.images[index]!;
-  const width = image.getWidth();
-  const height = image.getHeight();
+  let { index, ratio } = levelFor(source, z, y, x);
+  let image = source.images[index]!;
   // Half a source pixel; half a tile pixel once a tile pixel spans more
   // than two of the image's (zoomed out past the coarsest overview).
-  const { cols, rows } = samplePixels(source, image, { z, x, y }, 0.5 * Math.max(1, ratio / 2));
-  const window = windowOf(cols, rows);
+  let { cols, rows } = samplePixels(source, image, { z, x, y }, 0.5 * Math.max(1, ratio / 2));
+  let windows = windowsOf(cols, rows);
+  // At most 16 tiles' worth of the image's pixels: a tile where the
+  // projection stretches the pixel grid far (a pole, a world file's edge)
+  // reads a coarser image instead.
+  while (index < source.images.length - 1 && areaOf(windows) > 16 * PIXELS * Math.max(1, ratio) ** 2) {
+    const next = source.images[index + 1]!;
+    ratio *= next.getWidth() / image.getWidth();
+    [index, image] = [index + 1, next];
+    ({ cols, rows } = samplePixels(source, image, { z, x, y }, 0.5 * Math.max(1, ratio / 2)));
+    windows = windowsOf(cols, rows);
+  }
+  const width = image.getWidth();
+  const height = image.getHeight();
 
   const samples = image.getSamplesPerPixel();
   // The plugin's fill: the noData value, else Infinity (0 in an integer array).
   const noData = source.metadata.noData;
   const fill = noData === undefined || Number.isNaN(noData) ? Infinity : noData;
   const covered = new Uint8Array(PIXELS);
-  if (!window) {
+  if (windows.length === 0) {
     const raster = new (arrayTypeOf(image))(PIXELS * samples);
     raster.fill(fill);
     return { raster, covered, mask: undefined };
   }
-  // A 0–360° grid's tile across 0° takes columns from both ends: the window
-  // is then the rows' whole width.
-  const read = async (from: GeoTIFFImage) =>
+  const read = async (from: GeoTIFFImage, window: Window) =>
     (await from.readRasters({ window, interleave: true, ...(pool ? { pool } : {}), ...(signal ? { signal } : {}) })) as unknown as Raster;
   const maskImage = source.masks.find((m) => m.getWidth() === width && m.getHeight() === height);
-  const [data, maskData] = await Promise.all([read(image), maskImage ? read(maskImage) : undefined]);
+  const reads = await Promise.all(
+    windows.map((window) => Promise.all([read(image, window), maskImage ? read(maskImage, window) : undefined]))
+  );
 
-  const raster = new (data.constructor as new (length: number) => Raster)(PIXELS * samples);
+  const raster = new (reads[0]![0].constructor as new (length: number) => Raster)(PIXELS * samples);
   raster.fill(fill);
-  const mask = maskData ? new Uint8Array(PIXELS) : undefined;
-  const windowWidth = window[2] - window[0];
+  const mask = maskImage ? new Uint8Array(PIXELS) : undefined;
   for (let pixel = 0; pixel < PIXELS; pixel++) {
     const col = cols[pixel]!;
     const row = rows[pixel]!;
     if (col < 0 || row < 0) continue;
-    const from = (row - window[1]) * windowWidth + col - window[0];
+    // The window holding this source pixel (one, or one per side of a seam).
+    let w = 0;
+    while (w < windows.length - 1 && !inside(windows[w]!, col, row)) w++;
+    const window = windows[w]!;
+    const [data, maskData] = reads[w]!;
+    const from = (row - window[1]) * (window[2] - window[0]) + col - window[0];
     for (let s = 0; s < samples; s++) raster[pixel * samples + s] = data[from * samples + s]!;
     covered[pixel] = 1;
     if (mask) mask[pixel] = maskData![from]!;

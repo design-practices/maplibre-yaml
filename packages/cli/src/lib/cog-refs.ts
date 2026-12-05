@@ -16,7 +16,7 @@
 
 import { open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
+import { cogRuntimeDraws, readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
 import { localDataCandidates } from './data-loader.js';
 
 /** The bytes a COG header fits in (the reader's own first read). */
@@ -100,9 +100,10 @@ export async function checkCogSources(
     }
     if (typeof header === 'string' || header.webMercator) continue;
     const crs = header.crs === 'user-defined' || !header.crs ? 'a projection described by parameters' : header.crs;
-    // What the runtime draws: longitude/latitude, or a projection it can build
-    // (a code, a citation's WKT, or GeoKeys in a method it includes).
-    const runtimeDraws = header.geographic === true || (header.definitions !== undefined && header.method === undefined);
+    // What the runtime draws: longitude/latitude, or a projection it builds
+    // (a code in its table, a citation's WKT, or GeoKeys in a method it
+    // includes) — asked of core's projection module, as the runtime asks it.
+    const runtimeDraws = await cogRuntimeDraws(header).catch(() => false);
     warnings.push({
       path: `sources.${id}.url`,
       kind: 'lossy',

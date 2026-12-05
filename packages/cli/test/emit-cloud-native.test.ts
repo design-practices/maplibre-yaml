@@ -431,6 +431,29 @@ layers:
     );
   });
 
+  it('a projected COG whose code has no definition (EPSG:3400): the runtime refuses it too, so it is not said to draw there', async () => {
+    const { readFileSync } = await import('node:fs');
+    // imagery-32632.cog.tif with its ProjectedCSTypeGeoKey (3072, inline) rewritten to 3400.
+    const bytes = new Uint8Array(readFileSync(join(FIXTURES, 'imagery-32632.cog.tif'))).slice(0, 65536);
+    const view = new DataView(bytes.buffer);
+    let patched = 0;
+    for (let i = 0; i + 8 <= bytes.length; i += 2) {
+      if (view.getUint16(i, true) === 3072 && view.getUint16(i + 2, true) === 0 && view.getUint16(i + 6, true) === 32632) {
+        view.setUint16(i + 6, 3400, true);
+        patched++;
+      }
+    }
+    expect(patched).toBe(1);
+    const { warnings } = await emitStyle(parse(cogDoc('https://example.org/alberta.tif')), 'with-fallbacks', { trust: 'untrusted' }, {
+      documentPath: DOC_PATH,
+      headReader: async (_, length) => bytes.subarray(0, length),
+    });
+    const lossy = warnings.find((w) => w.kind === 'lossy');
+    expect(lossy?.message).toContain(
+      '`https://example.org/alberta.tif` is in EPSG:3400; the stock maplibre-cog-protocol draws Web Mercator'
+    );
+  });
+
   it('an http(s) COG: one header read of its first 64 KB (reader injectable); an unreadable header is not reported', async () => {
     const { readFileSync } = await import('node:fs');
     const seen: [string, number][] = [];

@@ -129,6 +129,11 @@ PR 1: U1 (proj chunk) and U4 (COG 4326) start together; U2 (GeoParquet) and U3 (
 - Browser: `e2e/reprojection.spec.ts` on maplibre-gl 4.7.1, 5.24.1 and 6.12.0, hermetic.
 - Gates: `pnpm presubmit` exit 0; docs build with its link validator exit 0; lazy-chunks and bundle-size green with the number recorded in the PR.
 
+## Known residuals
+
+- **COG warp runs on the main thread** (PR 2, U7). geotiff.js decodes in its worker pool, but each tile's mesh, window clustering and nearest-pixel fill run where MapLibre calls the protocol. Measured on 1 km world files (review of U7): mean 0.5–4 ms per tile at working zooms, 5–30 ms per tile at z0–z2, worst 20–40 ms for z0/z1 tiles along a world Mollweide's or equirectangular file's edge (the adaptive mesh splits cells near the domain boundary). Follow-up: ml-dv5, "COG warp: move mesh + resample into a worker" (related to ml-cnv.8).
+- **Vector extents outside a projection's domain** (PR 1, proj.ts `transformBounds`): proj4 answers a point outside Mollweide's ellipse with a clamped one, so a world Mollweide vector file's fitTo extent can come out short. The COG path samples its extent with a round-trip check instead (`lonLatBounds`, U7); the shared `transformBounds` was left as it is (its view-to-file direction must keep pole and unwrapped-longitude points the round trip would drop).
+
 ## Appendix
 
 - Research (2026-12-04): proj4 2.23.0 reads PROJJSON (objects only) and WKT2 natively; a custom build with 11 projections is 28.4 KB gzip; PROJJSON and WKT inputs carry datum shifts correctly where modern proj strings drop them (100 to 190 m errors for OSGB36, Amersfoort, BD72); `geotiff-geokeys-to-proj4` is 115 KB gzip and drops towgs84, so not used; the 4326 closed form matches proj4 to 5.7e-14°; densified-edge bounds (21 per edge) fall short of a dense grid by 16 ft on EPSG:2272 where corners fall short by 12,940 ft; `@geomatico/maplibre-cog-protocol` 0.10.0 does not reproject (issues #43, #59 open).

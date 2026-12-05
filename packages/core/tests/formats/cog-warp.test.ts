@@ -23,6 +23,7 @@ import { fromArrayBuffer, Pool, writeArrayBuffer, type GeoTIFF } from "geotiff";
 import {
   MAX_LATITUDE,
   latitudeAt,
+  lonLatBounds,
   longitudeAt,
   meshCoordinates,
   overviewFor,
@@ -715,5 +716,150 @@ describe("projected COGs across 180° and over a pole (R14): no file needed, the
       expect(inside, JSON.stringify(tile)).toBeGreaterThan(1000);
       expect(worst, JSON.stringify(tile)).toBeLessThan(0.5);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Large world files (review of U7): bounded reads at the seam and at sheared
+// edges, and extents outside a projection's domain.
+// ---------------------------------------------------------------------------
+
+/**
+ * A world file in a projection, without bytes: a pyramid of fake images (down
+ * to 512 px) whose reads record their windows and answer each pixel with its
+ * own position (`col × 100 000 + row`), so a sampled value says where it came from.
+ */
+function fakeWorld(def: string, west: number, north: number, res: number, width: number, height: number) {
+  const projection = projectionFor(resolveDefinition(def)!)!;
+  const reads: Array<{ level: number; window: number[] }> = [];
+  const images: unknown[] = [];
+  let [w, h] = [width, height];
+  for (let level = 0; ; level++) {
+    const [W, H, L] = [w, h, level];
+    images.push({
+      getWidth: () => W,
+      getHeight: () => H,
+      getSamplesPerPixel: () => 1,
+      getSampleFormat: () => 3,
+      getBitsPerSample: () => 64,
+      readRasters: async ({ window }: { window: number[] }) => {
+        reads.push({ level: L, window });
+        const [l, t, r, b] = window as [number, number, number, number];
+        const out = new Float64Array((r - l) * (b - t));
+        for (let j = 0; j < b - t; j++) for (let i = 0; i < r - l; i++) out[j * (r - l) + i] = (l + i) * 100_000 + (t + j);
+        return out;
+      },
+    });
+    if (w <= 512 && h <= 512) break;
+    [w, h] = [Math.ceil(w / 2), Math.ceil(h / 2)];
+  }
+  const bounds = lonLatBounds(projection, [west, north - height * res, west + width * res, north]) ?? [-180, -85, 180, 85];
+  const source = {
+    images, masks: [], west, north, resX: res, resY: res, width, height, bounds, projection, metadata: {}, artist: undefined,
+  } as unknown as WarpSource;
+  return { source, reads, projection };
+}
+
+/** The pixels a tile's reads cover in all, and the most any one tile read. */
+async function readAreas(world: ReturnType<typeof fakeWorld>, tiles: Array<{ z: number; x: number; y: number }>) {
+  let worst = 0;
+  let worstTile = "";
+  for (const tile of tiles) {
+    world.reads.length = 0;
+    await readWarpedTile(world.source, tile);
+    const area = world.reads.reduce((sum, r) => sum + (r.window[2]! - r.window[0]!) * (r.window[3]! - r.window[1]!), 0);
+    if (area > worst) [worst, worstTile] = [area, `${tile.z}/${tile.x}/${tile.y}`];
+  }
+  return { worst, worstTile };
+}
+
+/** Every tile of a zoom (up to 8 × 8 of them, spread over the world). */
+const tilesAt = (z: number) => {
+  const n = 2 ** z;
+  const picks = n <= 8 ? [...Array(n).keys()] : [...Array(8).keys()].map((i) => Math.floor(((i + 0.5) * n) / 8));
+  return picks.flatMap((y) => picks.map((x) => ({ z, x, y })));
+};
+
+/** A tile pixel's value, as the fake image wrote it: `[col, row]`, at the image level read. */
+const decode = (v: number) => [Math.floor(v / 100_000), v % 100_000];
+
+describe("large world files: each tile's reads stay near a tile's worth of pixels", { timeout: 60_000 }, () => {
+  /** A tile reads at most this: 16 tiles' worth at its level, once the overview step has done its part. */
+  const CAP = 16 * 65_536 * 4;
+
+  it("across the seam of a world file centred off Greenwich (Pacific Mollweide, eqc on 150°): one window per side, not every column between", async () => {
+    for (const [def, west, north, width, height] of [
+      ["+proj=moll +lon_0=150 +datum=WGS84 +units=m", -18_040_096, 9_020_048, 36_081, 18_041],
+      ["+proj=eqc +lon_0=150 +datum=WGS84 +units=m", -20_037_508, 9_000_000, 40_075, 18_000],
+    ] as const) {
+      const world = fakeWorld(def, west, north, 1000, width, height);
+      // The seam is at 30°W: tiles across it at zooms 4 and 7.
+      const seam = [4, 7].map((z) => ({ z, x: Math.floor(((-30 + 180) / 360) * 2 ** z), y: 2 ** (z - 1) - 1 }));
+      const { worst, worstTile } = await readAreas(world, seam);
+      expect(worst, `${def} ${worstTile}`).toBeLessThan(CAP);
+      // And each pixel still takes its own source pixel, from whichever side of the seam it lies.
+      world.reads.length = 0;
+      const tile = seam[1]!;
+      const { raster, covered } = await readWarpedTile(world.source, tile);
+      const level = world.reads[0]!.level;
+      const scale = 2 ** level;
+      const n = 256 * 2 ** tile.z;
+      let checked = 0;
+      for (const [i, j] of [[2, 128], [60, 128], [128, 128], [200, 128], [253, 128]] as const) {
+        const p = j * 256 + i;
+        if (!covered[p]) continue;
+        const [px, py] = world.projection.fromLonLat(longitudeAt(tile.x * 256 + i + 0.5, n), latitudeAt(tile.y * 256 + j + 0.5, n));
+        const [col, row] = decode(raster[p]!);
+        expect(Math.abs(col! - (px - west) / (1000 * scale)), `${def} pixel ${i}`).toBeLessThan(1.5);
+        expect(Math.abs(row! - (north - py) / (1000 * scale)), `${def} pixel ${i}`).toBeLessThan(1.5);
+        checked++;
+      }
+      expect(checked, def).toBeGreaterThan(2);
+    }
+  });
+
+  it("at every zoom, a world Mollweide, the polar grids (3413, 3031) and LAEA Europe read within the cap (shear at the outer meridians chooses by area)", async () => {
+    const measured: string[] = [];
+    for (const [def, west, north, width, height] of [
+      ["+proj=moll +lon_0=0 +datum=WGS84 +units=m", -18_040_096, 9_020_048, 36_081, 18_041],
+      ["EPSG:3413", -4_000_000, 4_000_000, 8000, 8000],
+      ["EPSG:3031", -4_000_000, 4_000_000, 8000, 8000],
+      ["EPSG:3035", 1_000_000, 6_000_000, 6000, 5000],
+    ] as const) {
+      const world = fakeWorld(def, west, north, 1000, width, height);
+      let worst = 0;
+      for (let z = 0; z <= 7; z++) {
+        const area = await readAreas(world, tilesAt(z));
+        worst = Math.max(worst, area.worst);
+        expect(area.worst, `${def} z${z} ${area.worstTile}`).toBeLessThan(CAP);
+      }
+      measured.push(`${def.split(" ")[0]} ${(worst / 65_536).toFixed(1)} tiles`);
+    }
+    console.log(`[cog-warp] largest read per tile, z0–7: ${measured.join(", ")}`);
+  });
+});
+
+describe("a projected extent in longitude/latitude: only points the projection takes back (review of U7)", () => {
+  it("a world Mollweide off Greenwich, whose corners lie outside its ellipse, is the whole world, not a band clamped at the antimeridian", () => {
+    for (const lon0 of [0, 150, -90]) {
+      const projection = projectionFor(resolveDefinition(`+proj=moll +lon_0=${lon0} +datum=WGS84 +units=m`)!)!;
+      const bounds = lonLatBounds(projection, [-18_041_000, -9_000_000, 18_041_000, 9_000_000])!;
+      expect(bounds[0], `lon_0 ${lon0}`).toBe(-180);
+      expect(bounds[2], `lon_0 ${lon0}`).toBe(180);
+      expect(bounds[1]).toBeLessThan(-80);
+      expect(bounds[3]).toBeGreaterThan(80);
+    }
+  });
+
+  it("a world grid centred on 150° (−30° to 330°) is every longitude, not cut at 180°", () => {
+    const projection = projectionFor(resolveDefinition("+proj=eqc +lon_0=150 +datum=WGS84 +units=m")!)!;
+    const bounds = lonLatBounds(projection, [-20_037_508, -9_000_000, 20_037_508, 9_000_000])!;
+    expect([bounds[0], bounds[2]]).toEqual([-180, 180]);
+    // Half of it keeps its unwrapped longitudes (60° to 240°, padded 1 %: across 180°, for fitTo).
+    const half = lonLatBounds(projection, [-10_000_000, -1_000_000, 10_000_000, 1_000_000])!;
+    expect(half[0]).toBeGreaterThan(58);
+    expect(half[0]).toBeLessThan(60.2);
+    expect(half[2]).toBeGreaterThan(239.8);
+    expect(half[2]).toBeLessThan(242);
   });
 });

@@ -67,7 +67,7 @@ import { createStrings, type Strings } from '../i18n';
 import { mapLanguage } from './popup-builder';
 import { applyAccessibleName } from './accessible-name';
 import { isProtocolRegistered, pmtilesUnavailable, prepareProtocols } from './cloud-protocols';
-import { cogHintFor } from '../formats/cog-protocol';
+import { cogBoundsFor, cogHintFor } from '../formats/cog-protocol';
 import { basemapRequestTransformer, type RequestTransformer } from './basemap-urls';
 import { formatOfSource, schemeFormat, type CloudFormat } from '../formats/detect';
 import { protomapsBasemapOf, type ProtomapsBasemap } from '../schemas/basemap.schema';
@@ -2358,12 +2358,22 @@ export class MapRenderer {
     });
   }
 
-  /** `fitTo` on a tiled source: frame the extent its reader reports, once. */
-  private fitTileBounds(sourceId: string, source: { bounds?: unknown }): void {
+  /**
+   * `fitTo` on a tiled source: frame the extent its reader reports, once —
+   * for a COG, its header's (longitudes past ±180° for a file across 180°,
+   * which its TileJSON bounds can't carry), else the TileJSON's.
+   */
+  private fitTileBounds(sourceId: string, source: { bounds?: unknown; url?: unknown }, header?: unknown): void {
     const target = this.fitTarget;
     if (!target || target.fit.kind !== 'tile-bounds' || sourceId !== target.fitTo.source || this.fitApplied) return;
+    if (header === undefined && typeof source.url === 'string' && /^cog:\/\//i.test(source.url)) {
+      void cogBoundsFor(source.url).then((bounds) => {
+        if (!this.destroyed) this.fitTileBounds(sourceId, source, bounds ?? null);
+      });
+      return;
+    }
     const { fitTo } = target;
-    const b = source.bounds;
+    const b = header ?? source.bounds;
     if (Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === 'number')) {
       const bounds: Bounds = [[b[0], b[1]], [b[2], b[3]]] as Bounds;
       this.fitApplied = true;

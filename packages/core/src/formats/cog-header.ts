@@ -24,7 +24,7 @@
  * before the plugin is even downloaded, and in Node for the unit tests.
  */
 
-import { isLonLatCrs, withinLonLat } from "./crs";
+import { isGeographicCode, isLonLatCrs, withinLonLat } from "./crs";
 
 /** What {@link readCogHeader} found. */
 export interface CogHeader {
@@ -72,6 +72,15 @@ export interface CogHeader {
    * doesn't include ("Cassini-Soldner"): named in the refusal.
    */
   method?: string;
+  /**
+   * A CRS described by parameters on a datum the reader can't place — named
+   * by a code it has no shift for (`datum EPSG:6230`, `EPSG:4230`), or on a
+   * prime meridian other than Greenwich (`prime meridian EPSG:8903`): named
+   * in the refusal.
+   */
+  datum?: string;
+  /** Set when the georeferencing rotates or shears the pixel grid: the reader refuses the file rather than draw it unrotated. */
+  rotated?: true;
   /**
    * A projected file's extent in its own CRS units, `[west, south, east,
    * north]`: the reader takes it to longitude/latitude ({@link bounds}).
@@ -195,6 +204,8 @@ const METHODS: Record<number, string> = {
   17: "Equirectangular", 18: "Cassini-Soldner", 19: "Gnomonic", 20: "Miller Cylindrical",
   21: "Orthographic", 22: "Polyconic", 23: "Robinson", 24: "Sinusoidal", 25: "Van der Grinten",
   26: "New Zealand Map Grid", 27: "Transverse Mercator (South Orientated)", 28: "Cylindrical Equal Area",
+  // GDAL's code for EPSG method 9815.
+  9815: "Hotine Oblique Mercator (variant B)",
 };
 
 /**
@@ -239,35 +250,39 @@ type NumberKey = ((key: number) => number | undefined) & { all?: (key: number) =
 type TextKey = (key: number) => string | undefined;
 
 /**
- * The datum of a CRS described by parameters, as PROJ terms: a geographic
- * CRS or datum the table above knows, else its ellipsoid (by its axes, or
- * its code) with no datum shift — the GeoKeys carry none. `undefined` for a
- * prime meridian other than Greenwich, or a datum named only by a code
- * that isn't known here (drawn, it could be hundreds of metres off).
+ * The datum of a CRS described by parameters, as PROJ terms (`proj`): a
+ * geographic CRS or datum the table above knows; a shift GDAL wrote
+ * (GeogTOWGS84GeoKey) on its ellipsoid; or, when the keys name no datum by
+ * code, the ellipsoid alone (by its axes, or its code) with no shift. A
+ * datum named by a code with no shift known here, or a prime meridian other
+ * than Greenwich, can't be placed (`unplaced`, named for the refusal):
+ * drawn, it could be hundreds of metres off. `undefined` for an ellipsoid
+ * whose size isn't a finite number.
  */
-function datumOf(num: NumberKey): string | undefined {
+function datumOf(num: NumberKey): { proj: string } | { unplaced: string } | undefined {
   const meridian = num(GEOKEY.PrimeMeridian);
-  if ((meridian !== undefined && meridian !== GREENWICH && meridian !== USER_DEFINED) || (num(GEOKEY.PrimeMeridianLong) ?? 0) !== 0) {
-    return undefined;
-  }
+  if (meridian !== undefined && meridian !== GREENWICH && meridian !== USER_DEFINED) return { unplaced: `prime meridian EPSG:${meridian}` };
+  const meridianLong = num(GEOKEY.PrimeMeridianLong) ?? 0;
+  if (meridianLong !== 0) return { unplaced: `prime meridian ${meridianLong}°` };
   const geographic = num(GEOKEY.GeographicType);
   const datum = num(GEOKEY.GeodeticDatum);
   const known = DATUMS[geographic ?? 0] ?? DATUMS[datum ?? 0];
-  if (known) return known;
+  if (known) return { proj: known };
+  const coded = (code: number | undefined) => code !== undefined && code !== USER_DEFINED;
+  const named = coded(datum) ? `datum EPSG:${datum}` : coded(geographic) ? `EPSG:${geographic}` : undefined;
   const a = num(GEOKEY.SemiMajorAxis);
   const b = num(GEOKEY.SemiMinorAxis);
   const rf = num(GEOKEY.InvFlattening);
-  const named = ELLIPSOIDS[num(GEOKEY.Ellipsoid) ?? 0];
+  if (![a, b, rf].every((v) => v === undefined || Number.isFinite(v))) return undefined;
+  const ellipsoidName = ELLIPSOIDS[num(GEOKEY.Ellipsoid) ?? 0];
   const ellipsoid =
-    a && b ? `+a=${a} +b=${b}` : a && rf ? `+a=${a} +rf=${rf}` : named ? `+ellps=${named}` : a ? `+a=${a} +b=${a}` : undefined;
-  const coded = (code: number | undefined) => code !== undefined && code !== USER_DEFINED;
-  // Nothing said at all: WGS 84, as GDAL reads it.
-  if (!ellipsoid) return coded(geographic) || coded(datum) ? undefined : "+datum=WGS84";
-  // A shift GDAL wrote (GeogTOWGS84GeoKey); none otherwise.
+    a && b ? `+a=${a} +b=${b}` : a && rf ? `+a=${a} +rf=${rf}` : ellipsoidName ? `+ellps=${ellipsoidName}` : a ? `+a=${a} +b=${a}` : undefined;
   const shift = num.all?.(GEOKEY.ToWGS84);
-  return shift && (shift.length === 3 || shift.length === 7) && shift.every(Number.isFinite)
-    ? `${ellipsoid} +towgs84=${shift.join(",")}`
-    : ellipsoid;
+  const towgs84 = shift && (shift.length === 3 || shift.length === 7) && shift.every(Number.isFinite) ? shift.join(",") : undefined;
+  // Nothing said at all: WGS 84, as GDAL reads it.
+  if (!ellipsoid) return named ? { unplaced: named } : { proj: "+datum=WGS84" };
+  if (towgs84) return { proj: `${ellipsoid} +towgs84=${towgs84}` };
+  return named ? { unplaced: named } : { proj: ellipsoid };
 }
 
 /**
@@ -277,13 +292,12 @@ function datumOf(num: NumberKey): string | undefined {
  * include; `undefined` when the keys are incomplete (an unknown unit, an
  * unplaceable datum).
  */
-function projString(num: NumberKey, method: number | "moll"): string | null | undefined {
+function projString(num: NumberKey, method: number | "moll", datum: string): string | null | undefined {
   const linear = num(GEOKEY.LinearUnits);
   const unit = linear === undefined ? 1 : linear === USER_DEFINED ? num(GEOKEY.LinearUnitSize) : LINEAR_UNITS[linear];
   const angularCode = num(GEOKEY.AngularUnits);
   const angle = angularCode === undefined ? 1 : ANGULAR_UNITS[angularCode];
-  const datum = datumOf(num);
-  if (!unit || !angle || !datum) return undefined;
+  if (!unit || !Number.isFinite(unit) || !angle) return undefined;
   /** The first of these angle keys present, in degrees. */
   const deg = (...keys: number[]) => {
     for (const key of keys) {
@@ -312,8 +326,9 @@ function projString(num: NumberKey, method: number | "moll"): string | null | un
       params = [["lat_0", deg(K.NatOriginLat, K.CenterLat)], ["lon_0", deg(K.NatOriginLong, K.CenterLong)], ["k", scale ?? 1]];
       break;
     case 3:
-      // Hotine oblique Mercator (variant A, as GDAL reads it).
-      name = "omerc +no_uoff";
+    case 9815:
+      // Hotine oblique Mercator: variant A (3, as GDAL reads it) or B (GDAL's 9815, the false origin at the centre).
+      name = method === 3 ? "omerc +no_uoff" : "omerc";
       params = [
         ["lat_0", deg(K.CenterLat, K.NatOriginLat)],
         ["lonc", deg(K.CenterLong, K.NatOriginLong)],
@@ -364,11 +379,11 @@ function projString(num: NumberKey, method: number | "moll"): string | null | un
       // Variant A (the pole, a scale) or B (a standard parallel), as GDAL reads it.
       name = "stere";
       const lat = deg(K.NatOriginLat) ?? 90;
+      // proj4 reads lat_ts only without a scale (k 1): variant B has none.
       params = [
         ["lat_0", lat < 0 ? -90 : 90],
-        ...(Math.abs(lat) === 90 ? [] : ([["lat_ts", lat]] as Array<[string, number]>)),
+        ...((Math.abs(lat) === 90 ? [["k", scale ?? 1]] : [["lat_ts", lat]]) as Array<[string, number]>),
         ["lon_0", deg(K.StraightVertPoleLong, K.NatOriginLong)],
-        ["k", scale ?? 1],
       ];
       break;
     }
@@ -388,6 +403,8 @@ function projString(num: NumberKey, method: number | "moll"): string | null | un
       return null;
   }
   const terms = [...params, ["x_0", east], ["y_0", north]] as Array<[string, number | undefined]>;
+  // A parameter that isn't a finite number: no definition (refused), not a PROJ string of NaN.
+  if (terms.some(([, v]) => v !== undefined && !Number.isFinite(v))) return undefined;
   const units = unit === 1 ? "+units=m" : `+to_meter=${unit}`;
   return `+proj=${name} ${terms.map(([k, v]) => `+${k}=${v ?? 0}`).join(" ")} ${datum} ${units} +no_defs`;
 }
@@ -395,27 +412,25 @@ function projString(num: NumberKey, method: number | "moll"): string | null | un
 /**
  * What a projected CRS's GeoKeys say beyond its code: the WKT a citation
  * carries (GDAL writes a CRS GeoTIFF has no keys for, Mollweide among them,
- * as `ESRI PE String = PROJCS[…]`), and a PROJ string from the projection
- * keys — or the method, when the reader doesn't include it.
+ * as `ESRI PE String = PROJCS[…]`: the whole CRS, so it is the only
+ * definition taken from the citation), else a PROJ string from the
+ * projection keys — or the method the reader doesn't include, or the datum
+ * it can't place.
  */
-function describedProjection(num: NumberKey, text: TextKey): { definitions: string[]; method?: string } {
-  const definitions: string[] = [];
+function describedProjection(num: NumberKey, text: TextKey): { definitions: string[]; method?: string; datum?: string } {
   const citations = [text(GEOKEY.PCSCitation), text(GEOKEY.Citation)];
   for (const citation of citations) {
     const wkt = citation && /ESRI PE String = (.+)$/s.exec(citation)?.[1]?.trim();
-    if (wkt) {
-      definitions.push(wkt);
-      break;
-    }
+    if (wkt) return { definitions: [wkt] };
   }
   const coordTrans = num(GEOKEY.CoordTrans);
   const mollweide = coordTrans === undefined && citations.some((c) => c && /mollweide/i.test(c));
-  if (coordTrans === undefined && !mollweide) return { definitions };
-  const proj = projString(num, mollweide ? "moll" : coordTrans!);
-  if (proj) definitions.push(proj);
-  return proj === null && definitions.length === 0
-    ? { definitions, method: METHODS[coordTrans!] ?? `GeoTIFF projection method ${coordTrans}` }
-    : { definitions };
+  if (coordTrans === undefined && !mollweide) return { definitions: [] };
+  const datum = datumOf(num);
+  if (datum && "unplaced" in datum) return { definitions: [], datum: datum.unplaced };
+  const proj = datum ? projString(num, mollweide ? "moll" : coordTrans!, datum.proj) : undefined;
+  if (proj === null) return { definitions: [], method: METHODS[coordTrans!] ?? `GeoTIFF projection method ${coordTrans}` };
+  return { definitions: proj ? [proj] : [] };
 }
 
 /**
@@ -615,12 +630,19 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
       const entry = tags.get(TAG.GeoAsciiParams);
       if (!ref || ref[0] !== TAG.GeoAsciiParams || entry === undefined) return undefined;
       ascii ??= text(entry);
-      return ascii.slice(ref[2], ref[2] + ref[1]).replace(/[|\0]+$/, "");
+      // The value without its `|` terminator (and any NULs): a backward scan,
+      // not a regex, which backtracks quadratically over a long run of `|`.
+      let end = Math.min(ascii.length, ref[2] + ref[1]);
+      while (end > ref[2] && (ascii[end - 1] === "|" || ascii[end - 1] === "\0")) end--;
+      return ascii.slice(ref[2], end);
     };
     pixelIsPoint = keys.get(GEOKEY.RasterType) === PIXEL_IS_POINT;
     const model = keys.get(GEOKEY.ModelType);
-    const projected = keys.get(GEOKEY.ProjectedCSType);
-    const geographic = keys.get(GEOKEY.GeographicType);
+    // A geographic code written in the projected key (EPSG:4326 there): read as longitude/latitude.
+    const projectedKey = keys.get(GEOKEY.ProjectedCSType);
+    const geographicInProjected = projectedKey !== undefined && isGeographicCode(projectedKey);
+    const projected = geographicInProjected ? undefined : projectedKey;
+    const geographic = geographicInProjected ? projectedKey : keys.get(GEOKEY.GeographicType);
     if (projected !== undefined && projected !== USER_DEFINED) {
       header.crs = `EPSG:${projected}`;
       header.webMercator = WEB_MERCATOR.has(projected);
@@ -629,7 +651,7 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
         const keyed = refs.has(GEOKEY.CoordTrans) ? describedProjection(num, textKey).definitions : [];
         header.definitions = [header.crs, ...keyed];
       }
-    } else if (model === 2) {
+    } else if (model === 2 || geographicInProjected) {
       const code = geographic !== undefined && geographic !== USER_DEFINED ? geographic : undefined;
       header.crs = code !== undefined ? `EPSG:${code}` : "longitude/latitude";
       // On Greenwich, in degrees: a prime meridian or angular unit GeoKey
@@ -649,6 +671,7 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
       const described = describedProjection(num, textKey);
       if (described.definitions.length > 0) header.definitions = described.definitions;
       if (described.method) header.method = described.method;
+      if (described.datum) header.datum = described.datum;
     } else if (keys.size > 0) {
       header.crs = "user-defined";
       header.webMercator = true;
@@ -657,6 +680,9 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
   if (header.definitions && header.width > 0 && header.height > 0) {
     const extent = modelExtent(header.width, header.height, tags, values, pixelIsPoint);
     if (extent) header.extent = extent;
+    const matrix = tags.get(TAG.ModelTransformation);
+    const m = !extent && matrix !== undefined ? values(matrix) : undefined;
+    if (m && m.length >= 16 && (m[1] !== 0 || m[4] !== 0)) header.rotated = true;
   } else if ((header.webMercator || header.geographic) && header.width > 0 && header.height > 0) {
     const extent = modelExtent(header.width, header.height, tags, values, pixelIsPoint);
     if (extent && header.geographic && !isLonLatExtent(extent)) {

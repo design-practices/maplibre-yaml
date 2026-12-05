@@ -115,19 +115,21 @@ elevation (`type: raster-dem`) and with `colorRamp:`:
   GDAL writes a CRS made from a PROJ string), in transverse Mercator,
   Mercator, Lambert conformal conic (one or two standard parallels), Albers
   equal area, Lambert azimuthal equal area, polar, oblique and plain
-  stereographic, equirectangular or Hotine oblique Mercator.
+  stereographic, equirectangular or Hotine oblique Mercator (both variants).
 - **Mollweide** (ESRI:54009), and any CRS GDAL stores as WKT in the file's
   citation (`ESRI PE String = PROJCS[…]`).
 
 A CRS described by parameters is placed on its datum when the GeoKeys name
 one the library knows (WGS 84, NAD83, ETRS89 and the other GRS 1980 datums,
 OSGB36, Amersfoort, BD72, CH1903) or carry GDAL's datum shift
-(`GeogTOWGS84GeoKey`). Otherwise only its ellipsoid is known, and it is drawn
-with no datum shift: within a few metres for a modern datum, up to a few
-hundred metres for an old one. A COG on another prime meridian or in grads,
-or in a projection method the browser build doesn't include
-(Cassini-Soldner, sinusoidal, Robinson), is refused, and the map's notice
-gives the command that converts it:
+(`GeogTOWGS84GeoKey`). When they give only an ellipsoid, with no datum code,
+it is drawn on that ellipsoid with no datum shift (within a few metres for a
+modern datum). A datum named by a code the library has no shift for (ED50,
+say, which is 100–200 m from WGS 84) is refused rather than drawn off, and so
+is a COG on another prime meridian, one whose pixel grid is rotated, and one
+in a projection method the browser build doesn't include (Cassini-Soldner,
+sinusoidal, Robinson). The map's notice names the datum, the rotation or the
+method, and gives the command that converts the file:
 
 ```bash
 gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE input.tif output.tif
