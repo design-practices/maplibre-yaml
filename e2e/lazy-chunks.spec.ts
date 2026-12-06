@@ -211,6 +211,8 @@ layers:
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForLayer(page, "map", "marker");
     expect(scripts.filter((s) => s.includes("/my-site/"))).toEqual(["/my-site/js/maplibre-yaml/register.browser.js"]);
+    // Nor the story element's code (chunks/story.js, ml-7qa.5 U1): only a page with a story asks for it.
+    expect(scripts.filter((s) => s.includes("/chunks/"))).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -813,4 +815,84 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
       expect(errors).toEqual([]);
     });
   }
+});
+
+/** A story page loading maplibre-yaml from `script`, the story inline. */
+function storyPageHtml(script: string): string {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />
+  <title>Self-hosted story</title>
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>body{margin:0}</style>
+  <script type="importmap">{ "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }</script>
+  </head><body>
+  <ml-scrollytelling id="story"><script type="text/yaml">
+type: scrollytelling
+id: lazy-story
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+layers:
+  - id: marker
+    type: circle
+    source:
+      type: geojson
+      data: { type: FeatureCollection, features: [ { type: Feature, properties: {}, geometry: { type: Point, coordinates: [10.2, 42.15] } } ] }
+    paint: { circle-radius: 8, circle-color: "#d62828" }
+chapters:
+  - { id: one, title: One, center: [10.2, 42.15], zoom: 9 }
+  - { id: two, title: Two, center: [10.4, 42.3], zoom: 10 }
+</script></ml-scrollytelling>
+  <script type="module" src="${script}"></script>
+  </body></html>`;
+}
+
+test.describe("the story element's code loads on demand (ml-7qa.5 U1)", () => {
+  test("a story page requests chunks/story.js once; the story renders on the entry's own modules", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(page, site, storyPageHtml(`${SELF}/register.browser.js`));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("story") as any).mapReady());
+    await expect(page.locator("#story .scrolly-chapter")).toHaveCount(2);
+    await waitForLayer(page, "story-map", "marker");
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/story.js`]);
+    // One module graph: the element and the story's map are the entry's
+    // classes, and the registry the chunk read is under this version's key.
+    const shared = await page.evaluate(async (entryUrl) => {
+      const entry = await import(entryUrl);
+      const story = document.getElementById("story") as any;
+      const keys = Object.getOwnPropertySymbols(globalThis).map((s) => s.description ?? "");
+      return {
+        element: story instanceof entry.MLScrollytelling,
+        map: story.mapElement instanceof entry.MLMap,
+        registry: keys.filter((k) => k.startsWith("maplibre-yaml/core@")),
+      };
+    }, `${SELF}/register.browser.js`);
+    expect(shared.element).toBe(true);
+    expect(shared.map).toBe(true);
+    expect(shared.registry).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("chunks/story.js blocked: one card says the story's code couldn't be downloaded, and the error event fires", async ({ page }) => {
+    const errors = await guard(page);
+    await serveSite(page, site, storyPageHtml(`${SELF}/register.browser.js`));
+    await page.route(`**${SELF}/chunks/story.js*`, (route) => route.abort("blockedbyclient"));
+    await page.addInitScript(() => {
+      (window as any).__storyErrors = [];
+      document.addEventListener("ml-scrollytelling:error", (e) => (window as any).__storyErrors.push((e as CustomEvent).detail));
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("#story .ml-map-error");
+    await expect(card).toHaveCount(1, { timeout: 30_000 });
+    await expect(card).toContainText("Couldn't show the story");
+    await expect(card).toContainText("chunks/story.js");
+    await expect(card).toContainText("copy the whole dist/ folder");
+    const events = await page.evaluate(() => (window as any).__storyErrors);
+    expect(events).toHaveLength(1);
+    expect(events[0].errors[0].message).toContain("chunks/story.js");
+    await expect(page.locator("#story ml-map")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 });

@@ -328,6 +328,12 @@ also be `type="application/yaml"`, `type="application/json"` or
 | `hasGrid(sourceId)` | Whether the story's map declares a grid source of this id, regardless of decode state (forwards to the story's `<ml-map>`) |
 | `goToChapter(id)` | Scroll to a chapter and make it active (what the chapter rail does) |
 
+The element is defined as soon as maplibre-yaml loads, and its own code
+(`chunks/story.js`) arrives just after, on a page that has a story. Until then
+`story`, `config` and `activeChapterId` are `null`, `mapReady()` and
+`gridReady()` wait, and a `story` you set or a `goToChapter()` you call is
+carried out once it has arrived.
+
 ### `<ml-scrollytelling>` events
 
 All bubble. In TypeScript, `MLScrollytellingEventMap` (from

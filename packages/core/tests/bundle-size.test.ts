@@ -30,6 +30,13 @@ interface Baseline {
   baselineGzip: number;
   allowanceGzip: number;
   recordedAt: string;
+  /**
+   * A page with a story (ml-7qa.5 U1): the entry plus the story element's
+   * chunk, each gzipped as served. Two files compress apart (and the chunk
+   * reaches core through the registry), so a story page downloads about
+   * 2 KB more than the one-file entry did; the budget holds it there.
+   */
+  storyPage: { files: string[]; budgetGzip: number; note?: string };
 }
 
 const baseline = JSON.parse(readFileSync(join(PKG_ROOT, "size-baseline.json"), "utf8")) as Baseline;
@@ -68,11 +75,28 @@ describe.skipIf(!built)(`${baseline.file} stays within its gzip budget`, () => {
   });
 });
 
+describe.skipIf(!built)("a story page (the entry + chunks/story.js) stays within its budget (ml-7qa.5 U1)", () => {
+  it(`gzip-9 of ${baseline.storyPage.files.join(" + ")} <= ${baseline.storyPage.budgetGzip}`, () => {
+    const sizes = baseline.storyPage.files.map((f) => gzip9(readFileSync(join(PKG_ROOT, f))).size);
+    const total = sizes.reduce((a, b) => a + b, 0);
+    console.log(`[bundle-size] story page: ${sizes.join(" + ")} = ${total} bytes gzip-9 (budget ${baseline.storyPage.budgetGzip})`);
+    expect(
+      total,
+      `A story page downloads ${total} bytes gzip-9 of maplibre-yaml (${sizes.join(" + ")}), over its budget of ` +
+        `${baseline.storyPage.budgetGzip} in size-baseline.json. Keep story-only code in chunks/story.js and core code in the entry.`
+    ).toBeLessThanOrEqual(baseline.storyPage.budgetGzip);
+  });
+});
+
 describe("size-baseline.json", () => {
   it("names the CDN entry and a positive allowance", () => {
     expect(baseline.file).toBe("dist/register.browser.js");
     expect(baseline.baselineGzip).toBeGreaterThan(0);
     expect(baseline.allowanceGzip).toBeGreaterThan(0);
     expect(baseline.recordedAt).toMatch(/^[0-9a-f]{7,40}$/);
+    expect(baseline.storyPage.files).toEqual(["dist/register.browser.js", "dist/chunks/story.js"]);
+    expect(baseline.storyPage.budgetGzip).toBeGreaterThan(baseline.baselineGzip);
+    // A story page never weighs more than a plain page plus the whole chunk allowance's worth of story.
+    expect(baseline.storyPage.budgetGzip).toBeLessThan(baseline.baselineGzip + baseline.allowanceGzip + 20_000);
   });
 });
