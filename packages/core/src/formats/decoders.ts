@@ -85,7 +85,7 @@
 
 import { FormatError, type FailureFormat } from "./errors";
 import type { CloudFormat } from "./detect";
-import { HOST_LINK_ERROR } from "./host-link";
+import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -282,7 +282,7 @@ export function foreignChunk(name: DecodedFormat): FormatError {
     code: "chunk",
     format: name as FailureFormat,
     url: `chunks/${name}.js`,
-    detail: "this chunks/ folder is from another maplibre-yaml version; copy the whole dist/",
+    detail: FOREIGN_CHUNK_DETAIL,
   });
 }
 

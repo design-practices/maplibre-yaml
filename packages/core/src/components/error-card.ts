@@ -8,6 +8,7 @@ import { escapeHtml } from "../utils/html.js";
 import { displayPath } from "../parser/validation-utils.js";
 import { defaultStrings, type Strings } from "../i18n/strings.js";
 import type { ErrorCardContent } from "./student-messages.js";
+import { FOREIGN_CHUNK_DETAIL } from "../formats/host-link.js";
 
 /** Class on the card element; `<ml-map>` removes elements carrying it. */
 export const ERROR_CARD_CLASS = "ml-map-error";
@@ -144,14 +145,15 @@ export function tomlReaderCard(error: unknown): ErrorCardContent {
  */
 export function storyChunkCard(error: unknown): ErrorCardContent {
   const detail = (error as { failure?: { detail?: unknown } } | null)?.failure?.detail;
-  const foreign = typeof detail === "string" && detail.includes("another maplibre-yaml version");
+  const foreign = detail === FOREIGN_CHUNK_DETAIL;
   return {
     title: "Couldn't show the story",
     errors: [
       {
         path: "",
         message: foreign
-          ? `The story element's code (${chunkFile(error, "story")}) is from another maplibre-yaml version than the page's script: copy the whole dist/ folder (not just register.js), or load it from the CDN.`
+          ? `The story element's code (${chunkFile(error, "story")}) is from another maplibre-yaml version than the page's script: ` +
+            "copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL (all three numbers, not a range like @1.2)."
           : `The story element's code (${chunkFile(error, "story")}) ${CHUNK_HELP}`,
       },
     ],

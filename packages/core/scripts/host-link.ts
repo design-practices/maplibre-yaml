@@ -45,8 +45,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { HOST_LINK_ERROR, hostLinkKey } from "../src/formats/host-link";
 
 /** The slice of esbuild's plugin API used here (esbuild is tsup's dependency, not core's, so no types). */
@@ -70,6 +70,7 @@ interface PluginBuild {
   resolve(path: string, options: Record<string, unknown>): Promise<ResolveResult>;
   onResolve(o: { filter: RegExp; namespace?: string }, cb: (args: ResolveArgs) => unknown): void;
   onLoad(o: { filter: RegExp; namespace?: string }, cb: (args: { path: string; pluginData?: unknown }) => unknown): void;
+  onStart(cb: () => void): void;
 }
 export interface EsbuildPlugin {
   name: string;
@@ -141,8 +142,67 @@ function importsOf(code: string, onModule: (file: string, names: string[], star:
   for (const m of code.matchAll(new RegExp(`import\\s*"${prefix}([^"]+)"`, "g"))) onModule(m[1]!, [], false);
 }
 
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/** `source` without comments (a crude pass: enough for import/export statements). */
+const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+
+/** The file a relative specifier in `from` names (TS sources and JS files), or undefined for a package. */
+function resolveSpec(from: string, spec: string): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const base = resolve(dirname(from), spec);
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, base.replace(/\.js$/, ".ts"), join(base, "index.ts"), join(base, "index.js")]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return undefined;
+}
+
+/** Whether `source` declares `local` with let or var (anywhere: conservative). */
+const declaresMutable = (source: string, local: string) =>
+  new RegExp(`(?:^|[\\s;(])(?:let|var)\\s+(?:[^;=]*[\\s,{])?${escapeRe(local)}\\b`, "m").test(source);
+
 /**
- * The two plugins and the analysis they share (run once, on first use).
+ * Whether `name`, as `file` exports it, is a let/var binding: declared so
+ * (`export let x`), exported by name (`let x; export { x }`, renamed or
+ * not), or re-exported from a module where it is one (`export { x } from`,
+ * `export *`, an import exported again). Followed through relative files only.
+ */
+export function isMutableExport(file: string, name: string, seen = new Set<string>()): boolean {
+  if (seen.has(`${file}#${name}`)) return false;
+  seen.add(`${file}#${name}`);
+  const source = withoutComments(readFileSync(file, "utf8"));
+  if (new RegExp(`export\\s+(?:let|var)\\s+(?:[^;=]*[\\s,{])?${escapeRe(name)}\\b`).test(source)) return true;
+  for (const m of source.matchAll(/export\s*(?:type\s*)?\{([^}]*)\}\s*(?:from\s*["']([^"']+)["'])?/g)) {
+    for (const part of m[1]!.split(",")) {
+      const [local, exported = local] = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/).map((x) => x.trim());
+      if (!local || exported !== name) continue;
+      if (m[2]) {
+        const target = resolveSpec(file, m[2]);
+        if (target && isMutableExport(target, local, seen)) return true;
+        continue;
+      }
+      if (declaresMutable(source, local)) return true;
+      // An import, exported again under this name.
+      for (const imp of source.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
+        for (const ip of imp[1]!.split(",")) {
+          const [imported, as = imported] = ip.trim().split(/\s+as\s+/).map((x) => x.trim());
+          if (as !== local || !imported) continue;
+          const target = resolveSpec(file, imp[2]!);
+          if (target && isMutableExport(target, imported, seen)) return true;
+        }
+      }
+    }
+  }
+  for (const m of source.matchAll(/export\s*\*\s*from\s*["']([^"']+)["']/g)) {
+    const target = resolveSpec(file, m[1]!);
+    if (target && isMutableExport(target, name, seen)) return true;
+  }
+  return false;
+}
+
+/**
+ * The two plugins and the analysis they share (run once per build, on
+ * first use; `tsup --watch` analyses again on each rebuild).
  */
 export function createHostLink(options: HostLinkOptions): {
   plan(build: PluginBuild): Promise<HostLinkPlan>;
@@ -211,11 +271,18 @@ export function createHostLink(options: HostLinkOptions): {
         linked.set(file, set);
       });
     }
-    // 3. Values are read once: a binding the module reassigns would go stale in the chunk.
+    // 3. The entry module itself is published only once its imports have run, after any chunk could need it.
+    const entryFile = resolve(options.entry);
+    if (linked.has(entryFile)) {
+      throw new Error(
+        `host-link: a core-code chunk imports the entry (${relative(cwd, entryFile)}) itself. ` +
+          "Import what it needs from the module that defines it."
+      );
+    }
+    // 4. Values are read once: a binding the module reassigns would go stale in the chunk.
     for (const [file, names] of linked) {
-      const source = readFileSync(file, "utf8");
       for (const name of names) {
-        if (new RegExp(`export\\s+(?:let|var)\\s+(?:[^;=]*[\\s,{])?${name.replace(/\$/g, "\\$")}\\b`).test(source)) {
+        if (name !== "default" && isMutableExport(file, name)) {
           throw new Error(
             `host-link: a core-code chunk uses \`${name}\` from ${relative(cwd, file)}, a let/var export: ` +
               "the chunk would keep the value it had at startup. Export a function that reads it."
@@ -230,19 +297,32 @@ export function createHostLink(options: HostLinkOptions): {
     const layout = [...linked]
       .map(([file, names]) => ({ file, key: moduleKey(options.root, file), names: [...names].sort() }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([options.version, layout.map(({ key, names }) => [key, names])]))
-      .digest("hex")
-      .slice(0, 12);
+    // The layout, and the linked modules' source: two builds of one version
+    // that differ inside a linked function don't mix either.
+    const hash = createHash("sha256").update(JSON.stringify([options.version, layout.map(({ key, names }) => [key, names])]));
+    for (const { file } of layout) hash.update(readFileSync(file));
+    const fingerprint = hash.digest("hex").slice(0, 12);
     return { key, entryOwned, linked, layout, fingerprint };
   }
 
-  const plan = (build: PluginBuild) => (pending ??= analyse(build));
+  let settled = false;
+  const plan = (build: PluginBuild) =>
+    (pending ??= analyse(build).finally(() => {
+      settled = true;
+    }));
+  /** A new build (a `tsup --watch` rebuild) analyses the sources again; concurrent builds share one analysis. */
+  const fresh = () => {
+    if (settled) {
+      pending = undefined;
+      settled = false;
+    }
+  };
 
   /** The CDN entry build: register.ts also imports the registry, last. */
   const entryPlugin: EsbuildPlugin = {
     name: "maplibre-yaml-host-link-entry",
     setup(build) {
+      build.onStart(fresh);
       const entryFile = resolve(options.entry);
       const escaped = entryFile.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
       build.onLoad({ filter: new RegExp(`^${escaped}$`) }, async (args) => {
@@ -279,6 +359,7 @@ export function createHostLink(options: HostLinkOptions): {
   const chunkPlugin: EsbuildPlugin = {
     name: "maplibre-yaml-host-link-chunk",
     setup(build) {
+      build.onStart(fresh);
       build.onResolve({ filter: new RegExp(`^${ACCESSOR}$`) }, () => ({ path: "host", namespace: NS }));
       build.onResolve({ filter: /.*/ }, async (args) => {
         if (args.pluginData === NS || args.namespace !== "file") return undefined;

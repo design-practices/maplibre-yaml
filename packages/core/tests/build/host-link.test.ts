@@ -24,7 +24,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -135,12 +135,59 @@ describe("the host link (fixture build)", () => {
     expect(offline.url).toBe("https://x.test/chunks/story.js");
   });
 
-  it("refuses a chunk that reads a let export (it would keep the value it had at startup)", async () => {
+  it.each([
+    ["an `export let`", "chunk-let.ts", "reassigned"],
+    ["`let x; export { x }`", "chunk-let-local.ts", "hidden"],
+    ["a let renamed through a barrel's re-export", "chunk-let-barrel.ts", "viaBarrel"],
+    ["a let through a barrel's `export *`", "chunk-let-star.ts", "hidden"],
+  ])("refuses a chunk that reads %s (it would keep the value it had at startup)", async (_what, file, name) => {
     const out = mkdtempSync(join(tmpdir(), "ml-host-link-let-"));
     try {
-      await expect(buildFixture(out, "1.2.3", { chunk: join(FIXTURE, "chunk-let.ts") })).rejects.toThrow(/`reassigned`.*let\/var export/);
+      await expect(buildFixture(out, "1.2.3", { chunk: join(FIXTURE, file) })).rejects.toThrow(new RegExp(`\`${name}\`.*let\\/var export`));
     } finally {
       rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a chunk that imports the entry module itself (its names are published only after its imports run)", async () => {
+    const out = mkdtempSync(join(tmpdir(), "ml-host-link-entry-"));
+    try {
+      await expect(buildFixture(out, "1.2.3", { chunk: join(FIXTURE, "chunk-entry.ts") })).rejects.toThrow(/imports the entry/);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("two builds of one version that differ inside a linked function don't mix (review: the fingerprint covers the source)", async () => {
+    const copies = ["a", "b"].map((n) => {
+      const dir = mkdtempSync(join(tmpdir(), `ml-host-link-src-${n}-`));
+      cpSync(FIXTURE, join(dir, "src"), { recursive: true });
+      return dir;
+    });
+    // Build b changes what bump() does, not its name or place.
+    const shared = join(copies[1]!, "src/shared.ts");
+    writeFileSync(shared, readFileSync(shared, "utf8").replace("return ++count;", "return (count += 2);"));
+    const outs = copies.map((dir) => join(dir, "out"));
+    try {
+      for (const [i, dir] of copies.entries()) {
+        const link = createHostLink({ root: dir, version: "3.3.3", entry: join(dir, "src/entry.ts"), chunks: { chunk: join(dir, "src/chunk.ts") }, resolvePlugins: [seam] });
+        const common = { absWorkingDir: dir, bundle: true, format: "esm", platform: "neutral", outdir: outs[i], logLevel: "silent" };
+        await esbuild.build({ ...common, entryPoints: { entry: join(dir, "src/entry.ts") }, plugins: [link.entryPlugin, seam] });
+        await esbuild.build({ ...common, entryPoints: { chunk: join(dir, "src/chunk.ts") }, plugins: [link.chunkPlugin, seam] });
+      }
+      expect(readFileSync(join(outs[0]!, "chunk.js"), "utf8")).not.toBe(readFileSync(join(outs[1]!, "chunk.js"), "utf8"));
+      await import(/* @vite-ignore */ pathToFileURL(join(outs[0]!, "entry.js")).href);
+      const error = await import(/* @vite-ignore */ pathToFileURL(join(outs[1]!, "chunk.js")).href).then(
+        () => null,
+        (e: unknown) => e as Error
+      );
+      expect(error?.name).toBe(HOST_LINK_ERROR);
+      // Its own build's chunk links fine.
+      const own = (await import(/* @vite-ignore */ pathToFileURL(join(outs[0]!, "chunk.js")).href)) as { tick: () => number };
+      expect(own.tick()).toBe(1);
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[registryKey("3.3.3")];
+      for (const d of copies) rmSync(d, { recursive: true, force: true });
     }
   });
 });

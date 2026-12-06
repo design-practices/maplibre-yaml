@@ -318,6 +318,10 @@ and what to do about each, if anything.
   for every other map, but a map that needs a missing reader shows a notice
   naming the file. Loading from unpkg or jsDelivr needs no change.
   ([Hosting the files yourself](/getting-started/installation/#hosting-the-files-yourself))
+  From the release after 0.10, `<ml-scrollytelling>`'s own code is there too
+  (`chunks/story.js`): a copy of only the script then shows "Couldn't show the
+  story" in place of every story, and jsDelivr needs an exact version in the
+  script URL ([Hosting maplibre-yaml's own files](/guides/publishing/#hosting-maplibre-yamls-own-files)).
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

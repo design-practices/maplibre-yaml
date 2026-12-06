@@ -1383,8 +1383,8 @@ test.describe("docs: Scrollytelling in plain HTML, run verbatim", () => {
       // The camera's padding, and what the layout on screen now asks for
       // (ml-aot.69): a rotation must re-frame for the new layout.
       const padding = map.getPadding();
-      // (A private method of the element's implementation, ml-7qa.5 U1.)
-      const want = el.impl.cameraPadding(chapter);
+      // (A private method of the element's implementation, behind its internal handle: ml-7qa.5 U1.)
+      const want = el[Symbol.for("maplibre-yaml.story-impl")].cameraPadding(chapter);
       const padOff = Math.max(...(["top", "right", "bottom", "left"] as const).map((k) => Math.abs(padding[k] - want[k])));
       // Where the chapter's centre lands, against the middle of the part of
       // the map the card leaves free.

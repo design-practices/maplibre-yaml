@@ -123,7 +123,7 @@ export class StoryElement {
   /** The story came from the property, inline YAML or `config`, not `src`. */
   private storyFromElsewhere = false;
 
-  /** A goToChapter() made before this module loaded, replayed once the story renders. */
+  /** A goToChapter() made before a story rendered (or this module loaded), made once one does. */
   private pendingChapter: string | null = null;
   /** The `src` fetch the element started while this module downloaded. */
   private fetched: StoryHandoff["fetched"] = null;
@@ -256,7 +256,12 @@ export class StoryElement {
    */
   goToChapter(chapterId: string): void {
     const section = this.sectionFor(chapterId);
-    if (!section || !this.controller) return;
+    if (!section || !this.controller) {
+      // No story yet (its src is still on the way): made once it renders, as
+      // when the call came before this module (review P2-2).
+      if (!this.hasRendered) this.pendingChapter = chapterId;
+      return;
+    }
     this.clearNav?.();
     this.navTarget = chapterId;
     const view = this.el.ownerDocument.defaultView;
@@ -615,7 +620,7 @@ export class StoryElement {
     }
 
     this.startEngine(story, generation);
-    // A goToChapter() made before this module loaded, now that there are chapters.
+    // A goToChapter() made before there were chapters, now that there are.
     const chapter = this.pendingChapter;
     this.pendingChapter = null;
     if (chapter !== null) this.goToChapter(chapter);
@@ -1188,7 +1193,8 @@ export class StoryElement {
     const marker = this.markerFrom(event.target);
     if (!marker?.dataset.chapterId) return;
     event.preventDefault();
-    this.goToChapter(marker.dataset.chapterId);
+    // Through the element, so a subclass's goToChapter() override runs for the rail too.
+    this.el.goToChapter(marker.dataset.chapterId);
   }
 
   /** Arrow keys / Home / End move along the rail (Enter and Space click). */
@@ -1219,6 +1225,6 @@ export class StoryElement {
     event.preventDefault();
     if (!next || next === marker) return;
     next.focus();
-    if (next.dataset.chapterId) this.goToChapter(next.dataset.chapterId);
+    if (next.dataset.chapterId) this.el.goToChapter(next.dataset.chapterId);
   }
 }

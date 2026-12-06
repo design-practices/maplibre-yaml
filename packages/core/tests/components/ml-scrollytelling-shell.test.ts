@@ -258,6 +258,10 @@ describe("its code blocked (offline, a content blocker, a copy without chunks/)"
     expect(errors).toHaveLength(1);
     expect(errors[0]!.detail.errors[0].message).toMatch(/chunks\/story\.js/);
     expect(errors[0]!.detail.warnings).toEqual([]);
+    // A call made after the failure is told at once, as the element always did (review P2-1).
+    const hung = () => settle(300).then(() => "still waiting");
+    await expect(Promise.race([el.mapReady(), hung()])).rejects.toThrow(/chunks\/story\.js/);
+    await expect(Promise.race([el.gridReady("field"), hung()])).rejects.toThrow(/chunks\/story\.js/);
 
     // Back online: connecting again asks for the file again, and the story kept its value.
     getDecoder.mockImplementation(actual);
@@ -269,11 +273,85 @@ describe("its code blocked (offline, a content blocker, a copy without chunks/)"
     expect(getDecoder.mock.calls.filter(([n]) => n === "story")).toHaveLength(2);
   });
 
+  it("a src fetch that failed while the code was blocked is fetched again once both are back (review P2-3)", async () => {
+    const { getDecoder, actual } = await freshShell("ml-story-refetch");
+    getDecoder.mockImplementation((name: string) =>
+      name === "story" ? Promise.reject(new FormatError({ code: "chunk", format: "story" as never, url: "chunks/story.js", detail: "offline" })) : actual(name)
+    );
+    spies.push(vi.spyOn(console, "error").mockImplementation(() => {}));
+    const offline = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", offline);
+    const el = document.createElement("ml-story-refetch") as MLScrollytelling;
+    el.setAttribute("src", "/stories/tour.yaml");
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.querySelector(".ml-map-error")).not.toBeNull());
+    expect(offline).toHaveBeenCalledTimes(1);
+
+    // The network is back: the story file and the code both download now.
+    const online = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        url: "http://localhost/stories/tour.yaml",
+        headers: new Headers({ "content-type": "text/yaml" }),
+        text: () => Promise.resolve(STORY_YAML),
+      })
+    );
+    vi.stubGlobal("fetch", online);
+    getDecoder.mockImplementation(actual);
+    el.remove();
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.story?.id).toBe("tour"));
+    expect(online).toHaveBeenCalledTimes(1);
+    expect(el.querySelector(".ml-map-error, .scrolly-error")).toBeNull();
+  });
+
+  it("over a server-rendered story (Astro), the card takes the chapters' place, and they come back with the code (review)", async () => {
+    const { getDecoder, actual } = await freshShell("ml-story-ssr");
+    getDecoder.mockImplementation((name: string) =>
+      name === "story" ? Promise.reject(new FormatError({ code: "chunk", format: "story" as never, url: "chunks/story.js", detail: "offline" })) : actual(name)
+    );
+    spies.push(vi.spyOn(console, "error").mockImplementation(() => {}));
+    document.body.innerHTML =
+      `<ml-story-ssr config='${JSON.stringify(storyObject())}'>` +
+      '<div class="scrolly-chapters"><section class="scrolly-chapter" data-chapter-id="a"><div class="chapter-content">A</div></section>' +
+      '<section class="scrolly-chapter" data-chapter-id="b"><div class="chapter-content">B</div></section></div></ml-story-ssr>';
+    const el = document.querySelector("ml-story-ssr") as MLScrollytelling;
+    await vi.waitFor(() => expect(el.querySelector(".ml-map-error")).not.toBeNull());
+    expect(el.firstElementChild!.classList.contains("ml-map-error")).toBe(true);
+    expect((el.querySelector(".scrolly-chapters") as HTMLElement).hidden).toBe(true);
+
+    getDecoder.mockImplementation(actual);
+    el.remove();
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.story?.id).toBe("obj"));
+    expect(el.querySelector(".ml-map-error")).toBeNull();
+    expect((el.querySelector(".scrolly-chapters") as HTMLElement).hidden).toBe(false);
+  });
+
   it("a chunks/ folder from another version says so (the host link's handshake, ml-7qa.8)", () => {
     const content = storyChunkCard(foreignChunk("story"));
     expect(content.title).toBe("Couldn't show the story");
     expect(content.errors[0]!.message).toContain("chunks/story.js");
     expect(content.errors[0]!.message).toContain("another maplibre-yaml version");
     expect(content.errors[0]!.message).toContain("copy the whole dist/ folder");
+    // A CDN range (jsDelivr serves @0.10 unredirected) can mix versions: pinning one exact version fixes it too (review P2-4).
+    expect(content.errors[0]!.message).toContain("pin an exact version in the script URL");
+  });
+});
+
+describe("the shell's own bookkeeping", () => {
+  it("adds no enumerable properties to the element; the implementation is behind an internal symbol", async () => {
+    const { actual } = await freshShell("ml-story-props");
+    void actual;
+    const el = document.createElement("ml-story-props") as MLScrollytelling;
+    el.story = storyObject() as never;
+    document.body.appendChild(el);
+    await vi.waitFor(() => expect(el.story?.id).toBe("obj"));
+    expect(Object.keys(el)).toEqual([]);
+    const impl = (el as unknown as Record<symbol, unknown>)[Symbol.for("maplibre-yaml.story-impl")];
+    expect(impl).toBeTruthy();
+    expect(Object.getOwnPropertySymbols(el)).not.toContain(Symbol.for("maplibre-yaml.story-impl"));
   });
 });

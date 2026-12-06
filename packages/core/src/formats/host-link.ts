@@ -24,3 +24,10 @@ export function hostLinkKey(version: string): string {
 
 /** The `name` of the error a chunk throws when no entry of its own version is on the page. */
 export const HOST_LINK_ERROR = "HostLinkError";
+
+/**
+ * The `detail` of the seam's {@link import("./decoders").foreignChunk} error:
+ * how a card recognises "a chunk from another version" (rather than by its
+ * wording).
+ */
+export const FOREIGN_CHUNK_DETAIL = "this chunks/ folder is from another maplibre-yaml version; copy the whole dist/";

@@ -19,3 +19,12 @@ export let reassigned = 1;
 export function reassign(): void {
   reassigned++;
 }
+
+// A let exported by name rather than by declaration: the build must still see it.
+let hidden = 1;
+
+export function bumpHidden(): void {
+  hidden++;
+}
+
+export { hidden };

@@ -243,12 +243,20 @@ The story element's code is a file of its own, `dist/chunks/story.js` next to
 the bundle, which a page downloads only when it has a story (a plain map page
 never asks for it). The element asks for it, and for your `src` file, as soon
 as it is on the page. To have the browser fetch it together with the bundle
-instead, add one line to the `<head>`, under the import map, naming the same
-version as the bundle:
+instead, load the bundle from an exact version and add one line to the
+`<head>`, under the import map, naming the same version:
 
 ```html
-<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10/dist/chunks/story.js" />
+<script type="module" src="https://unpkg.com/@maplibre-yaml/core@0.10.2/register.js"></script>
+<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10.2/dist/chunks/story.js" />
 ```
+
+Both addresses must name the same exact version (all three numbers): the
+bundle asks for `chunks/story.js` next to itself, so the preloaded file is
+used only when the addresses match, and a story file from another version is
+refused. On jsDelivr, always load an exact version: it serves a range such as
+`@0.10` without redirecting, so a page can get a cached bundle of one version
+and a story file of the next ([Hosting maplibre-yaml's own files](/guides/publishing/#hosting-maplibre-yamls-own-files)).
 
 If you copied maplibre-yaml to your own site, point it at your copy of the
 file (`/js/maplibre-yaml/chunks/story.js`, say), and copy the whole `dist/`
@@ -325,6 +333,13 @@ Problems every map shares are in [Troubleshooting](/troubleshooting/).
   Look for one on a wrapper around the element.
 - **The map and text come out tiny on a phone.** The page is missing
   `<meta name="viewport" content="width=device-width, initial-scale=1">`.
+- **"Couldn't show the story".** The story element's own code
+  (`chunks/story.js`, next to the script) didn't load: a copy of maplibre-yaml
+  without its whole `dist/` folder, a content blocker, or, when the card says
+  it is "from another maplibre-yaml version", a CDN range that mixed two
+  versions. Copy the whole `dist/` folder, or pin an exact version in the
+  script's address
+  ([Hosting maplibre-yaml's own files](/guides/publishing/#hosting-maplibre-yamls-own-files)).
 - **A PMTiles, FlatGeobuf, GeoParquet or COG file fails locally.** The local
   server must support range requests: `npx serve` does,
   `python3 -m http.server` doesn't

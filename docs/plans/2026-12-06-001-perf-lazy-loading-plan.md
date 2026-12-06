@@ -68,3 +68,7 @@ execution: code
 
 ## Sequencing
 U0 first; then U1, U2, U3 in that order (largest clean boundary first, parse semantics second, cheapest third); U4 after its wording-only first step; U5 last, once the chunk units have proven the gate.
+
+## Residuals
+- **Story-only exports in entry modules (from U1 review, not a regression).** A few names the story chunk links live in modules the entry owns but only the story uses (`noteStoryImageRefs` in utils/image-refs, `storyColumns` in formats/columns): the registry keeps them alive in the entry (~0.2 KB). Moving them into story-only modules would put them in `chunks/story.js` instead.
+
