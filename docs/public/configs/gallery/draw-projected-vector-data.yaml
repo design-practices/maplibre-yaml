@@ -1,0 +1,51 @@
+# Files in a projected CRS, drawn as they are — YAML only. The districts are
+# a GeoParquet file in EPSG:2272 (a US state plane, in feet) and the stations
+# a FlatGeobuf file in EPSG:32632 (UTM zone 32N). Each file names its CRS, and
+# maplibre-yaml reprojects its features to longitude/latitude as it reads them.
+# Synthetic, public-domain data (a fictional sea area).
+type: map
+id: draw-projected-vector-data
+config:
+  center: [10.2, 42.15]
+  zoom: 8
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: { source: districts, padding: 24 }
+legend:
+  title: Two projected files
+sources:
+  districts:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-2272.parquet
+  stations:
+    type: geojson
+    url: /gallery-assets/cloud-native/points-32632.fgb
+layers:
+  - id: districts
+    type: fill
+    source: districts
+    paint:
+      fill-color: ["match", ["get", "category"], "park", "#2a9d8f", "residential", "#e9c46a", "industrial", "#e76f51", "#8d99ae"]
+      fill-opacity: 0.65
+      fill-outline-color: "#1d3557"
+    legend: { label: "Districts (GeoParquet, EPSG:2272)", color: "#e9c46a", shape: square }
+    interactive:
+      click:
+        popup:
+          - h3: [{ property: name }]
+          - p: [{ str: "Category: " }, { property: category }]
+          - p: [{ str: "Population " }, { property: population }]
+  - id: stations
+    type: circle
+    source: stations
+    paint:
+      circle-radius: 4
+      circle-color: ["match", ["get", "kind"], "well", "#e63946", "station", "#264653", "#6a4c93"]
+      circle-stroke-width: 1
+      circle-stroke-color: "#ffffff"
+    legend: { label: "Stations (FlatGeobuf, EPSG:32632)", color: "#264653", shape: circle }
+    interactive:
+      click:
+        popup:
+          - h3: [{ str: "Station " }, { property: id }]
+          - p: [{ str: "Kind: " }, { property: kind }]
+          - p: [{ str: "Value " }, { property: value }]

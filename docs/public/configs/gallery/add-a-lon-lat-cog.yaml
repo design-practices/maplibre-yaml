@@ -1,0 +1,32 @@
+# Cloud Optimized GeoTIFFs in longitude/latitude (EPSG:4326) — YAML only.
+# The files are written the way most data portals publish them, and
+# maplibre-yaml warps them to Web Mercator tiles in the browser: imagery on a
+# raster source, elevation on a raster-dem source driving a hillshade.
+# fitTo frames the imagery file's own extent.
+# Synthetic, public-domain data (a fictional island).
+type: map
+id: add-a-lon-lat-cog
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: { source: imagery, padding: 20 }
+legend:
+  title: The island, from EPSG:4326 files
+sources:
+  imagery:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-4326.cog.tif
+  elevation:
+    type: raster-dem
+    url: /gallery-assets/cloud-native/elevation-4326.cog.tif
+layers:
+  - id: imagery
+    type: raster
+    source: imagery
+    legend: { label: Imagery, color: "#789c5c", shape: square }
+  - id: hills
+    type: hillshade
+    source: elevation
+    paint: { hillshade-exaggeration: 0.5 }
+    legend: { label: Hillshade, color: "#7f7f7f", shape: square }

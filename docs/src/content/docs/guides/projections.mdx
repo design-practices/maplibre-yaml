@@ -48,6 +48,13 @@ There is no notice on the map: a reprojected file is not an error. The
 projection code (about 40 KB) is downloaded only when a page shows a
 projected file.
 
+See it running in the gallery:
+[Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+(GeoParquet in a state plane, FlatGeobuf in UTM),
+[Draw projected data across the antimeridian](/examples/gallery/data-across-the-antimeridian/),
+[Add a COG in longitude/latitude](/examples/gallery/add-a-lon-lat-cog/) and
+[Add a global grid COG](/examples/gallery/add-a-global-grid-cog/).
+
 ## Where the CRS comes from
 
 - **GeoParquet:** the `crs` in the file's `geo` metadata, a PROJJSON object
@@ -86,7 +93,8 @@ datum (OSGB36, Amersfoort, BD72) draws within a few metres. Grid-based shifts
 
 A file across the 180° meridian (Alaska Albers, NAD83 UTM zone 1) keeps its
 longitudes within 180° of the CRS's central meridian, past −180° if need be,
-so the Aleutians draw in one piece and `fitTo` frames them, not the world.
+so the Aleutians draw in one piece and `fitTo` frames them, not the world
+([Draw projected data across the antimeridian](/examples/gallery/data-across-the-antimeridian/)).
 A geographic CRS on another prime meridian (NTF Paris, S-JTSK Ferro) or in
 grads is converted to Greenwich degrees when the file carries its full
 definition; given only by its code, it is refused rather than drawn shifted.

@@ -43,6 +43,7 @@ const PMTILES = { label: "PMTiles", href: "/guides/pmtiles/" };
 const FLATGEOBUF = { label: "FlatGeobuf", href: "/guides/flatgeobuf/" };
 const GEOPARQUET = { label: "GeoParquet", href: "/guides/geoparquet/" };
 const COG = { label: "Cloud Optimized GeoTIFF (COG)", href: "/guides/cog/" };
+const PROJECTIONS = { label: "Projected data", href: "/guides/projections/" };
 const LIVE = { label: "Live data & streaming", href: "/guides/live-data/" };
 const LAYERS = { label: "Layers & styling", href: "/guides/layers/" };
 const THEMATIC = { label: "Thematic maps & legends", href: "/guides/thematic-maps/" };
@@ -308,6 +309,10 @@ export const GROUPS = [
     entries: [
       { slug: "flatgeobuf-source", title: "FlatGeobuf source", kind: "yaml", note: "A `.fgb` file as a GeoJSON source, with popups, a legend and `fitTo`.", guides: [FLATGEOBUF] },
       { slug: "geoparquet-source", title: "GeoParquet source", kind: "yaml", note: "A `.parquet` file as a GeoJSON source, with `classify:`, popups, `fitTo` and reading by view.", guides: [GEOPARQUET] },
+      { slug: "draw-projected-vector-data", title: "Draw data in a projected CRS", kind: "yaml", note: "A GeoParquet file in a state plane and a FlatGeobuf file in UTM, reprojected in the browser as they are read.", guides: [PROJECTIONS] },
+      { slug: "data-across-the-antimeridian", title: "Draw projected data across the antimeridian", kind: "yaml", note: "A FlatGeobuf file in Alaska Albers across 180°, drawn in one piece and framed by `fitTo`.", guides: [PROJECTIONS] },
+      { slug: "add-a-lon-lat-cog", title: "Add a COG in longitude/latitude", kind: "yaml", note: "Imagery and a hillshade from COGs in EPSG:4326, warped to Web Mercator in the browser.", guides: [COG, PROJECTIONS] },
+      { slug: "add-a-global-grid-cog", title: "Add a global grid COG", kind: "yaml", note: "A world grid in longitudes 0° to 360°, coloured with `colorRamp:`.", guides: [COG, PROJECTIONS] },
     ],
   },
   {

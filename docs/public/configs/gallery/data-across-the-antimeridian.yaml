@@ -1,0 +1,46 @@
+# A FlatGeobuf file in Alaska Albers (EPSG:3338) with boxes either side of
+# the 180° meridian, one across it — YAML only. maplibre-yaml keeps each
+# feature's longitudes within 180° of the CRS's central meridian (past -180°
+# if need be), so the box across 180° draws in one piece and fitTo frames the
+# Aleutians, not the whole world. The dashed line marks 180°.
+# Synthetic, public-domain data.
+type: map
+id: data-across-the-antimeridian
+config:
+  center: [0, 0]
+  zoom: 1
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: { source: boxes, padding: 40 }
+legend:
+  title: Alaska Albers, across 180°
+sources:
+  boxes:
+    type: geojson
+    url: /gallery-assets/cloud-native/aleutians-3338.fgb
+  meridian:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry: { type: LineString, coordinates: [[-180, 49], [-180, 56]] }
+layers:
+  - id: boxes
+    type: fill
+    source: boxes
+    paint:
+      fill-color: "#e76f51"
+      fill-opacity: 0.45
+      fill-outline-color: "#7a2e1c"
+    legend: { label: "Boxes (FlatGeobuf, EPSG:3338)", color: "#e76f51", shape: square }
+    interactive:
+      click:
+        popup:
+          - h3: [{ property: name }]
+  - id: meridian
+    type: line
+    source: meridian
+    paint:
+      line-color: "#1d3557"
+      line-width: 1.5
+      line-dasharray: [3, 2]
+    legend: { label: "The 180° meridian", color: "#1d3557", shape: line }

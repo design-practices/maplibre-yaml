@@ -136,6 +136,16 @@ const CASES: Array<{
   { slug: "flatgeobuf-source", layers: ["districts", "points"], rendered: "districts" },
   { slug: "geoparquet-source", layers: ["districts", "points"], rendered: "districts" },
   { slug: "add-a-cog-raster-source", layers: ["imagery", "hills"] },
+  // In-browser reprojection (ml-cnv.8, ml-37r.12): projected vectors and
+  // EPSG:4326 COGs. Where they land is asserted in the bespoke block below.
+  {
+    slug: "draw-projected-vector-data",
+    layers: ["districts", "stations"],
+    rendered: "stations",
+  },
+  { slug: "data-across-the-antimeridian", layers: ["boxes", "meridian"], rendered: "boxes" },
+  { slug: "add-a-lon-lat-cog", layers: ["imagery", "hills"] },
+  { slug: "add-a-global-grid-cog", layers: ["grid"] },
   // Wave 2. Config-flag pages assert behavior in the bespoke tests below;
   // label twins assert presence + error-freeness (the local style serves
   // empty glyphs, so no visible text renders hermetically). Docs-only, no
@@ -1232,6 +1242,255 @@ test.describe("Mapzen classics: the static presets render their look (U10′)", 
     );
     expect(counts.building! / total, "no blue buildings on screen").toBeGreaterThan(0.1);
     expect(counts.sheet! / total, "no drafting sheet on screen").toBeGreaterThan(0.005);
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+});
+
+/**
+ * In-browser reprojection pages (ml-cnv.8, ml-37r.12): the gallery's own
+ * claims, on its hermetic twins. Each page's file is in a CRS other than
+ * Web Mercator or plain longitude/latitude, so the assertions are about
+ * *where* things land: the projected districts' corners on the lon/lat grid
+ * the fixtures were made from, the UTM stations inside the same box, the
+ * Alaska Albers box across 180° in one piece, the EPSG:4326 COG painted over
+ * the island and nowhere else, the 0–360° grid's halves on the right sides
+ * of 0°. Pixel alignment against each file's lon/lat twin lives in
+ * e2e/reprojection.spec.ts; these prove the published documents.
+ */
+test.describe("reprojection pages: projected files land where they belong", () => {
+  /** Console lines, for the one-note-per-file claim. */
+  function consoleLines(page: Page): string[] {
+    const lines: string[] = [];
+    page.on("console", (m) => lines.push(m.text()));
+    return lines;
+  }
+
+  /** Tiles loaded, nothing moving, and a settled frame after. */
+  async function settledTiles(page: Page): Promise<void> {
+    await page.waitForFunction(
+      () => {
+        const map = (document.getElementById("map") as any)?.getMap?.();
+        return Boolean(map && map.loaded() && map.areTilesLoaded() && !map.isMoving());
+      },
+      undefined,
+      { timeout: 60_000 }
+    );
+    await settledFrame(page);
+  }
+
+  /** The view fitTo framed, longitude normalised to ±180. */
+  async function view(page: Page) {
+    return page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const c = map.getCenter();
+      return { lng: ((((c.lng + 180) % 360) + 360) % 360) - 180, lat: c.lat, zoom: map.getZoom() };
+    });
+  }
+
+  /** A source's decoded features (getData from maplibre-gl 4.? on; _data before). */
+  async function sourceFeatures(page: Page, source: string): Promise<any[]> {
+    return page.evaluate(async (source) => {
+      const src = (document.getElementById("map") as any).getMap().getSource(source);
+      const data = typeof src.getData === "function" ? await src.getData() : src._data;
+      return data?.features ?? [];
+    }, source);
+  }
+
+  /** The canvas's RGB at the screen positions of the given [lng, lat]s. */
+  async function pixelsAt(
+    page: Page,
+    lngLats: Array<[number, number]>
+  ): Promise<Array<[number, number, number]>> {
+    const { PNG } = await import("pngjs");
+    const points: Array<[number, number]> = await page.evaluate((lngLats) => {
+      const map = (document.getElementById("map") as any).getMap();
+      return lngLats.map((ll) => {
+        const p = map.project(ll);
+        return [Math.round(p.x), Math.round(p.y)];
+      });
+    }, lngLats);
+    const png = PNG.sync.read(await page.locator("#map canvas.maplibregl-canvas").screenshot());
+    return points.map(([x, y]) => {
+      expect(x >= 0 && x < png.width && y >= 0 && y < png.height, `(${x}, ${y}) on the canvas`).toBe(true);
+      const i = (y * png.width + x) * 4;
+      return [png.data[i]!, png.data[i + 1]!, png.data[i + 2]!];
+    });
+  }
+
+  /** The local basemap's background (examples/verification/configs/local-style.json). */
+  const BACKGROUND: [number, number, number] = [0xcf, 0xe8, 0xc9];
+  const distance = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+
+  /** One "reprojecting it in the browser" console note for `file`, naming `crs`. */
+  function expectOneNote(lines: string[], file: string, crs: string) {
+    const notes = lines.filter((l) => l.includes(`/${file}"`) && l.includes("reprojecting it in the browser"));
+    expect(notes, `${file}\n${lines.join("\n")}`).toHaveLength(1);
+    expect(notes[0]).toContain(`is in ${crs}; reprojecting it in the browser.`);
+  }
+
+  test("draw-projected-vector-data: state-plane districts and UTM stations land on the lon/lat grid, framed by fitTo", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    const lines = consoleLines(page);
+    await openExample(page, "draw-projected-vector-data", ["districts", "stations"]);
+    await page.waitForFunction(
+      () => {
+        const map = (document.getElementById("map") as any).getMap();
+        return map.querySourceFeatures("districts").length > 0 && map.querySourceFeatures("stations").length > 0;
+      },
+      undefined,
+      { timeout: 60_000 }
+    );
+    await settledTiles(page);
+
+    // fitTo frames the districts' extent (10.0–10.4°E, 42.0–42.3°N), not [10.2, 42.15] z8 as written.
+    const v = await view(page);
+    expect(Math.abs(v.lng - 10.2), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(Math.abs(v.lat - 42.15), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(v.zoom).toBeGreaterThan(8.5);
+
+    // The fixture's grid (scripts/fixtures/cloud-native.py): district (i, j)
+    // has its south-west corner at (10.0 + 0.05 i, 42.0 + 0.05 j) and is
+    // named "District <A+i><j+1>". E4's is exactly (10.2, 42.15); read back
+    // from EPSG:2272 feet it lands within a metre of it.
+    const districts = await sourceFeatures(page, "districts");
+    expect(districts).toHaveLength(48);
+    const e4 = districts.find((f) => f.properties.name === "District E4");
+    const [x0, y0] = e4.geometry.coordinates[0][0];
+    expect(Math.abs(x0 - 10.2), `E4 corner ${x0}, ${y0}`).toBeLessThan(1e-5);
+    expect(Math.abs(y0 - 42.15), `E4 corner ${x0}, ${y0}`).toBeLessThan(1e-5);
+
+    // And it is drawn there: the district under the middle of its cell is E4.
+    const hit = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const p = map.project([10.225, 42.175]);
+      return map.queryRenderedFeatures([p.x, p.y], { layers: ["districts"] }).map((f: any) => f.properties.name);
+    });
+    expect(hit).toEqual(["District E4"]);
+
+    // The 400 stations, read from UTM 32N metres, all fall inside the box
+    // the fixture drew them in, and are on screen.
+    const stations = await sourceFeatures(page, "stations");
+    expect(stations).toHaveLength(400);
+    const outside = stations.filter((s) => {
+      const [lng, lat] = s.geometry.coordinates;
+      return !(lng >= 10.0 - 1e-6 && lng <= 10.4 + 1e-6 && lat >= 42.0 - 1e-6 && lat <= 42.3 + 1e-6);
+    });
+    expect(outside.map((s) => s.geometry.coordinates)).toEqual([]);
+    const drawn = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const ids = map.queryRenderedFeatures(undefined, { layers: ["stations"] }).map((f: any) => f.properties.id);
+      return new Set(ids).size;
+    });
+    expect(drawn).toBeGreaterThan(380);
+
+    // One console note per file, naming its CRS; nothing on the map.
+    expectOneNote(lines, "districts-2272.parquet", "EPSG:2272");
+    expectOneNote(lines, "points-32632.fgb", "EPSG:32632");
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+
+  test("data-across-the-antimeridian: the Alaska Albers box across 180° is one piece, framed on the Aleutians", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    const lines = consoleLines(page);
+    await openExample(page, "data-across-the-antimeridian", ["boxes", "meridian"]);
+    await page.waitForFunction(
+      () => (document.getElementById("map") as any).getMap().querySourceFeatures("boxes").length > 0,
+      undefined,
+      { timeout: 60_000 }
+    );
+    await settledTiles(page);
+
+    // fitTo frames the boxes (176°E to 168°W), not the world the document opened on.
+    const v = await view(page);
+    expect(Math.abs(v.lng - -176), JSON.stringify(v)).toBeLessThan(2);
+    expect(Math.abs(v.lat - 52.7), JSON.stringify(v)).toBeLessThan(1);
+    expect(v.zoom).toBeGreaterThan(4);
+
+    // The box across 180° keeps contiguous longitudes past -180°: a few
+    // degrees wide, not a band 356° round the world.
+    const boxes = await sourceFeatures(page, "boxes");
+    expect(boxes.map((f) => f.properties.name).sort()).toEqual(["across 180°", "east of 180°", "west of 180°"]);
+    const across = boxes.find((f) => f.properties.name === "across 180°");
+    const lngs: number[] = across.geometry.coordinates[0].map((c: number[]) => c[0]);
+    const [west, east] = [Math.min(...lngs), Math.max(...lngs)];
+    expect(west, `${west} to ${east}`).toBeLessThan(-180);
+    expect(east, `${west} to ${east}`).toBeGreaterThan(-180);
+    expect(east - west).toBeLessThan(10);
+
+    // Drawn either side of the dashed 180° line: the same box just west and just east of it.
+    const hits = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      return [-180.3, -179.7].map((lng) => {
+        const p = map.project([lng, 52.7]);
+        return map.queryRenderedFeatures([p.x, p.y], { layers: ["boxes"] }).map((f: any) => f.properties.name);
+      });
+    });
+    expect(hits).toEqual([["across 180°"], ["across 180°"]]);
+
+    expectOneNote(lines, "aleutians-3338.fgb", "EPSG:3338");
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+
+  test("add-a-lon-lat-cog: the EPSG:4326 COGs paint the island and leave the basemap outside the file", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await openExample(page, "add-a-lon-lat-cog", ["imagery", "hills"]);
+    await settledTiles(page);
+
+    // fitTo frames the file's extent, read from its header.
+    const v = await view(page);
+    expect(Math.abs(v.lng - 10.2), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(Math.abs(v.lat - 42.15), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(v.zoom).toBeGreaterThan(8.5);
+
+    // The island's centre is painted; at the canvas's west and east edges,
+    // beyond the file's extent (the viewer is wider than the island), the
+    // basemap shows.
+    const { west, east } = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const { width, height } = map.getCanvas().getBoundingClientRect();
+      return {
+        west: map.unproject([10, height / 2]).toArray(),
+        east: map.unproject([width - 10, height / 2]).toArray(),
+      };
+    });
+    expect(west[0], "the view reaches west of the file").toBeLessThan(9.85);
+    expect(east[0], "the view reaches east of the file").toBeGreaterThan(10.55);
+    const [centre, outW, outE] = await pixelsAt(page, [[10.2, 42.15], west, east]);
+    expect(distance(centre!, BACKGROUND), `island centre ${centre}`).toBeGreaterThan(40);
+    expect(distance(outW!, BACKGROUND), `west of the file ${outW}`).toBeLessThan(6);
+    expect(distance(outE!, BACKGROUND), `east of the file ${outE}`).toBeLessThan(6);
+
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+
+  test("add-a-global-grid-cog: the 0–360° grid's eastern half draws west of 0°", async ({ page }) => {
+    const errors = await guard(page);
+    await openExample(page, "add-a-global-grid-cog", ["grid"]);
+    await settledTiles(page);
+
+    // Each 5° column holds its number, coloured by viridis from purple (0)
+    // to yellow (71). At 90°E, column 18 (blue-purple); at 90°W, which is
+    // 270° in the file, column 54 (green-yellow). Both painted, and the west
+    // one is the greener: the file's 180–360° half is drawn west of 0°.
+    const [east, west] = await pixelsAt(page, [
+      [90, 0],
+      [-90, 0],
+    ]);
+    expect(distance(east!, BACKGROUND), `90°E ${east}`).toBeGreaterThan(40);
+    expect(distance(west!, BACKGROUND), `90°W ${west}`).toBeGreaterThan(30);
+    expect(west![1] - east![1], `green at 90°W ${west}, at 90°E ${east}`).toBeGreaterThan(40);
+    expect(east![2] - west![2], `blue at 90°E ${east}, at 90°W ${west}`).toBeGreaterThan(20);
+
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
 });

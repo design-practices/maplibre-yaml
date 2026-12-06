@@ -121,9 +121,10 @@ ogr2ogr -f FlatGeobuf out.fgb in.geojson
 ```
 
 GDAL writes the spatial index by default. Data in a projected CRS draws as
-it is, reprojected in the browser ([Projected data](/guides/projections/));
-add `-t_srs EPSG:4326` to write it in longitude/latitude, which loads
-faster. In QGIS, use Export → Save Features As → FlatGeobuf.
+it is, reprojected in the browser ([Projected data](/guides/projections/);
+the gallery's [Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+shows it live); add `-t_srs EPSG:4326` to write it in longitude/latitude,
+which loads faster. In QGIS, use Export → Save Features As → FlatGeobuf.
 
 ## Limits
 

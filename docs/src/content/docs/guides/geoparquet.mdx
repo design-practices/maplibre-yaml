@@ -243,8 +243,10 @@ ogr2ogr -f Parquet out.parquet in.geojson -lco WRITE_COVERING_BBOX=YES \
 ```
 
 Data in a projected CRS draws as it is, reprojected in the browser
-([Projected data](/guides/projections/)); add `-t_srs EPSG:4326` to write it
-in longitude/latitude, which loads faster.
+([Projected data](/guides/projections/); the gallery's
+[Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+shows it live); add `-t_srs EPSG:4326` to write it in longitude/latitude,
+which loads faster.
 
 **GeoPandas** (Python):
 
