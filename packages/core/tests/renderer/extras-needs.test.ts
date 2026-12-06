@@ -54,15 +54,20 @@ vi.mock("maplibre-gl", () => {
     events = new Map<string, Set<(e?: unknown) => void>>();
     container: HTMLElement;
     canvas = document.createElement("canvas");
+    /** `remove()` was called: what a destroyed renderer still asks of this map is not recorded. */
+    removed = false;
     constructor(options: { container: HTMLElement }) {
       this.container = options.container;
-      // Anything not stubbed below: a no-op that returns nothing.
+      // Anything not stubbed below: a no-op that returns nothing. A removed
+      // map records nothing, as a removed MapLibre map draws nothing: work a
+      // destroyed renderer still had in flight (a layer waiting for its data)
+      // must not land in a later test's record.
       return new Proxy(this, {
         get: (target, key, receiver) =>
           key in target
             ? Reflect.get(target, key, receiver)
             : (...args: unknown[]) => {
-                record.calls.push([String(key), args]);
+                if (!target.removed) record.calls.push([String(key), args]);
                 return undefined;
               },
       });
@@ -100,7 +105,9 @@ vi.mock("maplibre-gl", () => {
     isStyleLoaded() {
       return true;
     }
-    remove() {}
+    remove() {
+      this.removed = true;
+    }
   }
   const Ctor = function () {
     return chain();
@@ -242,9 +249,13 @@ describe("every map document in the corpora: the renderer takes from the extras 
   afterEach(() => {
     registerExtension("extras", extrasModule);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("no feature silently missing: what the renderer used, the rule named (a superset)", async () => {
+    // Offline: a corpus document's data `url:` (a live USGS feed…) is never
+    // downloaded. Such a download used to land seconds later, in a later test.
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline in this test")));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "info").mockImplementation(() => undefined);
