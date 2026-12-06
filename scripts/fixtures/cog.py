@@ -15,6 +15,7 @@ GDAL (with its COG driver), so no system GDAL is needed:
 
     uv run scripts/fixtures/cog.py
     uv run scripts/fixtures/cog.py global-0360   # that one file only
+    uv run scripts/fixtures/cog.py projected     # the projected ones (PROJECTED) only
 
 Writes to docs/public/gallery-assets/cloud-native/ (served by the docs site
 at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
@@ -35,8 +36,15 @@ at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
                            elevation.cog.tif (examples/verification/
                            reprojection.html)
     imagery-32632.cog.tif  the imagery as a COG in UTM zone 32N (EPSG:32632):
-                           a projection the COG reader refuses (until
-                           projected COGs are warped too)
+                           warped to Web Mercator in the browser
+    imagery-3035.cog.tif,  the imagery in more projected CRSs (PROJECTED):
+    imagery-25832.cog.tif, by code (LAEA Europe, ETRS89 UTM 32N), and
+    imagery-lcc.cog.tif,   described by parameters (a Lambert conformal
+    imagery-moll.cog.tif   conic, and Mollweide named by its citation)
+    elevation-32632.cog.tif the elevation in UTM zone 32N: raster-dem and
+                           colorRamp on the projected path
+    imagery-cass.cog.tif   Cassini-Soldner by parameters: a projection
+                           method the reader doesn't include (refused)
     global-0360.cog.tif    a global grid in EPSG:4326 with longitudes 0–360°
                            (as climate data is written): 72×36 cells of 5°,
                            one byte band holding each cell's column (0–71)
@@ -160,6 +168,59 @@ def write_utm():
     )
 
 
+# The projected fixtures (reprojection U7): name, CRS (a code, or a PROJ
+# string GDAL writes as user-defined GeoKeys), size in pixels. Each is the
+# island resampled from its pure lon/lat function, like imagery-32632.
+PROJECTED = [
+    # EPSG:3035, Lambert azimuthal equal area (Europe), by code.
+    ("imagery-3035.cog.tif", "EPSG:3035", 160, "imagery"),
+    # EPSG:25832, ETRS89 / UTM 32N, by code (a GRS80 datum with a zero shift).
+    ("imagery-25832.cog.tif", "EPSG:25832", 160, "imagery"),
+    # Lambert conformal conic described by parameters (no EPSG code): GDAL
+    # writes ProjCoordTransGeoKey 8 and the standard parallels as GeoKeys.
+    (
+        "imagery-lcc.cog.tif",
+        "+proj=lcc +lat_1=41 +lat_2=43 +lat_0=42 +lon_0=10.2 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs",
+        160,
+        "imagery",
+    ),
+    # Mollweide (ESRI:54009): no GeoTIFF projection code exists for it, so
+    # GDAL writes a user-defined CRS and names it in the citation keys.
+    ("imagery-moll.cog.tif", "ESRI:54009", 160, "imagery"),
+    # The elevation in UTM zone 32N, for raster-dem and colorRamp.
+    ("elevation-32632.cog.tif", "EPSG:32632", 160, "elevation"),
+    # Cassini-Soldner, by parameters: a method the reader doesn't include (refused, naming it).
+    (
+        "imagery-cass.cog.tif",
+        "+proj=cass +lat_0=42 +lon_0=10.2 +x_0=0 +y_0=0 +ellps=intl +units=m +no_defs",
+        32,
+        "imagery",
+    ),
+]
+
+
+def write_projected(name, crs, size, kind):
+    """The island in a projected CRS, each pixel centre's lon/lat through the projection."""
+    x0, y0, x1, y1 = transform_bounds("EPSG:4326", crs, W, S, E, N, densify_pts=41)
+    xs = x0 + (np.arange(size) + 0.5) * (x1 - x0) / size
+    ys = y1 - (np.arange(size) + 0.5) * (y1 - y0) / size
+    gx, gy = np.meshgrid(xs, ys)
+    glon, glat = warp_points(crs, "EPSG:4326", gx.ravel(), gy.ravel())
+    z = elevation(np.array(glon).reshape(gx.shape), np.array(glat).reshape(gx.shape))
+    if kind == "elevation":
+        data = np.round(np.maximum(z, -50), 1).astype("float32")
+    else:
+        data = np.moveaxis(imagery(z, (x1 - x0) / size), -1, 0)
+    write(
+        os.path.join(OUT, name),
+        data,
+        crs,
+        from_bounds(x0, y0, x1, y1, size, size),
+        BLOCKSIZE=128,
+        COMPRESS="DEFLATE",
+    )
+
+
 def write(path, data, crs, transform, driver="COG", **options):
     """Write a dataset (bands first) via a temporary GTiff, as `gdal_translate -of <driver>`."""
     if os.path.exists(path):
@@ -218,6 +279,12 @@ def write_global_0360():
 
 if __name__ == "__main__":
     import sys
+
+    if sys.argv[1:] == ["projected"]:
+        for spec in PROJECTED:
+            write_projected(*spec)
+            describe(os.path.join(OUT, spec[0]))
+        sys.exit(0)
 
     if sys.argv[1:] == ["global-0360"]:
         write_global_0360()
@@ -286,11 +353,15 @@ if __name__ == "__main__":
         COMPRESS="DEFLATE",
     )
 
-    # A projected CRS the reader can't draw yet (refused, with the gdalwarp command).
+    # A projected CRS, warped in the browser.
     write_utm()
 
     # Longitudes 0–360° (climate grids): drawn, the column looked up modulo 360°.
     write_global_0360()
+
+    # Projected COGs warped in the browser (reprojection U7), and one refused.
+    for spec in PROJECTED:
+        write_projected(*spec)
 
     # Not cloud-optimized: an ordinary GeoTIFF in strips, without overviews.
     lon, lat, transform, cell = grid_3857(384)
@@ -325,5 +396,6 @@ if __name__ == "__main__":
         "imagery-32632.cog.tif",
         "global-0360.cog.tif",
         "imagery-plain.tif",
+        *(spec[0] for spec in PROJECTED),
     ):
         describe(os.path.join(OUT, name))

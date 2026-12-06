@@ -197,6 +197,12 @@ export interface CogHost {
    * itself otherwise).
    */
   takeHeaderRead(fileUrl: string): Promise<Response> | undefined;
+  /**
+   * The seam, for reprojection (`proj`, formats/lib/proj): a COG in a
+   * projected CRS is warped through it (reprojection U7). One copy on a
+   * page, shared with the vector readers' chunks.
+   */
+  getDecoder<N extends "proj">(name: N): Promise<Decoders[N]>;
 }
 
 /**

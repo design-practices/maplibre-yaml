@@ -24,8 +24,9 @@
         each over its Web Mercator twin; and a global grid written with
         longitudes 0–360° (climate data), drawn round the whole world.
       - Refused (last map): a code with no definition (EPSG:9999 GeoParquet,
-        EPSG:3400 FlatGeobuf) and a projected COG (EPSG:32632, drawn in a
-        later release), one notice line each.
+        EPSG:3400 FlatGeobuf) and a COG in a projection method the reader
+        doesn't include (Cassini-Soldner), one notice line each. Projected
+        COGs that draw are on reprojection-cog.html.
     The console carries one note per reprojected vector file, naming its CRS.
     window.__reproj (for e2e/reprojection.spec.ts): ids, show(id, which).
     Serve from the repo root:  pnpm verify:serve
@@ -333,8 +334,8 @@ layers:
       </ml-map>
     </section>
     <section>
-      <h2>Refused: no definition, or a projected COG</h2>
-      <p><code>districts-9999.parquet</code>, <code>districts-unknown-crs.fgb</code>, <code>imagery-32632.cog.tif</code>: one notice line each.</p>
+      <h2>Refused: no definition, or a projection method not included</h2>
+      <p><code>districts-9999.parquet</code>, <code>districts-unknown-crs.fgb</code>, <code>imagery-cass.cog.tif</code> (Cassini-Soldner): one notice line each.</p>
       <ml-map id="refusals">
         <script type="text/yaml">
 type: map
@@ -350,13 +351,13 @@ sources:
   unknowncrs:
     type: geojson
     url: /gallery-assets/cloud-native/districts-unknown-crs.fgb
-  utm:
+  cass:
     type: raster
-    url: /gallery-assets/cloud-native/imagery-32632.cog.tif
+    url: /gallery-assets/cloud-native/imagery-cass.cog.tif
 layers:
   - { id: nodefinition, type: fill, source: nodefinition }
   - { id: unknowncrs, type: fill, source: unknowncrs }
-  - { id: utm, type: raster, source: utm }
+  - { id: cass, type: raster, source: cass }
         </script>
       </ml-map>
     </section>

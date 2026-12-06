@@ -499,3 +499,23 @@ export function projectionFor(def: ProjDefinition): Projection | undefined {
     transformBounds,
   };
 }
+
+/**
+ * The first of a file's CRS definitions, in the order it gives them, that
+ * resolves to a projected CRS and builds (a COG's code, then its citation's
+ * WKT, then its GeoKeys' PROJ string); else the projection method one of
+ * them names that this build doesn't include (for the refusal), or nothing
+ * (no definition). A definition that turns out geographic is skipped: the
+ * caller takes geographic files another way.
+ */
+export function firstProjection(inputs: readonly ProjInput[]): { projection: Projection } | { method?: string } {
+  let method: string | undefined;
+  for (const input of inputs) {
+    const def = resolveDefinition(input);
+    if (!def || def.geographic) continue;
+    const projection = projectionFor(def);
+    if (projection) return { projection };
+    method ??= missingMethod(def);
+  }
+  return method ? { method } : {};
+}

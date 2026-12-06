@@ -91,6 +91,7 @@ function startHeaderRead(fileUrl: string): void {
 export const cogHost: CogHost = {
   formatError,
   consoleText,
+  getDecoder,
   takeHeaderRead(fileUrl) {
     const read = headerReads.get(fileUrl);
     headerReads.delete(fileUrl);
@@ -133,6 +134,18 @@ export function readCogHeaderAhead(fileUrl: string): Promise<CogHeader | undefin
   return cogReader()
     .then((lib) => lib.preflight(fileUrl, recordHint))
     .catch(() => undefined);
+}
+
+/**
+ * A COG's extent in longitude/latitude from its header (the same read, once
+ * per file), for a source's URL as MapLibre holds it: what `fitTo` frames
+ * when the header wasn't in before the map was built. Its TileJSON's bounds
+ * can't say it for a file across 180° (MapLibre takes them within ±180°, so
+ * the reader gives every longitude there); `undefined` when the header has
+ * none (the plugin's file).
+ */
+export function cogBoundsFor(sourceUrl: string): Promise<[number, number, number, number] | undefined> {
+  return readCogHeaderAhead(fileOf(sourceUrl)).then((header) => header?.bounds);
 }
 
 /** The lowest maplibre-gl the COG plugin supports (its peer range). */

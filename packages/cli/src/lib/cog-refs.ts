@@ -5,7 +5,8 @@
  * An exported style draws a COG through `cog://`, the dialect of
  * `@geomatico/maplibre-cog-protocol`, which draws Web Mercator (EPSG:3857)
  * files only. maplibre-yaml's own runtime also draws a COG in
- * longitude/latitude (EPSG:4326), so a document that shows one on the page
+ * longitude/latitude (EPSG:4326) or in a projected CRS it has a definition
+ * for (warped in the browser), so a document that shows one on the page
  * exports a style the stock plugin draws blank or misplaced. `mlym emit`
  * reads each COG's header (its first 64 KB: a local read, or one ranged
  * request) and reports a file that is not Web Mercator as `lossy`, so
@@ -15,7 +16,7 @@
 
 import { open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
+import { cogRuntimeDraws, readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
 import { localDataCandidates } from './data-loader.js';
 
 /** The bytes a COG header fits in (the reader's own first read). */
@@ -99,12 +100,16 @@ export async function checkCogSources(
     }
     if (typeof header === 'string' || header.webMercator) continue;
     const crs = header.crs === 'user-defined' || !header.crs ? 'a projection described by parameters' : header.crs;
+    // What the runtime draws: longitude/latitude, or a projection it builds
+    // (a code in its table, a citation's WKT, or GeoKeys in a method it
+    // includes) — asked of core's projection module, as the runtime asks it.
+    const runtimeDraws = await cogRuntimeDraws(header).catch(() => false);
     warnings.push({
       path: `sources.${id}.url`,
       kind: 'lossy',
       construct: 'format.cog',
       exportClass: 'exports',
-      message: header.geographic
+      message: runtimeDraws
         ? `\`${file}\` is in ${crs}; the style draws it only with maplibre-yaml's runtime, not the stock ` +
           'maplibre-cog-protocol, which draws Web Mercator (EPSG:3857) files only. For a style any MapLibre page ' +
           'draws, write it in Web Mercator: `gdalwarp -t_srs EPSG:3857 -of COG in.tif out.tif`.'

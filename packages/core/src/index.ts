@@ -186,6 +186,9 @@ export type { AsyncBuffer, FlatGeobufFacts, GeoParquetFacts, GeoParquetLevelFact
 // `mlym emit` checks that a cog:// source is in Web Mercator, the only CRS
 // the stock COG plugin draws (reprojection U5, R15).
 export { readCogHeader } from "./formats/cog-header";
+// Whether maplibre-yaml's runtime draws it (a projected COG through the
+// projection module, on demand): the wording of emit's warning (U7).
+export { cogRuntimeDraws } from "./formats/cog-runtime";
 export type { CogHeader } from "./formats/cog-header";
 // Grid sources (grid source, U4): the field page code samples, and
 // `decodeGrid` for tooling — a thin async wrapper over the `grid` on-demand

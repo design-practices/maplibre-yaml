@@ -65,6 +65,17 @@ vi.mock("maplibre-gl", () => {
   return { default: mod, ...mod };
 });
 
+// A COG's header bounds (the reader's preflight, in longitude/latitude): what
+// fitTo frames when MapLibre's TileJSON bounds can't say (a file across 180°).
+const cogBounds = vi.hoisted(() => ({ value: undefined as [number, number, number, number] | undefined, asked: [] as string[] }));
+vi.mock("../../src/formats/cog-protocol", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/formats/cog-protocol")>()),
+  cogBoundsFor: async (url: string) => {
+    cogBounds.asked.push(url);
+    return cogBounds.value;
+  },
+}));
+
 import { MapRenderer } from "../../src/renderer/map-renderer";
 import { PopupsManager } from "../../src/renderer/popups-manager";
 
@@ -232,6 +243,27 @@ describe("fitTo (U14)", () => {
     layers.callbacks.onDataLoaded("lots", 0);
     expect(map.jumpTo).not.toHaveBeenCalled();
     expect(map.fitBounds).toHaveBeenCalledWith([[-74, 40.69], [-73.97, 40.71]], expect.objectContaining({ maxZoom: 16, animate: false }));
+  });
+
+  it("a COG across 180°: fitTo frames the header's unwrapped bounds, not the whole band its TileJSON bounds give MapLibre (review of U7)", async () => {
+    const renderer = new MapRenderer(
+      document.createElement("div"),
+      { ...BASE, fitTo: { source: "scene", padding: 0 } } as any,
+      [],
+      {},
+      { scene: { type: "raster", url: "https://h.org/aleutians.tif" } } as any
+    );
+    const map = renderer.getMap() as any;
+    map.emit("load");
+    cogBounds.value = [-187.5, 50.2, -172.4, 53.1];
+    map.getSource.mockReturnValue({ url: "cog://https://h.org/aleutians.tif", bounds: [-180, 50.2, 180, 53.1] });
+    map.emit("sourcedata", { sourceId: "scene", sourceDataType: "metadata" });
+    await vi.waitFor(() => expect(map.fitBounds).toHaveBeenCalled());
+    expect(map.fitBounds).toHaveBeenCalledWith([[-187.5, 50.2], [-172.4, 53.1]], expect.objectContaining({ animate: false }));
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    expect(cogBounds.asked).toContain("cog://https://h.org/aleutians.tif");
+    // A COG whose header has no bounds (left to the plugin): its TileJSON's.
+    cogBounds.value = undefined;
   });
 
   it("a tiled source warns once and keeps the authored camera", () => {

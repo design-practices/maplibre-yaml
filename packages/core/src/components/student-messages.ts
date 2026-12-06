@@ -839,14 +839,18 @@ export function describeFormatFailure(failure: FormatFailure): string {
             : `\`ogr2ogr -a_srs EPSG:xxxx out.${vectorExt} ${fileNameOf(failure.url)}\`.`)
         );
       }
-      if (failure.format === "cog") return describeCogProjection(failure);
       if (failure.format === "grid") return describeGridProjection(failure);
+      const cog = failure.format === "cog";
+      if (cog && failure.crs === undefined) return describeCogProjection(failure);
       return (
         `${file} is in ${failure.crs ?? "a CRS"}, ` +
         (failure.method
           ? `which uses a projection method maplibre-yaml doesn't include (${failure.method}). `
           : "and maplibre-yaml has no definition for it. ") +
-        `Reproject it: \`ogr2ogr -t_srs EPSG:4326 out.${vectorExt} ${fileNameOf(failure.url)}\`.`
+        "Reproject it: " +
+        (cog
+          ? cogWarpCommand(failure.url)
+          : `\`ogr2ogr -t_srs EPSG:4326 out.${vectorExt} ${fileNameOf(failure.url)}\`.`)
       );
     }
     case "not-geoparquet":
@@ -978,24 +982,17 @@ export function describeLiveUpdatesStopped(name: string, url: string): string {
   );
 }
 
-/**
- * A COG in a projection the reader can't draw yet (it draws Web Mercator and
- * longitude/latitude), or with no coordinates at all, with the GDAL command
- * that fixes it.
- */
+/** The GDAL command that writes a COG in Web Mercator, which every reader draws. */
+function cogWarpCommand(url: string): string {
+  return `\`gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE ${fileNameOf(url)} out.tif\` (GDAL 3.1 or later).`;
+}
+
+/** A COG with no coordinates at all, with the GDAL command that fixes it. */
 function describeCogProjection(failure: FormatFailure): string {
-  const file = `\`${failure.url}\``;
-  const name = fileNameOf(failure.url);
-  const fix =
-    `\`gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE ${name} out.tif\`` +
-    " (GDAL 3.1 or later).";
-  if (failure.crs === undefined) {
-    return (
-      `${file} has no map coordinates (a plain TIFF image, not a GeoTIFF), so it can't be ` +
-      `placed on the map. Georeference it, then make a Web Mercator COG: ${fix}`
-    );
-  }
-  return `${file} is in ${failure.crs}, which maplibre-yaml can't draw yet. Reproject it: ${fix}`;
+  return (
+    `\`${failure.url}\` has no map coordinates (a plain TIFF image, not a GeoTIFF), so it can't be ` +
+    `placed on the map. Georeference it, then make a Web Mercator COG: ${cogWarpCommand(failure.url)}`
+  );
 }
 
 /**
