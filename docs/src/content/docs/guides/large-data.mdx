@@ -71,6 +71,10 @@ Count the features at full detail (`prepare` does it for you):
 - **An indexed FlatGeobuf** reads by view too, for 50,000 to 250,000 features;
   `prepare` keeps one you already have
   ([FlatGeobuf › Large files](/guides/flatgeobuf/#large-files)).
+- **Data already published in a STAC catalog** (Portolan writes the
+  GeoParquet, and the PMTiles when enabled): write `stac:` with the
+  collection's URL instead of `url:`, and the source `type:` picks the file
+  ([STAC catalogs](/guides/stac/)).
 
 A file read by view keeps a per-view budget: a view that would hold more
 than `maxFeatures` features (default 150,000) isn't read, and readers see

@@ -1,0 +1,105 @@
+{
+  "type": "Collection",
+  "stac_version": "1.1.0",
+  "id": "boundaries/districts",
+  "description": "Three districts and a few points (fixture).",
+  "license": "CC0-1.0",
+  "providers": [
+    {
+      "name": "maplibre-yaml fixtures",
+      "roles": [
+        "producer",
+        "licensor"
+      ],
+      "url": "https://github.com/design-practices/maplibre-yaml"
+    },
+    {
+      "name": "e2e server",
+      "roles": [
+        "host"
+      ]
+    }
+  ],
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          10,
+          42,
+          10.4,
+          42.3
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "../../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "parent",
+      "href": "../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "pmtiles",
+      "href": "../../../cloud-native/districts.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "pmtiles:layers": [
+        "districts",
+        "points"
+      ]
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "../../../cloud-native/districts.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Districts (GeoParquet)"
+    },
+    "data-fgb": {
+      "href": "../../../cloud-native/districts.fgb",
+      "type": "application/vnd.flatgeobuf",
+      "roles": [
+        "data"
+      ],
+      "title": "Districts (FlatGeobuf)"
+    },
+    "visual": {
+      "href": "../../../cloud-native/districts.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "roles": [
+        "visual"
+      ],
+      "title": "Districts tiles"
+    },
+    "version-2026-01-01": {
+      "href": "../../../cloud-native/districts-native.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "archive"
+      ],
+      "title": "Districts as published 2026-01-01"
+    },
+    "source": {
+      "href": "https://example.invalid/districts.zip",
+      "type": "application/zip",
+      "roles": [
+        "source"
+      ]
+    }
+  }
+}

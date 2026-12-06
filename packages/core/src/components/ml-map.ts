@@ -64,6 +64,7 @@ import {
   denormalizeOptions,
 } from "../model/index.js";
 import type { MapModel } from "../model/types.js";
+import { hasStacSources, resolveStacSources } from "../data/resolve-stac.js";
 import { createErrorCard, ERROR_CARD_CLASS, tomlReaderCard } from "./error-card.js";
 import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
@@ -336,21 +337,30 @@ interface FitPrefetch {
 }
 
 /**
+ * A document's `stac:` sources resolved (ml-37r.10, R17): the sources and
+ * layers the renderer is given in place of the model's own (each `stac`
+ * now a `url`), and the catalog extents `fitTo` frames with (R15), by the
+ * renderer's source ids; and the notice lines the resolution reported, which
+ * a basemap change's next map carries over (its swap clears the notice).
+ */
+type StacResolved = Pick<AppliedDocument, "sources" | "layers"> & { extents: Record<string, [number, number, number, number]>; notices: NoticeLine[] };
+
+/**
  * Start loading the data `fitTo` frames, when it is a fetched GeoJSON
  * source, so the map can be built already framed on it. `null` otherwise
  * (no `fitTo`, inline data, a tiled source, a name that matches nothing).
  */
-function startFitPrefetch(model: MapModel): FitPrefetch | null {
+function startFitPrefetch(model: MapModel, stac: StacResolved | null): FitPrefetch | null {
   const fitTo = model.runtime.fitTo;
   if (!fitTo) return null;
-  const sources = denormalizeSources(model);
+  const sources = stac?.sources ?? denormalizeSources(model);
   const source = sources?.[fitTo.source];
   if (isCogFitSource(source)) return startCogFitPrefetch(fitTo.source, source);
   if (!isLoadedFromUrl(source)) return null;
   // A GeoParquet file is read for the columns the document references
   // (ml-cnv.4) — the same list the renderer computes, since it reuses this load.
   const columns = isGeoParquetSource(source)
-    ? geoParquetColumns(sources, denormalizeLayers(model)).get(fitTo.source)
+    ? geoParquetColumns(sources, stac?.layers ?? denormalizeLayers(model)).get(fitTo.source)
     : undefined;
   const fetcher = new DataFetcher();
   const prefetch: FitPrefetch = {
@@ -1207,18 +1217,35 @@ export class MLMap extends BaseElement {
       const errors = [{ path: "", message: `Failed to read the document: ${error instanceof Error ? error.message : String(error)}` }];
       return this.rejectUpdate("validation", toUpdateErrors("validation", errors), describeRejectedUpdate(errors));
     }
-    const next = toApplied(model);
+    let next = toApplied(model);
     this.clearRejectionHint();
+    // The notice as it is now: what the update itself reports is newer (see settleNotices).
+    const before = new Set(this.noticeEntries);
+    // `stac:` sources resolve again (ml-37r.10, R13): a changed `stac` is a
+    // changed `url` to the differ; an unchanged one answers from the memo;
+    // a source that failed last time (`reload()`) gets another try.
+    let stac: StacResolved | null = null;
+    if (hasStacSources(next)) {
+      // Cancelled with the element, as the first render's resolution is.
+      const controller = new AbortController();
+      const cancel = this.cancelDeferredRender;
+      const ours = (this.cancelDeferredRender = () => {
+        controller.abort();
+        cancel?.();
+      });
+      stac = await this.resolveStac(next, controller.signal);
+      if (controller.signal.aborted || this.renderer !== renderer) return { outcome: "superseded" };
+      if (this.cancelDeferredRender === ours) this.cancelDeferredRender = cancel;
+      next = { ...next, sources: stac.sources, layers: stac.layers };
+    }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
-    if (needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next);
+    if (needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
 
     this.rollback ??= { config: this._config, effects: this.effectsModel };
     this._config = mapBlock;
     this.strings = createStrings(documentLocale(mapBlock));
     // An update's effects re-attach reads the next document's effect refs.
     this.effectsModel = model;
-    // The notice as it is now: what the update itself reports is newer (see settleNotices).
-    const before = new Set(this.noticeEntries);
     const result = await renderer.update(next, hints);
     if (this.renderer !== renderer) return result;
     // Whether this call's write is still the current one: a later update may have taken over (KTD5).
@@ -1305,7 +1332,7 @@ export class MLMap extends BaseElement {
    * ({@link failSwap}). Everything here runs in the same turn as the
    * assignment: a `mapReady()` called right after waits for the new map.
    */
-  private startRebuild(old: MapRenderer, mapBlock: MapBlock, model: MapModel, next: AppliedDocument): Promise<UpdateResult> {
+  private startRebuild(old: MapRenderer, mapBlock: MapBlock, model: MapModel, next: AppliedDocument, stac: StacResolved | null = null): Promise<UpdateResult> {
     return new Promise<UpdateResult>((resolve) => {
       const wasLoaded = this.documentLoaded;
       this.documentLoaded = false;
@@ -1324,7 +1351,7 @@ export class MLMap extends BaseElement {
           camera: this.camera,
           ...old.rebuildSeed(),
           ...(keepCamera ? { initialCamera: currentCamera(old.getMap()) } : {}),
-        }, true).renderer;
+        }, true, stac).renderer;
       } catch (error) {
         this.documentLoaded = wasLoaded;
         old.resume();
@@ -1332,7 +1359,8 @@ export class MLMap extends BaseElement {
         resolve(this.rejectUpdate("validation", toUpdateErrors("validation", errors), describeRejectedUpdate(errors)));
         return;
       }
-      this.swap = { renderer, container, mapBlock, model, keepCamera, wasLoaded, failed: false, notices: [], resolve };
+      // What the resolution reported goes on the next map's notice too (commitSwap clears the old one's).
+      this.swap = { renderer, container, mapBlock, model, keepCamera, wasLoaded, failed: false, notices: [...(stac?.notices ?? [])], resolve };
     });
   }
 
@@ -1466,15 +1494,47 @@ export class MLMap extends BaseElement {
     const block = mapBlock as { config?: { mapStyle?: unknown }; style?: { basemap?: unknown } };
     prefetchProtomapsBasemap(block.config?.mapStyle ?? block.style?.basemap);
 
+    // `stac:` sources (ml-37r.10, R17): resolved to urls before anything
+    // reads the document — the fit prefetch needs the url, and the
+    // renderer's constructor registers the readers from the urls present
+    // (KTD1). Documents without one take the synchronous path below.
+    let model: MapModel | null = null;
+    try {
+      model = applyDocumentBase(toModel(mapBlock as never), this.base);
+    } catch {
+      model = null; // constructRenderer reports a document it cannot model
+    }
+    const applied = model && { sources: denormalizeSources(model), layers: denormalizeLayers(model) };
+    if (applied && hasStacSources(applied)) {
+      const controller = new AbortController();
+      this.cancelDeferredRender = () => {
+        controller.abort();
+        this.cancelDeferredRender = null;
+      };
+      void this.resolveStac(applied, controller.signal).then((stac) => {
+        if (controller.signal.aborted) return;
+        this.cancelDeferredRender = null;
+        if (this.initialized && this.isConnected) this.renderResolved(mapBlock, model, stac);
+      });
+      return;
+    }
+    this.renderResolved(mapBlock, model, null);
+  }
+
+  /**
+   * The rest of {@link renderMap}, once the document's `stac:` sources (if
+   * any) are resolved: the `fitTo` prefetch, the DOM-ready wait, the build.
+   */
+  private renderResolved(mapBlock: MapBlock, model: MapModel | null, stac: StacResolved | null): void {
     // `fitTo` on a fetched source (ml-aot.75): start loading its data NOW,
     // alongside the rest of page start-up, so the map can be built already
     // framed on it instead of loading at center/zoom and jumping.
     let prefetch: FitPrefetch | null = null;
-    if (MLMap.fitToWaitMs > 0) {
+    if (MLMap.fitToWaitMs > 0 && model) {
       try {
-        prefetch = startFitPrefetch(applyDocumentBase(toModel(mapBlock as never), this.base));
+        prefetch = startFitPrefetch(model, stac);
       } catch {
-        prefetch = null; // constructRenderer reports a document it cannot model
+        prefetch = null;
       }
     }
 
@@ -1490,12 +1550,12 @@ export class MLMap extends BaseElement {
     const scriptsPending = pageScriptsPending(doc);
     if (!prefetch) {
       if (!scriptsPending) {
-        this.constructRenderer(mapBlock);
+        this.constructRenderer(mapBlock, null, stac);
         return;
       }
       const resume = () => {
         this.cancelDeferredRender = null;
-        if (this.initialized && this.isConnected) this.constructRenderer(mapBlock);
+        if (this.initialized && this.isConnected) this.constructRenderer(mapBlock, null, stac);
       };
       doc.addEventListener("DOMContentLoaded", resume, { once: true });
       this.cancelDeferredRender = () => {
@@ -1540,8 +1600,49 @@ export class MLMap extends BaseElement {
       clearTimeout(fitTimer);
       if (cancelled) return;
       this.cancelDeferredRender = null;
-      if (this.initialized && this.isConnected) this.constructRenderer(mapBlock, prefetch);
+      if (this.initialized && this.isConnected) this.constructRenderer(mapBlock, prefetch, stac);
     });
+  }
+
+  /**
+   * Resolve a document's `stac:` sources (ml-37r.10, R17): the sources and
+   * layers the renderer gets, each `stac` now a `url`. Each failure is the
+   * source's own notice, in the usual voice (R13); the source is handed on
+   * as written, the renderer stands an empty source in for it, and
+   * `reload()` resolves it again. An abort answers with the input as is.
+   */
+  private async resolveStac(doc: Pick<AppliedDocument, "sources" | "layers">, signal?: AbortSignal): Promise<StacResolved> {
+    const pageUrl = this.ownerDocument.baseURI;
+    try {
+      const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
+      const notices: NoticeLine[] = [];
+      const report = (...line: NoticeLine) => {
+        notices.push(line);
+        this.reportProblem(...line);
+      };
+      // (A `stac` chunk that didn't load is a failure of every stac source, in the chunk error's words.)
+      for (const { sourceId, error } of failures) {
+        report(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });
+      }
+      // R12: a layer over a PMTiles archive the catalog described draws
+      // nothing without `source-layer:`; the hint names the layers it has.
+      for (const { sourceId, layerId, resolution } of resolved) {
+        const names = resolution.pmtilesLayers;
+        if (!names?.length) continue;
+        const bare = document.layers
+          .filter((l) => (layerId ? l.id === layerId : l.source === sourceId) && !(l as { "source-layer"?: string })["source-layer"])
+          .map((l) => `\`${l.id}\``);
+        if (!bare.length) continue;
+        const many = bare.length > 1;
+        const hint = `Layer${many ? "s" : ""} ${bare.join(", ")} read${many ? "" : "s"} tiles from \`${sourceId}\` without \`source-layer:\`; the archive has: ${names.join(", ")}.`;
+        console.warn(`[maplibre-yaml] ${hint}`);
+        report(hint, { kind: "hint", about: `source:${sourceId}` });
+      }
+      return { ...document, extents, notices };
+    } catch {
+      // Aborted: the element (or its document) has gone on without it.
+      return { ...doc, extents: {}, notices: [] };
+    }
   }
 
   /**
@@ -1549,10 +1650,10 @@ export class MLMap extends BaseElement {
    * attached) map container and make it the element's. Split from
    * {@link renderMap} so the DOM-ready deferral can run it later.
    */
-  private constructRenderer(mapBlock: MapBlock, prefetch: FitPrefetch | null = null): void {
+  private constructRenderer(mapBlock: MapBlock, prefetch: FitPrefetch | null = null, stac: StacResolved | null = null): void {
     if (!this.mapContainer) return;
     try {
-      const { renderer, model } = this.buildRenderer(mapBlock, this.mapContainer, prefetch, {}, false);
+      const { renderer, model } = this.buildRenderer(mapBlock, this.mapContainer, prefetch, {}, false, stac);
       this.renderer = renderer;
       this.effectsModel = model;
 
@@ -1580,6 +1681,9 @@ export class MLMap extends BaseElement {
    * @param extra - Renderer options beyond the document's: the camera owner
    *   and, for a rebuild, the previous map's camera, state and visibility.
    * @param swapping - Built for a swap: no loading indicator over the old map.
+   * @param stac - The document's `stac:` sources resolved (ml-37r.10): the
+   *   sources and layers to build from instead of the model's, and the
+   *   catalog extents `fitTo` frames with.
    * @throws When the document cannot be modelled or MapLibre refuses to construct.
    */
   private buildRenderer(
@@ -1587,7 +1691,8 @@ export class MLMap extends BaseElement {
     container: HTMLDivElement,
     prefetch: FitPrefetch | null,
     extra: Partial<MapRendererOptions>,
-    swapping: boolean
+    swapping: boolean,
+    stac: StacResolved | null = null
   ): { renderer: MapRenderer; model: MapModel } {
     const slots = this.collectSlots();
     const isV2 = (mapBlock as { version?: number }).version === 2;
@@ -1605,10 +1710,12 @@ export class MLMap extends BaseElement {
     // the source's `prefetchedData`, so the renderer builds the map framed
     // on it; data still on its way is handed over as the pending load, so
     // the source awaits it (one request) and the map fits when it lands.
-    let sources = denormalizeSources(model);
+    let sources = stac?.sources ?? denormalizeSources(model);
+    const layers = stac?.layers ?? denormalizeLayers(model);
     let sourceData: MapRendererOptions["sourceData"];
-    // A COG's extent read ahead (ml-aot.120): no data to hand over.
-    const prefetchedExtents = prefetch?.extent ? { [prefetch.sourceId]: prefetch.extent } : undefined;
+    // Extents known ahead: the catalogs' bboxes (ml-37r.10), then a COG's
+    // header read ahead (ml-aot.120; no data to hand over) over its catalog's.
+    const prefetchedExtents = { ...stac?.extents, ...(prefetch?.extent ? { [prefetch.sourceId]: prefetch.extent } : {}) };
     if (prefetch && !isCogFitSource(sources?.[prefetch.sourceId]) && sources?.[prefetch.sourceId]) {
       sourceData = {
         fetcher: prefetch.fetcher,
@@ -1628,13 +1735,13 @@ export class MLMap extends BaseElement {
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),
-      denormalizeLayers(model),
+      layers,
       {
         ...denormalizeOptions(model),
         chrome: slots.chrome,
         legendElement: slots.legendElement,
         ...(sourceData ? { sourceData } : {}),
-        ...(prefetchedExtents ? { prefetchedExtents } : {}),
+        ...(Object.keys(prefetchedExtents).length ? { prefetchedExtents } : {}),
         camera: this.camera,
         // A swap's map mounts the slot children when it is shown (KTD8).
         ...(swapping ? { deferChrome: true } : {}),
@@ -1647,6 +1754,11 @@ export class MLMap extends BaseElement {
         // Load event is also emitted via the event system
       },
       onError: (error, fatal, context) => {
+        // A `stac:` source the element itself couldn't resolve (ml-37r.10):
+        // the renderer stands an empty source in and says so; when the
+        // failure is already on the notice, in the catalog's own words,
+        // that is enough.
+        if (error.name === "StacUnresolved" && this.noticeEntries.some((e) => e.about === `source:${context?.sourceId}`)) return;
         // The next map of a fallback rebuild (KTD8), or a map already
         // replaced or abandoned, which has nothing more to say. What the
         // next map reports goes on the notice once it is the one showing.

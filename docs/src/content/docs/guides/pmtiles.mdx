@@ -64,7 +64,9 @@ sources:
   reaches MapLibre, so you rarely set `minzoom` or `maxzoom`.
 - **Framing:** a tile archive has no extent the browser can measure, so
   `fitTo` doesn't apply to it. Set `center` and `zoom` (or `bounds`) for
-  where the data is.
+  where the data is. An archive declared through a
+  [STAC catalog](/guides/stac/#extent-and-attribution) (`stac:` instead of
+  `url:`) is framed from the catalog's extent.
 - `pmtiles://data/buildings.pmtiles` works too, the form MapLibre's own
   examples use.
 - **`hover.highlight`** works on vector archives (core 0.9.2 or later) when

@@ -1,0 +1,23 @@
+{
+  "type": "Catalog",
+  "stac_version": "1.1.0",
+  "id": "fixtures",
+  "description": "Hermetic static STAC catalog over the cloud-native fixtures (e2e).",
+  "links": [
+    {
+      "rel": "root",
+      "href": "./catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "child",
+      "href": "./boundaries/catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "child",
+      "href": "./raster/catalog.json",
+      "type": "application/json"
+    }
+  ]
+}

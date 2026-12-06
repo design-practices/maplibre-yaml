@@ -192,7 +192,7 @@ the document's `state:` values at runtime, and `camera="host"` on the
 element keeps an update from moving a reader's own view. Full rules:
 [`<ml-map>` reference](/reference/elements/#updating-the-document).
 
-## Four things agents get wrong
+## Five things agents get wrong \{#four-things-agents-get-wrong}
 
 ### 1. A map document is `type: map` with a `config:` block \{#1-ml-map-src-wants-a-type-map-block-not-a-pages-document}
 
@@ -295,6 +295,37 @@ const value = field.sample(map.getCenter()); // a number, or null
 See [Grid sources](/guides/grid-sources/) for the full read path, and
 [Alternatives](/guides/grid-sources/#alternatives) for drawing a field on
 the map today with a COG or `raster-dem`.
+
+### 5. A STAC source has `stac:` instead of `url:`, and `type:` picks the asset
+
+Given a STAC collection, an agent will write `stac:` and then also copy an
+asset `href` into `url:`, or invent a `type: stac`. `stac:` and `url:`
+(also `tiles:` and `data:`) are exclusive: both say where the data comes
+from, and the parser refuses a source with both, naming the two keys. The
+source keeps the MapLibre type it draws as, and that type chooses the
+asset: `geojson` takes the collection's GeoParquet (or FlatGeobuf), `vector`
+its PMTiles, `raster` its COG.
+
+```yaml
+type: map
+id: stac-counties
+config:
+  center: [-98, 39]
+  zoom: 4
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: counties
+sources:
+  counties:
+    type: geojson   # the type MapLibre draws, not "stac"
+    stac: https://data.example.org/boundaries/us-counties/collection.json
+layers:
+  - id: counties
+    type: line
+    source: counties
+```
+
+See [STAC catalogs](/guides/stac/) for `collection:`, `item:`, `asset:` and
+`version:`.
 
 ## In CI
 

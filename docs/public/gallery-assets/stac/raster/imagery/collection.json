@@ -1,0 +1,76 @@
+{
+  "type": "Collection",
+  "stac_version": "1.1.0",
+  "id": "raster/imagery",
+  "description": "Two scenes over the fixture area (fixture).",
+  "license": "CC-BY-4.0",
+  "providers": [
+    {
+      "name": "maplibre-yaml fixtures",
+      "roles": [
+        "producer",
+        "licensor"
+      ],
+      "url": "https://github.com/design-practices/maplibre-yaml"
+    },
+    {
+      "name": "e2e server",
+      "roles": [
+        "host"
+      ]
+    }
+  ],
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          10,
+          42,
+          10.4,
+          42.3
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2026-01-01T00:00:00Z",
+          null
+        ]
+      ]
+    }
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "../../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "parent",
+      "href": "../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "item",
+      "href": "./r1/r1.json",
+      "type": "application/geo+json"
+    },
+    {
+      "rel": "item",
+      "href": "./r2/r2.json",
+      "type": "application/geo+json"
+    }
+  ],
+  "assets": {
+    "overview": {
+      "href": "../../../cloud-native/imagery.cog.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "visual",
+        "overview"
+      ],
+      "title": "Overview"
+    }
+  }
+}

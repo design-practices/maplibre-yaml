@@ -1,0 +1,63 @@
+# Data named by a STAC catalog — YAML only, and no file URL in sight.
+# Each source's stac: points at a catalog, collection or item JSON; the
+# source type picks the asset (GeoParquet for geojson, PMTiles for vector,
+# a COG for raster). fitTo frames the collection's extent from the catalog
+# before any data is read, and the attribution is the catalog's providers
+# and license.
+# Synthetic, public-domain data (a fictional island).
+type: map
+id: load-data-from-a-stac-catalog
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: { source: districts, padding: 24 }
+legend:
+  title: From the catalog
+sources:
+  imagery:
+    type: raster
+    stac:
+      href: /gallery-assets/stac/catalog.json
+      collection: raster/imagery
+      item: r1
+  districts:
+    type: geojson
+    stac: /gallery-assets/stac/boundaries/districts/collection.json
+  stations:
+    type: vector
+    stac: /gallery-assets/stac/boundaries/districts/collection.json
+layers:
+  - id: imagery
+    type: raster
+    source: imagery
+    legend: { label: "Imagery (item r1)", color: "#789c5c", shape: square }
+  - id: districts
+    type: fill
+    source: districts
+    paint:
+      fill-color: "#e9c46a"
+      fill-opacity: 0.35
+    legend: { label: "Districts (GeoParquet)", color: "#e9c46a", shape: square }
+    interactive:
+      click:
+        popup:
+          - h3: [{ property: name }]
+          - p: [{ str: "Category: " }, { property: category }]
+          - p: [{ str: "Population " }, { property: population }]
+  - id: district-outlines
+    type: line
+    source: districts
+    paint:
+      line-color: "#1d3557"
+      line-width: 1.5
+  - id: stations
+    type: circle
+    source: stations
+    source-layer: points
+    paint:
+      circle-radius: 4
+      circle-color: "#264653"
+      circle-stroke-width: 1
+      circle-stroke-color: "#ffffff"
+    legend: { label: "Stations (PMTiles)", color: "#264653", shape: circle }

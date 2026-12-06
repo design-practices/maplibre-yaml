@@ -207,6 +207,18 @@ sources:
     stream:
       type: sse
       url: "/events"
+  catalog:
+    type: geojson
+    stac: "/stac/boundaries/collection.json"
+  catalogObject:
+    type: raster
+    stac:
+      href: "stac/catalog.json"
+      collection: raster/scenes
+      item: r1c1
+  catalogRemote:
+    type: vector
+    stac: "https://data.example.org/stac/collection.json"
 layers:
   - id: inline
     type: circle
@@ -285,6 +297,16 @@ describe("applyDocumentBase — every URL field (v1)", () => {
     expect(sources["live"].stream.url).toBe("/my-repo/events");
   });
 
+  it("stac: as a string and as stac.href (ml-37r.10), like url", () => {
+    expect(sources["catalog"].stac).toBe("/my-repo/stac/boundaries/collection.json");
+    expect(sources["catalogObject"].stac).toEqual({
+      href: "/my-repo/stac/catalog.json",
+      collection: "raster/scenes",
+      item: "r1c1",
+    });
+    expect(sources["catalogRemote"].stac).toBe("https://data.example.org/stac/collection.json");
+  });
+
   it("leaves inline GeoJSON (and the URLs in its properties) alone", () => {
     expect(sources["inlineData"].data).toBe(before.style.sources["inlineData"]!.spec["data"]);
     expect(sources["inlineData"].data.features[0].properties.url).toBe("/not/a/document/url");
@@ -337,7 +359,7 @@ describe("applyDocumentBase — every URL field (v1)", () => {
   });
 
   it("a document already written with the base is unchanged", () => {
-    const written = model(V1.replace(/"\/(styles|data|tiles|images|video|events|about|more)/g, '"/my-repo/$1'));
+    const written = model(V1.replace(/"\/(styles|data|tiles|images|video|events|about|more|stac)/g, '"/my-repo/$1'));
     const rebased = applyDocumentBase(written, "/my-repo/");
     expect(denormalizeConfig(rebased).mapStyle).toBe("/my-repo/styles/basemap.json");
     expect((denormalizeSources(rebased) as any)["named"].url).toBe("/my-repo/data/named.geojson");
@@ -363,6 +385,14 @@ style:
       runtime:
         refresh:
           refreshInterval: 60000
+    counties:
+      type: geojson
+      runtime:
+        stac: "stac/boundaries/collection.json"
+    imagery:
+      type: raster
+      runtime:
+        stac: { href: "/stac/catalog.json", collection: raster/scenes }
   layers:
     - id: pts
       type: circle
@@ -378,6 +408,11 @@ runtime:
     expect(after.style.basemap).toBe("/my-repo/styles/basemap.json");
     expect(after.style.images).toEqual({ tri: "/my-repo/images/tri.png" });
     expect(after.style.sources["pts"]!.spec["url"]).toBe("/my-repo/data/pts.geojson");
+    expect(after.style.sources["counties"]!.runtime["stac"]).toBe("/my-repo/stac/boundaries/collection.json");
+    expect(after.style.sources["imagery"]!.runtime["stac"]).toEqual({
+      href: "/my-repo/stac/catalog.json",
+      collection: "raster/scenes",
+    });
     expect(after.runtime.markers![0]!.icon).toBe("/my-repo/images/pin.png");
   });
 

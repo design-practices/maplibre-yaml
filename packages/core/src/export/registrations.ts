@@ -171,6 +171,17 @@ exportClasses.register("source.colorRamp", {
     "fragment, with the palette written out as colours); the key does not appear in style.json.",
 });
 
+// A STAC reference (ml-37r.10): `mlym emit` resolves it to the asset URL
+// before projection, so the emitted source carries that URL (then the
+// format's own lowering: pmtiles://, cog://, inlined data). Exports once
+// resolved; a source that reaches emit unresolved renders empty (lossy).
+exportClasses.register("source.stac", {
+  class: "exports",
+  onEmit:
+    "The STAC catalog is read before emit and the asset it names becomes the source's " +
+    "URL (then the format's own lowering applies); the key does not appear in style.json.",
+});
+
 // A grid source (ml-nb1.2): a raster field maplibre-yaml samples itself, never
 // a MapLibre source. The projection drops it from `sources` and stashes the
 // declaration under metadata["maplibre-yaml:grid-sources"] (lower-grid.ts);
@@ -296,9 +307,10 @@ exportClasses.register("fitTo", {
   class: "exports-with-fallback",
   onEmit:
     "The fit-to-data camera lowers to a concrete center/zoom when the named " +
-    "source's GeoJSON is inline (computed for a 1024×768 reference viewport — " +
-    "lossy, a live map fits its own container); for fetched or tiled sources " +
-    "the authored center/zoom stand in.",
+    "source's GeoJSON is inline, or its extent is known from a resolved stac: " +
+    "catalog (computed for a 1024×768 reference viewport — lossy, a live map " +
+    "fits its own container); for other fetched or tiled sources the authored " +
+    "center/zoom stand in.",
   export: (ctx) => {
     if (!ctx.model) {
       return {
@@ -315,7 +327,7 @@ exportClasses.register("fitTo", {
         ],
       };
     }
-    const { camera, warnings } = buildFitToLowering(ctx.value as FitToConfig, ctx.model);
+    const { camera, warnings } = buildFitToLowering(ctx.value as FitToConfig, ctx.model, ctx.extents);
     return { ...(camera ? { camera } : {}), warnings };
   },
 });

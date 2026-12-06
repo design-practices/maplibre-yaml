@@ -1,0 +1,401 @@
+---
+title: STAC catalogs
+description: "Name a STAC collection or item with stac: instead of copying an asset URL — the data URL, the extent for fitTo and the attribution come from the catalog, for Portolan and any other static STAC 1.x catalog."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+A [STAC](https://stacspec.org/) catalog is a set of plain JSON files that
+describe datasets: a `catalog.json` links to collections, a
+`collection.json` lists the files (assets) a dataset is published as, and an
+item describes one scene of a raster collection. [Portolan](https://www.portolan-sdi.org/)
+publishes exactly this, as static files in a bucket, with GeoParquet,
+PMTiles and Cloud Optimized GeoTIFF assets. A `stac:` key on a source points
+at one of those JSON files, and maplibre-yaml picks the asset the source can
+read. It works with any static STAC 1.x catalog, not only Portolan. Needs
+`@maplibre-yaml/core` 0.11 or later.
+
+See it running: the gallery's [Load data from a STAC catalog](/examples/gallery/load-data-from-a-stac-catalog/)
+draws a collection's GeoParquet and PMTiles, and one item's COG, from a
+small catalog on this site.
+
+## What a catalog gives you
+
+Without a catalog you open `collection.json`, find the asset you want and
+paste its `href` into `url:`. That works, until it doesn't:
+
+- **The data moves.** A collection re-published to another bucket, or an
+  asset renamed, breaks every map that copied the URL. The collection's
+  address is the stable one.
+- **Framing before data.** PMTiles and COG files have no extent the browser
+  can read without downloading parts of them, so `fitTo` has nothing to
+  frame. The collection's `extent` (or the item's `bbox`) is in the JSON.
+- **Attribution.** The collection names its producers and its license; you
+  don't retype them.
+
+`stac:` reads these from the JSON, then the source loads as if you had
+written `url:` yourself: the [large-data](/guides/cloud-native-data/) reader
+for that format, the same hosting rules, the same notices.
+
+## Name a collection
+
+The short form is the URL of a collection (or item) JSON. Here the
+collection's GeoParquet asset draws as polygons, framed to the collection's
+extent before the file is read:
+
+```yaml
+type: map
+id: stac-districts
+config:
+  center: [10.2, 42.15]   # before the catalog answers, and if it never does
+  zoom: 10
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: districts
+sources:
+  districts:
+    type: geojson
+    stac: /gallery-assets/stac/boundaries/districts/collection.json
+layers:
+  - id: districts
+    type: fill
+    source: districts
+    paint: { fill-color: "#e9c46a", fill-opacity: 0.5 }
+```
+
+The source `type:` decides which asset is read, in the same way the URL's
+file name does for `url:` ([The rule: `type:` is what MapLibre draws](/guides/cloud-native-data/#the-rule-type-is-what-maplibre-draws-the-url-is-what-the-file-is)):
+a `geojson` source takes the collection's GeoParquet (or FlatGeobuf, or
+GeoJSON) data asset, a `vector` source its PMTiles, a `raster` or
+`raster-dem` source its COG. The same collection on a `vector` source draws
+its tiles instead:
+
+```yaml
+type: map
+id: stac-district-tiles
+config:
+  center: [10.2, 42.15]
+  zoom: 10
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+sources:
+  districts:
+    type: vector
+    stac: /gallery-assets/stac/boundaries/districts/collection.json
+layers:
+  - id: outlines
+    type: line
+    source: districts
+    source-layer: districts
+```
+
+A relative `stac:` path resolves against the page like `url:` does
+([paths](/guides/data-sources/#relative-paths)). The `/gallery-assets/stac/`
+catalog is on this documentation site; replace it with your own catalog's
+URL. Writing `url:`, `tiles:` or `data:` beside `stac:` is an error that
+names both keys, because both say where the data comes from.
+
+## Pick what you need
+
+The object form chooses within a catalog:
+
+```yaml
+type: map
+id: stac-scene
+config:
+  center: [10.2, 42.15]
+  zoom: 10
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  fitTo: scene
+sources:
+  scene:
+    type: raster
+    stac:
+      href: /gallery-assets/stac/catalog.json
+      collection: raster/imagery
+      item: r1
+layers:
+  - id: scene
+    type: raster
+    source: scene
+```
+
+| Key | What it names |
+|---|---|
+| `href` | The catalog, collection or item JSON (required). A catalog href needs `collection:`. |
+| `collection` | A collection id. From a catalog, its `child` links are followed, breadth first, until a collection with that id is found. Portolan ids are paths, such as `boundaries/us-counties`. On a collection href it only checks the id. |
+| `item` | An item id: one scene of a raster collection. The collection's `item` links are read until the item answers (the links whose path contains the id are tried first). |
+| `asset` | Which asset to read: an asset key (`data`, `visual`, `version-2026-08-26`), or a role shared by exactly one asset. Without it, the source type chooses (below). |
+| `version` | An archived copy: Portolan keeps earlier releases as `version-YYYY-MM-DD` assets with the role `archive`. `version: 2026-08-26` reads that asset; any suffix of a `version-…` key works. The asset must be a format the source type reads. |
+
+### How the asset is chosen
+
+With no `asset:`, the source `type:` picks, in this order:
+
+| Source `type:` | First | Then |
+|---|---|---|
+| `geojson` | The asset with role `data` whose media type is GeoParquet | A `data` FlatGeobuf, then a `data` GeoJSON |
+| `vector` | The document's `rel: pmtiles` link (its `pmtiles:layers` tells the map which `source-layer` names the archive holds) | A PMTiles asset with role `visual`, then one with role `data` |
+| `raster`, `raster-dem` | A Cloud Optimized GeoTIFF asset with role `data` | A COG with role `visual` or `overview` |
+
+A collection whose data sits on its items (one COG per scene) has no asset
+of its own for a `raster` source: the notice says how many items it has and
+that `item:` names one. An explicit `asset:` must be a format the source
+type reads (a PMTiles asset on a `geojson` source is an error that lists the
+assets); an asset whose format neither its media type nor its extension
+says is read from its URL. `version:` narrows the choice to that one archive
+asset first.
+
+### Media types
+
+An asset's media type says how the file is read:
+
+| Media type | Read as |
+|---|---|
+| `application/vnd.apache.parquet` | [GeoParquet](/guides/geoparquet/) |
+| `application/vnd.flatgeobuf`, `application/flatgeobuf` | [FlatGeobuf](/guides/flatgeobuf/) |
+| `application/geo+json` | GeoJSON |
+| `application/vnd.pmtiles` | [PMTiles](/guides/pmtiles/) |
+| `image/tiff; application=geotiff; profile=cloud-optimized` | [Cloud Optimized GeoTIFF](/guides/cog/) |
+
+Case doesn't matter, nor the order of the parameters, and extra parameters
+are ignored. An asset with another media type, or none, is read from its
+file extension, as a `url:` is. `format:` on the source wins over both,
+for an asset served under a name that says nothing (`format: cog`).
+
+The asset's `href` is resolved against the JSON file that holds it, so
+Portolan's relative hrefs (`./us-counties.parquet`) work. Only `http:` and
+`https:` results load: an `s3://` href is reported, since browsers can't
+fetch it. The same holds for every link the walk follows (`child`, `item`,
+`collection`, `parent`), so a catalog on the web can't point the map, or the
+CLI, at a local file; a local catalog read by the CLI walks its own files.
+
+## Extent and attribution
+
+A `stac:` source knows its extent before any data arrives: the item's
+`bbox`, else the collection's `extent.spatial.bbox`. `fitTo` on the source
+frames the map from it, for `geojson`, `vector` and `raster` sources alike,
+so a PMTiles archive declared through a catalog is framed even though tiles
+have no extent the browser can measure
+([Fit to a source's data](/schema/map-config/#fit-to-a-sources-data)). The
+map opens on the extent; the data then draws into it.
+
+Unless the source sets `attribution:`, it gets one from the catalog: the
+names of the providers with roles `producer` or `licensor`, then the
+license when it is an [SPDX](https://spdx.org/licenses/) id, as
+`Producer, Licensor · CC-BY-4.0`. An item's own providers and license win
+over its collection's. Write `attribution:` on the source to say something
+else.
+
+## When it fails
+
+A catalog that doesn't answer, or that doesn't hold what the source asked
+for, never takes down the map: the basemap and the other layers draw, and
+the map's notice ("Part of this map couldn't load") says what was found
+instead. The notices list what the document has, so the fix is in the
+message:
+
+```text
+Catalog `data` has no collection `boundaries/district`; it has:
+boundaries/districts, raster/imagery. Did you mean `boundaries/districts`?
+
+Catalog `data` is a catalog: add `collection:` naming one of its collections
+(boundaries/districts, raster/imagery).
+
+Collection `raster/imagery` has no item `r3`; its items are: r1, r2.
+
+Collection `raster/imagery` has no asset for a raster source; it has:
+thumbnail (image/png, thumbnail). Its 2 items hold the data: name one with
+`item:`.
+
+Collection `boundaries/districts`: asset `visual` is pmtiles, which a geojson
+source cannot read; it has: data (geoparquet, data), visual (pmtiles, visual),
+version-2026-01-01 (geoparquet, archive).
+
+Collection `boundaries/districts` has no asset `cog` (as a key or a role);
+it has: data (geoparquet, data), visual (pmtiles, visual),
+version-2026-01-01 (geoparquet, archive).
+
+Collection `boundaries/districts` has no `version-2026-08-26` asset; its
+versions are: 2026-01-01.
+
+Collection `boundaries/districts` keeps asset `data` at
+`s3://bucket/districts.parquet`, which browsers cannot fetch; publish it
+over https.
+
+`https://…/collection.json` couldn't be read as a STAC catalog, collection
+or item (not JSON). `stac:` takes the URL of a `catalog.json`,
+`collection.json` or item JSON.
+```
+
+A host that is down, or without CORS, gives the same notice as a missing
+data file ("The browser couldn't read …"); a `vector` source whose layers
+lack `source-layer:` is told the names the archive's `pmtiles:layers` has.
+Calling the element's `reload()` resolves the failed sources again, so a
+map recovers once the catalog answers.
+
+Each JSON file is fetched once per page, however many maps, sources or
+story chapters name it; the browser's HTTP cache decides when to ask the
+host again. A resolution reads at most 64 catalog documents while looking
+for a collection and at most 200 items while looking for an `item:`, reads
+no JSON file over 8 MiB nor more than 32 MiB of JSON in all, and gives up
+after a timeout; each limit is
+reported as a notice like the ones above.
+
+## Check and publish
+
+`mlym validate` is offline by default: it checks the shape of `stac:`,
+that it isn't written beside `url:`, and that it sits on a `geojson`,
+`vector`, `raster` or `raster-dem` source. To check what the catalog
+holds, add `--resolve`: every `stac:` source is resolved over the network,
+a collection, item or asset that isn't there is an error with the message
+above, and so is an asset the source type can't read
+([CLI reference › validate](/cli/reference/#validate)).
+
+```bash
+npx maplibre-yaml@latest validate map.yaml             # offline: shape only
+npx maplibre-yaml@latest validate --resolve map.yaml   # reads the catalog
+```
+
+`mlym emit` always resolves, because a `style.json` has no `stac:`: the
+asset's URL is written into the exported source, then the format's own
+export applies (a PMTiles URL gains `pmtiles://`, a COG `cog://`, GeoParquet
+and FlatGeobuf are read into the style as GeoJSON) and `fitTo` uses the
+catalog extent ([Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style)).
+Without network access the export fails with the resolver's message, and
+`--strict` refuses. In the [export classes](/guides/export-classes/#every-construct-classified),
+`source.stac` is `exports`.
+
+On the command line there is no page: `emit` and `validate --resolve`
+resolve a relative `stac:` against the document's own location on disk, so
+a site-relative href like the `/gallery-assets/stac/…` above points at the
+root of the file system there. Run the CLI with an absolute `https://` href,
+or with the path of a local catalog (`stac: ./catalog/collection.json`): a
+local catalog's assets are written into the style as paths relative to the
+document, as a local `url:` is (GeoParquet and FlatGeobuf read from disk and
+inlined, PMTiles and COG as `pmtiles://` and `cog://` paths).
+
+In a [format v2](/guides/format-v2/) document `stac:` goes under the source's
+`runtime:`, beside `format:` and `load:`:
+
+```yaml
+version: 2
+type: map
+id: stac-v2
+style:
+  basemap: "https://tiles.openfreemap.org/styles/positron"
+  center: [10.2, 42.15]
+  zoom: 10
+  sources:
+    districts:
+      type: geojson
+      runtime:
+        stac: /gallery-assets/stac/boundaries/districts/collection.json
+  layers:
+    - { id: districts, type: fill, source: districts, paint: { fill-color: "#e9c46a", fill-opacity: 0.5 } }
+```
+
+## Host a Portolan catalog for the browser
+
+Portolan writes the catalog and pushes it to a bucket (`portolan push
+s3://…`, also GCS and S3-compatible stores such as R2), but it doesn't make
+the bucket public or set CORS. The browser needs both, on the JSON files as
+well as the data:
+
+| | Portolan requires | maplibre-yaml needs |
+|---|---|---|
+| Range requests | `Range` honoured with `206`, `Accept-Ranges: bytes`, accurate `Content-Length` on `HEAD`; no compression of responses | The same ([Publishing › Large files](/guides/publishing/#large-files-range-requests-and-cors)) |
+| CORS | `Access-Control-Allow-Origin: *`, `GET` and `HEAD` | The same, on `catalog.json`, `collection.json` and the items too |
+| Allowed request headers | `Range`, `If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Unmodified-Since` | `Range` |
+| Exposed response headers | `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag` | `Content-Range` saves a `HEAD` per file; none is required |
+
+A host that passes `portolan check --live --url <public base>` serves
+maplibre-yaml. Run it after `portolan push`, and in the catalog repository's
+CI.
+
+**S3 and R2.** The S3 `PutBucketCors` rule below is the one Portolan's
+requirements describe. R2 takes it through its S3 API, and the same fields
+can be entered in the R2 dashboard. Narrow `AllowedOrigins` to your site
+when the catalog is for one site.
+
+```json
+[
+  {
+    "AllowedOrigins": ["*"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range", "If-Match", "If-Modified-Since", "If-None-Match", "If-Unmodified-Since"],
+    "ExposeHeaders": ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+**Google Cloud Storage.** `gcloud storage buckets update gs://<bucket>
+--cors-file=cors.json`, where `responseHeader` covers both the allowed and
+the exposed headers:
+
+```json
+[
+  {
+    "origin": ["*"],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Range", "Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
+    "maxAgeSeconds": 3600
+  }
+]
+```
+
+**On your computer.** `npx serve --cors` in the catalog folder serves it
+with range requests and `Access-Control-Allow-Origin: *`, enough for a page
+on another local port to read it (`Content-Range` isn't exposed, so each
+file costs one extra `HEAD`). `python -m http.server` has no range
+requests; Cloudflare Workers static assets don't answer them either; GitHub
+Pages works but caps files at 100 MB.
+
+### Prepare the data before `portolan add`
+
+Portolan converts to GeoParquet and COG but keeps the data's projection and
+layout, and maplibre-yaml doesn't reproject in the browser. Do these first:
+
+- **Vectors in EPSG:4326** (longitude/latitude): `ogr2ogr -t_srs EPSG:4326`,
+  or GeoPandas `to_crs(4326)`. A state-plane or national-grid file is
+  refused with a notice that says so.
+- **COGs in Web Mercator (EPSG:3857)**:
+  `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE in.tif out.tif`,
+  with `-stats` so `portolan check` passes
+  ([Make a COG](/guides/cog/#making-a-cog)). Portolan keeps EPSG:4326 and
+  other projections as they are, and those are refused.
+- **Row groups of 10,000 to 20,000 rows** for a large GeoParquet file that
+  the map reads by view: Portolan's default groups hold up to 150,000 rows,
+  so each view fetches far more than it draws. Portolan keeps a GeoParquet
+  file that already has a `bbox` covering column, so write it the way you
+  want ([GeoParquet › Make a GeoParquet file](/guides/geoparquet/#make-a-geoparquet-file)).
+- **PMTiles on**: `portolan config set pmtiles.enabled true` (with
+  `pip install tippecanoe`) adds the `visual` PMTiles asset and the
+  `rel: pmtiles` link a `vector` source reads. Without it a large collection
+  has only GeoParquet, and a dense polygon fabric needs tiles
+  ([Choose a format](/guides/large-data/#which-format)).
+
+### Two more things a Portolan catalog gives you
+
+- **Footprints.** A multi-scene collection carries `items.parquet`, a
+  GeoParquet table with one row per item. Point a `geojson` source's `url:`
+  at it to draw the scenes' outlines, with the item properties in popups.
+- **A ready style.** A collection's `styles/default.json` is a MapLibre
+  style over its PMTiles; `mapStyle:` accepts its URL as it accepts any
+  style, and the style's relative `pmtiles://../x.pmtiles` resolves against
+  the style's own address.
+
+## Not yet
+
+- **STAC API search.** `stac:` reads static JSON files. The URL of a STAC
+  API's collection or item JSON works, since the shape is the same, but
+  there is no `/search` and no lookup by API root.
+- **Named catalogs.** No `catalogs:` block to declare a host once and refer
+  to collections by id; write the `href` on each source.
+- **Private catalogs.** No signed URLs or request headers; the catalog and
+  its data are public files.
+- **Reprojection.** Vectors in another projection and COGs outside Web
+  Mercator are refused; prepare the data as above.
+
+Export to `style.json`: [Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style).
+Hosting: [Publishing › Large files](/guides/publishing/#large-files-range-requests-and-cors).
+Gallery: [Load data from a STAC catalog](/examples/gallery/load-data-from-a-stac-catalog/).

@@ -35,7 +35,7 @@ export {
   cameraForBounds,
   FIT_TO_REFERENCE_VIEWPORT,
 } from "./lower-fit-to";
-export type { LoweredFitTo, FitToLowering } from "./lower-fit-to";
+export type { LoweredFitTo, FitToLowering, KnownExtents } from "./lower-fit-to";
 export { lowerSourceFormat, attachSourceData } from "./lower-formats";
 export type { EmitDataRef } from "./lower-formats";
 export { lowerGridSource, GRID_SOURCES_METADATA_KEY } from "./lower-grid";

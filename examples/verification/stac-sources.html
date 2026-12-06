@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>STAC sources: a catalog instead of a file URL, and what a student sees when the catalog doesn't hold it</title>
+  <!--
+    STAC catalog-aware sources (ml-37r.10) — demo AND browser fixture
+    (e2e/stac-sources.spec.ts).
+
+    A source may say `stac:` — the URL of a STAC catalog, collection or item
+    JSON — instead of `url:`. Before the map is built the element resolves
+    it: walks `child` links to the named collection, follows `item` links to
+    the named item, picks the asset the source `type:` reads, and hands the
+    source on with a plain `url`. The collection's (or item's) bbox frames
+    `fitTo` before any data is read; its providers and license become the
+    attribution. The catalog is the hermetic fixture tree under
+    docs/public/gallery-assets/stac/ (served at /gallery-assets/stac/); its
+    assets are the cloud-native fixtures next to it.
+
+    PASS (default, ?case=ok): three maps, each framed on the same island
+    from the catalog's bbox (not from the data), each caption showing the
+    URL the catalog resolved to and the attribution it gave:
+      AE1 (left)    geojson + collection → the GeoParquet `data` asset; red fills
+      AE2 (middle)  vector + the same collection → the `rel: pmtiles` link;
+                    the `outlines` layer has no `source-layer:`, so the
+                    notice's hint names the archive's layers (R12); `fills`
+                    (source-layer: districts) draws
+      AE3 (right)   raster + { href: catalog.json, collection: raster/imagery,
+                    item: r1 } → two child hops, the item's COG; drawn
+
+    The unhappy paths, each a `case=` query (the notice on the map is the
+    assertion; the spec checks its wording):
+      missing-asset  asset: nope                → "has no asset `nope` … it has: data (geoparquet, data), …"
+      bad-version    version: 1999-01-01        → "has no `version-1999-01-01` asset; its versions are: 2026-01-01"
+      bad-item       item: r9                   → "has no item `r9`; its items are: r1, r2"
+      not-found      a collection.json that 404s → "didn't load (404 Not Found)"
+      host-down      a host nothing listens on  → "… or it couldn't be reached"; reload() keeps the notice (the
+                                                  host stays down); "Fix the href" re-points it (el.update) and the data loads
+      scheme         collection boundaries/s3-only, whose data asset is s3://
+                                                → "keeps asset `data` at `s3://…`, which browsers cannot fetch"
+
+    Serve from the repo root:  pnpm --filter @maplibre-yaml/core build && pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/stac-sources.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    header code { background: rgba(255,255,255,0.15); padding: 1px 5px; border-radius: 3px; }
+    header button { font: inherit; padding: 2px 8px; }
+    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; padding: 12px 16px; }
+    h2 { font-size: 13px; margin: 0 0 4px; }
+    ml-map { display: block; height: 400px; }
+    dl { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 1px 10px; overflow-wrap: anywhere; }
+    dt { color: #555; }
+    dd { margin: 0; }
+    #log { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; color: #555; margin: 0 16px 12px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>
+    STAC sources — case <code id="case">ok</code>
+    <button id="fix" type="button" hidden>Fix the href</button>
+    <span id="hint"></span>
+  </header>
+  <main id="maps"></main>
+  <pre id="log"></pre>
+  <script type="module">
+    import "/packages/core/register.js";
+
+    const q = new URLSearchParams(location.search);
+    const CASE = q.get("case") ?? "ok";
+    document.getElementById("case").textContent = CASE;
+    const $ = (id) => document.getElementById(id);
+    const log = (line) => { $("log").textContent += `${line}\n`; };
+
+    const STYLE = "/examples/verification/configs/local-style.json";
+    const CATALOG = "/gallery-assets/stac/catalog.json";
+    const BOUNDARIES = "/gallery-assets/stac/boundaries/catalog.json";
+    const DISTRICTS = "/gallery-assets/stac/boundaries/districts/collection.json";
+    const IMAGERY = "/gallery-assets/stac/raster/imagery/collection.json";
+    // The document says [0, 0] at zoom 1: whatever frames the island did so from the catalog.
+    const config = (fitTo) => ({ center: [0, 0], zoom: 1, mapStyle: STYLE, fitTo: { source: fitTo, padding: 20 } });
+
+    /** The three acceptance maps (AE1–AE3) and the one-map unhappy cases, as documents. */
+    const MAPS = {
+      ok: {
+        ae1: {
+          title: "AE1: geojson from a collection (GeoParquet data asset), fitTo from the bbox",
+          source: "districts",
+          doc: {
+            type: "map", id: "stac-ae1", config: config("districts"),
+            sources: { districts: { type: "geojson", stac: DISTRICTS } },
+            layers: [{ id: "districts", type: "fill", source: "districts", paint: { "fill-color": "#e63946", "fill-opacity": 0.5 } }],
+          },
+        },
+        ae2: {
+          title: "AE2: vector from the same collection (rel: pmtiles link); a layer without source-layer gets the hint",
+          source: "outlines",
+          doc: {
+            type: "map", id: "stac-ae2", config: config("outlines"),
+            sources: { outlines: { type: "vector", stac: { href: DISTRICTS } } },
+            layers: [
+              { id: "outlines", type: "line", source: "outlines", paint: { "line-color": "#1d3557", "line-width": 2 } },
+              { id: "fills", type: "fill", source: "outlines", "source-layer": "districts", paint: { "fill-color": "#457b9d", "fill-opacity": 0.5 } },
+            ],
+          },
+        },
+        ae3: {
+          title: "AE3: raster from the root catalog, two child hops to an item's COG",
+          source: "imagery",
+          doc: {
+            type: "map", id: "stac-ae3", config: config("imagery"),
+            sources: { imagery: { type: "raster", stac: { href: CATALOG, collection: "raster/imagery", item: "r1" } } },
+            layers: [{ id: "imagery", type: "raster", source: "imagery" }],
+          },
+        },
+      },
+    };
+    /** One geojson (or raster) source with one thing wrong; the map keeps its basemap. */
+    const broken = (title, source, type = "geojson", id = "districts") => ({
+      map: {
+        title, source: id,
+        doc: {
+          type: "map", id: `stac-${CASE}`, config: { center: [10.2, 42.15], zoom: 9, mapStyle: STYLE },
+          sources: { [id]: { type, stac: source } },
+          layers: [type === "raster" ? { id, type: "raster", source: id } : { id, type: "fill", source: id, paint: { "fill-color": "#e63946", "fill-opacity": 0.5 } }],
+        },
+      },
+    });
+    MAPS["missing-asset"] = broken("asset: nope — the notice lists the assets the collection has", { href: DISTRICTS, asset: "nope" });
+    MAPS["bad-version"] = broken("version: 1999-01-01 — the notice lists the versions", { href: DISTRICTS, version: "1999-01-01" });
+    MAPS["bad-item"] = broken("item: r9 — the notice lists the items", { href: IMAGERY, item: "r9" }, "raster", "imagery");
+    MAPS["not-found"] = broken("a collection.json that isn't there (404)", "/gallery-assets/stac/boundaries/counties/collection.json");
+    // Nothing listens on port 1 of the loopback host: the browser can't reach it (the page stays hermetic).
+    MAPS["host-down"] = broken("the catalog's host is down — reload() keeps the notice; Fix the href recovers", "http://127.0.0.1:1/stac/boundaries/districts/collection.json");
+    MAPS["scheme"] = broken("a collection whose data asset is s3:// — browsers cannot fetch it", { href: BOUNDARIES, collection: "boundaries/s3-only" });
+
+    const maps = MAPS[CASE];
+    if (!maps) throw new Error(`unknown case "${CASE}"`);
+
+    const els = {};
+    const errors = {}; // every ml-map:error message per map, for the spec
+    const loadCenters = {}; // the camera at ml-map:load, per map: what framed it before data
+    const resolved = {}; // per map: the url and attribution the catalog gave, once the map is up
+    const pending = [];
+    for (const [id, { title, source, doc }] of Object.entries(maps)) {
+      const section = document.createElement("section");
+      section.innerHTML = `<h2>${title}</h2><ml-map id="${id}"></ml-map><dl><dt>url</dt><dd id="${id}-url">resolving…</dd><dt>attribution</dt><dd id="${id}-attribution">—</dd><dt>at load</dt><dd id="${id}-camera">—</dd></dl>`;
+      $("maps").appendChild(section);
+      const el = section.querySelector("ml-map");
+      els[id] = el;
+      errors[id] = [];
+      el.addEventListener("ml-map:error", (e) => { const m = e.detail.error?.message ?? String(e.detail.error); errors[id].push(m); log(`${id} ml-map:error ${m}`); });
+      el.addEventListener("ml-map:load", () => {
+        const map = el.getMap();
+        const c = map.getCenter();
+        loadCenters[id] = { center: [c.lng, c.lat], zoom: map.getZoom() };
+        $(`${id}-camera`).textContent = `${c.lng.toFixed(3)}, ${c.lat.toFixed(3)} z${map.getZoom().toFixed(2)}`;
+        log(`${id} ml-map:load at ${c.lng.toFixed(3)}, ${c.lat.toFixed(3)} z${map.getZoom().toFixed(2)}`);
+      });
+      // The attribute (not the property), so reload() has a document to re-read.
+      el.setAttribute("config", JSON.stringify(doc));
+      // The renderer's document is the resolved one (url, format, attribution; no stac);
+      // el.getDocument() stays the document as written, the shape el.update() takes.
+      pending.push(el.mapReady().then(() => {
+        const s = el.getRenderer().getDocument().sources[source];
+        resolved[id] = { url: s.url ?? null, attribution: s.attribution ?? null, stac: s.stac ?? null, format: s.format ?? null };
+        $(`${id}-url`).textContent = s.url ?? `(not resolved: ${JSON.stringify(s.stac)})`;
+        $(`${id}-attribution`).textContent = s.attribution ?? "—";
+        log(`${id} source ${source} → ${s.url ?? "unresolved"}${s.attribution ? ` (${s.attribution})` : ""}`);
+      }));
+    }
+    const el = els[Object.keys(maps)[0]];
+    const ready = Promise.all(pending).then(() => resolved);
+
+    /** The host-down / not-found cases: point `stac` at the collection that answers, through el.update(): the notice goes, the data loads. */
+    async function fix() {
+      const next = structuredClone(el.getDocument());
+      next.sources.districts = { type: "geojson", stac: DISTRICTS };
+      const result = await el.update(next);
+      resolved.fixed = el.getRenderer().getDocument().sources.districts.url ?? null;
+      $(`${el.id}-url`).textContent = resolved.fixed ?? "unresolved";
+      return result;
+    }
+    if (CASE === "host-down" || CASE === "not-found") { $("fix").hidden = false; $("fix").addEventListener("click", fix); }
+    $("hint").textContent = {
+      ok: "PASS: three maps framed on the island from the catalog's bbox, each caption with the resolved URL and the attribution; the middle map's hint names districts, points.",
+      "missing-asset": "PASS: the notice says there is no asset nope and lists data, data-fgb, visual, version-2026-01-01, source.",
+      "bad-version": "PASS: the notice says there is no version-1999-01-01 asset and lists 2026-01-01.",
+      "bad-item": "PASS: the notice says there is no item r9 and lists r1, r2.",
+      "not-found": "PASS: the notice says the collection.json didn't load (404 Not Found); Fix the href clears it.",
+      "host-down": "PASS: the notice says the catalog couldn't be reached; reload() keeps it; Fix the href clears it.",
+      scheme: "PASS: the notice says the asset is at s3:// and browsers cannot fetch it.",
+    }[CASE];
+
+    /** The notice's text on map `id`, if one is showing. */
+    const notice = (id = el.id) => document.querySelector(`#${id} .ml-map-notice`)?.innerText.replace(/\s+/g, " ") ?? null;
+    window.__stac = { el, els, ready, resolved, loadCenters, errors, notice, fix };
+    document.documentElement.dataset.ready = "1";
+  </script>
+</body>
+</html>

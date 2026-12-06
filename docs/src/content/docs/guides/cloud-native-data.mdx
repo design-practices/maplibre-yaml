@@ -24,6 +24,7 @@ bundler.
 | Imagery, elevation, or a grid of measurements | **Cloud Optimized GeoTIFF** (`.tif`) | [COG](/guides/cog/) |
 | Raster or elevation tiles you already cut | **PMTiles** (a raster archive) | [PMTiles](/guides/pmtiles/) |
 | A whole basemap with no tile server | **Protomaps** `.pmtiles` | [Host your own basemap](/guides/host-your-own-basemap/) |
+| Any of these, published in a STAC catalog (Portolan) | `stac:` naming the collection, in place of `url:` | [STAC catalogs](/guides/stac/) |
 
 Under about 10 MB, plain GeoJSON is fine ([Loading data](/guides/data-sources/)).
 For which format to use at which size, with the command that writes it and
@@ -61,6 +62,9 @@ maplibre-yaml how to read it.
 
 - **`pmtiles://`** in front of the URL works too (`url: pmtiles://data/x.pmtiles`),
   the form MapLibre's own examples use; so does `cog://` for a COG.
+- **`stac:`** in place of `url:` names a STAC collection or item; the asset
+  the source `type:` can read becomes the URL, and the catalog's extent and
+  attribution come with it ([STAC catalogs](/guides/stac/)).
 - **`format:`** names the format when the URL can't, such as a signed link or
   an API endpoint with no file extension. It wins over the URL:
 
@@ -120,8 +124,8 @@ Problems specific to one format are on its page. More symptoms:
 ## Format v2
 
 In a [format v2](/guides/format-v2/) document the URL stays in the source,
-and `format:`, `load:`, `columns:` and `colorRamp:` move under the source's
-`runtime:`. A Protomaps basemap is written under `style:` as
+and `format:`, `load:`, `columns:`, `colorRamp:` and `stac:` move under the
+source's `runtime:`. A Protomaps basemap is written under `style:` as
 `basemap: data/nyc.pmtiles`, the same forms as `mapStyle:`.
 
 ```yaml

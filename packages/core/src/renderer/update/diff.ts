@@ -78,7 +78,10 @@ const TILE_SOURCE_TYPES = new Set<string>(["vector", "raster", "raster-dem"]);
 /**
  * Source keys that drive the library's pipeline, not MapLibre's source
  * (`SOURCE_RUNTIME_KEYS` in model/normalize.ts, minus `format`, which names
- * the source's kind): a change re-targets the pipeline in place.
+ * the source's kind, and minus `stac`, which has no setter: the hosts
+ * resolve it to `url` before diffing, so a changed `stac` arrives as a
+ * changed `url`; a source still carrying `stac` is constructor-only and
+ * replaces, ml-37r.10): a change re-targets the pipeline in place.
  */
 const SOURCE_PIPELINE_KEYS = new Set<string>([
   "refresh",

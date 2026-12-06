@@ -70,6 +70,10 @@ export const SOURCE_RUNTIME_KEYS = [
   "columns",
   // A single-band COG's colours (ml-cnv.2): compiled into its cog:// URL.
   "colorRamp",
+  // A STAC catalog, collection or item the source's URL is resolved from
+  // before the map is built (ml-37r.10): how the data is found, not what is
+  // drawn. Flat on a v1 source, under `runtime:` on a v2 one.
+  "stac",
 ] as const;
 
 /**

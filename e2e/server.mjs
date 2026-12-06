@@ -113,6 +113,9 @@ const TYPES = {
   ".woff2": "font/woff2",
   // Cloud-native fixtures (ml-cnv).
   ".pmtiles": "application/vnd.pmtiles",
+  // STAC fixture assets (ml-37r.10): the media types a catalog declares.
+  ".parquet": "application/vnd.apache.parquet",
+  ".tif": "image/tiff",
   ".fgb": "application/octet-stream",
 };
 

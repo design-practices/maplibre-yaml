@@ -15,7 +15,7 @@
  * | a qualitative palette (`okabe-ito`, `Set1` …) as a smooth ramp | warning: it blends unrelated colours |
  * | `tileSize` other than 256 on a COG | warning: the reader draws 256-pixel tiles |
  * | `colorRamp:` beside a `#…` fragment in the URL | warning: `colorRamp:` wins |
- * | `colorRamp:` on a raster-dem, or on a source that isn't a COG | warning: no effect |
+ * | `colorRamp:` on a raster-dem, or on a source that isn't a COG | warning: no effect (not for a `stac:` raster with no `format:`, whose format is known once the catalog is read) |
  * | `encoding:` other than `mapbox` on a COG raster-dem | warning: the COG reader writes mapbox |
  *
  * {@link applyCogDefaults} also restores what the author did NOT write: the
@@ -96,6 +96,15 @@ export function checkCogSources(
 
     if (ramp === undefined) continue;
     if (!cog) {
+      // A `stac:` raster's format is known once the catalog is read
+      // (ml-37r.10): the ramp may well colour a COG; don't call it inert.
+      if (
+        source["type"] === "raster" &&
+        runtime["stac"] !== undefined &&
+        formatOfSource(source) === undefined
+      ) {
+        continue;
+      }
       warnings.push({
         ...at(rampPath),
         message:
