@@ -40,6 +40,20 @@ const SEAM_NAMES = [
     .matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
 ].map((m) => m[1]!);
 
+/**
+ * The core-code chunks (`CORE_LOADERS`, ml-7qa.5 U0): the library's own code,
+ * which in the CDN build reaches core through the host link
+ * (scripts/host-link.ts) instead of a hand-written host.
+ */
+const CORE_NAMES = [
+  ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
+    readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+  )?.[1] ?? "").matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+].map((m) => m[1]!);
+
+/** The registry key the CDN entry publishes its modules under, for this version. */
+const HOST_LINK_KEY = `maplibre-yaml/core@${(JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")) as { version: string }).version}`;
+
 /** Strings only the libraries contain (their own error messages). */
 const LIBRARY_MARKERS: Record<string, string[]> = {
   // The library's own errors, and (bundle headroom U5) the failure path's
@@ -113,7 +127,23 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
   // table and the link extension it reads — the entry words the notices and
   // detects formats by URL, so it carries none of these.
   stac: ["application/vnd.apache.parquet", "application/vnd.flatgeobuf", "profile=cloud-optimized", "pmtiles:layers"],
+  // The story element's implementation (ml-7qa.5 U1): the minified story
+  // stylesheet's selectors, the engine's wording, the element's own.
+  story: [
+    "ml-scrollytelling>.scrolly-map-container>ml-map{",
+    "ml-scrollytelling .chapter-marker:focus-visible",
+    "but the map has no layer by that name",
+    "the story's map failed to load",
+  ],
 };
+
+/**
+ * The npm build's DOM-free scrollytelling entry (`/scrollytelling`, Astro
+ * frontmatter) and the public API index carry the engine on purpose: the
+ * story's markers may be there, never in `register.js` or `components/`.
+ * (The minified selectors are CDN-only.)
+ */
+const STORY_ENTRIES = ["scrollytelling/index.js", "index.js"];
 
 /** geotiff's codecs, in chunks/cog-<codec>.js (ml-cnv.11): never in a main bundle either. */
 const CODEC_MARKERS = ["LercDecode", "JPEGTables"];
@@ -150,7 +180,7 @@ function staticClosure(files: string[]): string[] {
 describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
-      ["cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "stac", "toml", "update"]
+      ["cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "stac", "story", "toml", "update"]
     );
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
@@ -372,6 +402,33 @@ describe("the seam", () => {
     expect(valueImports("renderer/stac-host.ts")).toEqual([]);
   });
 
+  it("states the host-link rule: format chunks keep hosts, core-code chunks import core only through the link (ml-7qa.5 U0)", () => {
+    const header = readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").split("*/")[0]!;
+    expect(header).toMatch(/A format chunk never imports core modules/);
+    expect(header).toMatch(/## Core-code chunks \(the host link/);
+    expect(header).toMatch(/only through the \*\*host link\*\*/);
+    // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
+    for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
+    expect(CORE_NAMES).toEqual(["story"]);
+  });
+
+  it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
+    const code = readFileSync(join(PKG_ROOT, "src/components/ml-scrollytelling.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const values = [...code.matchAll(/^import\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
+    expect(values.filter((s) => /scrollytelling\/|story-element|serialize-document/.test(s))).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    // Nothing else in the entry's graph reaches the implementation but the seam.
+    const importers = (dir: string): string[] =>
+      readdirSync(join(PKG_ROOT, "src", dir), { withFileTypes: true }).flatMap((d) => {
+        const path = dir ? `${dir}/${d.name}` : d.name;
+        if (d.isDirectory()) return importers(path);
+        if (!d.name.endsWith(".ts") || path === "formats/decoders.ts") return [];
+        const source = readFileSync(join(PKG_ROOT, "src", path), "utf8");
+        return [...source.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].some((m) => /story-element/.test(m[1]!)) ? [path] : [];
+      });
+    expect(importers("")).toEqual([]);
+  });
+
   it("describes where each build puts the readers as tsup.config.ts does (ml-cnv.19)", () => {
     const header = readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").split("*/")[0]!;
     const config = readFileSync(join(PKG_ROOT, "tsup.config.ts"), "utf8");
@@ -512,6 +569,38 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     for (const marker of LIBRARY_MARKERS.proj!) expect(read("chunks/cog.js").includes(marker), `chunks/cog.js: ${marker}`).toBe(false);
   });
 
+  it("core-code chunks reach core only through the host link, under this version's key; format chunks never (ml-7qa.5 U0, ml-7qa.8)", () => {
+    const key = JSON.stringify(HOST_LINK_KEY);
+    // The entry publishes the registry exactly when there is a chunk to read it.
+    expect(main.includes(key)).toBe(CORE_NAMES.length > 0);
+    for (const name of SEAM_NAMES) {
+      const code = read(`chunks/${name}.js`);
+      const linked = CORE_NAMES.includes(name);
+      expect(code.includes(key), `chunks/${name}.js reads the registry: ${linked}`).toBe(linked);
+      if (!linked) expect(code.includes("maplibre-yaml/core@"), `chunks/${name}.js`).toBe(false);
+    }
+  });
+
+  it("the story chunk carries no core module code: the parser, the map element and the messages come through the host link (ml-7qa.5 U1)", () => {
+    const code = read("chunks/story.js");
+    expect(staticImports(code)).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    // Wording of modules the entry owns, which the story code uses (the
+    // parser, the TOML card, <ml-map>, the i18n strings): in the entry, not here.
+    for (const marker of [
+      "The document is empty. Add a map or a story to it.",
+      "and the TOML reader (",
+      "Failed to create map",
+      "YAML syntax error",
+    ]) {
+      expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+      expect(code.includes(marker), `chunks/story.js has a copy of entry code: ${marker}`).toBe(false);
+    }
+    // The shell's own: the chunk card and the pending rule stay in the entry.
+    expect(main.includes("Couldn't show the story")).toBe(true);
+    expect(main.includes("ml-scrollytelling-pending")).toBe(true);
+  });
+
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {
     const code = read("index.browser.js");
     expect(staticImports(code)).toEqual(["maplibre-gl"]);
@@ -548,6 +637,19 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
    */
   const indexOnly = built ? new Set(staticClosure(["index.js"]).filter((f) => !staticClosure(entries.filter((e) => e !== "index.js")).includes(f))) : new Set<string>();
 
+  /** What only the DOM-free scrollytelling entry and the public index reach (the engine, on purpose). */
+  const storyOnly = built
+    ? new Set(staticClosure(STORY_ENTRIES).filter((f) => !staticClosure(entries.filter((e) => !STORY_ENTRIES.includes(e))).includes(f)))
+    : new Set<string>();
+
+  it("the story code reaches the element only through formats/story.js; /scrollytelling carries the engine on purpose (ml-7qa.5 U1)", () => {
+    expect(existsSync(join(DIST, "formats/story.js"))).toBe(true);
+    const register = staticClosure(["register.js"]);
+    // The engine's wording: never in what register.js loads, in /scrollytelling's closure.
+    for (const file of register) expect(read(file).includes("but the map has no layer by that name"), file).toBe(false);
+    expect(staticClosure(["scrollytelling/index.js"]).some((f) => read(f).includes("but the map has no layer by that name"))).toBe(true);
+  });
+
   it("emits each reader as its own module", () => {
     for (const file of formatFiles) expect(existsSync(join(DIST, file)), file).toBe(true);
   });
@@ -559,6 +661,7 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       const code = read(file);
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
+        if (name === "story" && storyOnly.has(file)) continue;
         for (const marker of markers) expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
       }
       for (const marker of CODEC_MARKERS) expect(code.includes(marker), `${file} has a cog codec: ${marker}`).toBe(false);

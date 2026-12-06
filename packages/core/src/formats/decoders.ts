@@ -50,14 +50,29 @@
  *    import would pull the library back into the main bundle. (Or, as
  *    FlatGeobuf and GeoParquet do, put the adapter in the chunk beside the
  *    library and hand it core through a host.)
- * 3. Never import core modules from the library side, and never import
- *    maplibre-gl there: what a reader needs from maplibre-gl is injected.
- *    (A non-type import of core code from inside a chunk makes esbuild move
- *    the shared code into a third file every page then downloads;
- *    `tests/lazy-chunks.test.ts` fails on that.) The update engine follows
- *    the same rule from the other side: it is core code, reached through
- *    `getDecoder("update")`, and it imports core modules as types only —
- *    the renderer hands it everything it touches (`UpdateHost`).
+ * 3. A format chunk never imports core modules from the library side, and
+ *    never imports maplibre-gl: what a reader needs from core or
+ *    maplibre-gl is handed to it (a host, renderer/cloud-host.ts). (A
+ *    non-type import of core code from inside a self-contained chunk is a
+ *    second copy of that code, and in the npm build esbuild moves the
+ *    shared code into a third file every page then downloads;
+ *    `tests/lazy-chunks.test.ts` fails on that.) The update, TOML, convert
+ *    and live chunks follow the same rule: core code, reached through
+ *    `getDecoder`, importing core modules as types only — the renderer
+ *    hands the update engine everything it touches (`UpdateHost`).
+ *
+ * ## Core-code chunks (the host link, ml-7qa.5 U0)
+ *
+ * Code of the library's own that only some pages use — and that uses much of
+ * core — goes in {@link CORE_LOADERS} instead. It imports core as ordinary
+ * source does, and only through the **host link**: the CDN build
+ * (scripts/host-link.ts) turns each value import of a module the entry
+ * already carries into a read from a registry the entry publishes at startup
+ * under `Symbol.for("maplibre-yaml/core@<version>")` (formats/host-link.ts).
+ * The chunk runs on the entry's own module instances, and carries none of
+ * their code. A chunk from another version finds no registry, and
+ * {@link getDecoder} rejects with the {@link foreignChunk} notice. The npm
+ * build needs no link: esbuild's code splitting shares the modules.
  * 4. A failure to download the chunk rejects {@link getDecoder} with a
  *    {@link FormatError} of code `"chunk"` whose message names the file and
  *    says to copy the whole `dist/` folder or use the CDN. Report it on the
@@ -70,6 +85,7 @@
 
 import { FormatError, type FailureFormat } from "./errors";
 import type { CloudFormat } from "./detect";
+import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -93,6 +109,20 @@ interface CogLibrary {
   // the grid chunk (which reaches it through its host's `getDecoder`).
   readBands: typeof import("./lib/geotiff-bands").readBands;
 }
+
+/**
+ * The core-code chunks (see "Core-code chunks" above): the library's own
+ * code, built as `chunks/<key>.js` linked to the entry. Same form as
+ * {@link LOADERS}, one `key: () => import("…")` per line: tsup.config.ts
+ * reads this table by its name.
+ */
+const CORE_LOADERS = {
+  // `<ml-scrollytelling>`'s implementation (ml-7qa.5 U1): the story engine,
+  // its renderers and stylesheet, the story legend. The element itself is a
+  // small shell in the entry (components/ml-scrollytelling.ts) that loads
+  // this on connect, alongside the story's `src`.
+  story: () => import("../components/story-element"),
+} satisfies Record<string, () => Promise<unknown>>;
 
 /**
  * The on-demand libraries, one literal `import()` each. The key is the
@@ -137,6 +167,7 @@ const LOADERS = {
   // item lookup, asset rules and media-type map, awaited by a host for the
   // `stac:` sources of a document before its renderer is built.
   stac: () => import("./lib/stac"),
+  ...CORE_LOADERS,
 } satisfies Record<string, () => Promise<unknown>>;
 
 /** The library module behind each on-demand name. */
@@ -214,17 +245,30 @@ export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F
         // query is not part of it), else the one already known.
         const file = failedUrlOf(error) ?? failed?.url;
         if (file) failedFiles.set(name, { url: file, attempts: (failed?.attempts ?? 0) + 1 });
-        throw new FormatError({
-          code: "chunk",
-          format: name as FailureFormat,
-          url: file ?? `chunks/${name}.js`,
-          detail: String((error as { message?: unknown } | null)?.message ?? error),
-        });
+        throw chunkFailure(name, error, file);
       }
     );
     loading.set(name, pending);
   }
   return pending;
+}
+
+/**
+ * What {@link getDecoder} rejects with when `name`'s file failed to load:
+ * the `chunk` {@link FormatError} naming `file`, or — for a core-code chunk
+ * that downloaded but found no entry of its own version on the page (the
+ * host link's error) — {@link foreignChunk}'s.
+ *
+ * @internal
+ */
+export function chunkFailure(name: DecodedFormat, error: unknown, file?: string): FormatError {
+  if ((error as { name?: unknown } | null)?.name === HOST_LINK_ERROR) return foreignChunk(name);
+  return new FormatError({
+    code: "chunk",
+    format: name as FailureFormat,
+    url: file ?? `chunks/${name}.js`,
+    detail: String((error as { message?: unknown } | null)?.message ?? error),
+  });
 }
 
 /**
@@ -238,7 +282,7 @@ export function foreignChunk(name: DecodedFormat): FormatError {
     code: "chunk",
     format: name as FailureFormat,
     url: `chunks/${name}.js`,
-    detail: "this chunks/ folder is from another maplibre-yaml version; copy the whole dist/",
+    detail: FOREIGN_CHUNK_DETAIL,
   });
 }
 

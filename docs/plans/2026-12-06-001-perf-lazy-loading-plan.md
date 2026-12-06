@@ -1,0 +1,74 @@
+---
+title: Lazy loading the main bundle - Plan
+type: perf
+date: 2026-12-06
+origin: bead ml-7qa.5 (measured 2026-12-06)
+artifact_contract: ce-unified-plan/v1
+artifact_readiness: implementation-ready
+product_contract_source: legacy-requirements
+execution: code
+---
+
+# Lazy loading the main bundle - Plan
+
+## Goal Capsule
+
+- **Objective:** a plain `<ml-map>` page downloads about 126 KB gzip of maplibre-yaml instead of 186 KB, by moving code that only some documents use behind the existing lazy-chunk seam, without changing what any document renders.
+- **Authority:** this plan, then the measurement on bead ml-7qa.5 (2026-12-06), then `CLAUDE.md`.
+- **Decisions (maintainer, 2026-12-06):** units U0 to U5 are in 0.11; chunks reach core code through a build plugin and a versioned registry (U0), which also delivers the chunk/entry version check (ml-7qa.8); popups and interactions stay in the main bundle (the 2026-10-28 decision stands).
+- **Constraints:** each unit is its own PR with its own test and re-records `size-baseline.json` at merge; nothing changes for bundler (npm) consumers except that `import()` boundaries move; no document renders differently; the CDN, import-map, unpkg and jsDelivr paths keep resolving chunks.
+- **Stop conditions:** stop and ask if U0 cannot keep module instances shared between entry and chunks, if U2 needs an async parse for documents that use no extension, or if U4's event timing change breaks a map-party contract test.
+
+## Measurements (2026-12-06, main + STAC + reprojection, real rebuilds, GNU gzip -9)
+
+| Candidate | Saving on a plain page | Chunk size | Documents that use it |
+|---|---:|---:|---:|
+| Story element (engine, render, CSS, story legend) | 14.4 KB | 14.8 KB | 6.5% |
+| Classify (palettes 4.4 KB of it) | 15.7 KB | 16.0 KB | 2.9% |
+| Cloud parse checks, grid checks, STAC entry code | 2.8, 2.5, 1.3 KB | joins existing chunks | few |
+| Extras: legend, params, images, markers, 3D, controls | 5.8 KB | 5.9 KB | ~25–30% |
+| Protomaps style code | 2.3 KB | joins `protomaps-basemap` | protomaps basemaps |
+| Message catalogue + error UI | 11.9 KB | 12.5 KB | problem pages |
+| yaml stringify (build-time alias) | 5.1 KB | none | every page |
+
+## Implementation Units
+
+### U0. Host link: a versioned registry for core-code chunks
+- **Build:** a tsup/esbuild plugin used for core-code chunks rewrites each value import of an entry-owned module into a read from `globalThis[Symbol.for("maplibre-yaml/core@<version>")]["<module>"]`; the CDN entry publishes exactly those modules under the same key. The npm build keeps plain `import()` (esbuild splitting).
+- **Version check (ml-7qa.8):** a chunk from another version finds no registry and fails into the existing "copy the whole dist/" notice.
+- **Tests:** `tests/lazy-chunks.test.ts` asserts core-code chunks import core only through the host link; a foreign-version chunk shows the notice; module identity is shared (`instanceof` across entry and chunk).
+- **Size:** +0.1 to 0.3 KB on the entry.
+
+### U1. Story element as a chunk (−14.4 KB)
+- A small synchronous `<ml-scrollytelling>` shell stays in the entry (`customElements.define` and `/register` stay synchronous); on connect it loads `chunks/story.js` and starts the `src` fetch in parallel. Public members wait or queue until the implementation loads.
+- Docs: a `modulepreload` snippet for `chunks/story.js` (ml-7qa.7).
+- **Tests:** story markers absent from `register.browser.js`; every scrollytelling e2e passes unchanged; a plain map page requests no chunk; a blocked story chunk shows a card.
+
+### U2. Parse extensions on first use (−22.2 KB)
+- Classify, grid checks, STAC checks and cloud checks register into placeholder slots. A document that uses none parses synchronously as today; one that does returns "not yet" from the synchronous read and is re-parsed once its chunk arrives (the TOML pattern). A cheap text scan only starts the download early; correctness never depends on it.
+- The render side (classify runtime, legend, highlight paint, columns) reads the same registry.
+- **Tests:** palette names absent from the entry; classify, grid, STAC and cloud e2e pass; a blocked classify chunk shows the chunk notice; parse corpora agree with the stubbed and real paths; JSON-schema emission registers classify first.
+
+### U3. Extras chunk and protomaps style (−8.1 KB)
+- One `extras` chunk (legend, params, images, markers, 3D setters, controls), prefetched when the model shows the feature and awaited where it is used. Protomaps style code moves into the existing `protomaps-basemap` chunk (no new request).
+- **Tests:** legend, params, images, markers and 3D e2e pass; a plain page makes no chunk request; a protomaps page still makes one.
+
+### U4. Messages and error UI (−11.9 KB)
+- First step: cloud, STAC and grid wording moves into the reader chunks (−4.7 KB, no timing change). Then the catalogue, error card, notice and author hints become a `messages` chunk; a first-line set (file:// page hint, chunk-failure text, a bare fetch-failed card) stays in the entry for offline pages.
+- **Risk:** `ml-map:error` and `ml-map:layer-data-error` carry message text and would dispatch one chunk later. Before merging, run map-party's tests against the branch build and note the timing change in the changeset.
+- **Tests:** catalogue sentences absent from the entry; error-card e2e; an offline `file://` page still shows a card.
+
+### U5. yaml stringify trim (−5.1 KB, build-time)
+- Validate object configs and TOML values without stringify-and-reparse; alias yaml's stringify modules to a stub in the CDN build only.
+- **Tests:** no stringify marker in the CDN entry; parity and error corpora pass under the alias in vitest.
+
+## Verification Contract
+- Each unit: `pnpm presubmit` and the docs build exit 0; affected e2e specs on maplibre-gl 4.7.1, 5.24.1 and 6.12.0; `size-baseline.json` re-recorded at the unit's measured size with the 3,072 B allowance kept.
+- After U1: per-chunk budgets in `size-baseline.json` (ml-7qa.1) and a story-page check (entry + story chunk ≤ 186,066 B).
+
+## Sequencing
+U0 first; then U1, U2, U3 in that order (largest clean boundary first, parse semantics second, cheapest third); U4 after its wording-only first step; U5 last, once the chunk units have proven the gate.
+
+## Residuals
+- **Story-only exports in entry modules (from U1 review, not a regression).** A few names the story chunk links live in modules the entry owns but only the story uses (`noteStoryImageRefs` in utils/image-refs, `storyColumns` in formats/columns): the registry keeps them alive in the entry (~0.2 KB). Moving them into story-only modules would put them in `chunks/story.js` instead.
+

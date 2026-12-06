@@ -141,6 +141,8 @@ function cdnTable(baseURL: string): Record<string, string | { js: string } | obj
     // templates; an unpinned or stale (`@0.7`) core URL is not here.
     "https://unpkg.com/@maplibre-yaml/core@0.10/register.js": `${baseURL}/packages/core/register.js`,
     "https://unpkg.com/@maplibre-yaml/core@0.10/dist/register.browser.js": `${baseURL}/packages/core/dist/register.browser.js`,
+    // The story element's code (ml-7qa.5 U1), which a story page asks for next to the bundle.
+    "https://unpkg.com/@maplibre-yaml/core@0.10/dist/chunks/story.js": `${baseURL}/packages/core/dist/chunks/story.js`,
     "https://esm.sh/@maplibre-yaml/core@0.10?external=maplibre-gl": `${baseURL}/packages/core/dist/index.browser.js`,
     // The beginner basemap (streets + labels, no key) and the world-map one.
     "https://tiles.openfreemap.org/styles/liberty": `${baseURL}/examples/verification/configs/local-style.json`,

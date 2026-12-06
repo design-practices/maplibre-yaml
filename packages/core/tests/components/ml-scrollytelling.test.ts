@@ -136,10 +136,19 @@ function inline(yaml: string): MLScrollytelling {
   return el;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   registerMLScrollytelling();
   // jsdom has no layout: give elements a scrollIntoView to call.
   Element.prototype.scrollIntoView = vi.fn();
+  // The element's implementation loads on demand (ml-7qa.5 U1; its own
+  // tests are in ml-scrollytelling-shell.test.ts). Load it once, so every
+  // element below starts in the turn it connects, as every story after the
+  // first on a page does.
+  const first = document.createElement("ml-scrollytelling");
+  first.story = storyObject() as never;
+  document.body.appendChild(first);
+  await vi.waitFor(() => expect(first.story).not.toBeNull());
+  first.remove();
 });
 
 beforeEach(() => {
@@ -575,7 +584,7 @@ describe("chapter media that settled before the element listened (review N5)", (
     };
     const good = media(settledImage(true));
     const bad = media(settledImage(false));
-    el.checkMediaLoaded();
+    el[Symbol.for("maplibre-yaml.story-impl")].checkMediaLoaded();
     await settle();
     expect(good.querySelector(".chapter-media-missing")).toBeNull();
     expect(bad.querySelector(".chapter-media-missing")?.textContent).toContain("Missing.JPG");
@@ -645,6 +654,56 @@ describe("the rail", () => {
     second!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     expect(document.activeElement).toBe(first);
     expect(el.dataset.activeChapter).toBe("one");
+  });
+
+  it("the rail's clicks and keys go through the element's goToChapter, so a subclass's override runs (review)", () => {
+    const calls: string[] = [];
+    class Tracked extends MLScrollytelling {
+      override goToChapter(chapterId: string): void {
+        calls.push(chapterId);
+        super.goToChapter(chapterId);
+      }
+    }
+    if (!customElements.get("ml-story-tracked")) customElements.define("ml-story-tracked", Tracked);
+    const el = document.createElement("ml-story-tracked") as Tracked;
+    el.innerHTML = `<script type="text/yaml">${STORY_YAML}</script>`;
+    document.body.appendChild(el);
+    el.querySelector<HTMLButtonElement>('.chapter-marker[data-chapter-id="two"]')!.click();
+    expect(calls).toEqual(["two"]);
+    expect(el.activeChapterId).toBe("two");
+    const [first] = el.querySelectorAll<HTMLButtonElement>(".chapter-marker");
+    first!.focus();
+    first!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(calls).toEqual(["two", "two"]);
+  });
+});
+
+describe("goToChapter() before the story has arrived (review P2-2)", () => {
+  it("with the element's code already here, a call right after connect lands once the src story renders", async () => {
+    let release!: (text: string) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          url: "http://localhost/stories/tour.yaml",
+          headers: new Headers({ "content-type": "text/yaml" }),
+          text: () => new Promise<string>((r) => (release = r)),
+        })
+      )
+    );
+    const el = document.createElement("ml-scrollytelling");
+    el.setAttribute("src", "/stories/tour.yaml");
+    document.body.appendChild(el);
+    el.goToChapter("two");
+    await settle();
+    expect(el.querySelector(".scrolly-chapter")).toBeNull();
+    release(STORY_YAML);
+    await vi.waitFor(() => expect(el.story?.id).toBe("tour"));
+    expect(el.activeChapterId).toBe("two");
+    expect(el.querySelector('.scrolly-chapter[data-chapter-id="two"]')!.classList.contains("is-active")).toBe(true);
   });
 });
 
