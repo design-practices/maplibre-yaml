@@ -78,6 +78,8 @@ import {
   ERROR_CARD_CLASS,
   appendMessage,
   bareErrorCard,
+  describeImageProblem,
+  describeMarkerIconProblem,
   filePageWorkerCard,
   isFilePage,
   type ErrorCardContent,
@@ -2155,7 +2157,7 @@ export class MLMap extends BaseElement {
     const at = this.noticeEntries.findIndex((e) => e.message === message);
     if (at >= 0) this.noticeEntries[at] = entry;
     else this.noticeEntries.push(entry);
-    this.showNoticeLine(entry);
+    this.showNoticeLine(entry, true);
   }
 
   /** `console.error` a line, in the catalogue's words once it is in (its fallback without it). */
@@ -2164,6 +2166,8 @@ export class MLMap extends BaseElement {
     if (typeof source === "string") return log(source);
     const messages = messagesNow();
     if (messages) return log(source.text(messages));
+    // A quiet map shows no notice: its console line asks for no chunk.
+    if (this.quiet) return log(source.fallback ?? "");
     void loadMessages().then((m) => log(m ? source.text(m) : (source.fallback ?? "")));
   }
 
@@ -2171,16 +2175,22 @@ export class MLMap extends BaseElement {
    * Add one line to the notice, if `quiet` and the hint rules allow it. The
    * notice and its catalogue lines are the `messages` chunk's (ml-7qa.5 U4):
    * until it is in, the line waits (the first problem starts it) and the
-   * notice is rebuilt from every line once it is — or, when it can't load,
-   * shown bare with what reads without it.
+   * notice is rebuilt from every line once it is — or, when it can't load
+   * (or is that slow), shown bare with what reads without it. While bare, a
+   * rebuild asks for nothing; a new problem (`fresh`) asks once more.
    */
-  private showNoticeLine(entry: NoticeEntry): void {
+  private showNoticeLine(entry: NoticeEntry, fresh = false): void {
     if (this.quiet || !this.mapContainer) return;
     const hints = showAuthorHints(this);
     if (entry.kind === "hint" && !hints) return;
     const messages = messagesNow();
-    if (!messages) return this.noticeAfterMessages();
-    // The bare notice from a load that failed: the catalogue's replaces it, every line.
+    if (!messages) {
+      if (!this.noticeBare) return this.noticeAfterMessages();
+      this.showBareNotice();
+      if (fresh) this.noticeAfterMessages();
+      return;
+    }
+    // The bare notice: now that the catalogue is in, its notice replaces it, every line.
     if (this.noticeBare) return this.rebuildNotice();
     this.notice ??= new messages.MapNotice(this.mapContainer, { openDetails: hints, strings: this.strings });
     this.notice.add(entry.line ? entry.line.text(messages) : entry.message, entry.kind);
@@ -2192,16 +2202,16 @@ export class MLMap extends BaseElement {
     this.noticeWaiting = true;
     void loadMessages().then((messages) => {
       this.noticeWaiting = false;
-      if (messages) this.rebuildNotice();
-      else this.showBareNotice();
+      if (messages) return this.rebuildNotice();
+      this.noticeBare = true;
+      this.showBareNotice();
     });
   }
 
-  /** The notice with no catalogue: the lines that read without it (first-line.ts). */
+  /** The notice with no catalogue: the lines that read without it (first-line.ts), redrawn from every line. */
   private showBareNotice(): void {
     this.notice?.clear();
     this.notice = null;
-    this.noticeBare = false;
     if (this.quiet || !this.mapContainer) return;
     const hints = showAuthorHints(this);
     for (const { message, line, kind } of this.noticeEntries) {
@@ -2209,12 +2219,13 @@ export class MLMap extends BaseElement {
       if (!text || (kind === "hint" && !hints)) continue;
       this.notice ??= new BareNotice(this.mapContainer, this.strings);
       this.notice.add(text, kind);
-      this.noticeBare = true;
     }
   }
 
   /** Rebuild the notice from every line reported for this render. */
   private rebuildNotice(): void {
+    // The catalogue couldn't load: redraw bare, asking for nothing (review P3-5).
+    if (this.noticeBare && !messagesNow()) return this.showBareNotice();
     this.notice?.clear();
     this.notice = null;
     this.noticeBare = false;
@@ -2521,7 +2532,7 @@ export class MLMap extends BaseElement {
       );
     });
     renderer.on("marker:icon-error", ({ index, icon }) => {
-      this.reportProblem(lazy(["marker", index, icon], (m) => m.describeMarkerIconProblem(index, icon)));
+      this.reportProblem(describeMarkerIconProblem(index, icon));
       this.dispatchEvent(
         new CustomEvent("ml-map:marker-icon-error", {
           bubbles: true,
@@ -2542,7 +2553,7 @@ export class MLMap extends BaseElement {
 
     // Declared images (U6): a failed entry — the document keeps rendering
     renderer.on("image:error", ({ name, url }) => {
-      this.reportProblem(lazy(["image", name, url], (m) => m.describeImageProblem(name, url)));
+      this.reportProblem(describeImageProblem(name, url));
       this.dispatchEvent(
         new CustomEvent("ml-map:image-error", {
           bubbles: true,
@@ -2842,6 +2853,8 @@ export class MLMap extends BaseElement {
    */
   private destroy(): void {
     this.loading.stop();
+    // A card still waiting for the catalogue never mounts on a removed element.
+    this.pendingCard = null;
     this.cancelEmptyConfigCheck();
     this.abandonSwap();
     this.teardownRenderer();

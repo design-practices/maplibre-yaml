@@ -357,8 +357,14 @@ and what to do about each, if anything.
   `ml-map:layer-data-error` and `ml-map:error` for a source or a layer with
   the same `error.message` as before (a reader words its own failures now,
   in its own file). With only the script copied, or offline, the card and
-  the notice still show, plainer. A cloud-native reader's file grows by the
-  words for its own failures (1 to 3 KB).
+  the notice still show, plainer (also when the file hasn't answered after 4
+  seconds). A cloud-native reader's file grows by the words for its own
+  failures (0.8 to 3.1 KB): a page with no problem still downloads less in
+  all (about 5 KB less with GeoParquet or FlatGeobuf, 8.1 KB less with no
+  reader); with a problem, a GeoParquet or FlatGeobuf page downloads about
+  1.6 KB more than before, in one more request. A reader file from another
+  version (a cached or half-copied `chunks/`) now gets the "copy the whole
+  `dist/` folder" notice.
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

@@ -199,6 +199,9 @@ export type Decoders = { [K in keyof typeof LOADERS]: Awaited<ReturnType<(typeof
 /** The names {@link getDecoder} can load. */
 export type DecodedFormat = keyof Decoders;
 
+/** The reader chunks that word their own failures (`describeFailure`, ml-7qa.5 U4): one without it is another version's. */
+const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]);
+
 /** In-flight or settled loads, one per name per page. A failure is evicted. */
 const loading = new Map<DecodedFormat, Promise<unknown>>();
 
@@ -261,9 +264,17 @@ export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F
       (library) => {
         failedFiles.delete(name);
         // A reader chunk words the failures it raises (ml-7qa.5 U4): its
-        // `describeFailure`, registered before the reader can raise one.
+        // `describeFailure`, registered before the reader can raise one. A
+        // reader chunk without it is from another version (a cached or
+        // half-copied `chunks/`: one from before U4 still reads its commands
+        // from a host field this core no longer sends) — the same notice as
+        // a core-code chunk that found no registry of its version.
         const wording = (library as { describeFailure?: unknown } | null)?.describeFailure;
         if (typeof wording === "function") registerFailureWording(wording as FailureWording);
+        else if (WORDED_READERS.has(name)) {
+          loading.delete(name);
+          throw foreignChunk(name);
+        }
         return library;
       },
       (error: unknown) => {

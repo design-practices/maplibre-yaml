@@ -33,7 +33,9 @@ import { RANGE_REFUSED_HINT, STATUS_TEXT } from "../formats/wording/http.js";
 // (ml-7qa.5 U4). Re-exported here, where it always was.
 export {
   FILE_PAGE_HINT,
+  describeImageProblem,
   describeLiveUpdatesStopped,
+  describeMarkerIconProblem,
   filePageWorkerCard,
   isFilePage,
   looksLikeHtml,
@@ -482,16 +484,6 @@ export function describeSwappedCenter(center: [number, number], suggestion: [num
     `\`center\` is ${pair(center)}, but this map's data is around ${pair(suggestion)}. ` +
     `Coordinates are [longitude, latitude]: did you mean center: ${pair(suggestion)}?`
   );
-}
-
-/** A declared `images:` entry failed. */
-export function describeImageProblem(name: string, url: string): string {
-  return `Image \`${name}\` (${url}) didn't load, so layers using it draw without it.`;
-}
-
-/** A marker icon failed; the default pin stands in. */
-export function describeMarkerIconProblem(index: number, icon: string): string {
-  return `Marker ${index + 1}'s icon (${icon}) didn't load, so it shows the default pin.`;
 }
 
 /** The URL up to and including its last `/` (query and hash dropped). */

@@ -112,10 +112,15 @@ export function srcBareCard(src: string, resolved: string, reason: string): Erro
 
 /**
  * The error card with no catalogue (`chunks/messages.js` didn't load): the
- * same content as `createErrorCard`'s, plainly set. `role="alert"`, the
- * card's class, text nodes only.
+ * same content as `createErrorCard`'s — an error's line, the fix, how to give
+ * the element a document — plainly set. `role="alert"`, the card's class,
+ * text nodes only.
  */
-export function bareErrorCard(doc: Document, content: ErrorCardContent, strings: Strings = defaultStrings): HTMLElement {
+export function bareErrorCard(
+  doc: Document,
+  content: ErrorCardContent & { showHelp?: boolean },
+  strings: Strings = defaultStrings
+): HTMLElement {
   const card = doc.createElement("div");
   card.className = ERROR_CARD_CLASS;
   card.setAttribute("role", "alert");
@@ -129,19 +134,32 @@ export function bareErrorCard(doc: Document, content: ErrorCardContent, strings:
     card.appendChild(el);
   };
   line(content.title, true);
-  for (const e of content.errors) line(`${displayPath(e) ? `${displayPath(e)}: ` : ""}${e.message}`);
+  for (const e of content.errors) {
+    const where = e.line !== undefined && !e.message.includes(`line ${e.line}`) ? ` (line ${e.line})` : "";
+    line(`${displayPath(e) ? `${displayPath(e)}: ` : ""}${e.message}${where}`);
+  }
   if (content.hint) line(`${strings("maplibre-yaml.ErrorCard.HowToFix")} ${content.hint}`);
+  if (content.showHelp) {
+    line('Give <ml-map> a document: src="map.yaml", a <script type="text/yaml"> inside it, or a config attribute.');
+  }
   return card;
 }
 
+/** More than this many lines collapse into "and N more", as on the catalogue's notice. */
+const BARE_MAX_ITEMS = 6;
+
 /**
  * The notice with no catalogue (`chunks/messages.js` didn't load): its
- * class, `role="status"`, the lead line and one item per line — what a
- * missing chunk's line needs to be seen. `MapNotice` replaces it once the
- * chunk loads.
+ * class, `role="status"`, the host's `--ml-map-notice-*` placement, the
+ * lead line, one item per distinct line (six, then how many more) and a
+ * dismiss button — what a missing chunk's line needs to be seen.
+ * `MapNotice` replaces it once the chunk loads.
  */
 export class BareNotice {
+  private root: HTMLElement | null = null;
   private list: HTMLUListElement | null = null;
+  private more: HTMLLIElement | null = null;
+  private readonly seen = new Set<string>();
 
   constructor(
     private readonly host: HTMLElement,
@@ -149,32 +167,63 @@ export class BareNotice {
   ) {}
 
   add(message: string): void {
+    if (this.seen.has(message)) return;
+    this.seen.add(message);
     const doc = this.host.ownerDocument;
-    if (!this.list) {
+    if (!this.root || !this.list) {
       const root = doc.createElement("div");
       root.className = NOTICE_CLASS;
       root.setAttribute("role", "status");
       root.style.cssText =
-        "position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; max-height: 45%; overflow: auto; padding: 8px 12px; " +
+        "position: absolute; top: var(--ml-map-notice-top, 10px); left: var(--ml-map-notice-left, 50%); " +
+        "transform: var(--ml-map-notice-transform, translateX(-50%)); max-width: var(--ml-map-notice-max-width, min(480px, calc(100% - 20px))); " +
+        "width: max-content; box-sizing: border-box; z-index: 5; max-height: 45%; overflow: auto; padding: 8px 32px 8px 12px; " +
         "background: #fffbeb; color: #78350f; border: 1px solid #f59e0b; border-radius: 6px; font: 13px/1.45 system-ui, sans-serif;";
       const title = doc.createElement("strong");
       title.textContent = this.strings("maplibre-yaml.Notice.Title");
-      this.list = doc.createElement("ul");
-      this.list.style.cssText = "margin: 2px 0 0; padding-left: 18px;";
-      root.append(title, this.list);
+      const list = doc.createElement("ul");
+      list.style.cssText = "margin: 2px 0 0; padding-left: 18px;";
+      const close = doc.createElement("button");
+      close.type = "button";
+      close.textContent = "×";
+      close.setAttribute("aria-label", this.strings("maplibre-yaml.Notice.Dismiss"));
+      close.style.cssText = "position: absolute; top: 4px; right: 4px; border: 0; background: transparent; color: inherit; font: 18px/1 sans-serif; cursor: pointer;";
+      // Dismissing hides what is listed; a new line brings it back.
+      close.addEventListener("click", () => root.remove());
+      root.append(title, list, close);
+      this.root = root;
+      this.list = list;
     }
-    const root = this.list.parentElement!;
-    if (!root.isConnected) this.host.appendChild(root);
+    if (!this.root.isConnected) this.host.appendChild(this.root);
+    if (this.seen.size > BARE_MAX_ITEMS) {
+      this.more ??= this.list.appendChild(doc.createElement("li"));
+      this.more.textContent = this.strings("maplibre-yaml.Notice.More", { count: this.seen.size - BARE_MAX_ITEMS });
+      return;
+    }
     const item = doc.createElement("li");
     appendMessage(doc, item, message);
-    this.list.appendChild(item);
+    this.list.insertBefore(item, this.more);
   }
 
   clear(): void {
-    this.list?.parentElement?.remove();
+    this.root?.remove();
+    this.root = null;
     this.list = null;
+    this.more = null;
+    this.seen.clear();
   }
 }
+
+/** A declared `images:` entry failed. */
+export function describeImageProblem(name: string, url: string): string {
+  return `Image \`${name}\` (${url}) didn't load, so layers using it draw without it.`;
+}
+
+/** A marker icon failed; the default pin stands in. */
+export function describeMarkerIconProblem(index: number, icon: string): string {
+  return `Marker ${index + 1}'s icon (${icon}) didn't load, so it shows the default pin.`;
+}
+
 /** The worker could not start because the page was opened from disk. */
 export function filePageWorkerCard(strings: Strings = defaultStrings): ErrorCardContent {
   return {

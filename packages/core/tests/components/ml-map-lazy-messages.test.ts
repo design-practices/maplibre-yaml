@@ -18,8 +18,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("maplibre-gl", () => ({ default: {}, Map: vi.fn() }));
 
-/** Whether `getDecoder("messages")` fails (the chunk can't be downloaded). */
+/** Whether `getDecoder("messages")` fails (the chunk can't be downloaded), or never settles (a stalled request). */
 let messagesFail = false;
+let messagesStall = false;
 const asked: string[] = [];
 vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
@@ -27,6 +28,7 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
     ...actual,
     getDecoder: (name: string) => {
       asked.push(name);
+      if (name === "messages" && messagesStall) return new Promise(() => undefined);
       if (name === "messages" && messagesFail) {
         return Promise.reject(actual.chunkFailure("messages" as never, new Error("Failed to fetch dynamically imported module")));
       }
@@ -62,6 +64,7 @@ vi.mock("../../src/renderer/map-renderer", () => ({
 
 import { MLMap } from "../../src/components/ml-map";
 import { emptyExtensionSlotsForTests, extensionSlot } from "../../src/extension-slots";
+import { _resetMessagesForTesting } from "../../src/components/messages-slot";
 
 if (!customElements.get("ml-map")) customElements.define("ml-map", MLMap);
 
@@ -76,6 +79,8 @@ const realFetch = globalThis.fetch;
 beforeEach(() => {
   slots = emptyExtensionSlotsForTests(["messages"]);
   messagesFail = false;
+  messagesStall = false;
+  _resetMessagesForTesting();
   asked.length = 0;
   quiet = [vi.spyOn(console, "error").mockImplementation(() => undefined), vi.spyOn(console, "warn").mockImplementation(() => undefined)];
 });
@@ -221,8 +226,121 @@ describe("notice lines are kept at once, shown once the catalogue is in (ml-7qa.
     // The catalogue arrives later (a retry): the whole notice in its words.
     messagesFail = false;
     latest().emit("image:error", { name: "pin", url: "img/pin.png" });
-    await vi.waitFor(() => expect(text(el.querySelector(".ml-map-notice"))).toContain("Image pin (img/pin.png) didn't load"));
-    expect(text(el.querySelector(".ml-map-notice"))).toContain("Data file data/q.geojson didn't load");
+    await vi.waitFor(() => expect(text(el.querySelector(".ml-map-notice"))).toContain("Data file data/q.geojson didn't load"));
+    expect(text(el.querySelector(".ml-map-notice"))).toContain("Image pin (img/pin.png) didn't load");
     expect(el.querySelectorAll(".ml-map-notice")).toHaveLength(1);
+  });
+});
+
+describe("review fixes (ml-7qa.5 U4)", () => {
+  const dataError = () =>
+    latest().emit("layer:data-error", {
+      layerId: "quakes",
+      error: Object.assign(new Error("HTTP 404: Not Found for data/q.geojson"), { url: "data/q.geojson" }),
+    });
+  async function mounted(attrs: Record<string, string> = {}): Promise<MLMap> {
+    const el = element({ config: JSON.stringify(VALID), ...attrs });
+    document.body.appendChild(el);
+    await tick();
+    return el;
+  }
+  const messageAsks = () => asked.filter((n) => n === "messages").length;
+
+  it("P3-6: an element removed while its card waits for the catalogue gets no card", async () => {
+    messagesStall = true;
+    vi.useFakeTimers();
+    try {
+      const el = element({ config: "type: map\nid: m\nconfig: [\n" });
+      document.body.appendChild(el);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(el.querySelector(".ml-map-error")).toBeNull();
+      el.remove();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(el.querySelector(".ml-map-error")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("P3-2: a chunk that never answers", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("a parse error's card shows bare after a few seconds", async () => {
+      messagesStall = true;
+      vi.useFakeTimers();
+      const el = element({ config: "type: map\nid: m\nconfig: [\n" });
+      document.body.appendChild(el);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(el.querySelector(".ml-map-error")).toBeNull();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(text(el.querySelector(".ml-map-error"))).toMatch(/YAML syntax error/);
+    });
+
+    it("a src that answered 404 still fires ml-map:error, and mapReady() rejects", async () => {
+      messagesStall = true;
+      vi.useFakeTimers();
+      globalThis.fetch = vi.fn(async () => new Response("nope", { status: 404, statusText: "Not Found" })) as never;
+      const el = element({ src: "maps/x.yaml" });
+      const errors: string[] = [];
+      el.addEventListener("ml-map:error", (e) => errors.push((e as CustomEvent).detail.errors[0].message));
+      document.body.appendChild(el);
+      const ready = el.mapReady().then(
+        () => "resolved",
+        () => "rejected"
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/404 Not Found/);
+      expect(await ready).toBe("rejected");
+    });
+
+    it("a notice line shows bare after a few seconds", async () => {
+      messagesStall = true;
+      vi.useFakeTimers();
+      const el = element({ config: JSON.stringify(VALID) });
+      document.body.appendChild(el);
+      await vi.advanceTimersByTimeAsync(20);
+      dataError();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(text(el.querySelector(".ml-map-notice"))).toContain("HTTP 404: Not Found for data/q.geojson");
+    });
+  });
+
+  it("P3-4: offline, an image's and a marker icon's failures are on the bare notice", async () => {
+    messagesFail = true;
+    const el = await mounted();
+    latest().emit("image:error", { name: "pin", url: "img/pin.png" });
+    latest().emit("marker:icon-error", { index: 0, icon: "img/m.png" });
+    await vi.waitFor(() => expect(el.querySelectorAll(".ml-map-notice li")).toHaveLength(2));
+    expect(text(el.querySelector(".ml-map-notice"))).toContain("Image pin (img/pin.png) didn't load");
+    expect(text(el.querySelector(".ml-map-notice"))).toContain("Marker 1's icon (img/m.png) didn't load");
+  });
+
+  it("P3-5: while the catalogue can't load, rebuilding the notice asks for nothing and keeps it up", async () => {
+    messagesFail = true;
+    const el = await mounted();
+    dataError();
+    await vi.waitFor(() => expect(el.querySelector(".ml-map-notice")).not.toBeNull());
+    const asks = messageAsks();
+    const notice = el.querySelector(".ml-map-notice");
+    el.setAttribute("debug", "");
+    el.removeAttribute("debug");
+    await tick(20);
+    expect(messageAsks()).toBe(asks);
+    expect(text(el.querySelector(".ml-map-notice"))).toContain("HTTP 404: Not Found for data/q.geojson");
+    expect(el.querySelectorAll(".ml-map-notice")).toHaveLength(1);
+    expect(notice).toBeTruthy();
+    // A new problem asks again (once).
+    latest().emit("image:error", { name: "pin", url: "img/pin.png" });
+    await tick(20);
+    expect(messageAsks()).toBe(asks + 1);
+  });
+
+  it("P3-5: a quiet map's console-only line asks for no chunk", async () => {
+    const el = await mounted({ quiet: "" });
+    dataError();
+    await tick(20);
+    expect(messageAsks()).toBe(0);
+    expect(el.querySelector(".ml-map-notice")).toBeNull();
   });
 });

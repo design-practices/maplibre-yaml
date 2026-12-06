@@ -136,9 +136,8 @@ let ready: Decoders["pmtiles"] | undefined;
 
 /**
  * The reader chunk, given the host before anything in it runs (a failed
- * download: the seam's `chunk` error). A chunk without the failure path (a
- * `chunks/` folder older than this bundle) still reads: its failures are
- * then reported as the library words them.
+ * download, or a chunk from another version without its own wording: the
+ * seam's `chunk` error, ml-7qa.5 U4).
  */
 function pmtilesReader(): Promise<Decoders["pmtiles"]> {
   return getDecoder("pmtiles").then((lib) => {
