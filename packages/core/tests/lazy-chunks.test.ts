@@ -40,6 +40,20 @@ const SEAM_NAMES = [
     .matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
 ].map((m) => m[1]!);
 
+/**
+ * The core-code chunks (`CORE_LOADERS`, ml-7qa.5 U0): the library's own code,
+ * which in the CDN build reaches core through the host link
+ * (scripts/host-link.ts) instead of a hand-written host.
+ */
+const CORE_NAMES = [
+  ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
+    readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+  )?.[1] ?? "").matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+].map((m) => m[1]!);
+
+/** The registry key the CDN entry publishes its modules under, for this version. */
+const HOST_LINK_KEY = `maplibre-yaml/core@${(JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")) as { version: string }).version}`;
+
 /** Strings only the libraries contain (their own error messages). */
 const LIBRARY_MARKERS: Record<string, string[]> = {
   // The library's own errors, and (bundle headroom U5) the failure path's
@@ -372,6 +386,15 @@ describe("the seam", () => {
     expect(valueImports("renderer/stac-host.ts")).toEqual([]);
   });
 
+  it("states the host-link rule: format chunks keep hosts, core-code chunks import core only through the link (ml-7qa.5 U0)", () => {
+    const header = readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").split("*/")[0]!;
+    expect(header).toMatch(/A format chunk never imports core modules/);
+    expect(header).toMatch(/## Core-code chunks \(the host link/);
+    expect(header).toMatch(/only through the \*\*host link\*\*/);
+    // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
+    for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
+  });
+
   it("describes where each build puts the readers as tsup.config.ts does (ml-cnv.19)", () => {
     const header = readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").split("*/")[0]!;
     const config = readFileSync(join(PKG_ROOT, "tsup.config.ts"), "utf8");
@@ -510,6 +533,18 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     // And no proj4 in the main bundle, nor in the COG chunk (which asks its host for this one).
     expect(main.includes("+towgs84=")).toBe(false);
     for (const marker of LIBRARY_MARKERS.proj!) expect(read("chunks/cog.js").includes(marker), `chunks/cog.js: ${marker}`).toBe(false);
+  });
+
+  it("core-code chunks reach core only through the host link, under this version's key; format chunks never (ml-7qa.5 U0, ml-7qa.8)", () => {
+    const key = JSON.stringify(HOST_LINK_KEY);
+    // The entry publishes the registry exactly when there is a chunk to read it.
+    expect(main.includes(key)).toBe(CORE_NAMES.length > 0);
+    for (const name of SEAM_NAMES) {
+      const code = read(`chunks/${name}.js`);
+      const linked = CORE_NAMES.includes(name);
+      expect(code.includes(key), `chunks/${name}.js reads the registry: ${linked}`).toBe(linked);
+      if (!linked) expect(code.includes("maplibre-yaml/core@"), `chunks/${name}.js`).toBe(false);
+    }
   });
 
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {

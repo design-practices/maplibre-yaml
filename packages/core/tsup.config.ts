@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Options } from "tsup";
 import { stripDescribePlugin } from "./scripts/strip-describe";
+import { createHostLink } from "./scripts/host-link";
 
 // ---------------------------------------------------------------------------
 // On-demand format libraries (ml-7qa.5)
@@ -112,18 +113,31 @@ const seam: Record<string, string> = Object.fromEntries(
   ].map(([, name, spec]) => [name!, spec!])
 );
 
+/**
+ * The seam's core-code chunks (`CORE_LOADERS`, ml-7qa.5 U0): the library's
+ * own code, which in the CDN build reaches core through the host link
+ * (scripts/host-link.ts) — built apart from the entry and the format chunks.
+ */
+const coreChunks: Set<string> = new Set(
+  [
+    ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
+      readFileSync(SEAM, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+    )?.[1] ?? "").matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+  ].map(([, name]) => name!)
+);
+
 /** An entry point for a specifier written in the seam (paths are relative to it). */
 const entryFor = (spec: string) => (spec.startsWith(".") ? resolve("src/formats", spec) : spec);
 
-const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies?: Record<string, string> };
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string; dependencies?: Record<string, string> };
 const isDependency = (spec: string) =>
   Object.keys(pkg.dependencies ?? {}).some((d) => spec === d || spec.startsWith(`${d}/`));
 
 /** `{ "<dir>/<name>": entry }` for the seam libraries a build bundles. */
-function seamEntries(dir: string, include: (spec: string) => boolean = () => true): Record<string, string> {
+function seamEntries(dir: string, include: (spec: string, name: string) => boolean = () => true): Record<string, string> {
   return Object.fromEntries(
     Object.entries(seam)
-      .filter(([, spec]) => include(spec))
+      .filter(([name, spec]) => include(spec, name))
       .map(([name, spec]) => [`${dir}/${name}`, entryFor(spec)])
   );
 }
@@ -205,6 +219,26 @@ function cogCodecEntries(): Record<string, string> {
   return Object.fromEntries(COG_CODECS.map((c) => [`chunks/cog-${c}`, join(dir, `${c}.js`)]));
 }
 
+/** What the CDN builds alias (see `browserBuild`). */
+const BROWSER_ALIAS = { "@bokuweb/zstd-wasm": "./src/formats/zstd-unavailable.ts" };
+
+/**
+ * The host link (ml-7qa.5 U0, ml-7qa.8; scripts/host-link.ts), CDN build
+ * only: `chunks/<core chunk>.js` reads the entry-owned modules it imports
+ * from a registry `register.browser.js` publishes under
+ * `Symbol.for("maplibre-yaml/core@<version>")`. The analysis resolves as
+ * the entry build does: the seam's chunks and geotiff's Node imports stay out.
+ */
+const hostLink = createHostLink({
+  root: resolve("."),
+  version: pkg.version,
+  entry: resolve("src/register.ts"),
+  chunks: seamEntries("chunks", (_spec, name) => coreChunks.has(name)),
+  resolvePlugins: [geotiffBrowserOnly as never, seamChunksExternal as never, cogCodecChunks as never],
+  alias: BROWSER_ALIAS,
+  external: ["maplibre-gl"],
+});
+
 /** The npm build's public entries (and the only ones with declarations). */
 const NPM_ENTRIES = {
   index: "src/index.ts",
@@ -283,18 +317,27 @@ export default defineConfig([
   // Browser/CDN build of `register` — what `register.js` (the unpkg root
   // shim) and `<script type="module">` pages load — plus the seam's
   // libraries as `chunks/<name>.js`, each self-contained (no splitting).
-  browserBuild({ "register.browser": "src/register.ts" }, true),
+  browserBuild({ "register.browser": "src/register.ts" }, "entry"),
+  // The core-code chunks (`CORE_LOADERS`): `chunks/<name>.js` too, each
+  // linked to the entry above through the host link rather than carrying
+  // copies of the core modules it uses. None yet: no build.
+  ...(coreChunks.size > 0 ? [browserBuild(seamEntries("chunks", (_spec, name) => coreChunks.has(name)), "core-chunks")] : []),
   // The full public API, browser-bundled, as ONE file (tooling pages want
   // one file; the seam's `import()`s are inlined). `index.js` bare-imports
   // yaml/zod which no browser resolves; this is what a page importing the
   // emitter, parser, or model directly (rather than the `<ml-map>` component)
   // loads. The export-proof browser demo is the motivating consumer: it
   // compiles a document and renders the output in vanilla maplibre-gl.
-  browserBuild({ "index.browser": "src/index.ts" }, false),
+  browserBuild({ "index.browser": "src/index.ts" }, "tooling"),
 ]);
 
-/** A browser build (bundled dependencies, minified, maplibre-gl external). */
-function browserBuild(entry: Record<string, string>, chunks: boolean): Options {
+/**
+ * A browser build (bundled dependencies, minified, maplibre-gl external):
+ * the CDN `entry` with its format chunks, the `core-chunks` linked to it,
+ * or the one-file `tooling` bundle.
+ */
+function browserBuild(entry: Record<string, string>, kind: "entry" | "core-chunks" | "tooling"): Options {
+  const chunks = kind === "entry";
   return {
     entry,
     format: ["esm"],
@@ -335,11 +378,14 @@ function browserBuild(entry: Record<string, string>, chunks: boolean): Options {
       ...Object.values(seam).filter((spec) => !spec.startsWith(".")),
     ],
     esbuildPlugins: [
+      // First: it rewrites imports (core chunks) or adds one to register.ts (the entry).
+      ...(kind === "entry" ? [hostLink.entryPlugin as never] : kind === "core-chunks" ? [hostLink.chunkPlugin as never] : []),
       geotiffBrowserOnly as never,
       minifyStoryCss as never,
-      // The CDN entry only: index.browser.js (tooling pages, not size-gated)
-      // keeps its schema descriptions, as the npm build does.
-      ...(chunks ? [seamChunksExternal as never, cogCodecChunks as never, stripDescribePlugin as never] : []),
+      // The CDN entry and its chunks only: index.browser.js (tooling pages,
+      // not size-gated) keeps its schema descriptions, as the npm build does.
+      ...(chunks ? [seamChunksExternal as never, cogCodecChunks as never] : []),
+      ...(kind !== "tooling" ? [stripDescribePlugin as never] : []),
     ],
     esbuildOptions(options) {
       options.banner = {
@@ -350,11 +396,9 @@ function browserBuild(entry: Record<string, string>, chunks: boolean): Options {
       // triggers (compressed files are refused with a plain notice). A CDN
       // page cannot resolve the bare specifier, so here it resolves to a stub
       // that fails plainly (ml-aot.109); bundler builds keep the dependency.
-      options.alias = {
-        ...(options.alias ?? {}),
-        "@bokuweb/zstd-wasm": "./src/formats/zstd-unavailable.ts",
-      };
-      if (chunks) addEntries(options, { ...seamEntries("chunks"), ...cogCodecEntries() });
+      options.alias = { ...(options.alias ?? {}), ...BROWSER_ALIAS };
+      // The format chunks; the core-code chunks are their own build (host link).
+      if (chunks) addEntries(options, { ...seamEntries("chunks", (_spec, name) => !coreChunks.has(name)), ...cogCodecEntries() });
     },
   };
 }
