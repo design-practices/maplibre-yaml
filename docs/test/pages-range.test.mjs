@@ -2,7 +2,7 @@
 // deployments (functions/gallery-assets/[[path]].js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRange, rangeResponse, onRequest } from "../../functions/gallery-assets/[[path]].js";
+import { parseRange, rangeResponse, onRequest } from "../functions/gallery-assets/[[path]].js";
 
 const BODY = new Uint8Array(Array.from({ length: 100 }, (_, i) => i));
 const asset = () =>
