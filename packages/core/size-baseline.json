@@ -1,15 +1,15 @@
 {
   "file": "dist/register.browser.js",
-  "baselineGzip": 149376,
+  "baselineGzip": 150576,
   "allowanceGzip": 3072,
-  "recordedAt": "0351b7c",
+  "recordedAt": "010a51c",
   "measuredWith": "gzip -9 -c | wc -c",
   "storyPage": {
     "files": [
       "dist/register.browser.js",
       "dist/chunks/story.js"
     ],
-    "budgetGzip": 165550,
-    "note": "a story page's entry + chunks/story.js (ml-7qa.5 U1), re-recorded at U3: 149376 + 15150 = 164526, plus 1024 (a story with a legend adds chunks/extras.js, 5792: 170318). Two files gzip apart; at U1 it was 188021, ~2 KB over the one-file entry's 186066 before U1"
+    "budgetGzip": 166753,
+    "note": "a story page's entry + chunks/story.js (ml-7qa.5 U1), re-recorded at U3's review fix: 150576 + 15153 = 165729, plus 1024 (a story with a legend adds chunks/extras.js, 5280: 171009). Two files gzip apart; at U1 it was 188021, ~2 KB over the one-file entry's 186066 before U1"
   }
 }
