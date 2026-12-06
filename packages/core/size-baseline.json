@@ -1,8 +1,8 @@
 {
   "file": "dist/register.browser.js",
-  "baselineGzip": 183052,
+  "baselineGzip": 173179,
   "allowanceGzip": 3072,
-  "recordedAt": "f97037f",
+  "recordedAt": "cee266f",
   "measuredWith": "gzip -9 -c | wc -c",
   "storyPage": {
     "files": [
