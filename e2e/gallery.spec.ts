@@ -146,6 +146,9 @@ const CASES: Array<{
   { slug: "data-across-the-antimeridian", layers: ["boxes", "meridian"], rendered: "boxes" },
   { slug: "add-a-lon-lat-cog", layers: ["imagery", "hills"] },
   { slug: "add-a-global-grid-cog", layers: ["grid"] },
+  // Part 2 (ml-cnv.8 U7): projected COGs warped per tile; where they land
+  // is asserted in the reprojection block below.
+  { slug: "add-a-projected-cog", layers: ["imagery", "hills"] },
   // 0.11 (ml-37r.10): sources named by a STAC catalog, YAML only. The
   // bespoke test below asserts what each `stac:` resolved to.
   {
@@ -1564,6 +1567,53 @@ test.describe("reprojection pages: projected files land where they belong", () =
     expect(distance(outW!, BACKGROUND), `west of the file ${outW}`).toBeLessThan(6);
     expect(distance(outE!, BACKGROUND), `east of the file ${outE}`).toBeLessThan(6);
 
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+
+  test("add-a-projected-cog: the UTM 32N COGs paint the island, framed from the header, and leave the basemap outside the file", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    const lines = consoleLines(page);
+    await openExample(page, "add-a-projected-cog", ["imagery", "hills"]);
+    await settledTiles(page);
+
+    // fitTo frames the file's extent, read from its UTM header and converted
+    // to lon/lat, not [10.2, 42.15] z9 as written.
+    const v = await view(page);
+    expect(Math.abs(v.lng - 10.2), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(Math.abs(v.lat - 42.15), JSON.stringify(v)).toBeLessThan(0.05);
+    expect(v.zoom).toBeGreaterThan(8);
+
+    // The elevation file drives a hillshade layer, and its tiles loaded.
+    const hills = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const layer = map.getLayer("hills");
+      return { type: layer?.type, source: layer?.source, loaded: map.isSourceLoaded("elevation") };
+    });
+    expect(hills).toEqual({ type: "hillshade", source: "elevation", loaded: true });
+
+    // The island's centre is painted; at the canvas's west and east edges,
+    // beyond the file's footprint (the UTM rectangle reaches a little past
+    // 10.0–10.4°E; the viewer is wider than the island), the basemap shows.
+    const { west, east } = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const { width, height } = map.getCanvas().getBoundingClientRect();
+      return {
+        west: map.unproject([10, height / 2]).toArray(),
+        east: map.unproject([width - 10, height / 2]).toArray(),
+      };
+    });
+    expect(west[0], "the view reaches west of the file").toBeLessThan(9.8);
+    expect(east[0], "the view reaches east of the file").toBeGreaterThan(10.6);
+    const [centre, outW, outE] = await pixelsAt(page, [[10.2, 42.15], west, east]);
+    expect(distance(centre!, BACKGROUND), `island centre ${centre}`).toBeGreaterThan(40);
+    expect(distance(outW!, BACKGROUND), `west of the file ${outW}`).toBeLessThan(6);
+    expect(distance(outE!, BACKGROUND), `east of the file ${outE}`).toBeLessThan(6);
+
+    // Warped per tile, not reprojected on read: no console note, no notice.
+    expect(lines.filter((l) => l.includes("reprojecting it in the browser") && l.includes(".tif"))).toEqual([]);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
