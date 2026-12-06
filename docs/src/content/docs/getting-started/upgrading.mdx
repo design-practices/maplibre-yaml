@@ -339,8 +339,11 @@ and what to do about each, if anything.
   style; the map's layers and `ml-map:load` don't wait for it, so on a slow
   connection the controls, legend, panel and markers can appear just after
   the map loads (an `images:` document's layers wait for it and their
-  images, as they waited for the images before). A page that uses them
-  makes one more request. The Protomaps basemap's style code moved into the
+  images, as they waited for the images before). Code that inspects the
+  map's controls or legend at `ml-map:load` (or right after `mapReady()`)
+  should `await el.extrasReady()` first: it resolves once they are on the
+  map, at once for a map without them, and also when the file couldn't be
+  downloaded. A page that uses them makes one more request. The Protomaps basemap's style code moved into the
   file the basemap already loaded (`chunks/protomaps-basemap.js`): no new
   request.
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade

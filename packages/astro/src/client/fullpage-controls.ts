@@ -43,6 +43,15 @@ const LABEL_KEYS = {
 const mapOf = (node: Element): MLMap | null =>
   node.closest(".ml-fullpage-map")?.querySelector<MLMap>("ml-map") ?? null;
 
+/**
+ * Settles once the map's chrome (its controls, legend…) is on it:
+ * `extrasReady()` on a core with lazy extras (ml-7qa.5 U3), at once on an
+ * older core, where the chrome is applied before `ml-map:load`. Never
+ * rejects: a failed document has its own error card.
+ */
+const chromeApplied = (mapEl: MLMap): Promise<void> =>
+  typeof mapEl.extrasReady === "function" ? mapEl.extrasReady().catch(() => undefined) : Promise.resolve();
+
 /** Whether `event` was dispatched by a FullPageMap's own `<ml-map>`. */
 const ownMap = (event: Event): MLMap | null => {
   const target = event.target;
@@ -89,7 +98,9 @@ export function installFullPageControls(): void {
   // zoom buttons under it looks like a bug (ml-aot.40). Keep only reset.
   // Re-checked on every load and every applied update, since a new document
   // may add or drop the control. Idempotent: it toggles an attribute on the
-  // one server-rendered button set and never creates buttons.
+  // one server-rendered button set and never creates buttons. (The
+  // component's CSS also hides them with `:has()` the moment MapLibre's +/−
+  // appears; the attribute is for browsers without `:has()`.)
   const syncZoomButtons = (mapEl: Element) => {
     const buttons = mapEl.querySelector<HTMLElement>(".ml-map-controls");
     if (!buttons) return;
@@ -119,6 +130,10 @@ export function installFullPageControls(): void {
       if (!mapEl) return;
       captureHome(mapEl);
       syncZoomButtons(mapEl);
+      // Since core's lazy extras (ml-7qa.5 U3) the document's controls may
+      // come after `ml-map:load` (chunks/extras.js): check again once they
+      // are on the map.
+      void chromeApplied(mapEl).then(() => syncZoomButtons(mapEl));
     });
 
     // A changed document applied in place (core 0.10). The summary says
@@ -174,7 +189,9 @@ export function installFullPageControls(): void {
       .then(() => {
         if (!state.homes.has(mapEl)) captureHome(mapEl);
         syncZoomButtons(mapEl);
+        return chromeApplied(mapEl);
       })
+      .then(() => syncZoomButtons(mapEl))
       // A failed document shows <ml-map>'s own error card; nothing to wire.
       .catch(() => {});
   }

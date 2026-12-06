@@ -625,6 +625,9 @@ export class MapRenderer {
    * The chrome (and an `images:` document's layers) waits for it; nothing else.
    */
   private extrasLoading: Promise<void> | null = null;
+  private markChromeApplied: () => void = () => undefined;
+  /** Settles once the style-load step's chrome is applied (see {@link MapRenderer.chromeReady}). */
+  private readonly chromeApplied = new Promise<void>((resolve) => (this.markChromeApplied = resolve));
   /** The `extras` chunk's failure was reported (once per map). */
   private extrasReported = false;
   /** The configured attribution control (`controls.attribution`), the entry's (never the extras'). */
@@ -1188,7 +1191,7 @@ export class MapRenderer {
       // the moment it arrives, while the sources, layers and `load` go on.
       // The attribution control is the entry's and never waits.
       const extrasPending = this.extrasLoading !== null && !extensionSlot('extras');
-      const applyChrome = (failed: boolean) => {
+      const applyChromeNow = (failed: boolean) => {
         if (this.destroyed) return;
         // The guards keep manual addControls()/buildLegend() calls made
         // before load from being duplicated here.
@@ -1234,6 +1237,14 @@ export class MapRenderer {
         // Controls that came late may be taller than the margin a fit kept.
         if (extrasPending) this.refitForControls(fitTo);
       };
+      // chromeReady() settles once this has run (or failed), whichever way the chunk went.
+      const applyChrome = (failed: boolean) => {
+        try {
+          applyChromeNow(failed);
+        } finally {
+          this.markChromeApplied();
+        }
+      };
       if (!extrasPending) {
         applyChrome(false);
       } else {
@@ -1245,7 +1256,7 @@ export class MapRenderer {
         this.extrasLoading!.then(
           () => applyChrome(false),
           (error: unknown) => {
-            if (this.destroyed) return;
+            if (this.destroyed) return this.markChromeApplied();
             this.reportExtrasFailure(error, extrasNeeded);
             applyChrome(true);
           }
@@ -1894,6 +1905,21 @@ export class MapRenderer {
    */
   extrasReady(): Promise<void> {
     return extensionSlot('extras') ? Promise.resolve() : loadExtensions(['extras']);
+  }
+
+  /**
+   * Resolves once the map's chrome — the document's controls, legend,
+   * params panel and markers — is on the map (ml-7qa.5 U3): at style load
+   * when the extras are already here or the document uses none, else once
+   * `chunks/extras.js` has arrived and they have been added. Resolves too
+   * when that file couldn't be downloaded (the map then has no such chrome,
+   * and the failure is reported through `onError`). Never rejects.
+   *
+   * For code that inspects the map's controls or legend once it has loaded:
+   * on the CDN build they may come after `load`.
+   */
+  chromeReady(): Promise<void> {
+    return this.chromeApplied;
   }
 
   /** The controls' manager, created from the `extras` slot on first use. */
@@ -2917,6 +2943,7 @@ export class MapRenderer {
     this.queuedUpdate = null;
     this.destroyed = true;
     this.releaseLoadWaiters();
+    this.markChromeApplied();
     this.classify?.destroy();
     this.classify = null;
     this.eventHandler.destroy();

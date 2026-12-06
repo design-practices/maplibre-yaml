@@ -294,6 +294,39 @@ test.describe("explore: <FullPageMap> with the 0.7 surface", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the document's navigation control arriving late (its chunk held) still leaves one set of zoom buttons @dev", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    // Hold core's map extras (chunks/extras.js; a Vite chunk named after it in
+    // a build, an optimized-deps chunk in dev) until the map has loaded, as a
+    // slow connection does: the navigation control then comes after ml-map:load.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const held: string[] = [];
+    await page.route(
+      (url) => /(^|\/)extras([-.][\w-]+)?\.js$/.test(url.pathname),
+      async (route) => {
+        held.push(route.request().url());
+        await released;
+        await route.continue();
+      }
+    );
+    await page.goto("/explore-controls/", { waitUntil: "domcontentloaded" });
+    await mapReady(page, MAP);
+    expect(held.length, "the extras chunk was requested and held").toBeGreaterThan(0);
+    await expect(page.locator(`${MAP} .maplibregl-ctrl-zoom-in`)).toHaveCount(0);
+    release();
+    await expect(page.locator(`${MAP} .maplibregl-ctrl-zoom-in`)).toBeVisible();
+    await expect(page.locator(`${MAP} [data-action="zoom-in"]`)).toBeHidden();
+    await expect(page.locator(`${MAP} [data-action="zoom-out"]`)).toBeHidden();
+    await expect(page.locator(`${MAP} [data-action="reset"]`)).toBeVisible();
+    // One zoom stack: MapLibre's, and the attribute path agrees with the CSS.
+    await expect(page.locator(`${MAP} .ml-map-controls`)).toHaveAttribute("data-document-zoom", "");
+    expect(await page.locator(`${MAP} .maplibregl-ctrl-zoom-in:visible, ${MAP} [data-action="zoom-in"]:visible`).count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   test("legend, markers, params panel, hover popup and the slotted caption", async ({ page }) => {
     const errors = await guard(page);
     await page.goto("/explore/", { waitUntil: "domcontentloaded" });

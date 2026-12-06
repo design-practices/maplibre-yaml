@@ -185,6 +185,30 @@ describe("zoom buttons follow the document's controls", () => {
     expect(zoomSets(mapEl)).toEqual({ controls: 1, zoomIn: 1 });
   });
 
+  it("hides them when the document's navigation control comes after ml-map:load (core's lazy extras, ml-7qa.5 U3)", async () => {
+    const { mapEl } = mount({ ...HOME });
+    let applyChrome!: () => void;
+    const chrome = new Promise<void>((resolve) => (applyChrome = resolve));
+    (mapEl as FakeMLMap & { extrasReady?: () => Promise<void> }).extrasReady = () => chrome;
+    fire(mapEl, "ml-map:load");
+    const buttons = mapEl.querySelector(".ml-map-controls")!;
+    expect(buttons.hasAttribute("data-document-zoom")).toBe(false);
+    // chunks/extras.js arrives: the control is added, then extrasReady() resolves. No event.
+    mapEl.insertAdjacentHTML("beforeend", '<div class="maplibregl-ctrl"><button class="maplibregl-ctrl-zoom-in"></button></div>');
+    applyChrome();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(buttons.hasAttribute("data-document-zoom")).toBe(true);
+    expect(zoomSets(mapEl)).toEqual({ controls: 1, zoomIn: 1 });
+  });
+
+  it("a failed document's extrasReady() rejection is swallowed (its error card says it)", async () => {
+    const { mapEl } = mount({ ...HOME });
+    (mapEl as FakeMLMap & { extrasReady?: () => Promise<void> }).extrasReady = () => Promise.reject(new Error("bad"));
+    fire(mapEl, "ml-map:load");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mapEl.querySelector(".ml-map-controls")!.hasAttribute("data-document-zoom")).toBe(false);
+  });
+
   it("stays one set of buttons across an update that rebuilt the map", () => {
     const { mapEl } = mount({ ...HOME });
     fire(mapEl, "ml-map:load");
@@ -221,6 +245,10 @@ describe("wiring", () => {
     expect(src).toContain('import { installFullPageControls } from "../client/fullpage-controls";');
     expect(src).toContain("installFullPageControls();");
     expect(src).not.toContain('addEventListener("ml-map:load"');
+    // The CSS half (ml-7qa.5 U3): hidden the moment MapLibre's +/− is in the map, whenever that is.
+    // Global as a whole: Astro leaves a `:global()` nested in `:has()` as written (invalid CSS).
+    expect(src).toContain(":global(.ml-fullpage-map ml-map:has(.maplibregl-ctrl-zoom-in) .ml-map-controls .ml-zoom-in)");
+    expect(src).not.toMatch(/:has\(:global/);
     const module = readFileSync(join(HERE, "../../src/client/fullpage-controls.ts"), "utf8");
     for (const type of ["ml-map:load", "ml-map:update-applied", "ml-map:camera-fit"]) {
       expect(module).toContain(`addEventListener("${type}"`);

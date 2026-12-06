@@ -95,6 +95,7 @@ legend, and for the label language of a Protomaps basemap
 | Method | Returns | What it does |
 |--------|---------|--------------|
 | `mapReady()` | `Promise<maplibregl.Map>` | Resolves with the MapLibre map once the document has loaded (at once if it already has); rejects when the document fails (`ml-map:error`). During a basemap rebuild it waits for the new map |
+| `extrasReady()` | `Promise<void>` | Resolves once the map has loaded and its controls, legend, params panel and markers are on it. On the CDN script these come in their own file (`chunks/extras.js`) and can follow `ml-map:load`, so code that inspects them awaits this first. Resolves at once after the load for a map without them, and also when that file couldn't be downloaded; rejects as `mapReady()` does |
 | `getMap()` | `maplibregl.Map \| null` | The MapLibre map, or `null` before a render. The same object through every update; only a basemap change (`mapStyle`) builds a new one, and `ml-map:load` fires again when it does, so a page that keeps a reference refreshes it on that event |
 | `getRenderer()` | `MapRenderer \| null` | The renderer behind the element ([JavaScript API](/integrations/vanilla-js/)) |
 | `isLoaded()` | `boolean` | Whether the map has finished loading |

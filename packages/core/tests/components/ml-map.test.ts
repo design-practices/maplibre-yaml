@@ -1026,6 +1026,44 @@ layers: []
       await expect(ready).resolves.toBe(fakeMap);
     });
   });
+
+  describe("extrasReady (ml-7qa.5 U3)", () => {
+    it("waits for the document to load, then for the renderer's chrome", async () => {
+      const element = document.createElement("ml-map") as MLMap;
+      let applyChrome!: () => void;
+      const chrome = new Promise<void>((resolve) => (applyChrome = resolve));
+      const fakeMap = { on: vi.fn(), off: vi.fn() };
+      const renderer = { isMapLoaded: () => true, getMap: () => fakeMap, chromeReady: vi.fn(() => chrome) };
+      (element as any).renderer = renderer;
+      let settled = false;
+      const ready = element.extrasReady().then(() => (settled = true));
+      await new Promise((r) => setTimeout(r, 5));
+      // Not before ml-map:load…
+      expect(renderer.chromeReady).not.toHaveBeenCalled();
+      expect(settled).toBe(false);
+      element.dispatchEvent(new CustomEvent("ml-map:load", { detail: {} }));
+      await new Promise((r) => setTimeout(r, 5));
+      // …and not before the chrome (controls, legend…) is on the map.
+      expect(renderer.chromeReady).toHaveBeenCalled();
+      expect(settled).toBe(false);
+      applyChrome();
+      await ready;
+      expect(settled).toBe(true);
+    });
+
+    it("resolves at once on a loaded map whose chrome is in", async () => {
+      const element = document.createElement("ml-map") as MLMap;
+      (element as any).renderer = { isMapLoaded: () => true, getMap: () => ({}), chromeReady: () => Promise.resolve() };
+      (element as any).documentLoaded = true;
+      await expect(element.extrasReady()).resolves.toBeUndefined();
+    });
+
+    it("rejects as mapReady() does when the document fails", async () => {
+      const element = document.createElement("ml-map") as MLMap;
+      (element as any).handleError([{ path: "layers", message: "no such source" }]);
+      await expect(element.extrasReady()).rejects.toThrow(/layers: no such source/);
+    });
+  });
 });
 
 // U4 (ml-4cn): every way a document comes in reads YAML, JSON and TOML

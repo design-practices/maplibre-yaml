@@ -37,7 +37,8 @@ async function guard(page: Page): Promise<{ errors: string[]; notFound: string[]
 
 /** Wait for the map to load and report what reached it. */
 async function mapState(page: Page) {
-  await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+  // The marker read below is the map's extras (chunks/extras.js), which may follow the load.
+  await page.evaluate(() => (document.getElementById("map") as any).extrasReady());
   await page.waitForFunction(
     () => {
       const map = (document.getElementById("map") as any).getMap();

@@ -2845,6 +2845,37 @@ export class MLMap extends BaseElement {
   }
 
   /**
+   * Resolve once the map has loaded AND its chrome — the document's
+   * controls, legend, params panel and markers — is on it.
+   *
+   * @remarks
+   * On the CDN script and in bundler builds of `/register` and
+   * `/components`, that chrome is a file of its own (`chunks/extras.js`,
+   * ml-7qa.5 U3) which may arrive after `ml-map:load`: code that inspects
+   * the map's controls or legend at `ml-map:load` (or after
+   * {@link mapReady}) should await this first. Resolves as soon as the
+   * map has loaded when the document needs no such chrome, or when it was
+   * already here (the npm root entry loads it at import). Also resolves,
+   * without that chrome, when the file couldn't be downloaded (the map
+   * reports that as a non-fatal `ml-map:error`). Rejects as
+   * {@link mapReady} does when the document itself fails to load.
+   *
+   * An update ({@link MLMap.update}) that brings controls or a legend
+   * applies them before `ml-map:update-applied`: nothing to wait for there.
+   *
+   * @example
+   * ```javascript
+   * const el = document.querySelector("ml-map");
+   * await el.extrasReady();
+   * const hasZoom = el.querySelector(".maplibregl-ctrl-zoom-in") !== null;
+   * ```
+   */
+  async extrasReady(): Promise<void> {
+    await this.mapReady();
+    await this.renderer?.chromeReady();
+  }
+
+  /**
    * A `type: grid` source's field (grid source, R14): the decoded, sampleable
    * field once it is in, `undefined` before that and for any other source.
    * Never mutated: a live update that changes the source hands out a new

@@ -1019,6 +1019,14 @@ export class StoryElement {
           // MapLibre's controls exist now: lay the legend out clear of them.
           this.layoutChrome();
           onScroll();
+          // The document's own controls (`controls:`) may come after the
+          // load, with chunks/extras.js (ml-7qa.5 U3): again once they are in.
+          void mapEl.extrasReady().then(
+            () => {
+              if (generation === this.generation && this.controller === controller) this.layoutChrome();
+            },
+            () => undefined
+          );
         }
       },
       (error: Error) => {

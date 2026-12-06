@@ -475,6 +475,57 @@ describe("the renderer with the extras slot empty", () => {
     images.renderer.destroy();
   });
 
+  it("chromeReady(): at style load for a plain map; for a controls map once the chunk is in and the controls are added; also when the chunk is blocked or the map destroyed", async () => {
+    const settledFlag = (p: Promise<void>) => {
+      const s = { done: false };
+      void p.then(() => (s.done = true));
+      return s;
+    };
+    // A plain map: settled by the style-load step, no chunk asked for.
+    const plain = build([circle("a")]);
+    const plainReady = settledFlag(plain.renderer.chromeReady());
+    await flush(1);
+    expect(plainReady.done).toBe(false);
+    plain.map.emit("load");
+    await flush(1);
+    expect(plainReady.done).toBe(true);
+    expect(decoder.asked).toEqual([]);
+    plain.renderer.destroy();
+
+    // A navigation control: not until the chunk is in, and then it is on the map.
+    let release!: () => void;
+    decoder.hold.set("extras", new Promise<void>((resolve) => (release = resolve)));
+    const nav = build([circle("a")], { controls: { navigation: true } });
+    const navReady = settledFlag(nav.renderer.chromeReady());
+    nav.map.emit("load");
+    await flush();
+    expect(navReady.done).toBe(false);
+    // The credit is added at style load; the navigation control is not here yet.
+    const controlsAtLoad = record.calls.filter(([m]) => m === "addControl").length;
+    release();
+    await nav.renderer.chromeReady();
+    expect(record.calls.filter(([m]) => m === "addControl").length).toBeGreaterThan(controlsAtLoad);
+    nav.renderer.destroy();
+
+    // Blocked: resolves (never rejects), without the controls.
+    emptyExtensionSlotsForTests();
+    registerExtension("classify", classifyModule);
+    registerExtension("source-checks", sourceChecksModule);
+    decoder.hold.clear();
+    decoder.fail.add("extras");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const blocked = build([circle("a")], { legend: { position: "top-left", items: [{ label: "A", color: "#f00" }] } });
+    blocked.map.emit("load");
+    await expect(blocked.renderer.chromeReady()).resolves.toBeUndefined();
+    expect(blocked.container.querySelector(".ml-map-legend")).toBeNull();
+    blocked.renderer.destroy();
+
+    // Destroyed before the map loaded: settles rather than hanging.
+    const gone = build([circle("a")], { controls: { navigation: true } });
+    gone.renderer.destroy();
+    await expect(gone.renderer.chromeReady()).resolves.toBeUndefined();
+  });
+
   it("getLegendBuilder() on a map that loaded no extras starts the download and says how to wait; extrasReady() resolves once it is in (review P2-c)", async () => {
     const { renderer, map } = build([circle("a")]);
     map.emit("load");
