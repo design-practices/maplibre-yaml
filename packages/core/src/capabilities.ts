@@ -99,6 +99,14 @@ export const DRAG_ROTATE_OPTIONS_RUNTIME_FLOOR = "6.15.0";
  */
 export const MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR = "6.16.0";
 
+/**
+ * The maplibre-gl release that draws MLT tiles with 64-bit integer columns
+ * (maplibre-gl #9205 returns int64 and uint64 properties as numbers). Below
+ * it MapLibre's worker decodes them as BigInt and every tile fails; the
+ * renderer turns those failures into one notice per source naming the fix.
+ */
+export const MLT_INT64_RUNTIME_FLOOR = "6.21.0";
+
 export interface CapabilityPolicy {
   /**
    * Target maplibre-gl version, as a semver string.

@@ -75,9 +75,10 @@ sources:
   feature, and the map tells you so while you develop.
 - **MLT tiles** (MapLibre Tiles) draw with no `encoding:` on maplibre-gl 6.0
   or later: maplibre-yaml reads the tile type from the archive's header, and
-  an `encoding:` you write wins. MapLibre can fail on MLT tiles with 64-bit
-  integer columns; the map's notice says to write those columns as doubles or
-  strings, or build MVT tiles. A page that registers its own `pmtiles`
+  an `encoding:` you write wins. MLT tiles with 64-bit integer columns draw
+  on maplibre-gl 6.21 or later; before 6.21 MapLibre can fail on them, and the
+  map's notice says to upgrade, write those columns as doubles or strings, or
+  build MVT tiles. A page that registers its own `pmtiles`
   protocol writes `encoding: mlt` itself
   ([MLT tiles](/guides/large-data/#mlt-tiles)).
 

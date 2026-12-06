@@ -17,11 +17,13 @@
                                 (other archives fail with "Do not know how to
                                 serialize a BigInt"; same notice)
     Fixtures: node scripts/fixtures/mlt.mjs (synthetic, CC0).
-    PASS on maplibre-gl 6+ = orange dots on the left map, no notice; the right
-    map shows one notice naming 64-bit integer columns and both fixes (write
-    them as doubles or strings, or build MVT tiles), and the console carries
-    one map error for it, not one per tile. Below maplibre-gl 6 (which draws
-    no MLT) the left map's author note says so instead.
+    PASS on maplibre-gl 6.21+ (which reads int64 columns as numbers) = orange
+    dots on both maps, no notice. On 6.0 to 6.20 = orange dots on the left map,
+    no notice; the right map shows one notice naming 64-bit integer columns
+    and the fixes (use maplibre-gl 6.21 or later, write them as doubles or
+    strings, or build MVT tiles), and the console carries one map error for
+    it, not one per tile. Below maplibre-gl 6 (which draws no MLT) the left
+    map's author note says so instead.
     Serve from the repo root:  pnpm verify:serve
     Then open: http://localhost:4174/examples/verification/cloud-native/mlt.html
   -->
@@ -38,7 +40,7 @@
   </script>
 </head>
 <body>
-  <header>PASS (maplibre-gl 6+) = orange dots on the left, no notice; on the right one notice about 64-bit integer columns.</header>
+  <header>PASS (maplibre-gl 6+) = orange dots on the left, no notice; on the right, dots on 6.21+, else one notice about 64-bit integer columns.</header>
   <main>
     <section>
       <h2>MLT archive, no <code>encoding:</code></h2>

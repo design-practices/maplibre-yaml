@@ -1300,7 +1300,7 @@ describe("MLT tiles from a PMTiles archive (U4)", () => {
       ["V8, as a number", "Cannot convert a BigInt value to a number"],
       ["Firefox, as a number", "can't convert BigInt to number"],
       ["Safari, as a number", "Conversion from 'BigInt' to 'number' is not allowed."],
-    ])("%s: ten tile failures, one notice naming the cause and both fixes", async (_engine, text) => {
+    ])("%s: ten tile failures, one notice naming the cause and the fixes", async (_engine, text) => {
       const { renderer, map, onError } = render();
       for (let i = 0; i < 10; i++) map.emit("error", { sourceId: "lots", tile: { i }, error: new Error(text) });
       await until(() => onError.mock.calls.length > 0);
@@ -1309,7 +1309,7 @@ describe("MLT tiles from a PMTiles archive (U4)", () => {
       const [error, fatal, context] = onError.mock.calls[0]!;
       expect(error.message).toBe(
         "`https://h.org/lots.pmtiles` holds MLT tiles with 64-bit integer columns, which this MapLibre version can't draw. " +
-          "Write those columns as doubles or strings, or build MVT tiles. More: https://docs.maplibre-yaml.org/guides/large-data/#mlt-tiles"
+          "Use maplibre-gl 6.21 or later, write those columns as doubles or strings, or build MVT tiles. More: https://docs.maplibre-yaml.org/guides/large-data/#mlt-tiles"
       );
       expect(fatal).toBe(false);
       expect(context).toEqual({ kind: "source", sourceId: "lots" });
