@@ -15,6 +15,10 @@ at one of those JSON files, and maplibre-yaml picks the asset the source can
 read. It works with any static STAC 1.x catalog, not only Portolan. Needs
 `@maplibre-yaml/core` 0.11 or later.
 
+See it running: the gallery's [Load data from a STAC catalog](/examples/gallery/load-data-from-a-stac-catalog/)
+draws a collection's GeoParquet and PMTiles, and one item's COG, from a
+small catalog on this site.
+
 ## What a catalog gives you
 
 Without a catalog you open `collection.json`, find the asset you want and
@@ -394,3 +398,4 @@ layout, and maplibre-yaml doesn't reproject in the browser. Do these first:
 
 Export to `style.json`: [Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style).
 Hosting: [Publishing › Large files](/guides/publishing/#large-files-range-requests-and-cors).
+Gallery: [Load data from a STAC catalog](/examples/gallery/load-data-from-a-stac-catalog/).

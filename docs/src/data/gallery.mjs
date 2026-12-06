@@ -43,6 +43,7 @@ const PMTILES = { label: "PMTiles", href: "/guides/pmtiles/" };
 const FLATGEOBUF = { label: "FlatGeobuf", href: "/guides/flatgeobuf/" };
 const GEOPARQUET = { label: "GeoParquet", href: "/guides/geoparquet/" };
 const COG = { label: "Cloud Optimized GeoTIFF (COG)", href: "/guides/cog/" };
+const STAC = { label: "STAC catalogs", href: "/guides/stac/" };
 const LIVE = { label: "Live data & streaming", href: "/guides/live-data/" };
 const LAYERS = { label: "Layers & styling", href: "/guides/layers/" };
 const THEMATIC = { label: "Thematic maps & legends", href: "/guides/thematic-maps/" };
@@ -308,6 +309,7 @@ export const GROUPS = [
     entries: [
       { slug: "flatgeobuf-source", title: "FlatGeobuf source", kind: "yaml", note: "A `.fgb` file as a GeoJSON source, with popups, a legend and `fitTo`.", guides: [FLATGEOBUF] },
       { slug: "geoparquet-source", title: "GeoParquet source", kind: "yaml", note: "A `.parquet` file as a GeoJSON source, with `classify:`, popups, `fitTo` and reading by view.", guides: [GEOPARQUET] },
+      { slug: "load-data-from-a-stac-catalog", title: "Load data from a STAC catalog", kind: "yaml", note: "`stac:` names a collection or an item; the source type picks the asset, and `fitTo` and the attribution come from the catalog.", guides: [STAC] },
     ],
   },
   {

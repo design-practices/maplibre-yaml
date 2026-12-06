@@ -1,0 +1,29 @@
+---
+title: Load data from a STAC catalog
+description: "Name a collection or an item in a STAC catalog instead of a file URL — the source type picks the asset, fitTo frames the catalog's extent, and the attribution comes from the catalog"
+---
+
+import LiveMap from '../../../../components/LiveMap.astro';
+import { Code } from '@astrojs/starlight/components';
+import config from '../../../../../public/configs/gallery/load-data-from-a-stac-catalog.yaml?raw';
+
+A [STAC](https://stacspec.org/) catalog is a set of JSON files that describe datasets and list the files each one is published as. A `stac:` key on a source points at one of those JSON files, and maplibre-yaml reads the file the source can draw. Here one collection gives the districts (its GeoParquet) and the stations (its PMTiles), and the imagery is one scene found by walking the catalog from its root. Click a district.
+
+<LiveMap src="/configs/gallery/load-data-from-a-stac-catalog.yaml" height="460px" />
+
+## The complete document \{#the-yaml}
+
+<Code code={config} lang="yaml" title="load-data-from-a-stac-catalog.yaml" />
+
+## What to notice
+
+- No data file's URL appears in the document. Each `stac:` names a collection, or a catalog plus `collection:` and `item:`, and the address of each file comes from the catalog. When a file moves, the catalog changes and this document doesn't.
+- `type:` picks the asset. `districts` and `stations` name the same collection: on a `geojson` source it reads the GeoParquet `data` asset, on a `vector` source the PMTiles archive the collection links to. A `raster` source reads a Cloud Optimized GeoTIFF, here the one item `r1` holds.
+- `fitTo` frames the collection's extent, which is in the catalog JSON, so the map opens on the island before any data is read.
+- The attribution in the map's corner comes from the catalog: the names of its producers and the license, `maplibre-yaml fixtures · CC0-1.0` for the districts and `· CC-BY-4.0` for the imagery. Write `attribution:` on a source to say something else.
+- To read an earlier release, add `version:`: `stac: { href: /gallery-assets/stac/boundaries/districts/collection.json, version: 2026-01-01 }` reads the collection's `version-2026-01-01` archive asset instead of the current data.
+- If the catalog doesn't have what a source asks for, the basemap and the other layers still draw, and the map's notice lists what the catalog has, such as "Collection `raster/imagery` has no item `r3`; its items are: r1, r2."
+- The catalog and its files need a host with CORS and HTTP range requests (GitHub Pages, Netlify, S3, R2; not `python -m http.server`).
+- Data: synthetic and public domain (a fictional island), in a small catalog on this site under `/gallery-assets/stac/`.
+
+More: [STAC catalogs](/guides/stac/) — how the asset is chosen, every `stac:` key, the notices, checking with `mlym validate --resolve`, and hosting a Portolan catalog.
