@@ -12,15 +12,19 @@
         the imagery from the file's own extent.
       - v2 (top right): ndvi.cog.tif, one band of values, coloured by a
         colorRamp (red → blue); the sea has no values and stays clear.
-      - errors (bottom left): a COG in longitude/latitude (EPSG:4326), a
-        server without range requests, a host that doesn't allow this page
+      - errors (middle left): a COG in a projected CRS (UTM zone 32N,
+        EPSG:32632) the reader can't draw yet, a server without range requests, a host that doesn't allow this page
         to read the file (CORS), a web page saved as .tif, a missing file —
         each said in plain words in the map's notice.
-      - hint (bottom right): an ordinary GeoTIFF (in strips, no overviews)
+      - hint (middle right): an ordinary GeoTIFF (in strips, no overviews)
         still draws; the notice (shown while developing) says how to make it
         a COG.
+      - latlon (bottom left): a COG in longitude/latitude (EPSG:4326), drawn
+        by core's own tile path (reprojection U4), framed by fitTo from its
+        extent, with no notice.
     PASS = the island imagery in 3D with shading; the red/blue island; one
-    notice line per failure; the plain GeoTIFF drawn with a hint.
+    notice line per failure; the plain GeoTIFF drawn with a hint; the
+    longitude/latitude island drawn where the others are.
     Serve from the repo root:  pnpm verify:serve
     Then open: http://localhost:4174/examples/verification/cloud-native/cog.html
   -->
@@ -37,7 +41,7 @@
   </script>
 </head>
 <body>
-  <header>PASS = 3D shaded island imagery (v1), a red/blue island (v2), plain-words notices for each failure, the plain GeoTIFF drawn with a hint.</header>
+  <header>PASS = 3D shaded island imagery (v1), a red/blue island (v2), plain-words notices for each failure, the plain GeoTIFF drawn with a hint, the EPSG:4326 island drawn and framed.</header>
   <main>
     <section>
       <h2>v1: imagery on terrain, hillshade, fitTo</h2>
@@ -103,9 +107,9 @@ config:
   zoom: 9.6
   mapStyle: "/examples/verification/configs/local-style.json"
 sources:
-  latlon:
+  utm:
     type: raster
-    url: /gallery-assets/cloud-native/imagery-4326.cog.tif
+    url: /gallery-assets/cloud-native/imagery-32632.cog.tif
   norange:
     type: raster
     url: /norange/gallery-assets/cloud-native/imagery.cog.tif
@@ -119,7 +123,7 @@ sources:
     type: raster-dem
     url: /gallery-assets/cloud-native/missing.tif
 layers:
-  - { id: latlon, type: raster, source: latlon }
+  - { id: utm, type: raster, source: utm }
   - { id: norange, type: raster, source: norange }
   - { id: blocked, type: raster, source: blocked }
   - { id: webpage, type: raster, source: webpage }
@@ -143,6 +147,26 @@ sources:
     url: /gallery-assets/cloud-native/imagery-plain.tif
 layers:
   - { id: plain, type: raster, source: plain }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>Longitude/latitude (EPSG:4326): drawn, framed by fitTo</h2>
+      <ml-map id="cog-latlon">
+        <script type="text/yaml">
+type: map
+id: cog-latlon
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: latlon, padding: 10 }
+sources:
+  latlon:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-4326.cog.tif
+layers:
+  - { id: latlon, type: raster, source: latlon }
         </script>
       </ml-map>
     </section>

@@ -18,6 +18,14 @@
  * `mlym prepare` reports, from the header alone, through any `AsyncBuffer` —
  * naming a projected CRS instead of refusing it. Node-safe.
  *
+ * **A projected file is reprojected** (ml-cnv.8 U3): its features are
+ * transformed to longitude/latitude after decoding ({@link collect}, the one
+ * point every feature passes), and a view is transformed into the file's CRS
+ * for its R-tree and estimates. The transformation comes from the `proj`
+ * chunk, through the host (`getDecoder("proj")`), requested only once a
+ * header says the file isn't longitude/latitude: a lon/lat file never loads
+ * it.
+ *
  * Every failure becomes a `FormatError` with a plain-language message,
  * except an HTTP error status, which is thrown in the shape the GeoJSON
  * fetcher uses (`HTTP 404: Not Found for <url>`) so the on-page notice words
@@ -46,14 +54,17 @@ import type { LoadMode } from "../detect";
 import type { OpenedFile } from "../flatgeobuf";
 import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../../renderer/cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
+import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";
 import {
   costLimits,
+  droppedNote,
   host,
   isAbortError,
   isFormatError,
   mb,
   noRangeNote,
+  reprojectNote,
   shareInView,
   ViewLoader,
   type AsyncBuffer,
@@ -142,6 +153,12 @@ export interface FlatGeobufHeader {
   envelope?: [number, number, number, number];
   /** The declared CRS, e.g. "EPSG:4326", when the header records one. */
   crs?: string;
+  /**
+   * A projected file's transformation to longitude/latitude, once known
+   * (set on the header the read hands `onHeader`, possibly just after:
+   * when the `proj` chunk was still downloading). Absent for lon/lat data.
+   */
+  projection?: Projection;
 }
 
 /** The raw header object the library hands `headerMetaFn`. */
@@ -149,7 +166,14 @@ interface RawHeader {
   featuresCount?: number | bigint;
   indexNodeSize?: number;
   envelope?: ArrayLike<number> | null;
-  crs?: { org?: string | null; code?: number; code_string?: string | null } | null;
+  crs?: {
+    org?: string | null;
+    code?: number;
+    name?: string | null;
+    description?: string | null;
+    wkt?: string | null;
+    code_string?: string | null;
+  } | null;
 }
 
 /** Whether an index node size is one FlatGeobuf readers accept (the library's 2–65,535). */
@@ -183,6 +207,9 @@ function toHeader(raw: RawHeader): FlatGeobufHeader {
  * ./crs: a known code, else the extent decides).
  */
 export function isLonLat(header: FlatGeobufHeader, raw?: RawHeader): boolean {
+  // A projected WKT says so itself, whatever its code (or none) and with no
+  // envelope to judge by: never drawn as degrees.
+  if (/^\s*(PROJCS|PROJCRS|PROJECTEDCRS)\s*\[/i.test(raw?.crs?.wkt ?? "")) return false;
   return isLonLatCrs({
     org: raw?.crs?.org,
     code: raw?.crs?.code,
@@ -238,8 +265,129 @@ function readFailure(error: unknown, url: string): unknown {
   return host().formatError({ code: "read", format: "flatgeobuf", url, detail: message });
 }
 
-/** A header hook that rejects projected data before any feature is decoded. */
-function headerCheck(url: string, onHeader?: (header: FlatGeobufHeader) => void) {
+// ---------------------------------------------------------------------------
+// Reprojection (ml-cnv.8 U3)
+// ---------------------------------------------------------------------------
+
+/** What this chunk uses of the `proj` chunk. */
+interface ProjLib {
+  resolveDefinition: typeof resolveDefinition;
+  projectionFor: typeof projectionFor;
+  missingMethod: typeof missingMethod;
+}
+
+/** The `proj` chunk, per host: requested once, and kept for synchronous use once it has arrived. */
+const projLibs = new WeakMap<object, { lib?: ProjLib; loading: Promise<ProjLib> }>();
+
+/**
+ * The `proj` chunk through the host — downloaded on first use (a failed
+ * download is forgotten, so the next read retries it). `lib` is set once it
+ * has arrived: the header hook is synchronous, and uses it directly then.
+ */
+function projChunk(): { lib?: ProjLib; loading: Promise<ProjLib> } {
+  const h = host();
+  let entry = projLibs.get(h);
+  if (!entry) {
+    const created: { lib?: ProjLib; loading: Promise<ProjLib> } = {
+      loading: h.getDecoder("proj").then(
+        (lib) => (created.lib = lib),
+        (error: unknown) => {
+          // The seam's "chunk" failure names the `proj` reader: it is the
+          // FlatGeobuf reader's part that didn't download (as GeoParquet says it).
+          const failure = isFormatError(error) ? error.failure : undefined;
+          throw h.formatError({
+            code: "chunk",
+            format: "flatgeobuf",
+            url: failure?.url ?? "chunks/proj.js",
+            ...(failure?.detail ? { detail: failure.detail } : {}),
+          });
+        }
+      ),
+    };
+    created.loading.catch(() => projLibs.delete(h));
+    projLibs.set(h, (entry = created));
+  }
+  return entry;
+}
+
+/**
+ * A projected header's transformation (R1): the header's WKT, else its
+ * `ORG:code` / code string looked up in the bundled table.
+ *
+ * @throws The `crs` {@link FormatError} — naming the code — when neither
+ *   gives a definition (R3), or one in a projection method this build
+ *   doesn't include (`method`), or the definition is longitude/latitude
+ *   while the extent says otherwise (`mislabelled`: drawing it as lon/lat
+ *   would misplace it).
+ */
+function projectionOf(lib: ProjLib, url: string, header: FlatGeobufHeader, raw: RawHeader): Projection {
+  let crs = header.crs;
+  let method: string | undefined;
+  let mislabelled = false;
+  for (const input of [raw.crs?.wkt, header.crs]) {
+    const def = input?.trim() ? lib.resolveDefinition(input) : undefined;
+    const projection = def && lib.projectionFor(def);
+    if (projection) {
+      if (!projection.isIdentity) return projection;
+      mislabelled = true;
+      crs ??= projection.name;
+      break;
+    }
+    if (def) {
+      crs ??= def.name;
+      method ??= lib.missingMethod(def);
+    }
+  }
+  throw host().formatError({
+    code: "crs",
+    format: "flatgeobuf",
+    url,
+    ...(crs ? { crs } : {}),
+    ...(mislabelled ? { mislabelled } : method ? { method } : {}),
+  });
+}
+
+/**
+ * One read's reprojection: what the header hook learned, for {@link collect}
+ * (and a viewport read's rectangle). Empty for lon/lat data.
+ */
+interface Reprojection {
+  /** The file's transformation, once known. */
+  projection?: Projection;
+  /** The `proj` chunk was still downloading when the header arrived: resolves (or refuses) once it has. */
+  pending?: Promise<Projection>;
+  /** No console note (R9 is the browser's: `mlym emit` decodes in memory, quietly). */
+  quiet?: boolean;
+  /** The file, for the note on features left out (set by the header hook). */
+  url?: string;
+}
+
+/** A rectangle no node intersects, whatever the CRS: just the header and the index root are read. */
+const NOTHING = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+/**
+ * The "view" that reads no feature, whatever the file's CRS: reading it
+ * fetches just the header and index root (a projected file's, too — it is
+ * never transformed).
+ */
+export const HEADER_ONLY: BBox = Object.freeze([Infinity, Infinity, -Infinity, -Infinity]) as unknown as BBox;
+
+/** No spatial filter: every node intersects it. */
+const EVERYTHING: BBox = [-Infinity, -Infinity, Infinity, Infinity];
+
+/** A lon/lat view in a file's CRS (R6); without a finite image, no filter. */
+function viewInFile(view: BBox, projection: Projection | undefined): BBox {
+  if (!projection) return view;
+  return projection.transformBounds(view, { direction: "fromLonLat" }) ?? EVERYTHING;
+}
+
+/** A header hook: rejects what can't be read, and picks a projected file's transformation, before any feature is decoded. */
+function headerCheck(
+  url: string,
+  onHeader?: (header: FlatGeobufHeader) => void,
+  reprojection: Reprojection = {},
+  /** A viewport read: the view (lon/lat) and the rectangle the index is searched with, set here in the file's CRS. */
+  viewport?: { view: BBox; rect: { minX: number; minY: number; maxX: number; maxY: number } }
+) {
   return (raw: RawHeader) => {
     const header = toHeader(raw);
     // A spatial index with a node size no reader accepts (ml-cnv.31): the
@@ -255,27 +403,65 @@ function headerCheck(url: string, onHeader?: (header: FlatGeobufHeader) => void)
           `Re-create it: \`ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES indexed.fgb ${url.replace(/[?#].*$/, "").split("/").pop()}\``,
       });
     }
-    if (!isLonLat(header, raw)) {
-      throw host().formatError({
-        code: "crs",
-        format: "flatgeobuf",
-        url,
-        ...(header.crs ? { crs: header.crs } : {}),
-      });
+    const projected = !isLonLat(header, raw);
+    reprojection.url = url;
+    if (projected) {
+      const chunk = projChunk();
+      const found = (projection: Projection) => {
+        header.projection = reprojection.projection = projection;
+        if (!reprojection.quiet) reprojectNote(url, header.crs ?? projection.name);
+        return projection;
+      };
+      if (chunk.lib) {
+        found(projectionOf(chunk.lib, url, header, raw));
+      } else {
+        reprojection.pending = chunk.loading.then((lib) => found(projectionOf(lib, url, header, raw)));
+        // Awaited by collect(); a read abandoned before then is not unhandled.
+        reprojection.pending.catch(() => undefined);
+      }
+    }
+    if (viewport && viewport.view !== HEADER_ONLY && (!projected || reprojection.projection)) {
+      // Lon/lat data, or a projection known now: the view in the file's CRS.
+      // (With the chunk still downloading the rectangle stays empty, and
+      // readBbox reads again once it has arrived.)
+      const [minX, minY, maxX, maxY] = viewInFile(viewport.view, reprojection.projection);
+      Object.assign(viewport.rect, { minX, minY, maxX, maxY });
     }
     onHeader?.(header);
   };
 }
 
-/** Collect a feature iterator, stopping early when the read is superseded. */
+/**
+ * Collect a feature iterator, stopping early when the read is superseded —
+ * and, for a projected file, transform each feature to longitude/latitude
+ * (KTD2: every read, whole or by view, passes here).
+ */
 async function collect(
   iterator: AsyncIterable<unknown>,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  reprojection: Reprojection = {}
 ): Promise<FeatureCollection | null> {
   const features: Feature[] = [];
+  let dropped = 0;
   for await (const feature of iterator) {
     if (!isCurrent()) return null;
+    if (reprojection.pending && !reprojection.projection) {
+      await reprojection.pending;
+      if (!isCurrent()) return null;
+    }
+    const projection = reprojection.projection;
+    // A feature with a position that has no place in lon/lat is left out (said once, below).
+    if (projection && (feature as Feature).geometry && projection.transformCoords((feature as Feature).geometry) === null) {
+      dropped++;
+      continue;
+    }
     features.push(feature as Feature);
+  }
+  // A projected file with no features (or a header-only read) still
+  // learns its transformation — or is refused.
+  if (reprojection.pending) await reprojection.pending;
+  if (dropped > 0 && !reprojection.quiet && reprojection.url && reprojection.projection) {
+    droppedNote(reprojection.url, reprojection.projection.name, dropped);
   }
   return { type: "FeatureCollection", features };
 }
@@ -327,9 +513,11 @@ export async function decodeStream(
         throw new (host().BodyTooLarge)(input.byteLength);
       }
     }
+    const reprojection: Reprojection = {};
     return await collect(
-      deserialize(input as never, { headerMetaFn: headerCheck(url, options.onHeader) as never }),
-      options.isCurrent ?? (() => true)
+      deserialize(input as never, { headerMetaFn: headerCheck(url, options.onHeader, reprojection) as never }),
+      options.isCurrent ?? (() => true),
+      reprojection
     );
   } catch (error) {
     if (error instanceof host().BodyTooLarge) throw error;
@@ -348,9 +536,11 @@ export async function decodeStream(
 export async function decodeBytes(bytes: Uint8Array, url: string): Promise<FeatureCollection> {
   if (isZstd(bytes)) throw compressedFailure(url);
   try {
+    const reprojection: Reprojection = { quiet: true };
     const data = await collect(
-      deserialize(bytes, { headerMetaFn: headerCheck(url) as never }),
-      () => true
+      deserialize(bytes, { headerMetaFn: headerCheck(url, undefined, reprojection) as never }),
+      () => true,
+      reprojection
     );
     return data!;
   } catch (error) {
@@ -428,8 +618,14 @@ export interface FlatGeobufFacts {
   geometryType: string;
   /** The declared CRS, e.g. "EPSG:4326" or "EPSG:3857", when the header records one. */
   crs?: string;
-  /** Whether the data is longitude/latitude — what this version draws. */
+  /** Whether the data is longitude/latitude (drawn as it is). */
   lonLat: boolean;
+  /**
+   * Whether a file not in longitude/latitude has a CRS definition this
+   * version reprojects it with in the browser (ml-cnv.8); false for a
+   * lon/lat file, and for a CRS with no definition (refused, naming it).
+   */
+  reprojectable: boolean;
   /** `[west, south, east, north]`, when the header records an extent. */
   envelope?: [number, number, number, number];
   /** The attribute columns the header declares. */
@@ -487,6 +683,18 @@ export async function headerFacts(buffer: AsyncBuffer, name: string): Promise<Fl
   }
   if (!raw) throw notFormat();
   const header = toHeader(raw);
+  const lonLat = isLonLat(header, raw);
+  let reprojectable = false;
+  let crs = header.crs;
+  if (!lonLat) {
+    try {
+      const projection = projectionOf(await projChunk().loading, name, header, raw);
+      reprojectable = true;
+      crs ??= projection.name;
+    } catch (error) {
+      if (!isFormatError(error)) throw error;
+    }
+  }
   return {
     format: "flatgeobuf",
     byteLength: buffer.byteLength,
@@ -494,8 +702,9 @@ export async function headerFacts(buffer: AsyncBuffer, name: string): Promise<Fl
     indexed: header.indexed,
     nodeSize: header.nodeSize,
     geometryType: GEOMETRY_TYPES[raw.geometryType ?? 0] ?? "Unknown",
-    ...(header.crs ? { crs: header.crs } : {}),
-    lonLat: isLonLat(header, raw),
+    ...(crs ? { crs } : {}),
+    lonLat,
+    reprojectable,
     ...(header.envelope ? { envelope: header.envelope } : {}),
     columns: (raw.columns ?? []).map((column) => column.name),
   };
@@ -511,27 +720,39 @@ export function readIndexLevel(url: string, header: FlatGeobufHeader): Promise<F
 
 /**
  * Read only the features intersecting `bbox`, through the spatial index.
+ * For a projected file the index is searched with the view transformed into
+ * the file's CRS (R6) — the whole file when it has no finite image there.
  *
- * @param bbox - `[west, south, east, north]`.
+ * @param bbox - `[west, south, east, north]` in longitude/latitude, or
+ *   {@link HEADER_ONLY} (just the header and the index root, in any CRS).
  * @returns `null` when `isCurrent()` turned false mid-read (superseded).
  */
 export async function readBbox(
   url: string,
-  bbox: [number, number, number, number],
+  bbox: BBox,
   options: { isCurrent?: () => boolean; onHeader?: (header: FlatGeobufHeader) => void } = {}
 ): Promise<FeatureCollection | null> {
-  const [minX, minY, maxX, maxY] = bbox;
+  // Searched with nothing until the header has been read: the hook sets
+  // it, in the file's CRS (the library reads the rectangle only after).
+  const rect = { ...NOTHING };
+  const reprojection: Reprojection = {};
+  let data: FeatureCollection | null;
   try {
-    return await collect(
+    data = await collect(
       deserialize(url, {
-        rect: { minX, minY, maxX, maxY },
-        headerMetaFn: headerCheck(url, options.onHeader) as never,
+        rect,
+        headerMetaFn: headerCheck(url, options.onHeader, reprojection, { view: bbox, rect }) as never,
       }),
-      options.isCurrent ?? (() => true)
+      options.isCurrent ?? (() => true),
+      reprojection
     );
   } catch (error) {
     throw readFailure(error, url);
   }
+  // The `proj` chunk arrived only after the header: the rectangle was still
+  // empty. Read again, now with the view in the file's CRS (synchronously).
+  if (data && reprojection.pending && bbox !== HEADER_ONLY) return readBbox(url, bbox, options);
+  return data;
 }
 
 // ---------------------------------------------------------------------------
@@ -611,9 +832,6 @@ export async function loadFlatGeobufWhole(
   }
 }
 
-/** A rectangle no feature intersects: reading it fetches just the header and index root. */
-const HEADER_ONLY: BBox = [-180, -90, -180, -90];
-
 /**
  * Reads one FlatGeobuf source into its GeoJSON data — the data provider
  * the GeoJSON `url:` pipeline calls instead of its JSON fetch.
@@ -651,8 +869,11 @@ export class FlatGeobufLoader extends ViewLoader<StartedOpen> {
    * frames for a source read by view, whose data is only the part in view.
    */
   get extent(): [[number, number], [number, number]] | undefined {
-    const env = this.header?.envelope;
-    return env ? [[env[0], env[1]], [env[2], env[3]]] : undefined;
+    let env: readonly number[] | undefined = this.header?.envelope;
+    // A projected file's extent, in longitude/latitude (R7).
+    const projection = this.header?.projection;
+    if (env && projection) env = projection.transformBounds(env, { direction: "toLonLat" });
+    return env ? [[env[0]!, env[1]!], [env[2]!, env[3]!]] : undefined;
   }
 
   /**
@@ -747,8 +968,10 @@ export class FlatGeobufLoader extends ViewLoader<StartedOpen> {
   /** From the index (or the header's count and extent, without it). */
   protected estimate(view: BBox): number {
     const header = this.header;
-    if (this.inView) return this.inView(view);
-    return header?.envelope ? header.featuresCount * shareInView(header.envelope, view) : 0;
+    // The index and the header's extent are in the file's CRS: so is the view.
+    const inFile = viewInFile(view, header?.projection);
+    if (this.inView) return this.inView(inFile);
+    return header?.envelope ? header.featuresCount * shareInView(header.envelope, inFile) : 0;
   }
 
   protected readView(view: BBox, isCurrent: () => boolean): Promise<FeatureCollection | null> {

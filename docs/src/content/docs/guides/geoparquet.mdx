@@ -242,7 +242,11 @@ ogr2ogr -f Parquet out.parquet in.geojson -lco WRITE_COVERING_BBOX=YES \
   -lco SORT_BY_BBOX=YES -lco ROW_GROUP_SIZE=10000
 ```
 
-Add `-t_srs EPSG:4326` when the source data is in a projected CRS.
+Data in a projected CRS draws as it is, reprojected in the browser
+([Projected data](/guides/projections/); the gallery's
+[Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+shows it live); add `-t_srs EPSG:4326` to write it in longitude/latitude,
+which loads faster.
 
 **GeoPandas** (Python):
 
@@ -268,8 +272,10 @@ Whatever writes it, keep the file to the area and columns you show.
 
 - **Geometry** must be WKB, the default of GeoPandas, GDAL and DuckDB.
   GeoArrow-encoded geometry isn't read.
-- **Coordinates** must be longitude/latitude (`OGC:CRS84`, the GeoParquet
-  default, or EPSG:4326).
+- **Coordinates** in longitude/latitude (`OGC:CRS84`, the GeoParquet
+  default, or EPSG:4326) draw as they are. A file in another CRS is
+  reprojected in the browser when its `crs` metadata (PROJJSON) defines it or
+  names a code maplibre-yaml knows ([Projected data](/guides/projections/)).
 - **Compression:** snappy, zstd, gzip, lz4 and brotli all work.
 - **Live data** (`refresh:`, `stream:`) isn't available for GeoParquet;
   validation says so ([Live data](/guides/live-data/)).
@@ -282,8 +288,9 @@ Whatever writes it, keep the file to the area and columns you show.
 - **"…is a Parquet file but not GeoParquet"**: it has no geometry metadata,
   such as a table with a WKB column written by hand. Write it with GeoPandas
   `to_parquet`, `ogr2ogr -f Parquet` or DuckDB's spatial extension.
-- **"…is in EPSG:…"**: the notice gives the `ogr2ogr` command that
-  reprojects it.
+- **"…is in EPSG:…, and maplibre-yaml has no definition for it"**: the file
+  names a CRS that isn't in maplibre-yaml's table, without a definition. The
+  notice gives the `ogr2ogr` command that reprojects it.
 - **Your page's script finds a property missing** on a clicked feature: that
   column wasn't read. Add it to `columns:`.
 - **Hosting problems** (range requests, CORS): see

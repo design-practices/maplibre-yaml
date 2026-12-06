@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Projected data, reprojected in the browser</title>
+  <!--
+    In-browser reprojection (ml-cnv.8, ml-37r.12; docs/plans/2026-12-05-001-feat-reprojection-plan.md U6).
+    Each map draws a file in a projected CRS (or a COG in EPSG:4326) over
+    its longitude/latitude twin, with the same paint, framed by fitTo on
+    the projected source. Toggle a map's buttons to see either alone: PASS
+    is no visible shift between them. Fixtures: scripts/fixtures/
+    cloud-native.py, reprojection.py and cog.py (elevation-4326.cog.tif is
+    the raster-dem and colorRamp twin).
+      - GeoParquet: EPSG:2272 read whole and with load: viewport (only the
+        row groups in view; fewer than the file's 48 districts at this
+        zoom), and Parquet's native GEOMETRY type in EPSG:2272.
+      - FlatGeobuf: EPSG:3857, UTM zone 32N points (indexed), a
+        transverse Mercator the header gives only as WKT, and Alaska
+        Albers (EPSG:3338) boxes either side of 180° and across it: one
+        piece each, framed on the Aleutians, not bands round the world
+        (fixtures: scripts/fixtures/reprojection-edge.py).
+      - COG in EPSG:4326: photo, raster-dem (hillshade) and colorRamp,
+        each over its Web Mercator twin; and a global grid written with
+        longitudes 0–360° (climate data), drawn round the whole world.
+      - Refused (last map): a code with no definition (EPSG:9999 GeoParquet,
+        EPSG:3400 FlatGeobuf) and a projected COG (EPSG:32632, drawn in a
+        later release), one notice line each.
+    The console carries one note per reprojected vector file, naming its CRS.
+    window.__reproj (for e2e/reprojection.spec.ts): ids, show(id, which).
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/reprojection.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 8px; }
+    h2 { font-size: 13px; margin: 0 0 2px; }
+    p { font-size: 12px; margin: 0 0 4px; }
+    .toggle button { font-size: 11px; margin-left: 2px; }
+    ml-map { display: block; height: 260px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = in every map the projected file and its lon/lat twin cover the same place (toggle: no shift), each framed by fitTo; the last map names the three refused files in plain words.</header>
+  <main>
+    <section>
+      <h2>GeoParquet, EPSG:2272 (state plane, US feet), read whole</h2>
+      <p><code>districts-2272.parquet</code> over its lon/lat twin <code>districts.parquet</code>
+        <span class="toggle" data-map="gp-2272"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="gp-2272">
+        <script type="text/yaml">
+type: map
+id: gp-2272
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.parquet
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-2272.parquet
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>GeoParquet, EPSG:2272, load: viewport (only the row groups in view)</h2>
+      <p><code>districts-2272.parquet</code> over its lon/lat twin <code>districts.parquet</code>
+        <span class="toggle" data-map="gp-2272-view"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="gp-2272-view">
+        <script type="text/yaml">
+type: map
+id: gp-2272-view
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.parquet
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-2272.parquet
+    load: viewport
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>GeoParquet, native GEOMETRY type in EPSG:2272</h2>
+      <p><code>districts-native-2272.parquet</code> over its lon/lat twin <code>districts.parquet</code>
+        <span class="toggle" data-map="gp-native-2272"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="gp-native-2272">
+        <script type="text/yaml">
+type: map
+id: gp-native-2272
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.parquet
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-native-2272.parquet
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>FlatGeobuf, EPSG:3857 (Web Mercator metres)</h2>
+      <p><code>districts-3857.fgb</code> over its lon/lat twin <code>districts.fgb</code>
+        <span class="toggle" data-map="fgb-3857"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="fgb-3857">
+        <script type="text/yaml">
+type: map
+id: fgb-3857
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.fgb
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-3857.fgb
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>FlatGeobuf, EPSG:32632 (UTM zone 32N), indexed</h2>
+      <p><code>points-32632.fgb</code> over its lon/lat twin <code>points.fgb</code>
+        <span class="toggle" data-map="fgb-32632"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="fgb-32632">
+        <script type="text/yaml">
+type: map
+id: fgb-32632
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/points.fgb
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/points-32632.fgb
+layers:
+  - { id: twin, type: circle, source: twin, paint: { circle-radius: 4, circle-color: "#1d3557" } }
+  - { id: proj, type: circle, source: proj, paint: { circle-radius: 4, circle-color: "#1d3557" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>FlatGeobuf, a transverse Mercator given only as WKT</h2>
+      <p><code>districts-tmerc-wkt.fgb</code> over its lon/lat twin <code>districts.fgb</code>
+        <span class="toggle" data-map="fgb-wkt"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="fgb-wkt">
+        <script type="text/yaml">
+type: map
+id: fgb-wkt
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.fgb
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-tmerc-wkt.fgb
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>FlatGeobuf, EPSG:3338 (Alaska Albers) across 180°</h2>
+      <p><code>aleutians-3338.fgb</code> over its lon/lat twin <code>aleutians.geojson</code> (longitudes past −180°): three boxes, the middle one across 180°
+        <span class="toggle" data-map="fgb-3338"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="fgb-3338">
+        <script type="text/yaml">
+type: map
+id: fgb-3338
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: geojson
+    data: /gallery-assets/cloud-native/aleutians.geojson
+  proj:
+    type: geojson
+    url: /gallery-assets/cloud-native/aleutians-3338.fgb
+layers:
+  - { id: twin, type: fill, source: twin, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+  - { id: proj, type: fill, source: proj, paint: { fill-color: "#f4a6d7", fill-outline-color: "#5a0040" } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:4326, photo (RGB)</h2>
+      <p><code>imagery-4326.cog.tif</code> over its lon/lat twin <code>imagery.cog.tif</code>
+        <span class="toggle" data-map="cog-photo"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-photo">
+        <script type="text/yaml">
+type: map
+id: cog-photo
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery.cog.tif
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-4326.cog.tif
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:4326, raster-dem driving a hillshade</h2>
+      <p><code>elevation-4326.cog.tif</code> over its lon/lat twin <code>elevation.cog.tif</code>
+        <span class="toggle" data-map="cog-dem"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-dem">
+        <script type="text/yaml">
+type: map
+id: cog-dem
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster-dem
+    url: /gallery-assets/cloud-native/elevation.cog.tif
+  proj:
+    type: raster-dem
+    url: /gallery-assets/cloud-native/elevation-4326.cog.tif
+layers:
+  - { id: twin, type: hillshade, source: twin, paint: { hillshade-exaggeration: 1 } }
+  - { id: proj, type: hillshade, source: proj, paint: { hillshade-exaggeration: 1 } }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:4326, one band coloured by colorRamp</h2>
+      <p><code>elevation-4326.cog.tif</code> over its lon/lat twin <code>elevation.cog.tif</code>
+        <span class="toggle" data-map="cog-ramp"><button data-show="both">Both</button><button data-show="proj">Projected</button><button data-show="twin">Twin</button></span></p>
+      <ml-map id="cog-ramp">
+        <script type="text/yaml">
+type: map
+id: cog-ramp
+config:
+  center: [0, 0]
+  zoom: 2
+  mapStyle: "/examples/verification/configs/local-style.json"
+  fitTo: { source: proj, padding: 10 }
+sources:
+  twin:
+    type: raster
+    url: /gallery-assets/cloud-native/elevation.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 1150 }
+  proj:
+    type: raster
+    url: /gallery-assets/cloud-native/elevation-4326.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 1150 }
+layers:
+  - { id: twin, type: raster, source: twin }
+  - { id: proj, type: raster, source: proj }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>COG, EPSG:4326 with longitudes 0–360° (a climate grid)</h2>
+      <p><code>global-0360.cog.tif</code>: 5° cells coloured by column, from 0° east round to 360°; west of 0° is the grid's eastern half</p>
+      <ml-map id="cog-0360">
+        <script type="text/yaml">
+type: map
+id: cog-0360
+config:
+  center: [0, 0]
+  zoom: 0
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  global:
+    type: raster
+    url: /gallery-assets/cloud-native/global-0360.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 71 }
+layers:
+  - { id: global, type: raster, source: global }
+        </script>
+      </ml-map>
+    </section>
+    <section>
+      <h2>Refused: no definition, or a projected COG</h2>
+      <p><code>districts-9999.parquet</code>, <code>districts-unknown-crs.fgb</code>, <code>imagery-32632.cog.tif</code>: one notice line each.</p>
+      <ml-map id="refusals">
+        <script type="text/yaml">
+type: map
+id: refusals
+config:
+  center: [10.2, 42.15]
+  zoom: 9.6
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  nodefinition:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-9999.parquet
+  unknowncrs:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts-unknown-crs.fgb
+  utm:
+    type: raster
+    url: /gallery-assets/cloud-native/imagery-32632.cog.tif
+layers:
+  - { id: nodefinition, type: fill, source: nodefinition }
+  - { id: unknowncrs, type: fill, source: unknowncrs }
+  - { id: utm, type: raster, source: utm }
+        </script>
+      </ml-map>
+    </section>
+  </main>
+  <script>
+    /** The pair maps, and showing one layer of a pair (or both) until the map is idle. */
+    window.__reproj = {
+      ids: ["gp-2272", "gp-2272-view", "gp-native-2272", "fgb-3857", "fgb-32632", "fgb-wkt", "fgb-3338", "cog-photo", "cog-dem", "cog-ramp"],
+      async show(id, which) {
+        const map = document.getElementById(id).getMap();
+        for (const layer of ["proj", "twin"]) {
+          map.setLayoutProperty(layer, "visibility", which === "both" || which === layer ? "visible" : "none");
+        }
+        await new Promise((resolve) => {
+          map.once("idle", () => resolve());
+          map.triggerRepaint();
+        });
+      },
+    };
+    for (const group of document.querySelectorAll(".toggle")) {
+      group.addEventListener("click", (event) => {
+        const which = event.target.dataset?.show;
+        if (which) window.__reproj.show(group.dataset.map, which);
+      });
+    }
+  </script>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>

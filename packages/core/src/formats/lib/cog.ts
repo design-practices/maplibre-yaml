@@ -6,7 +6,9 @@
  * The `cog://` protocol of `@geomatico/maplibre-cog-protocol` (which reads
  * with geotiff.js), core's own dependency-free GeoTIFF header reader, and
  * the adapter that turns a `cog://` request into a preflight read and a
- * plugin call (./cog-reader) — so none of it sits in the main bundle. What
+ * plugin call (./cog-reader) — or, for a file in longitude/latitude, into
+ * core's own warped tiles (./cog-warp, with the plugin's render step
+ * vendored in ./cog-render) — so none of it sits in the main bundle. What
  * the adapter uses of core is handed in ({@link useHost}); these modules
  * import core as types only (see the seam, formats/decoders.ts).
  *

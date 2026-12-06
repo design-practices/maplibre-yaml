@@ -120,13 +120,18 @@ prints the step that applies, with the YAML to paste
 ogr2ogr -f FlatGeobuf out.fgb in.geojson
 ```
 
-GDAL writes the spatial index by default. Add `-t_srs EPSG:4326` if the data
-is in another projection. In QGIS, use Export → Save Features As →
-FlatGeobuf.
+GDAL writes the spatial index by default. Data in a projected CRS draws as
+it is, reprojected in the browser ([Projected data](/guides/projections/);
+the gallery's [Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+shows it live); add `-t_srs EPSG:4326` to write it in longitude/latitude,
+which loads faster. In QGIS, use Export → Save Features As → FlatGeobuf.
 
 ## Limits
 
-- **Coordinates** must be longitude/latitude (EPSG:4326).
+- **Coordinates** in longitude/latitude (EPSG:4326) draw as they are. A
+  file in another CRS is reprojected in the browser when its header carries
+  the CRS's WKT or a code maplibre-yaml knows
+  ([Projected data](/guides/projections/)).
 - **Write the file uncompressed.** A Zstandard-compressed file is refused
   (`zstd -d` decompresses it).
 - **Live data** (`refresh:`, `stream:`) isn't available for FlatGeobuf;
@@ -135,8 +140,9 @@ FlatGeobuf.
 
 ## Troubleshooting
 
-- **"…is in EPSG:3857; MapLibre needs longitude/latitude (EPSG:4326)"**: the
-  notice gives the fix, `ogr2ogr -t_srs EPSG:4326 out.fgb x.fgb`.
+- **"…is in EPSG:3400, and maplibre-yaml has no definition for it"**: the
+  header names a CRS that isn't in maplibre-yaml's table and carries no WKT.
+  The notice gives the fix, `ogr2ogr -t_srs EPSG:4326 out.fgb x.fgb`.
 - **"…has 500,000 features, more than a page loads whole … and it can't be
   read by view"**: the notice names what blocks reading by view (no spatial
   index, or a server without range requests) and the command that fixes it;

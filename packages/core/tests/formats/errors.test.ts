@@ -140,8 +140,8 @@ describe("describeFormatFailure — the on-page sentences", () => {
     expect(describeFormatFailure({ code: "http", format: "pmtiles", url: URL, status: 404 })).toBe(
       "`/data/x.pmtiles` didn't load (404 Not Found)."
     );
-    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:2263" })).toBe(
-      "`d/p.fgb` is in EPSG:2263; MapLibre needs longitude/latitude (EPSG:4326). Reproject it: " +
+    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:9999" })).toBe(
+      "`d/p.fgb` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: " +
         "`ogr2ogr -t_srs EPSG:4326 out.fgb p.fgb`."
     );
     const big = describeFormatFailure({ code: "too-large", format: "flatgeobuf", url: "p.fgb", size: 180 * 1024 * 1024 });
@@ -157,6 +157,30 @@ describe("describeFormatFailure — the on-page sentences", () => {
     );
   });
 
+  it("a file whose CRS says longitude/latitude but whose coordinates don't: set its real CRS (not \"no definition\")", () => {
+    expect(describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:4326", mislabelled: true })).toBe(
+      "`d/p.fgb` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`ogr2ogr -a_srs EPSG:xxxx out.fgb p.fgb`."
+    );
+    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "p.parquet", crs: "OGC:CRS84", mislabelled: true })).toBe(
+      "`p.parquet` declares OGC:CRS84, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`ogr2ogr -a_srs EPSG:xxxx out.parquet p.parquet`."
+    );
+    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:4326", mislabelled: true })).toBe(
+      "`/d/scene.tif` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: " +
+        "`gdal_edit.py -a_srs EPSG:xxxx scene.tif`."
+    );
+  });
+
+  it("a definition in a projection method this build doesn't include names the method", () => {
+    expect(
+      describeFormatFailure({ code: "crs", format: "flatgeobuf", url: "d/p.fgb", crs: "EPSG:30200", method: "Cassini Soldner" })
+    ).toBe(
+      "`d/p.fgb` is in EPSG:30200, which uses a projection method maplibre-yaml doesn't include (Cassini Soldner). " +
+        "Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb p.fgb`."
+    );
+  });
+
   it("a recognized format this version can't read says so, with what to do", () => {
     expect(describeFormatFailure({ code: "unsupported", format: "geoparquet", url: "w.parquet" })).toBe(
       "`w.parquet` is a GeoParquet file, which this version of maplibre-yaml can't read. " +
@@ -164,9 +188,9 @@ describe("describeFormatFailure — the on-page sentences", () => {
     );
   });
 
-  it("a COG in the wrong projection gets the gdalwarp command (ml-cnv.2)", () => {
-    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:4326" })).toBe(
-      "`/d/scene.tif` is in EPSG:4326; a COG must be in Web Mercator (EPSG:3857) to be drawn. " +
+  it("a COG in a projection it can't draw yet gets the gdalwarp command (ml-cnv.2; reprojection R3/R13)", () => {
+    expect(describeFormatFailure({ code: "crs", format: "cog", url: "/d/scene.tif", crs: "EPSG:32632" })).toBe(
+      "`/d/scene.tif` is in EPSG:32632, which maplibre-yaml can't draw yet. " +
         "Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE scene.tif out.tif` " +
         "(GDAL 3.1 or later)."
     );
@@ -195,8 +219,8 @@ describe("describeFormatFailure — the on-page sentences", () => {
         "reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco " +
         'GEOMETRY_ENCODING=WKB out.parquet p.parquet`, or GeoPandas `to_parquet(..., geometry_encoding="WKB")`.'
     );
-    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "d/p.parquet", crs: "EPSG:3857" })).toBe(
-      "`d/p.parquet` is in EPSG:3857; MapLibre needs longitude/latitude (EPSG:4326). Reproject it: " +
+    expect(describeFormatFailure({ code: "crs", format: "geoparquet", url: "d/p.parquet", crs: "EPSG:9999" })).toBe(
+      "`d/p.parquet` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: " +
         "`ogr2ogr -t_srs EPSG:4326 out.parquet p.parquet`."
     );
     expect(

@@ -21,7 +21,10 @@
  *   50,000 to 250,000, GeoParquet read by view (sorted, a bbox column) or an
  *   indexed FlatGeobuf; above 250,000, PMTiles via tylertoo for polygons,
  *   an overview GeoParquet file (experimental) for points and lines. A
- *   projected CRS or a GeoArrow encoding is fixed first. The commands are
+ *   GeoArrow encoding, a CRS with no definition (and, before tylertoo, any
+ *   projected CRS) is fixed first; a projected file the browser reprojects
+ *   draws as it is, with reprojecting it offered after the route as a
+ *   speed step (ml-cnv.8, R15). The commands are
  *   the ones the browser's hints print (core's builders: `pmtilesCommand`,
  *   `overviewsCommand`, `sortedParquetCommand`, `indexedFlatGeobufCommand`).
  * - `-f json` prints one JSON object instead.
@@ -120,6 +123,11 @@ export interface Recommendation {
   yaml: string;
   /** Another route that fits some authors, with its own commands and YAML. */
   alternative?: { why: string; commands: string[]; yaml: string };
+  /**
+   * A step the file draws without, that makes it load faster: writing a
+   * projected file the browser reprojects in EPSG:4326 (ml-cnv.8, R15).
+   */
+  speedup?: PrepareStep;
   notes: string[];
 }
 
@@ -533,6 +541,8 @@ interface Shape {
   countUnknown: boolean;
   kind: Kind;
   lonLat: boolean;
+  /** Not lon/lat, with a CRS definition the browser reprojects it with (GeoParquet, FlatGeobuf). */
+  reprojectable: boolean;
   crs?: string;
   /** GeoParquet: WKB geometry (what this version reads). */
   wkb: boolean;
@@ -565,6 +575,7 @@ function shapeOf(facts: Exclude<FileFacts, PmtilesFacts>): Shape {
       countUnknown: false,
       kind: kindOf(facts.geometryTypes),
       lonLat: facts.lonLat,
+      reprojectable: facts.reprojectable,
       ...(facts.crs ? { crs: facts.crs } : {}),
       wkb: facts.encoding.toUpperCase() === 'WKB',
       byView: !notByView,
@@ -579,6 +590,7 @@ function shapeOf(facts: Exclude<FileFacts, PmtilesFacts>): Shape {
       countUnknown: countUnrecorded(facts),
       kind: kindOf([facts.geometryType]),
       lonLat: facts.lonLat,
+      reprojectable: facts.reprojectable,
       ...(facts.crs ? { crs: facts.crs } : {}),
       wkb: true,
       byView: facts.indexed,
@@ -591,6 +603,8 @@ function shapeOf(facts: Exclude<FileFacts, PmtilesFacts>): Shape {
     countUnknown: false,
     kind: kindOf(facts.geometryTypes),
     lonLat: facts.lonLat,
+    // GeoJSON is drawn as it is: MapLibre reads its coordinates as lon/lat.
+    reprojectable: false,
     ...(facts.crs ? { crs: facts.crs } : {}),
     wkb: true,
     byView: false,
@@ -663,27 +677,55 @@ export function recommend(facts: FileFacts, file: string): Recommendation {
   let current = file;
   let ready = shape.byView;
   let notByView = shape.notByView;
+  const crs = shape.crs ?? 'a projected CRS';
+  // Above 250,000 features, tylertoo cuts tiles and overview levels: it is
+  // given longitude/latitude, so a projected file is reprojected first.
+  const tylertoo = !shape.overviews && !shape.countUnknown && shape.features > BY_VIEW_FEATURES;
+  const reprojectFirst = !shape.lonLat && (!shape.reprojectable || !shape.wkb || tylertoo);
+  let speedup: PrepareStep | undefined;
 
   // Fixes first: what this version can't draw at all.
-  if (!shape.lonLat || !shape.wkb) {
+  if (reprojectFirst || !shape.wkb) {
     const ext = EXT[shape.format];
     const stem = stemOf(file, shape);
     const out = `${stem}-${shape.lonLat ? 'wkb' : '4326'}.${ext}`;
     const name = fileNameOf(file);
-    const why: string[] = [];
+    let why: string;
     let command: string;
     if (!shape.lonLat) {
-      why.push(`It is in ${shape.crs ?? 'a projected CRS'}; MapLibre needs longitude/latitude (EPSG:4326). Reproject it`);
+      why = !shape.wkb
+        ? `Its geometry is GeoArrow, which maplibre-yaml doesn't read yet, and it is in ${crs}: ` +
+          'rewrite it with WKB geometry in EPSG:4326 (longitude/latitude, which loads faster)'
+        : shape.format === 'geojson'
+          ? `It is in ${crs}; MapLibre needs longitude/latitude (EPSG:4326). Reproject it`
+          : !shape.reprojectable
+            ? `It is in ${crs}, and maplibre-yaml has no definition for ${shape.crs ? 'it' : 'its CRS'}: ` +
+              'reproject it to longitude/latitude (EPSG:4326)'
+            : `It is in ${crs}; tylertoo cuts its tiles and overview levels from longitude/latitude, so reproject it first (EPSG:4326)`;
       command = `ogr2ogr -t_srs EPSG:4326${shape.wkb ? '' : ' -f Parquet -lco GEOMETRY_ENCODING=WKB'} ${out} ${name}`;
     } else {
-      why.push("Its geometry is GeoArrow, which maplibre-yaml doesn't read yet; rewrite it with WKB geometry");
+      why = "Its geometry is GeoArrow, which maplibre-yaml doesn't read yet; rewrite it with WKB geometry";
       command = `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB ${out} ${name}`;
     }
-    steps.push({ why: `${why.join('')}:`, commands: [command] });
+    steps.push({ why: `${why}:`, commands: [command] });
     current = sibling(file, out);
     // ogr2ogr writes a FlatGeobuf with an index, but doesn't sort a GeoParquet file by location.
     ready = shape.format === 'flatgeobuf';
     if (!ready) notByView = "the rewritten file isn't sorted by location";
+  } else if (!shape.lonLat && !shape.overviews) {
+    // Drawn as it is, reprojected in the browser; written in lon/lat it loads
+    // faster. (Not for an overview file: ogr2ogr would drop its levels.)
+    const out = `${stemOf(file, shape)}-4326.${EXT[shape.format]}`;
+    speedup = {
+      why:
+        `It is in ${crs}, which the browser reprojects as it reads; written in EPSG:4326 it loads faster` +
+        // Read by view (50,000 rows and up), the rewrite's row order matters.
+        (shape.format === 'geoparquet' && shape.features >= AS_IS_FEATURES
+          ? " (ogr2ogr doesn't keep the row order: run mlym prepare on the file it writes)"
+          : '') +
+        ':',
+      commands: [`ogr2ogr -t_srs EPSG:4326 ${out} ${fileNameOf(file)}`],
+    };
   }
 
   const features = shape.features;
@@ -838,6 +880,7 @@ export function recommend(facts: FileFacts, file: string): Recommendation {
       verdict: steps.length === 0 ? 'no-change' : 'change',
       steps,
       notes,
+      ...(speedup ? { speedup } : {}),
       ...parts,
       summary: steps.length === 0 ? `No change needed. ${parts.summary}` : parts.summary,
     };
@@ -891,9 +934,11 @@ export async function prepareFile(file: string, options: PrepareOptions = {}): P
   return { file: target, facts, recommendation: recommend(facts, target) };
 }
 
-function crsLine(crs: string | undefined, lonLat: boolean): string {
+function crsLine(crs: string | undefined, lonLat: boolean, reprojectable = false, geojson = false): string {
   if (lonLat) return `${crs ?? 'EPSG:4326'} (longitude/latitude)`;
-  return `${crs ?? 'a projected CRS'} (projected: needs reprojecting to EPSG:4326)`;
+  if (reprojectable) return `${crs ?? 'a projected CRS'}: reprojected in the browser; writing it in EPSG:4326 loads faster`;
+  if (geojson) return `${crs ?? 'a projected CRS'} (projected: needs reprojecting to EPSG:4326)`;
+  return `${crs ?? 'a projected CRS'} (maplibre-yaml has no definition for it: needs reprojecting to EPSG:4326)`;
 }
 
 /** The facts, as aligned "label  value" lines. */
@@ -910,7 +955,7 @@ function factLines(facts: FileFacts): [string, string][] {
         'geometry',
         `${facts.geometryTypes.join(', ') || 'not declared'} (${facts.encoding}${facts.encoding.toUpperCase() === 'WKB' ? '' : ', GeoArrow'}), column ${facts.geometryColumn}`,
       ]);
-      rows.push(['CRS', crsLine(facts.crs, facts.lonLat)]);
+      rows.push(['CRS', crsLine(facts.crs, facts.lonLat, facts.reprojectable)]);
       rows.push(['bbox column', facts.bboxColumn ?? 'none']);
       const { min, max } = facts.rowsPerRowGroup;
       rows.push([
@@ -946,7 +991,7 @@ function factLines(facts: FileFacts): [string, string][] {
       return [
         ['features', countUnrecorded(facts) ? 'not recorded in the header' : count(facts.features)],
         ['geometry', facts.geometryType],
-        ['CRS', crsLine(facts.crs, facts.lonLat)],
+        ['CRS', crsLine(facts.crs, facts.lonLat, facts.reprojectable)],
         ['spatial index', facts.indexed ? `yes (node size ${facts.nodeSize})` : 'no spatial index'],
       ];
     case 'geojson':
@@ -959,7 +1004,7 @@ function factLines(facts: FileFacts): [string, string][] {
             : count(facts.features),
         ],
         ['geometry', facts.geometryTypes.join(', ') || 'none'],
-        ['CRS', crsLine(facts.crs, facts.lonLat)],
+        ['CRS', crsLine(facts.crs, facts.lonLat, false, true)],
       ];
     case 'pmtiles':
       return [
@@ -1003,6 +1048,11 @@ export function formatPrepare(report: PrepareReport): string {
     out.push(rec.alternative.why);
     for (const command of rec.alternative.commands) out.push(`     ${command}`);
     out.push('', rec.alternative.yaml.trimEnd(), '');
+  }
+  if (rec.speedup) {
+    out.push(`Optional: ${rec.speedup.why}`);
+    for (const command of rec.speedup.commands) out.push(`     ${command}`);
+    out.push('');
   }
   for (const note of rec.notes) out.push(`Note: ${note}`);
   out.push(`More: ${guideSection(report)}`);

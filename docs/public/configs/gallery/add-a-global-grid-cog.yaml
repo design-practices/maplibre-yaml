@@ -1,0 +1,28 @@
+# A global grid COG written with longitudes from 0° to 360°, as climate and
+# weather data often is — YAML only. One band of values coloured by
+# colorRamp; maplibre-yaml warps it to Web Mercator in the browser, and the
+# grid's eastern half (180° to 360°) draws west of the prime meridian.
+# Synthetic, public-domain data: each 5° column of cells holds its number,
+# 0 at 0° to 71 at 355°.
+type: map
+id: add-a-global-grid-cog
+config:
+  center: [0, 20]
+  zoom: 0.5
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+legend:
+  title: Grid column
+  items:
+    - { color: "#440154", label: "0 (0° to 5°E)", shape: square }
+    - { color: "#21918c", label: "36 (180°)", shape: square }
+    - { color: "#fde725", label: "71 (5°W to 0°)", shape: square }
+sources:
+  grid:
+    type: raster
+    url: /gallery-assets/cloud-native/global-0360.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 71 }
+layers:
+  - id: grid
+    type: raster
+    source: grid
+    paint: { raster-opacity: 0.7 }

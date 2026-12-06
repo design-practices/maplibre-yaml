@@ -14,6 +14,8 @@
  * MLT int64 columns from 6.21 (below it, the int64 archive is one notice).
  */
 import { test, expect, type Page } from "@playwright/test";
+import { PNG } from "pngjs";
+import { differingPixels } from "./pixels";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { meetsVersion, MLT_INT64_RUNTIME_FLOOR } from "../packages/core/src/capabilities";
@@ -267,10 +269,9 @@ test.describe("cloud-native data: PMTiles and FlatGeobuf with no page JavaScript
     await expect(fgb).toContainText(
       "Layer webpage has no data: /gallery-assets/cloud-native/not-really.fgb isn't a FlatGeobuf file."
     );
-    await expect(fgb).toContainText(
-      "Layer mercator has no data: /gallery-assets/cloud-native/districts-3857.fgb is in EPSG:3857; MapLibre " +
-        "needs longitude/latitude (EPSG:4326). Reproject it: ogr2ogr -t_srs EPSG:4326 out.fgb districts-3857.fgb."
-    );
+    // A projected file is no longer a failure (ml-cnv.8): reprojected, it
+    // draws where its lon/lat twin does (the test below), with no notice.
+    await expect(fgb).not.toContainText("Layer mercator");
     await expect(fgb).toContainText(
       "Layer huge has no data: /oversize/60/gallery-assets/cloud-native/points-noindex.fgb is 60 MB, more than a " +
         "page loads whole (50 MB transferred), and it can't be read by view: it has no spatial index."
@@ -298,6 +299,44 @@ test.describe("cloud-native data: PMTiles and FlatGeobuf with no page JavaScript
     );
     await expect(fallbacks).not.toContainText("couldn't load");
     await page.screenshot({ path: "e2e/results/cnv_errors.png", fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test("a Web Mercator FlatGeobuf is reprojected: it draws where its lon/lat twin does (ml-cnv.8 U3, AE2)", async ({ page }) => {
+    const errors = await guard(page);
+    const consoleLines: string[] = [];
+    page.on("console", (m) => consoleLines.push(m.text()));
+    await page.goto("/examples/verification/cloud-native/errors.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("fgb-errors") as any).mapReady());
+    await waitForFeatures(page, "fgb-errors", "mercator");
+    await waitForFeatures(page, "fgb-errors", "mercator-twin");
+
+    /** The map's canvas with only one of the two layers shown (or neither). */
+    const shot = async (shown: "mercator" | "mercator-twin" | null) => {
+      await page.evaluate(async (shown) => {
+        const map = (document.getElementById("fgb-errors") as any).getMap();
+        for (const id of ["mercator", "mercator-twin"]) map.setLayoutProperty(id, "visibility", id === shown ? "visible" : "none");
+        await new Promise<void>((resolve) => {
+          map.once("idle", () => resolve());
+          map.triggerRepaint();
+        });
+      }, shown);
+      return PNG.sync.read(await page.locator("#fgb-errors canvas.maplibregl-canvas").screenshot());
+    };
+    const blank = await shot(null);
+    const reprojected = await shot("mercator");
+    const twin = await shot("mercator-twin");
+    const painted = differingPixels(blank, twin);
+    // The districts fill much of the view; the reprojected copy covers the
+    // same pixels (edge antialiasing aside).
+    expect(painted).toBeGreaterThan(reprojected.width * reprojected.height * 0.05);
+    expect(differingPixels(reprojected, twin)).toBeLessThan(painted * 0.01);
+
+    // No notice for it, one console note naming the CRS.
+    await expect(page.locator("#fgb-errors .ml-map-notice")).not.toContainText("Layer mercator");
+    const notes = consoleLines.filter((l) => l.includes("districts-3857.fgb") && l.includes("reprojecting it in the browser"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("EPSG:3857");
     expect(errors).toEqual([]);
   });
 

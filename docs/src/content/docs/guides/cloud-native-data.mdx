@@ -115,7 +115,7 @@ says what happened. The common cases:
 | "…isn't a PMTiles file. A wrong path often returns a web page instead" | Check the file name and folder. |
 | "…didn't load (404 Not Found)", with where the browser looked | Check the path; on a project site, set `base` ([Loading data › paths](/guides/data-sources/#relative-paths)). |
 | "…is 180 MB, too large to load whole in a browser" | Add `load: viewport` ([FlatGeobuf](/guides/flatgeobuf/#whole-file-or-by-view), [GeoParquet](/guides/geoparquet/#whole-file-or-by-view)), or convert the data to PMTiles. |
-| "…is in EPSG:…" | The file is in the wrong projection; the notice gives the command that converts it ([FlatGeobuf](/guides/flatgeobuf/#troubleshooting), [GeoParquet](/guides/geoparquet/#troubleshooting), [COG](/guides/cog/#troubleshooting)). |
+| "…is in EPSG:…" | The file is in a CRS maplibre-yaml can't draw ([Projected data](/guides/projections/)); the notice gives the command that converts it ([FlatGeobuf](/guides/flatgeobuf/#troubleshooting), [GeoParquet](/guides/geoparquet/#troubleshooting), [COG](/guides/cog/#troubleshooting)). |
 | "The PMTiles reader (`…/chunks/pmtiles.js`) couldn't be downloaded" | Copy maplibre-yaml's whole `dist/` folder, or load it from the CDN (above). |
 
 Problems specific to one format are on its page. More symptoms:

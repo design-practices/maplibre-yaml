@@ -98,16 +98,21 @@ describe("readGeoParquetFacts", () => {
     expect(facts.spatialOrder).toBe("unknown");
   });
 
-  it("names a projected CRS instead of throwing", async () => {
+  it("names a projected CRS instead of throwing, and whether it is reprojected in the browser (ml-cnv.8)", async () => {
     const facts = await readGeoParquetFacts(counting("districts-3857.parquet"), "districts-3857.parquet");
     expect(facts.lonLat).toBe(false);
+    expect(facts.reprojectable).toBe(true);
     expect(facts.crs).toMatch(/3857|Pseudo-Mercator/);
     expect(facts.rows).toBe(48);
+    const unknown = await readGeoParquetFacts(counting("districts-9999.parquet"), "districts-9999.parquet");
+    expect(unknown).toMatchObject({ crs: "EPSG:9999", lonLat: false, reprojectable: false });
+    const lonLat = await readGeoParquetFacts(counting("districts.parquet"), "districts.parquet");
+    expect(lonLat).toMatchObject({ lonLat: true, reprojectable: false });
   });
 
   it("names the CRS of a native GEOMETRY column (no geo key) instead of throwing (ml-37r.8)", async () => {
     const projected = await readGeoParquetFacts(counting("districts-native-2272.parquet"), "districts-native-2272.parquet");
-    expect(projected).toMatchObject({ geometryColumn: "geometry", encoding: "WKB", crs: "EPSG:2272", lonLat: false, rows: 48 });
+    expect(projected).toMatchObject({ geometryColumn: "geometry", encoding: "WKB", crs: "EPSG:2272", lonLat: false, reprojectable: true, rows: 48 });
     const lonLat = await readGeoParquetFacts(counting("districts-native.parquet"), "districts-native.parquet");
     expect(lonLat).toMatchObject({ geometryColumn: "geometry", crs: "EPSG:4326", lonLat: true, rows: 48 });
   });

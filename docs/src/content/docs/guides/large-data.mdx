@@ -45,7 +45,10 @@ sources:
 ```
 
 The report goes on with the alternative route (here, an overview GeoParquet
-file) and a link back to this page. `prepare` never writes or converts
+file) and a link back to this page. A GeoParquet or FlatGeobuf file in a
+projected CRS draws as it is, reprojected in the browser; its CRS line says
+so, and the `ogr2ogr` command that writes it in EPSG:4326 comes last, as an
+option that makes it load faster ([Projected data](/guides/projections/)). `prepare` never writes or converts
 anything: you run the commands. They need only
 [uv](https://docs.astral.sh/uv/), which fetches geoparquet-io and tylertoo
 at the pinned versions. `prepare` reads GeoParquet, FlatGeobuf, GeoJSON and

@@ -7,19 +7,24 @@
  * reads — the image size, the tile layout, the overviews and the coordinate
  * system — in its first few kilobytes. Core reads those bytes once per file,
  * before the COG plugin draws anything, for the two mistakes the plugin
- * would otherwise make silently:
+ * would otherwise make silently, and to choose who draws the file:
  *
  * - **Not Web Mercator.** The plugin only draws EPSG:3857; a GeoTIFF in
- *   longitude/latitude (EPSG:4326) or a national grid draws as a blank or
- *   misplaced rectangle with no error at all.
+ *   a national grid draws as a blank or misplaced rectangle with no error
+ *   at all. A file in longitude/latitude (EPSG:4326 and the geographic
+ *   codes formats/crs accepts) is drawn by core's own tile path instead
+ *   (formats/lib/cog-warp.ts, reprojection U4); any other projection is
+ *   refused.
  * - **Not cloud-optimized.** An ordinary GeoTIFF (in strips, or without
  *   overviews) still draws, but the browser may download most of the file
  *   to draw it.
  *
  * A small hand-written reader of the TIFF/BigTIFF header and the GeoKey
- * directory, with no dependencies: it runs before the plugin is even
- * downloaded, and in Node for the unit tests.
+ * directory, with no dependencies beyond the leaf formats/crs: it runs
+ * before the plugin is even downloaded, and in Node for the unit tests.
  */
+
+import { isLonLatCrs, withinLonLat } from "./crs";
 
 /** What {@link readCogHeader} found. */
 export interface CogHeader {
@@ -37,13 +42,28 @@ export interface CogHeader {
    * file has no GeoKeys at all (a plain TIFF, not a GeoTIFF).
    */
   crs?: string;
-  /** Whether {@link crs} is Web Mercator (or can't be judged: user-defined). */
+  /**
+   * Whether {@link crs} is Web Mercator (or can't be judged: GeoKeys with
+   * no model type). A projection described by parameters is not (R13).
+   */
   webMercator: boolean;
+  /**
+   * Set when {@link crs} is longitude/latitude (a geographic model whose
+   * code formats/crs accepts): core's own tile path draws the file.
+   */
+  geographic?: true;
+  /**
+   * Set when the GeoKeys say longitude/latitude but the extent runs past
+   * ±180/±90 (and isn't a 0–360° grid): the file's CRS is wrong, and the
+   * refusal says so rather than "no definition".
+   */
+  mislabelled?: true;
   /**
    * The image's extent in longitude/latitude, `[west, south, east, north]`,
    * from its georeferencing (tie point and pixel scale, or a transformation
-   * matrix) — for a Web Mercator file. What `fitTo` frames before the reader
-   * has drawn anything.
+   * matrix) — for a Web Mercator or geographic file, latitudes held within
+   * Web Mercator's ±85.0511°. What `fitTo` frames before the reader has
+   * drawn anything.
    */
   bounds?: [number, number, number, number];
 }
@@ -82,18 +102,44 @@ const TAG = {
 /** Web Mercator's sphere radius, in metres. */
 const EARTH_RADIUS = 6378137;
 
+/** A longitude/latitude held within what Web Mercator draws. */
+function clampLonLat(lon: number, lat: number): [number, number] {
+  return [Math.max(-180, Math.min(180, lon)), Math.max(-85.051129, Math.min(85.051129, lat))];
+}
+
 /** A Web Mercator `[x, y]` in metres as `[longitude, latitude]`. */
 function mercatorToLonLat(x: number, y: number): [number, number] {
   const lon = (x / EARTH_RADIUS) * (180 / Math.PI);
   const lat = (2 * Math.atan(Math.exp(y / EARTH_RADIUS)) - Math.PI / 2) * (180 / Math.PI);
-  return [Math.max(-180, Math.min(180, lon)), Math.max(-85.051129, Math.min(85.051129, lat))];
+  return clampLonLat(lon, lat);
 }
 
 const GEOKEY = {
   ModelType: 1024,
+  RasterType: 1025,
   GeographicType: 2048,
+  PrimeMeridian: 2051,
+  AngularUnits: 2054,
   ProjectedCSType: 3072,
 } as const;
+
+/** GTRasterTypeGeoKey's RasterPixelIsPoint: the tie point is a pixel's centre. */
+const PIXEL_IS_POINT = 2;
+
+/** Greenwich (EPSG:8901), and the angular units that are degrees (EPSG:9102, 9122). */
+const GREENWICH = 8901;
+const DEGREES = new Set([9102, 9122]);
+
+/**
+ * Whether a geographic extent `[w, s, e, n]` is longitude/latitude the warp
+ * path draws: within ±180/±90, or a grid in 0–360° longitudes (climate data,
+ * east past 180°), with a little slack.
+ */
+export function isLonLatExtent(env: readonly number[]): boolean {
+  if (withinLonLat(env)) return true;
+  const [w, s, e, n] = env as [number, number, number, number];
+  return w >= -0.5 && e <= 360.5 && e > 180 && Math.abs(s) <= 90.5 && Math.abs(n) <= 90.5;
+}
 
 /** Bytes per value, by TIFF field type. */
 const TYPE_SIZE: Record<number, number> = {
@@ -240,6 +286,7 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
   if (tileWidth !== undefined) header.tileWidth = tileWidth;
   if (tileHeight !== undefined) header.tileHeight = tileHeight;
 
+  let pixelIsPoint = false;
   const geoEntry = tags.get(TAG.GeoKeyDirectory);
   if (geoEntry !== undefined) {
     const dir = values(geoEntry);
@@ -249,6 +296,7 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
     for (let i = 4; i + 3 < dir.length && keys.size < (dir[3] ?? 0); i += 4) {
       if (dir[i + 1] === 0) keys.set(dir[i]!, dir[i + 3]!);
     }
+    pixelIsPoint = keys.get(GEOKEY.RasterType) === PIXEL_IS_POINT;
     const model = keys.get(GEOKEY.ModelType);
     const projected = keys.get(GEOKEY.ProjectedCSType);
     const geographic = keys.get(GEOKEY.GeographicType);
@@ -256,22 +304,41 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
       header.crs = `EPSG:${projected}`;
       header.webMercator = WEB_MERCATOR.has(projected);
     } else if (model === 2) {
-      header.crs = geographic !== undefined && geographic !== USER_DEFINED ? `EPSG:${geographic}` : "longitude/latitude";
+      const code = geographic !== undefined && geographic !== USER_DEFINED ? geographic : undefined;
+      header.crs = code !== undefined ? `EPSG:${code}` : "longitude/latitude";
+      // On Greenwich, in degrees: a prime meridian or angular unit GeoKey
+      // that says otherwise (NTF Paris in grads, a Ferro datum) would draw
+      // shifted. (A code isLonLatCrs refuses — Paris, Ferro — likewise.)
+      const meridian = keys.get(GEOKEY.PrimeMeridian);
+      const units = keys.get(GEOKEY.AngularUnits);
+      const greenwichDegrees =
+        (meridian === undefined || meridian === GREENWICH) && (units === undefined || DEGREES.has(units));
+      if (greenwichDegrees && (code === undefined || isLonLatCrs({ code }))) header.geographic = true;
     } else if (model === 1 || projected === USER_DEFINED) {
-      // Projected by parameters: Web Mercator written out longhand is
-      // possible and can't be told apart cheaply; let it through.
+      // Projected by parameters: refused until they can be read (R13). It
+      // used to pass as Web Mercator, and drew misplaced when it wasn't.
       header.crs = "user-defined";
-      header.webMercator = true;
     } else if (keys.size > 0) {
       header.crs = "user-defined";
       header.webMercator = true;
     }
   }
-  if (header.webMercator && header.width > 0 && header.height > 0) {
-    const extent = mercatorExtent(header.width, header.height, tags, values);
-    if (extent) {
-      const [w, s] = mercatorToLonLat(extent[0], extent[1]);
-      const [e, n] = mercatorToLonLat(extent[2], extent[3]);
+  if ((header.webMercator || header.geographic) && header.width > 0 && header.height > 0) {
+    const extent = modelExtent(header.width, header.height, tags, values, pixelIsPoint);
+    if (extent && header.geographic && !isLonLatExtent(extent)) {
+      // A "geographic" file whose extent runs past ±180/±90: mislabelled.
+      delete header.geographic;
+      header.mislabelled = true;
+    } else if (extent && header.geographic && !withinLonLat(extent)) {
+      // A 0–360° grid: the whole world, or (for fitTo) its own span east of 180°.
+      const [, s] = clampLonLat(0, extent[1]);
+      const [, n] = clampLonLat(0, extent[3]);
+      const global = extent[2] - extent[0] >= 359.5;
+      header.bounds = global ? [-180, s, 180, n] : [extent[0], s, extent[2], n];
+    } else if (extent) {
+      const toLonLat = header.webMercator ? mercatorToLonLat : clampLonLat;
+      const [w, s] = toLonLat(extent[0], extent[1]);
+      const [e, n] = toLonLat(extent[2], extent[3]);
       if (w < e && s < n) header.bounds = [w, s, e, n];
     }
   }
@@ -279,14 +346,18 @@ function parse(parts: readonly FilePart[], head: Uint8Array): CogHeader {
 }
 
 /**
- * The image's extent in its own (Web Mercator) units, from the tie point and
- * pixel scale, or from a transformation matrix without rotation.
+ * The image's extent in its own units (Web Mercator metres, or degrees),
+ * from the tie point and pixel scale, or from a transformation matrix
+ * without rotation. For PixelIsPoint (GTRasterTypeGeoKey 2) the
+ * georeferencing names pixel centres: the extent reaches half a pixel
+ * further west and north (as GDAL reads it).
  */
-function mercatorExtent(
+function modelExtent(
   width: number,
   height: number,
   tags: Map<number, number>,
-  values: (entry: number) => number[]
+  values: (entry: number) => number[],
+  pixelIsPoint = false
 ): [number, number, number, number] | undefined {
   const read = (tag: number) => {
     const entry = tags.get(tag);
@@ -315,6 +386,10 @@ function mercatorExtent(
   }
   if (![x0, y0, sx, sy].every((v) => typeof v === "number" && Number.isFinite(v)) || !(sx! > 0) || !(sy! > 0)) {
     return undefined;
+  }
+  if (pixelIsPoint) {
+    x0 = x0! - sx! / 2;
+    y0 = y0! + sy! / 2;
   }
   return [x0!, y0! - height * sy!, x0! + width * sx!, y0!];
 }

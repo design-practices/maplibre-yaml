@@ -222,6 +222,7 @@ export default defineConfig({
                 { label: "FlatGeobuf", link: "/guides/flatgeobuf/" },
                 { label: "GeoParquet", link: "/guides/geoparquet/" },
                 { label: "Cloud Optimized GeoTIFF (COG)", link: "/guides/cog/" },
+                { label: "Projected data", link: "/guides/projections/" },
                 { label: "STAC catalogs", link: "/guides/stac/" },
               ],
             },

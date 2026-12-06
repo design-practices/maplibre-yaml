@@ -14,6 +14,7 @@ fixtures are committed; CI never runs this script. rasterio's wheels bundle
 GDAL (with its COG driver), so no system GDAL is needed:
 
     uv run scripts/fixtures/cog.py
+    uv run scripts/fixtures/cog.py global-0360   # that one file only
 
 Writes to docs/public/gallery-assets/cloud-native/ (served by the docs site
 at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
@@ -28,7 +29,17 @@ at /gallery-assets/cloud-native/ and by e2e/server.mjs for the browser tests):
     imagery-jpeg.cog.tif   the same imagery, JPEG-compressed (the codec that
                            lives in its own chunk, chunks/cog-jpeg.js)
     imagery-4326.cog.tif   the imagery as a COG in EPSG:4326 (longitude/
-                           latitude): the wrong-projection case
+                           latitude): drawn by core's own tile path
+    elevation-4326.cog.tif the elevation (Float32) in EPSG:4326: the
+                           raster-dem and colorRamp twins of
+                           elevation.cog.tif (examples/verification/
+                           reprojection.html)
+    imagery-32632.cog.tif  the imagery as a COG in UTM zone 32N (EPSG:32632):
+                           a projection the COG reader refuses (until
+                           projected COGs are warped too)
+    global-0360.cog.tif    a global grid in EPSG:4326 with longitudes 0–360°
+                           (as climate data is written): 72×36 cells of 5°,
+                           one byte band holding each cell's column (0–71)
     imagery-plain.tif      the imagery as an ordinary GeoTIFF in EPSG:3857,
                            in strips, no overviews: the not-cloud-optimized
                            case
@@ -49,6 +60,7 @@ import numpy as np
 import rasterio
 from rasterio.shutil import copy as rio_copy
 from rasterio.transform import from_bounds
+from rasterio.warp import transform as warp_points, transform_bounds
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "docs", "public", "gallery-assets", "cloud-native")
@@ -128,6 +140,26 @@ def grid_3857(size):
     return lon, lat, from_bounds(x0, y0, x1, y1, size, size), (x1 - x0) / size
 
 
+def write_utm():
+    """The imagery in UTM zone 32N (EPSG:32632): a projected CRS, neither Web Mercator nor lon/lat."""
+    x0, y0, x1, y1 = transform_bounds("EPSG:4326", "EPSG:32632", W, S, E, N)
+    size = (160, 160)
+    xs = x0 + (np.arange(size[0]) + 0.5) * (x1 - x0) / size[0]
+    ys = y1 - (np.arange(size[1]) + 0.5) * (y1 - y0) / size[1]
+    gx, gy = np.meshgrid(xs, ys)
+    glon, glat = warp_points("EPSG:32632", "EPSG:4326", gx.ravel(), gy.ravel())
+    z = elevation(np.array(glon).reshape(gx.shape), np.array(glat).reshape(gx.shape))
+    rgb = np.moveaxis(imagery(z, (x1 - x0) / size[0]), -1, 0)
+    write(
+        os.path.join(OUT, "imagery-32632.cog.tif"),
+        rgb,
+        "EPSG:32632",
+        from_bounds(x0, y0, x1, y1, size[0], size[1]),
+        BLOCKSIZE=128,
+        COMPRESS="DEFLATE",
+    )
+
+
 def write(path, data, crs, transform, driver="COG", **options):
     """Write a dataset (bands first) via a temporary GTiff, as `gdal_translate -of <driver>`."""
     if os.path.exists(path):
@@ -170,7 +202,28 @@ NOT_A_FILE = (
     "saved under a data file's name.</p></body></html>\n"
 )
 
+def write_global_0360():
+    """A 0–360° longitude grid: each cell holds its column, so a reader's column lookup is visible."""
+    cols, rows = 72, 36
+    data = np.tile(np.arange(cols, dtype="uint8"), (rows, 1))
+    write(
+        os.path.join(OUT, "global-0360.cog.tif"),
+        data,
+        "EPSG:4326",
+        from_bounds(0, -90, 360, 90, cols, rows),
+        BLOCKSIZE=256,
+        COMPRESS="DEFLATE",
+    )
+
+
 if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] == ["global-0360"]:
+        write_global_0360()
+        describe(os.path.join(OUT, "global-0360.cog.tif"))
+        sys.exit(0)
+
     cog = dict(BLOCKSIZE=256, COMPRESS="DEFLATE", PREDICTOR="YES", OVERVIEWS="AUTO")
 
     lon, lat, transform, cell = grid_3857(512)
@@ -223,6 +276,21 @@ if __name__ == "__main__":
         BLOCKSIZE=128,
         COMPRESS="DEFLATE",
     )
+    # The elevation on the same longitude/latitude grid, for raster-dem and colorRamp.
+    write(
+        os.path.join(OUT, "elevation-4326.cog.tif"),
+        np.round(np.maximum(z, -50), 1).astype("float32"),
+        "EPSG:4326",
+        from_bounds(W, S, E, N, size[0], size[1]),
+        BLOCKSIZE=128,
+        COMPRESS="DEFLATE",
+    )
+
+    # A projected CRS the reader can't draw yet (refused, with the gdalwarp command).
+    write_utm()
+
+    # Longitudes 0–360° (climate grids): drawn, the column looked up modulo 360°.
+    write_global_0360()
 
     # Not cloud-optimized: an ordinary GeoTIFF in strips, without overviews.
     lon, lat, transform, cell = grid_3857(384)
@@ -253,6 +321,9 @@ if __name__ == "__main__":
         "elevation.cog.tif",
         "ndvi.cog.tif",
         "imagery-4326.cog.tif",
+        "elevation-4326.cog.tif",
+        "imagery-32632.cog.tif",
+        "global-0360.cog.tif",
         "imagery-plain.tif",
     ):
         describe(os.path.join(OUT, name))

@@ -215,9 +215,10 @@ A `style.json` can carry a URL but not a file reader, so the
 - **FlatGeobuf** and **GeoParquet** sources are converted: `mlym emit` reads
   the file (next to the YAML, in the current folder or its `public/`, or over
   http(s)) and writes its features into the style as GeoJSON; for
-  GeoParquet, every column, or the `columns:` you listed. If it can't read
-  the file, the source is exported empty and reported, and `--strict`
-  refuses.
+  GeoParquet, every column, or the `columns:` you listed. A file in a
+  [projected CRS](/guides/projections/) is written in longitude/latitude. If
+  it can't read the file, the source is exported empty and reported, and
+  `--strict` refuses.
 - **COG** sources export as `cog://` URLs, in the form the map itself uses:
   `#dem` on an elevation source, a `colorRamp:` written out as the COG
   protocol's `#color:` fragment, and `tileSize: 256`. The style then needs the
@@ -236,6 +237,13 @@ A `style.json` can carry a URL but not a file reader, so the
   which defines `MaplibreCOGProtocol`) and call
   `addProtocol("cog", MaplibreCOGProtocol.cogProtocol)` on the `maplibre-gl`
   your import map names, before the map is created.
+
+  The plugin draws Web Mercator (EPSG:3857) files only. `mlym emit` reads
+  each COG's header, and a COG in another CRS (such as EPSG:4326, which
+  maplibre-yaml's own page draws) prints a `lossy` warning naming the file
+  and its CRS, so `--strict` refuses. Write it in Web Mercator with
+  `gdalwarp -t_srs EPSG:3857 -of COG in.tif out.tif` for a style any
+  MapLibre page draws.
 
 [Export classes](/guides/export-classes/) lists how every construct exports.
 
@@ -260,7 +268,9 @@ npx maplibre-yaml@latest emit map.yaml --out dist/ --sprite-base https://maps.ex
 
 The exported style uses `pmtiles://` or `cog://` URLs. Register the protocol
 on the page before the map is created
-([Large-data files](#large-data-files-in-an-exported-style)).
+([Large-data files](#large-data-files-in-an-exported-style)). A COG that
+`mlym emit` warned about is not in Web Mercator, which the COG plugin needs:
+convert it with `gdalwarp -t_srs EPSG:3857`.
 
 ### `--strict` refuses the export
 

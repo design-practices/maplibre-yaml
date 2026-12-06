@@ -829,15 +829,26 @@ export function describeFormatFailure(failure: FormatFailure): string {
         "(`load: viewport`). Re-create it with an index — `ogr2ogr -f FlatGeobuf -lco " +
         `SPATIAL_INDEX=YES out.fgb ${fileNameOf(failure.url)}\` — or use \`load: all\`.`
       );
-    case "crs":
+    case "crs": {
+      const vectorExt = failure.format === "geoparquet" ? "parquet" : "fgb";
+      if (failure.mislabelled) {
+        return (
+          `${file} declares ${failure.crs ?? "longitude/latitude"}, but its coordinates run past ±180/±90; set its real CRS: ` +
+          (failure.format === "cog"
+            ? `\`gdal_edit.py -a_srs EPSG:xxxx ${fileNameOf(failure.url)}\`.`
+            : `\`ogr2ogr -a_srs EPSG:xxxx out.${vectorExt} ${fileNameOf(failure.url)}\`.`)
+        );
+      }
       if (failure.format === "cog") return describeCogProjection(failure);
       if (failure.format === "grid") return describeGridProjection(failure);
       return (
-        `${file} is in ${failure.crs ?? "a projected coordinate system"}; MapLibre needs ` +
-        "longitude/latitude (EPSG:4326). Reproject it: " +
-        `\`ogr2ogr -t_srs EPSG:4326 out.${failure.format === "geoparquet" ? "parquet" : "fgb"} ` +
-        `${fileNameOf(failure.url)}\`.`
+        `${file} is in ${failure.crs ?? "a CRS"}, ` +
+        (failure.method
+          ? `which uses a projection method maplibre-yaml doesn't include (${failure.method}). `
+          : "and maplibre-yaml has no definition for it. ") +
+        `Reproject it: \`ogr2ogr -t_srs EPSG:4326 out.${vectorExt} ${fileNameOf(failure.url)}\`.`
       );
+    }
     case "not-geoparquet":
       return (
         `${file} is a Parquet file but not GeoParquet (it has no geometry metadata). Write it ` +
@@ -968,8 +979,9 @@ export function describeLiveUpdatesStopped(name: string, url: string): string {
 }
 
 /**
- * A COG that isn't in Web Mercator — the one projection the COG reader
- * draws — or has no coordinates at all, with the GDAL command that fixes it.
+ * A COG in a projection the reader can't draw yet (it draws Web Mercator and
+ * longitude/latitude), or with no coordinates at all, with the GDAL command
+ * that fixes it.
  */
 function describeCogProjection(failure: FormatFailure): string {
   const file = `\`${failure.url}\``;
@@ -983,10 +995,7 @@ function describeCogProjection(failure: FormatFailure): string {
       `placed on the map. Georeference it, then make a Web Mercator COG: ${fix}`
     );
   }
-  return (
-    `${file} is in ${failure.crs}; a COG must be in Web Mercator (EPSG:3857) to be drawn. ` +
-    `Reproject it: ${fix}`
-  );
+  return `${file} is in ${failure.crs}, which maplibre-yaml can't draw yet. Reproject it: ${fix}`;
 }
 
 /**

@@ -1,0 +1,179 @@
+---
+title: Projected data
+description: GeoParquet and FlatGeobuf files in a projected CRS (UTM, state plane, a national grid) draw as they are, reprojected in the browser; COGs draw in Web Mercator or longitude/latitude.
+---
+
+A file in a projected coordinate reference system (CRS), such as a UTM zone,
+a US state plane zone or a national grid, draws on the map as it is:
+maplibre-yaml reprojects GeoParquet and FlatGeobuf features to
+longitude/latitude as it reads them, and warps a COG in longitude/latitude
+(EPSG:4326) to Web Mercator. You don't convert the file first, and there is
+no YAML key to write: the file says what CRS it is in.
+
+## Quick start
+
+Point a source at the file as usual. This GeoParquet file is in EPSG:2272
+(NAD83 / Pennsylvania South, in US feet):
+
+```yaml
+type: map
+id: projected
+config:
+  center: [10.2, 42.15]
+  zoom: 10
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+  fitTo: { source: districts, padding: 24 }
+sources:
+  districts:
+    type: geojson
+    url: https://docs.maplibre-yaml.org/gallery-assets/cloud-native/districts-2272.parquet
+layers:
+  - id: districts
+    type: fill
+    source: districts
+    paint:
+      fill-color: "#e9c46a"
+      fill-opacity: 0.6
+```
+
+You should see the districts drawn where their longitude/latitude copy
+(`districts.parquet`) draws, framed by `fitTo`. The browser console has one
+line for the file:
+
+```text
+[maplibre-yaml] "https://docs.maplibre-yaml.org/gallery-assets/cloud-native/districts-2272.parquet" is in EPSG:2272; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster.
+```
+
+There is no notice on the map: a reprojected file is not an error. The
+projection code (about 40 KB) is downloaded only when a page shows a
+projected file.
+
+See it running in the gallery:
+[Draw data in a projected CRS](/examples/gallery/draw-projected-vector-data/)
+(GeoParquet in a state plane, FlatGeobuf in UTM),
+[Draw projected data across the antimeridian](/examples/gallery/data-across-the-antimeridian/),
+[Add a COG in longitude/latitude](/examples/gallery/add-a-lon-lat-cog/) and
+[Add a global grid COG](/examples/gallery/add-a-global-grid-cog/).
+
+## Where the CRS comes from
+
+- **GeoParquet:** the `crs` in the file's `geo` metadata, a PROJJSON object
+  (GeoPandas, GDAL and DuckDB write it), or the CRS of Parquet's native
+  GEOMETRY type. A file with no `crs` is longitude/latitude (`OGC:CRS84`), as
+  the GeoParquet specification says.
+- **FlatGeobuf:** the header's WKT, or its EPSG code when it has no WKT.
+- **COG:** the GeoTIFF's GeoKeys.
+
+A full definition (PROJJSON or WKT) is used as it is, so any CRS it
+describes in one of the supported projection methods works. A file that
+gives only a code is looked up in a table bundled with maplibre-yaml, never
+on the network.
+
+## Codes the bundled table knows
+
+- **UTM zones:** WGS 84 north and south (EPSG:32601–32660, 32701–32760),
+  NAD83 (EPSG:26901–26923) and ETRS89 (EPSG:25828–25838).
+- **US state plane:** every NAD83 zone, in metres and in feet, on NAD83,
+  NAD83(HARN) and NAD83(2011).
+- **National and regional grids:** the British National Grid (27700),
+  Lambert-93 (2154), ETRS89 LAEA and LCC Europe (3035, 3034), the US
+  Contiguous, Alaska and BC Albers (5070, ESRI:102003, 3338, 3005), Dutch RD
+  New (28992), Belgian Lambert 72 and 2008 (31370, 3812), Swiss LV95 and
+  LV03 (2056, 21781), Finnish TM35FIN (3067), SWEREF99 TM (3006), S-JTSK
+  Krovak (5514), Polish CS92 (2180), the Irish grids (2157, 29902), NZTM
+  (2193), the Australian Albers and Lambert (3577, 3112) and the MGA zones on
+  GDA94 and GDA2020.
+- **Polar and world:** the polar stereographic grids (3413, 3976, 3031,
+  3995, 5041, 5042), Web Mercator (3857) and World Mercator (3395), and
+  World Mollweide (ESRI:54009).
+
+Datum shifts are the seven-parameter (Helmert) kind, so a file on an older
+datum (OSGB36, Amersfoort, BD72) draws within a few metres. Grid-based shifts
+(OSTN15, NTv2) are not applied.
+
+A file across the 180° meridian (Alaska Albers, NAD83 UTM zone 1) keeps its
+longitudes within 180° of the CRS's central meridian, past −180° if need be,
+so the Aleutians draw in one piece and `fitTo` frames them, not the world
+([Draw projected data across the antimeridian](/examples/gallery/data-across-the-antimeridian/)).
+A geographic CRS on another prime meridian (NTF Paris, S-JTSK Ferro) or in
+grads is converted to Greenwich degrees when the file carries its full
+definition; given only by its code, it is refused rather than drawn shifted.
+
+## COGs
+
+A COG in Web Mercator (EPSG:3857) draws through the COG plugin, as before. A
+COG in longitude/latitude (EPSG:4326) is warped to Web Mercator tiles in the
+browser, as imagery, as elevation (`type: raster-dem`) and with
+`colorRamp:`, and so is a global grid written with longitudes from 0° to
+360° (as climate data often is). A geographic COG on another prime meridian
+or in grads, and a COG in a projected CRS, aren't drawn yet (a later release
+will); the map's notice gives the command that converts it:
+
+```bash
+gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE input.tif output.tif
+```
+
+See [Cloud Optimized GeoTIFF](/guides/cog/#making-a-cog).
+
+## Large files: write them in EPSG:4326
+
+Reprojecting costs time on every read. For a small file you won't notice;
+for a large one, write the file in longitude/latitude once:
+
+```bash
+ogr2ogr -t_srs EPSG:4326 out.parquet in.parquet
+```
+
+`ogr2ogr` doesn't keep a GeoParquet file's row order, so for a file read by
+view, sort it again afterwards ([GeoParquet](/guides/geoparquet/#large-files)).
+`npx maplibre-yaml@latest prepare in.parquet` prints both commands with your
+file names ([CLI reference › prepare](/cli/reference/#prepare)).
+
+A projected file read by view (`load: viewport`) is read through the view
+converted to the file's CRS, with a margin, so a read returns a few extra
+features at the edges of the view. They are drawn off-screen and cost
+little.
+
+## When a CRS has no definition
+
+A file that names a code the table doesn't hold, with no definition in the
+file, is refused. The map's notice names the code and gives the fix:
+
+```text
+Layer districts has no data: districts.parquet is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: ogr2ogr -t_srs EPSG:4326 out.parquet districts.parquet.
+```
+
+Run the command, or write the file again with a tool that stores the full
+definition (GDAL and GeoPandas do).
+
+A definition in a projection method the browser build doesn't include
+(Cassini-Soldner, equidistant conic, polyconic, Robinson) is refused the same
+way, naming the method: "…is in EPSG:30200, which uses a projection method
+maplibre-yaml doesn't include (Cassini Soldner). Reproject it: …".
+
+## Export to style.json
+
+`mlym emit` writes a projected GeoParquet or FlatGeobuf file's features into
+the style in longitude/latitude. A COG not in Web Mercator prints a `lossy`
+warning, because the COG plugin an exported style uses draws Web Mercator
+files only ([Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style)).
+
+## Troubleshooting
+
+See [Troubleshooting](/troubleshooting/). Problems specific to projected data:
+
+- **The file draws in the wrong place, or off the coast of Africa:** its CRS
+  is missing or wrong. A GeoParquet file with no `crs` is read as
+  longitude/latitude.
+  Set the right one with `ogr2ogr -a_srs EPSG:<code> out.parquet in.parquet`
+  (`-a_srs` labels the data; `-t_srs` converts it).
+- **"…declares EPSG:4326, but its coordinates run past ±180/±90"**: the
+  file says longitude/latitude, but its coordinates are metres or feet. Set
+  its real CRS: `ogr2ogr -a_srs EPSG:<code> out.parquet in.parquet` (a
+  vector file) or `gdal_edit.py -a_srs EPSG:<code> in.tif` (a COG).
+- **"…is in EPSG:32632, which maplibre-yaml can't draw yet"**: a COG in a
+  projected CRS. Run the `gdalwarp` command the notice gives.
+- **Some features are missing, with a console note "…have coordinates
+  outside where EPSG:… is defined"**: those features lie where the CRS has
+  no place on the globe (far outside a UTM zone, say), so they are left out.
+  Check the file's CRS.

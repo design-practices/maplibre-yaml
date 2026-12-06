@@ -42,6 +42,7 @@ import {
 import { lineColumnSuffix, tomlReaderFailureMessage } from '../lib/formatter.js';
 import { logger } from '../lib/logger.js';
 import { resolveDataRefs, type DataReader } from '../lib/data-refs.js';
+import { checkCogSources, type HeadReader } from '../lib/cog-refs.js';
 import { createDataLoader } from '../lib/data-loader.js';
 import { relativizeFileUrls, resolveDocumentStac, stacFailureLine, type StacFetchJson } from '../lib/stac.js';
 import { EXIT_CODES } from '../types.js';
@@ -77,6 +78,8 @@ export async function emitStyle(
     documentPath?: string;
     /** An injectable FlatGeobuf / GeoParquet file reader, for tests. */
     reader?: DataReader;
+    /** An injectable reader of a COG's first bytes (its header), for tests. */
+    headReader?: HeadReader;
     /** An injectable JSON fetch for the STAC resolution, for tests. */
     fetchJson?: StacFetchJson;
   } = {},
@@ -165,6 +168,16 @@ export async function emitStyle(
       warnings: [...projected.warnings, ...dataWarnings],
     };
   }
+
+  // COG sources (reprojection U5, R15): the stock plugin an exported style
+  // names draws Web Mercator files only, where maplibre-yaml's runtime also
+  // draws EPSG:4326. A header that says otherwise is lossy, so --strict
+  // refuses; a header that can't be read is left to the contract note.
+  const cogWarnings = await checkCogSources(projected.style, {
+    ...(options.documentPath ? { documentPath: options.documentPath } : {}),
+    ...(options.headReader ? { reader: options.headReader } : {}),
+  });
+  if (cogWarnings.length > 0) projected = { ...projected, warnings: [...projected.warnings, ...cogWarnings] };
 
   // projectStyle enforces --strict over its own warnings, but the runtime
   // gate can ADD lossy ones (state inlined below the target floor). Without

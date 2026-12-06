@@ -90,9 +90,14 @@ sources:
   missing:
     type: geojson
     url: /gallery-assets/cloud-native/missing.fgb
+  # Not a failure any more: a projected file is reprojected in the browser
+  # (ml-cnv.8). Drawn exactly over its lon/lat twin, in the same colour.
   mercator:
     type: geojson
     url: /gallery-assets/cloud-native/districts-3857.fgb
+  mercator-twin:
+    type: geojson
+    url: /gallery-assets/cloud-native/districts.fgb
   huge:
     type: geojson
     url: /oversize/60/gallery-assets/cloud-native/points-noindex.fgb
@@ -104,7 +109,8 @@ layers:
   - { id: blocked, type: fill, source: blocked }
   - { id: webpage, type: fill, source: webpage }
   - { id: missing, type: fill, source: missing }
-  - { id: mercator, type: fill, source: mercator }
+  - { id: mercator, type: fill, source: mercator, paint: { fill-color: "#c0392b" } }
+  - { id: mercator-twin, type: fill, source: mercator-twin, paint: { fill-color: "#c0392b" } }
   - { id: huge, type: circle, source: huge }
   - { id: unindexed, type: circle, source: unindexed }
         </script>

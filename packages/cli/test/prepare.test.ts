@@ -111,6 +111,7 @@ const parquetFacts = (over: Partial<Extract<FileFacts, { format: 'geoparquet' }>
   geometryTypes: ['Point'],
   crs: 'EPSG:4326',
   lonLat: true,
+  reprojectable: false,
   bboxColumn: 'bbox',
   spatialOrder: 'sorted',
   columns: ['name'],
@@ -127,6 +128,7 @@ const fgbFacts = (over: Partial<Extract<FileFacts, { format: 'flatgeobuf' }>> = 
   geometryType: 'Point',
   crs: 'EPSG:4326',
   lonLat: true,
+  reprojectable: false,
   columns: ['name'],
   ...over,
 });
@@ -268,12 +270,66 @@ describe('prepare: the size-to-format table', () => {
     expect(commandsOf({ recommendation: rec })).toEqual(shellCommands(pmtilesCommand('lots.fgb', 'flatgeobuf')));
   });
 
-  it('a projected CRS names the reprojection command first', () => {
-    const rec = recommend(parquetFacts({ crs: 'EPSG:2263', lonLat: false, spatialOrder: 'sorted' }), 'trees.parquet');
+  it('a projected CRS the browser reprojects: no change needed, reprojecting offered after the route for speed (R15)', () => {
+    const rec = recommend(
+      parquetFacts({ crs: 'EPSG:2263', lonLat: false, reprojectable: true, spatialOrder: 'sorted' }),
+      'trees.parquet'
+    );
+    expect(rec.verdict).toBe('no-change');
+    expect(rec.route).toBe('by-view');
+    expect(rec.steps).toEqual([]);
+    expect(rec.yaml).toMatch(/url: trees\.parquet/);
+    expect(rec.speedup?.commands).toEqual(['ogr2ogr -t_srs EPSG:4326 trees-4326.parquet trees.parquet']);
+    expect(rec.speedup?.why).toMatch(/EPSG:2263, which the browser reprojects as it reads; written in EPSG:4326 it loads faster/);
+    // Read by view: the rewrite loses the row order, and the step says so.
+    expect(rec.speedup?.why).toMatch(/doesn't keep the row order/);
+    const text = formatPrepare({ file: 'trees.parquet', facts: parquetFacts({ crs: 'EPSG:2263', lonLat: false, reprojectable: true }), recommendation: rec });
+    expect(text).toMatch(/CRS +EPSG:2263: reprojected in the browser; writing it in EPSG:4326 loads faster/);
+    expect(text.indexOf('Optional: ')).toBeGreaterThan(text.indexOf('sources:'));
+    expectValidSource(rec.yaml);
+  });
+
+  it('a projected CRS with no definition names the reprojection command first', () => {
+    const facts = parquetFacts({ crs: 'EPSG:9999', lonLat: false, spatialOrder: 'sorted' });
+    const rec = recommend(facts, 'trees.parquet');
+    expect(rec.steps[0].why).toBe(
+      'It is in EPSG:9999, and maplibre-yaml has no definition for it: reproject it to longitude/latitude (EPSG:4326):'
+    );
     expect(rec.steps[0].commands).toEqual(['ogr2ogr -t_srs EPSG:4326 trees-4326.parquet trees.parquet']);
     // A rewrite loses the sort, so the by-view route then sorts the reprojected file.
     expect(rec.steps[1].commands).toEqual(shellCommands(sortedParquetCommand('trees-4326.parquet')));
+    expect(rec.speedup).toBeUndefined();
+    expect(formatPrepare({ file: 'trees.parquet', facts, recommendation: rec })).toMatch(
+      /CRS +EPSG:9999 \(maplibre-yaml has no definition for it: needs reprojecting to EPSG:4326\)/
+    );
     expectValidSource(rec.yaml);
+  });
+
+  it('above 250,000 features, a projected file is reprojected before tylertoo even when the browser could', () => {
+    const rec = recommend(
+      parquetFacts({ rows: 900_000, crs: 'EPSG:2263', lonLat: false, reprojectable: true }),
+      'calls.parquet'
+    );
+    expect(rec.route).toBe('overviews');
+    expect(rec.steps[0].commands).toEqual(['ogr2ogr -t_srs EPSG:4326 calls-4326.parquet calls.parquet']);
+    expect(rec.steps[0].why).toMatch(/tylertoo/);
+    expect(rec.speedup).toBeUndefined();
+  });
+
+  it('a projected FlatGeobuf the browser reprojects, under 50,000 features: as it is, the speed step without a row-order caveat', () => {
+    const rec = recommend(fgbFacts({ features: 400, crs: 'EPSG:32632', lonLat: false, reprojectable: true }), 'pts.fgb');
+    expect(rec.verdict).toBe('no-change');
+    expect(rec.speedup?.commands).toEqual(['ogr2ogr -t_srs EPSG:4326 pts-4326.fgb pts.fgb']);
+    expect(rec.speedup?.why).not.toMatch(/row order/);
+  });
+
+  it('GeoArrow and projected: one rewrite to WKB in EPSG:4326', () => {
+    const rec = recommend(
+      parquetFacts({ encoding: 'point', rows: 400, crs: 'EPSG:2263', lonLat: false, reprojectable: true }),
+      'pts.parquet'
+    );
+    expect(rec.steps[0].commands).toEqual(['ogr2ogr -t_srs EPSG:4326 -f Parquet -lco GEOMETRY_ENCODING=WKB pts-4326.parquet pts.parquet']);
+    expect(rec.speedup).toBeUndefined();
   });
 
   it('a GeoArrow encoding names the WKB rewrite first', () => {
@@ -308,26 +364,48 @@ describe('prepare: the repo’s sample files', () => {
     expectValidSource(report.recommendation.yaml);
   });
 
-  for (const name of ['districts-3857.parquet', 'districts-3857.fgb']) {
-    it(`${name}: the reprojection command comes first`, async () => {
+  for (const name of ['districts-3857.parquet', 'districts-3857.fgb', 'districts-2272.parquet', 'points-32632.fgb']) {
+    it(`${name}: reprojected in the browser — no change needed, the reprojection command after the route, for speed (R15)`, async () => {
       const report = await prepareFile(at(name));
-      expect(report.recommendation.verdict).toBe('change');
-      expect(commandsOf(report)[0]).toMatch(new RegExp(`^ogr2ogr -t_srs EPSG:4326 districts-3857-4326\\.(parquet|fgb) ${name.replace('.', '\\.')}$`));
+      expect(report.facts).toMatchObject({ lonLat: false, reprojectable: true });
+      expect(report.recommendation.verdict).toBe('no-change');
+      expect(commandsOf(report).some((c) => c.startsWith('ogr2ogr -t_srs'))).toBe(false);
+      const stem = name.replace(/\.(parquet|fgb)$/, '');
+      const ext = name.slice(stem.length);
+      expect(report.recommendation.speedup?.commands).toEqual([`ogr2ogr -t_srs EPSG:4326 ${stem}-4326${ext} ${name}`]);
       const text = formatPrepare(report);
-      expect(text).toMatch(/EPSG:3857/);
-      expect(text.indexOf('ogr2ogr -t_srs')).toBeLessThan(text.indexOf('sources:'));
+      expect(text).toMatch(/: reprojected in the browser; writing it in EPSG:4326 loads faster/);
+      expect(text).toMatch(/EPSG:(3857|2272|32632)/);
+      expect(text.indexOf('ogr2ogr -t_srs')).toBeGreaterThan(text.indexOf('sources:'));
+      expect(report.recommendation.yaml).toContain(`url: ${name}`);
       expectValidSource(report.recommendation.yaml);
     });
   }
 
-  it('districts-native-2272.parquet (native GEOMETRY, no geo key): its CRS from the logical type, the reprojection command first (ml-37r.8)', async () => {
+  it('districts-native-2272.parquet (native GEOMETRY, no geo key): its CRS from the logical type, reprojected in the browser (ml-37r.8)', async () => {
     const report = await prepareFile(at('districts-native-2272.parquet'));
-    expect(report.facts).toMatchObject({ format: 'geoparquet', crs: 'EPSG:2272', lonLat: false });
-    expect(report.recommendation.verdict).toBe('change');
-    expect(commandsOf(report)[0]).toBe('ogr2ogr -t_srs EPSG:4326 districts-native-2272-4326.parquet districts-native-2272.parquet');
-    expect(formatPrepare(report)).toMatch(/EPSG:2272/);
+    expect(report.facts).toMatchObject({ format: 'geoparquet', crs: 'EPSG:2272', lonLat: false, reprojectable: true });
+    expect(report.recommendation.verdict).toBe('no-change');
+    expect(report.recommendation.speedup?.commands).toEqual([
+      'ogr2ogr -t_srs EPSG:4326 districts-native-2272-4326.parquet districts-native-2272.parquet',
+    ]);
+    expect(formatPrepare(report)).toMatch(/EPSG:2272: reprojected in the browser/);
     expectValidSource(report.recommendation.yaml);
   });
+
+  for (const [name, crs] of [['districts-9999.parquet', 'EPSG:9999'], ['districts-unknown-crs.fgb', 'EPSG:3400']] as const) {
+    it(`${name}: a CRS with no definition — the reprojection command first, naming ${crs}`, async () => {
+      const report = await prepareFile(at(name));
+      expect(report.facts).toMatchObject({ crs, lonLat: false, reprojectable: false });
+      expect(report.recommendation.verdict).toBe('change');
+      expect(report.recommendation.steps[0]!.why).toContain(`It is in ${crs}, and maplibre-yaml has no definition for it`);
+      expect(commandsOf(report)[0]).toMatch(/^ogr2ogr -t_srs EPSG:4326 /);
+      expect(report.recommendation.speedup).toBeUndefined();
+      const text = formatPrepare(report);
+      expect(text).toContain(`${crs} (maplibre-yaml has no definition for it: needs reprojecting to EPSG:4326)`);
+      expect(text.indexOf('ogr2ogr -t_srs')).toBeLessThan(text.indexOf('sources:'));
+    });
+  }
 
   it('districts-native.parquet (native GEOMETRY, lon/lat): no reprojection', async () => {
     const report = await prepareFile(at('districts-native.parquet'));

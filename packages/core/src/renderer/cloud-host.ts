@@ -19,6 +19,7 @@
 
 import type { FeatureCollection } from "geojson";
 import type { FormatError, FormatFailure } from "../formats/errors";
+import type { Decoders } from "../formats/decoders";
 import type { OpenedFile } from "../formats/flatgeobuf";
 import type * as http from "../formats/http";
 import type * as messages from "../components/student-messages";
@@ -157,11 +158,12 @@ export interface CloudHost {
    */
   formatError(failure: FormatFailure): FormatError;
   /**
-   * The seam, for the GeoParquet chunk's own on-demand codec
-   * (`geoparquet-brotli`): a copy of the seam inside a chunk would resolve
-   * it to `chunks/chunks/…`.
+   * The seam, for what a reader chunk loads on demand itself: the GeoParquet
+   * chunk's brotli codec (`geoparquet-brotli`), and reprojection (`proj`,
+   * formats/lib/proj) for a file in a projected CRS. A copy of the seam
+   * inside a chunk would resolve it to `chunks/chunks/…`.
    */
-  getDecoder(name: "geoparquet-brotli"): Promise<typeof import("../formats/lib/geoparquet-brotli")>;
+  getDecoder<N extends "geoparquet-brotli" | "proj">(name: N): Promise<Decoders[N]>;
   /** Thrown by the body reads (`http.fetchTail` and the FlatGeobuf stream guard); one class, so `instanceof` holds. */
   BodyTooLarge: typeof http.BodyTooLarge;
   /** A whole-file read refused for size (one class, so `instanceof` holds on both sides). */

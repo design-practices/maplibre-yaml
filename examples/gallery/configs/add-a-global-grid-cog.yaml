@@ -1,0 +1,25 @@
+# Hermetic twin of docs/public/configs/gallery/add-a-global-grid-cog.yaml
+# (local basemap; the same fixtures, which the e2e server serves at
+# /gallery-assets/cloud-native/ with range support).
+type: map
+id: add-a-global-grid-cog
+config:
+  center: [0, 20]
+  zoom: 0.5
+  mapStyle: "/examples/verification/configs/local-style.json"
+legend:
+  title: Grid column
+  items:
+    - { color: "#440154", label: "0 (0° to 5°E)", shape: square }
+    - { color: "#21918c", label: "36 (180°)", shape: square }
+    - { color: "#fde725", label: "71 (5°W to 0°)", shape: square }
+sources:
+  grid:
+    type: raster
+    url: /gallery-assets/cloud-native/global-0360.cog.tif
+    colorRamp: { palette: viridis, min: 0, max: 71 }
+layers:
+  - id: grid
+    type: raster
+    source: grid
+    paint: { raster-opacity: 0.7 }

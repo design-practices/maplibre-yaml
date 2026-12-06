@@ -129,6 +129,10 @@ const LOADERS = {
   // nullschool JSON, and GeoTIFF through the `cog` chunk's band reader,
   // awaited by the renderer for the first `type: grid` source on a page.
   grid: () => import("./lib/grid"),
+  // Reprojection (formats/lib/proj, ml-cnv.8): a custom proj4 build and the
+  // bundled EPSG table. The reader chunks ask for it through their host's
+  // `getDecoder("proj")` (renderer/cloud-host) for a file in a projected CRS.
+  proj: () => import("./lib/proj"),
   // The STAC resolver (formats/lib/stac, STAC sources U2): the catalog walk,
   // item lookup, asset rules and media-type map, awaited by a host for the
   // `stac:` sources of a document before its renderer is built.

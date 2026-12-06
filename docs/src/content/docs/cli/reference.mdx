@@ -288,6 +288,13 @@ resolves against the YAML file's folder, then the current folder and its
   basemap, become `pmtiles://` and `cog://` URLs that the page showing the
   style must register. See
   [Large-data files in an exported style](/guides/export/#large-data-files-in-an-exported-style).
+  A FlatGeobuf or GeoParquet file in a [projected CRS](/guides/projections/)
+  is written in longitude/latitude.
+- A COG source has its header read (the first 64 KB, or one range request
+  for a URL). The `cog://` plugin a style names draws Web Mercator
+  (EPSG:3857) files only, so a COG in another CRS prints a `lossy` warning
+  naming it, and `--strict` refuses the export. maplibre-yaml's own page
+  draws an EPSG:4326 COG; a plain MapLibre page with the plugin doesn't.
 - A [`stac:` source](/guides/stac/) has its catalog read first, and the asset
   the source type reads becomes the source's URL — then the lowering above
   applies to that URL (a GeoParquet asset is inlined, a PMTiles link becomes
@@ -550,7 +557,7 @@ npx maplibre-yaml@latest prepare <file> [options]
 
 | Option | Alias | Type | Default | Description |
 | ------ | ----- | ---- | ------- | ----------- |
-| `--format` | `-f` | string | `text` | `json` prints one JSON object on stdout instead: `success`, `file`, `facts` and `recommendation` (`verdict`, `route`, `summary`, `steps`, `yaml`, `alternative`, `notes`), or `success: false` and `errors` (as `breaks` prints them) |
+| `--format` | `-f` | string | `text` | `json` prints one JSON object on stdout instead: `success`, `file`, `facts` and `recommendation` (`verdict`, `route`, `summary`, `steps`, `yaml`, `alternative`, `speedup`, `notes`), or `success: false` and `errors` (as `breaks` prints them) |
 
 What it reads:
 
@@ -582,10 +589,27 @@ The route, from the number of features at full detail:
 | 50,000 to 250,000 | Read it by view | For a sorted GeoParquet file with a `bbox` column or an indexed FlatGeobuf, "no change needed" and the source with `load: viewport`. Otherwise the `gpio sort hilbert` command (GeoParquet), the `ogr2ogr` index command (FlatGeobuf) or the `gpio convert` command (GeoJSON) first. For polygons, PMTiles as the alternative |
 | Over 250,000 | PMTiles (polygons), or an overview GeoParquet file (points and lines) | The tylertoo command and the source: `type: vector` for PMTiles, `load: viewport` for the overview file, which is experimental. The other route as the alternative |
 
-A file in a projected CRS gets the `ogr2ogr -t_srs EPSG:4326` command first,
-and a GeoParquet file with GeoArrow geometry the WKB rewrite; the rest of the
-route then applies to the file those write. The commands are the ones the
-map's own notices print, so a notice and `prepare` name the same command.
+A GeoParquet or FlatGeobuf file in a projected CRS that maplibre-yaml has a
+definition for draws as it is: the map reprojects it in the browser
+([Projected data](/guides/projections/)). Its CRS line says so, and the
+`ogr2ogr -t_srs EPSG:4326` command comes after the route, marked
+`Optional:`, because a file written in longitude/latitude loads faster:
+
+```text
+  CRS          EPSG:2272: reprojected in the browser; writing it in EPSG:4326 loads faster
+…
+Optional: It is in EPSG:2272, which the browser reprojects as it reads; written in EPSG:4326 it loads faster:
+     ogr2ogr -t_srs EPSG:4326 districts-2272-4326.parquet districts-2272.parquet
+```
+
+The `ogr2ogr -t_srs EPSG:4326` command comes first instead for a file whose
+CRS maplibre-yaml has no definition for (the report says "maplibre-yaml has
+no definition for" the CRS), for a projected GeoJSON file, and for a
+projected file over 250,000 features, because tylertoo cuts tiles and
+overview levels from longitude/latitude. A GeoParquet file with GeoArrow
+geometry gets the WKB rewrite first. The rest of the route then applies to
+the file those write. The commands are the ones the map's own notices print,
+so a notice and `prepare` name the same command.
 
 ```bash
 npx maplibre-yaml@latest prepare parcels.geojson

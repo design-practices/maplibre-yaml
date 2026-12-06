@@ -180,10 +180,11 @@ test.describe("COG with no page JavaScript", () => {
     }
     const notice = page.locator("#cog-errors .ml-map-notice");
     await expect(notice).toContainText(
-      "Source latlon didn't load: /gallery-assets/cloud-native/imagery-4326.cog.tif is in EPSG:4326; a COG must be " +
-        "in Web Mercator (EPSG:3857) to be drawn. Reproject it: gdalwarp -t_srs EPSG:3857 -of COG -co " +
-        "COMPRESS=DEFLATE imagery-4326.cog.tif out.tif (GDAL 3.1 or later)."
+      "Source utm didn't load: /gallery-assets/cloud-native/imagery-32632.cog.tif is in EPSG:32632, which " +
+        "maplibre-yaml can't draw yet. Reproject it: gdalwarp -t_srs EPSG:3857 -of COG -co " +
+        "COMPRESS=DEFLATE imagery-32632.cog.tif out.tif (GDAL 3.1 or later)."
     );
+    await expect(notice).not.toContainText("imagery-4326");
     await expect(notice).toContainText(
       "Source norange didn't load: /norange/gallery-assets/cloud-native/imagery.cog.tif was served without " +
         "range-request support (the server sent the whole file instead of the part asked for)."
@@ -211,6 +212,34 @@ test.describe("COG with no page JavaScript", () => {
     const land = await pixelAt(page, "#cog-hint", [10.2, 42.15]);
     expect(distance(land, BACKGROUND), `plain GeoTIFF pixel ${land}`).toBeGreaterThan(60);
     await page.screenshot({ path: "e2e/results/cog_errors.png", fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test("a COG in longitude/latitude (EPSG:4326) draws, framed by fitTo, with no notice (reprojection U4)", async ({ page }) => {
+    const errors = await guard(page);
+    await page.goto("/examples/verification/cloud-native/cog.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("cog-latlon") as any).mapReady());
+    await waitForTiles(page, "#cog-latlon", ["latlon"]);
+    const view = await page.evaluate(() => {
+      const map = (document.getElementById("cog-latlon") as any).getMap();
+      const c = map.getCenter();
+      return { lng: c.lng, lat: c.lat, zoom: map.getZoom(), url: map.getStyle().sources.latlon.url };
+    });
+    // The document says [0, 0] z2: fitTo framed the file's own extent (lon 10–10.4, lat 42–42.3).
+    expect(Math.abs(view.lng - 10.2), JSON.stringify(view)).toBeLessThan(0.05);
+    expect(Math.abs(view.lat - 42.15), JSON.stringify(view)).toBeLessThan(0.05);
+    expect(view.zoom).toBeGreaterThan(8);
+    expect(view.url).toMatch(/^cog:\/\/http:\/\/localhost:\d+\/gallery-assets\/cloud-native\/imagery-4326\.cog\.tif$/);
+    // Below the fold: pixelAt reads the viewport.
+    await page.locator("#cog-latlon").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    // The island, where the Web Mercator twin draws it; the sea beyond the file is the basemap.
+    const land = await pixelAt(page, "#cog-latlon", [10.2, 42.15]);
+    expect(distance(land, BACKGROUND), `EPSG:4326 pixel ${land}`).toBeGreaterThan(60);
+    const outside = await pixelAt(page, "#cog-latlon", [10.43, 42.15]);
+    expect(distance(outside, BACKGROUND), `outside pixel ${outside}`).toBeLessThan(12);
+    await expect(page.locator("#cog-latlon .ml-map-notice")).toHaveCount(0);
+    await page.screenshot({ path: "e2e/results/cog_latlon.png" });
     expect(errors).toEqual([]);
   });
 
