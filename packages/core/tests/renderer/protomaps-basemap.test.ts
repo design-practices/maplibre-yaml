@@ -84,6 +84,9 @@ describe("MapRenderer: a Protomaps basemap from a .pmtiles file", () => {
 
   it("a file without the basemap's layers gets the map's notice (once)", async () => {
     const { map, onError } = render({ pmtiles: "https://h/districts.pmtiles" });
+    // The checks ride in the protomaps-basemap chunk with the style (ml-7qa.5
+    // U3): the source can only announce itself once the style is set.
+    await until(() => map.setStyle.mock.calls.length > 0);
     map.getSource.mockReturnValue({ vectorLayerIds: ["districts"], url: "pmtiles://https://h/districts.pmtiles" });
     map.emit("sourcedata", { sourceId: "other", sourceDataType: "metadata" });
     map.emit("sourcedata", { sourceId: "protomaps", sourceDataType: "metadata" });
@@ -119,12 +122,13 @@ describe("MapRenderer: a Protomaps basemap from a .pmtiles file", () => {
       vector_layers: [{ id: "roads", fields: { "pmap:kind": "String", "pmap:min_zoom": "Number" } }],
     });
     const { map, onError } = render({ pmtiles: "https://h/firenze.pmtiles" });
+    await until(() => map.setStyle.mock.calls.length > 0);
     map.getSource.mockReturnValue({
       vectorLayerIds: ["earth", "water", "roads", "places", "buildings"],
       url: "pmtiles://https://h/firenze.pmtiles",
     });
     map.emit("sourcedata", { sourceId: "protomaps", sourceDataType: "metadata" });
-    await until(() => onError.mock.calls.length > 0);
+    await until(() => onError.mock.calls.some((c) => c[2]?.kind === "basemap"));
     const notices = onError.mock.calls.filter((c) => c[2]?.kind === "basemap");
     expect(notices).toHaveLength(1);
     expect(notices[0][0].message).toContain(
@@ -135,6 +139,7 @@ describe("MapRenderer: a Protomaps basemap from a .pmtiles file", () => {
 
   it("a current one says nothing", async () => {
     const { map, onError } = render({ pmtiles: "https://h/nyc.pmtiles" });
+    await until(() => map.setStyle.mock.calls.length > 0);
     map.getSource.mockReturnValue({ vectorLayerIds: ["earth", "water", "roads", "places"], url: "pmtiles://https://h/nyc.pmtiles" });
     map.emit("sourcedata", { sourceId: "protomaps", sourceDataType: "metadata" });
     await new Promise((r) => setTimeout(r, 30));

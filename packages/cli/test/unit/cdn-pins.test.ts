@@ -32,12 +32,14 @@ describe('CDN pins', () => {
   it('would move them all to a new minor, leaving exact versions alone except the story preload page', () => {
     const output = execFileSync('node', [SCRIPT, '--dry-run', '--version', 'core=7.3.0'], { encoding: 'utf8' });
     expect(output).toContain('+      src="https://unpkg.com/@maplibre-yaml/core@7.3/register.js"');
-    // Exact versions stay as written, except in the one page whose modulepreload
-    // names dist/chunks/story.js: that file must exist in the release it names.
+    // Exact versions stay as written, except in the one page whose modulepreloads
+    // name dist/chunks/story.js and dist/chunks/extras.js: those files must
+    // exist in the release they name.
     const exactLines = output.split('\n').filter((l) => /^\+.*core@7\.3\.0/.test(l));
-    expect(exactLines.length).toBe(2);
+    expect(exactLines.length).toBe(3);
     expect(exactLines.some((l) => l.includes('core@7.3.0/register.js'))).toBe(true);
     expect(exactLines.some((l) => l.includes('core@7.3.0/dist/chunks/story.js'))).toBe(true);
+    expect(exactLines.some((l) => l.includes('core@7.3.0/dist/chunks/extras.js'))).toBe(true);
     // The docs site's versioned schema path follows core too (ml-aot.110).
     expect(output).toContain("docs.maplibre-yaml.org/schema/v7.3/<block>.schema.json");
   });

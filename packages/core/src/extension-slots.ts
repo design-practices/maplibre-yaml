@@ -19,7 +19,13 @@
  *   document that needs neither parses in the same turn, as it always has.
  * - **Rendering** reads the same slots. A map only renders a parsed
  *   document, so a layer with a `classify:` record finds the slot filled.
- * - **Node, the npm root entry and the tooling bundle** register both at
+ * - **The map's extras** (ml-7qa.5 U3): the legend, the params panel,
+ *   `images:`, `markers:`, the 3D setters and the controls are a third
+ *   slot, `extras` (renderer/extras.ts). The parser never needs it: the
+ *   renderer decides from the document (renderer/extras-needs.ts), starts
+ *   the download when it is built and waits for it at `load`, before it
+ *   applies any of them; `<ml-map>` starts it right after the parse.
+ * - **Node, the npm root entry and the tooling bundle** register every slot at
  *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
  *   imports `@maplibre-yaml/core` see every API synchronous, as before.
  *   `@maplibre-yaml/core/schemas` registers the `classify:` schema alone.
@@ -40,10 +46,14 @@ export type ClassifyExtension = typeof import("./classify/extension");
 /** What the `source-checks` chunk exports (parser/source-checks.ts). */
 export type SourceChecksExtension = typeof import("./parser/source-checks");
 
+/** What the `extras` chunk exports (renderer/extras.ts, ml-7qa.5 U3). */
+export type ExtrasExtension = typeof import("./renderer/extras");
+
 /** Each slot's extension, by its chunk name. */
 export interface ExtensionSlots {
   classify: ClassifyExtension;
   "source-checks": SourceChecksExtension;
+  extras: ExtrasExtension;
 }
 
 /** A slot's name: the name of the chunk that fills it. */
@@ -68,8 +78,11 @@ export class ExtensionPending extends Error {
   readonly reasons: Partial<Record<ExtensionName, string>>;
   constructor(names: ExtensionName[], reasons: Partial<Record<ExtensionName, string>> = {}) {
     super(
-      `This document needs maplibre-yaml's ${names.join(" and ")} code, which loads on first use: ` +
-        "read it with parseDocumentText() (asynchronous), or import @maplibre-yaml/core, which loads it at once."
+      names.length === 1 && names[0] === "extras"
+        ? "This map's legend, controls, markers, images, params panel or 3D settings need maplibre-yaml's extras code, " +
+            "which loads on first use: wait for the map's load event, or import @maplibre-yaml/core, which loads it at once."
+        : `This document needs maplibre-yaml's ${names.join(" and ")} code, which loads on first use: ` +
+            "read it with parseDocumentText() (asynchronous), or import @maplibre-yaml/core, which loads it at once."
     );
     this.name = "ExtensionPending";
     this.names = names;

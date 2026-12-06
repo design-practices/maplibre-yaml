@@ -14,13 +14,8 @@ import {
   isProtomapsBasemap,
   protomapsBasemapOf,
 } from "../../src/schemas/basemap.schema";
-import {
-  basemapLanguage,
-  notAProtomapsBasemap,
-  PROTOMAPS_ATTRIBUTION,
-  PROTOMAPS_GLYPHS,
-  protomapsStyle,
-} from "../../src/formats/protomaps-style";
+import { PROTOMAPS_GLYPHS, protomapsStyle } from "../../src/formats/protomaps-style";
+import { basemapLanguage, notAProtomapsBasemap, PROTOMAPS_ATTRIBUTION } from "../../src/formats/protomaps-basemap";
 import { getDecoder } from "../../src/formats/decoders";
 import { applyDocumentBase } from "../../src/utils/document-base";
 import { toModel } from "../../src/model/to-model";
@@ -279,7 +274,8 @@ describe("protomapsStyle: the generated style", () => {
     const a = getDecoder("protomaps-basemap");
     const b = getDecoder("protomaps-basemap");
     expect(a).toBe(b);
-    expect(typeof (await a).layers).toBe("function");
+    // The chunk holds the generator and the style it builds (ml-7qa.5 U3).
+    expect(typeof (await a).buildProtomapsStyle).toBe("function");
   });
 });
 

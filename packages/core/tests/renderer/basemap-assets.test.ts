@@ -25,7 +25,8 @@ import {
   probeBasemapAssets,
   rightToLeftPluginUrl,
 } from "../../src/renderer/basemap-assets";
-import { PROTOMAPS_GLYPHS, protomapsSprite } from "../../src/formats/protomaps-style";
+import { PROTOMAPS_GLYPHS } from "../../src/formats/protomaps-style";
+import { protomapsSprite } from "../../src/formats/protomaps-basemap";
 
 beforeEach(() => {
   gl.version = "5.24.0";

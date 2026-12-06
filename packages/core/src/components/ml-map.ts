@@ -48,7 +48,8 @@ import {
   type ValidationWarning,
 } from "../parser/yaml-parser.js";
 import type { MapBlockV2 } from "../schemas/map-v2.schema.js";
-import { loadExtensions, withExtensions } from "../parser/extension-needs.js";
+import { loadExtensions, prefetchExtensions, withExtensions } from "../parser/extension-needs.js";
+import { extrasNeededBy } from "../renderer/extras-needs.js";
 import { requireExtension } from "../extension-slots.js";
 import { BaseElement } from "./base-element.js";
 import { MapRenderer } from "../renderer/map-renderer.js";
@@ -1552,6 +1553,10 @@ export class MLMap extends BaseElement {
       model = null; // constructRenderer reports a document it cannot model
     }
     const applied = model && { sources: denormalizeSources(model), layers: denormalizeLayers(model) };
+    // The map's extras (a legend, controls, markers, images, a params panel,
+    // 3D; ml-7qa.5 U3): a chunk the renderer waits for at `load`, so its
+    // download starts with the basemap's, before the DOM-ready wait below.
+    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) })) prefetchExtensions(["extras"]);
     if (applied && hasStacSources(applied)) {
       const controller = new AbortController();
       this.cancelDeferredRender = () => {
@@ -1839,7 +1844,7 @@ export class MLMap extends BaseElement {
         // (ml-tfd.8 contract audit). Hosts still get the event.
         // A basemap notice was already logged by the renderer, as a warning
         // in plain words: once is enough (ml-aot.125).
-        if (context?.kind !== "basemap") console.error("[maplibre-yaml] map error:", error);
+        if (context?.kind !== "basemap" && context?.kind !== "extras") console.error("[maplibre-yaml] map error:", error);
         // MapLibre reports a worker that could not start as a runtime
         // error, but the map can never load without one: treat it as
         // terminal and put it on the page, not only on the console — a
@@ -1923,7 +1928,7 @@ export class MLMap extends BaseElement {
         : [describeLayerProblem(context.layerId, error.message), { about }];
     }
     // The message is the whole notice (renderer/classify-runtime; a pmtiles: file that is not a Protomaps basemap, ml-cnv.7).
-    if (context?.kind === "classify" || context?.kind === "basemap") return [error.message, {}];
+    if (context?.kind === "classify" || context?.kind === "basemap" || context?.kind === "extras") return [error.message, {}];
     if (context?.kind === "source" && context.sourceId) {
       return [
         describeSourceProblem(context.sourceId, error.message, error, {

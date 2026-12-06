@@ -18,32 +18,26 @@ import {
   type LayerManagerDataOptions,
 } from './layer-manager';
 import { EventHandler, type EventHandlerCallbacks } from './event-handler';
-import { LegendBuilder } from './legend-builder';
+import type { LegendBuilder } from './legend-builder';
 import type { ClassifyRuntime } from './classify-runtime';
-import { requireExtension } from '../extension-slots';
-import { renderExtensionsLoading } from '../parser/extension-needs';
+import { extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
+import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
+import { extrasFailureMessage, extrasNeededBy, hasPanelContent, isToggleableLayer } from './extras-needs';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
 const AUTO_LEGEND = { position: 'top-left', collapsed: false } as const satisfies Partial<LegendConfig>;
 import type { MarkerConfig, StandalonePopupConfig, FitToConfig } from '../schemas/map.schema';
-import { ControlsManager } from './controls-manager';
-import { MarkersManager } from './markers-manager';
+import type { ControlsManager } from './controls-manager';
+import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import { swappedCenter } from '../utils/swapped-center';
 import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion } from '../capabilities';
-import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime } from './map-options';
+import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
-import { loadDocumentImages } from './images-loader';
 import { ChromeLayout, type ChromeCorner } from './chrome-layout';
-import {
-  ParamsBuilder,
-  hasPanelContent,
-  stateDefault,
-  type ParamsPanelConfig,
-  type ParameterMeta,
-} from './params-builder';
+import type { ParamsBuilder, ParamsPanelConfig, ParameterMeta } from './params-builder';
 import type {
   ImageConfig,
   LightConfig,
@@ -51,7 +45,7 @@ import type {
   SkyConfig,
   ProjectionConfig,
 } from '../schemas/map.schema';
-import { applyProjection, applySky, applyTerrain, type Scene3DMap } from './scene-3d';
+import type { Scene3DMap } from './scene-3d';
 import type {
   AppliedDocument,
   DiffHints,
@@ -74,12 +68,6 @@ import { basemapRequestTransformer, type RequestTransformer } from './basemap-ur
 import { formatOfSource, schemeFormat, type CloudFormat } from '../formats/detect';
 import { protomapsBasemapOf, type ProtomapsBasemap } from '../schemas/basemap.schema';
 import {
-  basemapAssetMessage,
-  ensureRightToLeftLabels,
-  probeBasemapAssets,
-  type BasemapAssets,
-} from './basemap-assets';
-import {
   ATTRIBUTION_RESERVE_NARROW,
   ATTRIBUTION_RESERVE_WIDE,
   bottomControlsReserve,
@@ -87,17 +75,8 @@ import {
   NARROW_MAP_WIDTH,
   type FitPadding,
 } from '../utils/fit-padding';
-import { archiveMetadata, archiveTileType, mltNotice } from '../formats/pmtiles';
-import {
-  basemapLanguage,
-  fallbackBasemapStyle,
-  notAProtomapsBasemap,
-  olderProtomapsSchema,
-  prefetchProtomapsBasemap,
-  PROTOMAPS_SOURCE_ID,
-  protomapsStyle,
-} from '../formats/protomaps-style';
-import { elementLanguage } from '../i18n/strings';
+import { archiveTileType, mltNotice } from '../formats/pmtiles';
+import { fallbackBasemapStyle, prefetchProtomapsBasemap, PROTOMAPS_SOURCE_ID } from '../formats/protomaps-style';
 import { geoParquetColumns } from '../formats/columns';
 import { namedSourcesNeedingIds } from './highlight-paint';
 import type { GridField } from './grid-host';
@@ -309,6 +288,10 @@ export interface MapErrorContext {
    * `basemap`: the basemap loaded, but something about it is wrong (a
    * Protomaps basemap `pmtiles:` file that is some other kind of PMTiles).
    * The error message is the whole notice.
+   * `extras`: the map's extras code (`chunks/extras.js`, ml-7qa.5 U3)
+   * couldn't be downloaded: the map draws without the legend, controls,
+   * markers, images, params panel or 3D the document has. The error
+   * message is the whole notice.
    * `source-hint`: an author hint, not a failure — a source draws, but its
    * file could be served better (a GeoTIFF that isn't cloud-optimized), or
    * its live `merge` updates carry features with no `updateKey` (kept, not
@@ -324,7 +307,8 @@ export interface MapErrorContext {
     | 'classify-field'
     | 'basemap'
     | 'source-hint'
-    | 'layer-hint';
+    | 'layer-hint'
+    | 'extras';
   /**
    * For `source`: the source is the basemap's own (its PMTiles file failed),
    * not one the document declared.
@@ -619,7 +603,8 @@ export class MapRenderer {
   private map: MapLibreMap;
   private layerManager: LayerManager;
   private eventHandler: EventHandler;
-  private legendBuilder: LegendBuilder;
+  /** The legend's builder, from the `extras` slot (ml-7qa.5 U3), created on the first legend. */
+  private legendBuilder: LegendBuilder | null = null;
   private markersManager: MarkersManager | null = null;
   private popupsManager: PopupsManager | null = null;
   /** Layer types this runtime cannot render, warned once each (U14). */
@@ -628,7 +613,19 @@ export class MapRenderer {
   private warnedNoTextFont = false;
   /** Image names the document's own layers can ask for (ml-aot.37). */
   private imageRefs = createImageRefs();
-  private controlsManager: ControlsManager;
+  /** The controls' manager, from the `extras` slot (ml-7qa.5 U3), created on the first control. */
+  private controlsManager: ControlsManager | null = null;
+  /** The document's `terrain:` at construction: what `controls.terrain` toggles. */
+  private controlsTerrain: TerrainConfig | undefined;
+  /**
+   * The `extras` chunk this document needs (ml-7qa.5 U3: its legend,
+   * controls, markers, images, params panel or 3D), downloading since the
+   * renderer was built; `null` when it needs none or the slot was filled.
+   * `load` waits for it before applying any of them.
+   */
+  private extrasLoading: Promise<void> | null = null;
+  /** The `extras` chunk's failure was reported (once per map). */
+  private extrasReported = false;
   private attributionGuard: AttributionGuard;
   private eventListeners: Map<string, Set<(data: any) => void>>;
   private isLoaded: boolean;
@@ -740,6 +737,13 @@ export class MapRenderer {
     this.strings = createStrings(config.locale);
     this.applied = { config, layers, sources: documentSources(sources, options), options: documentOptions(options) };
     this.options = options;
+    // The map's extras (ml-7qa.5 U3): downloading from now, in parallel
+    // with the style; `load` waits for them before applying any.
+    const extrasNeeded = extrasNeededBy({ layers, options: this.applied.options });
+    if (extrasNeeded && !extensionSlot('extras')) {
+      this.extrasLoading = loadExtensions(['extras'], { extras: extrasNeeded });
+      this.extrasLoading.catch(() => undefined); // reported at `load`
+    }
     this.pendingState = options.initialState ? { ...options.initialState } : null;
     // A fallback rebuild's carried view (KTD8): built there, with the
     // document's camera kept in `applied` (above) and its `fitTo` not applied.
@@ -1081,11 +1085,9 @@ export class MapRenderer {
     });
     this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
-    this.legendBuilder = new LegendBuilder({ strings: this.strings });
-    this.controlsManager = new ControlsManager(this.map, {
-      ...(options.terrain ? { terrain: options.terrain } : {}),
-      beforeAttribution: () => this.attributionGuard.scrub(),
-    });
+    // The legend's builder and the controls' manager come from the `extras`
+    // slot (ml-7qa.5 U3), created on first use.
+    this.controlsTerrain = options.terrain;
 
     // Set up load handler. A cloud-native reader that can't be used (set up
     // or downloaded, ml-7qa.5) is reported on the sources that read it, with
@@ -1103,7 +1105,25 @@ export class MapRenderer {
         report(protocolsPrepared.failed);
         void protocolsPrepared.readers.then(report);
       }
-      onStyleLoaded();
+      // The map's extras (ml-7qa.5 U3), started with the renderer: in the
+      // same turn when they are here (as they almost always are by now),
+      // else once they arrive. Without them (the chunk didn't download) the
+      // map loads with one notice saying what is missing.
+      const extras = this.extrasLoading;
+      if (!extras || extensionSlot('extras')) {
+        onStyleLoaded();
+        return;
+      }
+      extras.then(
+        () => {
+          if (!this.destroyed) onStyleLoaded();
+        },
+        (error: unknown) => {
+          if (this.destroyed) return;
+          this.reportExtrasFailure(error, extrasNeeded);
+          onStyleLoaded();
+        }
+      );
     });
     const onStyleLoaded = () => {
       this.isLoaded = true;
@@ -1152,11 +1172,15 @@ export class MapRenderer {
       // (an inline layer source), and only that retry warns. Each setter is
       // feature-detected and degrades with one warning, never a throw.
       const map3d = this.map as unknown as Scene3DMap;
-      if (options.projection) applyProjection(map3d, options.projection);
-      if (options.sky) applySky(map3d, options.sky);
+      // The setters are the `extras` slot's (ml-7qa.5 U3), here unless its
+      // chunk failed to download (reported above).
+      const extras = extensionSlot('extras');
+      if (extras && options.projection) extras.applyProjection(map3d, options.projection);
+      if (extras && options.sky) extras.applySky(map3d, options.sky);
       const terrainPending =
+        extras !== undefined &&
         options.terrain !== undefined &&
-        applyTerrain(map3d, options.terrain, false) === 'pending';
+        extras.applyTerrain(map3d, options.terrain, false) === 'pending';
       // The document's light shades fill-extrusion faces from the first
       // frame. A rejected light (setLight validates against the spec) warns
       // and the document keeps rendering under the basemap's light.
@@ -1171,7 +1195,7 @@ export class MapRenderer {
       // Apply YAML-declared controls and legend once the map is ready.
       // The guards keep manual addControls()/buildLegend() calls made before
       // load from being duplicated here.
-      if (options.controls && !this.controlsAdded) {
+      if (extras && options.controls && !this.controlsAdded) {
         this.addControls(options.controls);
       }
       // A classified map without a `legend:` block gets one (0.9).
@@ -1180,7 +1204,7 @@ export class MapRenderer {
         // The `legend` slot replaces the built-in legend outright (mounted
         // with the rest of the host's chrome, below, at the corner's edge).
         this.legendBuilt = true;
-      } else if (legend && !this.legendBuilt) {
+      } else if (extras && legend && !this.legendBuilt) {
         this.buildLegend(this.createLegendContainer(legend), layers, legend);
       }
 
@@ -1236,8 +1260,8 @@ export class MapRenderer {
       // references resolve on first render (never rejects — a failed image
       // warns and the layer draws without it, per ml-blj).
       const imagesReady =
-        options.images && Object.keys(options.images).length > 0
-          ? loadDocumentImages(this.map, options.images, (name, url) =>
+        extras && options.images && Object.keys(options.images).length > 0
+          ? extras.loadDocumentImages(this.map, options.images, (name, url) =>
               this.emit('image:error', { name, url })
             )
           : Promise.resolve();
@@ -1267,8 +1291,8 @@ export class MapRenderer {
           return Promise.all(layers.map(addOne)).then(() => {
             this.orderDocumentLayers(layers);
             this.layersAdded = true;
-            if (terrainPending && options.terrain) {
-              applyTerrain(map3d, options.terrain, true);
+            if (extras && terrainPending && options.terrain) {
+              extras.applyTerrain(map3d, options.terrain, true);
             }
             // Panel toggles made while layers were still loading apply now.
             for (const [layerId, visible] of this.pendingVisibility) {
@@ -1508,35 +1532,6 @@ export class MapRenderer {
     if (protomaps) this.loadProtomapsBasemap(protomaps, options);
   }
 
-  /**
-   * Leave a Protomaps basemap's label layers out (maplibre-gl 4 with its
-   * fonts unreachable: every basemap tile fails to parse, so nothing of the
-   * basemap draws). The style is set again in full — the tiles that failed
-   * are only requested again by a fresh load — keeping every other layer.
-   *
-   * @returns Whether labels were removed.
-   */
-  private hideBasemapLabels(): boolean {
-    try {
-      const style = this.map.getStyle() as { layers?: Array<Record<string, unknown>> };
-      const layers = style.layers ?? [];
-      const kept = layers.filter(
-        (layer) =>
-          !(
-            layer['type'] === 'symbol' &&
-            layer['source'] === PROTOMAPS_SOURCE_ID &&
-            (layer['layout'] as Record<string, unknown> | undefined)?.['text-field'] !== undefined
-          )
-      );
-      if (kept.length === layers.length) return false;
-      this.map.setStyle({ ...style, layers: kept } as never, { diff: false });
-      return true;
-    } catch (error) {
-      console.warn('[maplibre-yaml] the basemap labels could not be left out:', error);
-      return false;
-    }
-  }
-
   /** `fitTo`'s padding for the map as it is now: the author's, else the default for its size. */
   private fitPadding(fitTo: FitToConfig): number | FitPadding {
     const canvas = this.map?.getContainer?.();
@@ -1573,132 +1568,41 @@ export class MapRenderer {
 
   /**
    * Generate a Protomaps basemap's style (`mapStyle: { pmtiles: … }`) and
-   * give it to the map, which was built without a style. Relative URLs
-   * resolve against the page (`base` was applied to the document already);
-   * labels default to the page's language at the map. A generator that
-   * fails to download leaves a plain background under the document's
-   * layers, with the map's notice; so does a file that is not a Protomaps
-   * basemap (the notice only).
+   * give it to the map, which was built without a style: the
+   * `protomaps-basemap` chunk builds it, checks the file and its fonts and
+   * icons, and sets it (formats/protomaps-basemap.ts, ml-7qa.5 U3).
+   * Relative URLs resolve against the page (`base` was applied to the
+   * document already). A chunk that fails to download, or a shorthand it
+   * can't build, leaves a plain background under the document's layers,
+   * with the map's notice.
    */
   private loadProtomapsBasemap(spec: ProtomapsBasemap, options: MapRendererOptions): void {
     const map = this.map;
     // Usually started at parse time already (ml-map); harmless if so.
     prefetchProtomapsBasemap(spec);
     const pageUrl = typeof document !== 'undefined' ? document.baseURI : undefined;
-    let pageLanguage: string | undefined;
-    try {
-      pageLanguage = elementLanguage(map.getContainer());
-    } catch {
-      pageLanguage = undefined;
-    }
-    let checked = false;
-    map.on('sourcedata', (e: { sourceId?: unknown; sourceDataType?: unknown }) => {
-      if (checked || e.sourceId !== PROTOMAPS_SOURCE_ID || e.sourceDataType !== 'metadata') return;
-      checked = true;
-      const source = map.getSource(PROTOMAPS_SOURCE_ID) as
-        | { vectorLayerIds?: string[]; url?: string; loaded?: () => boolean }
-        | undefined;
-      // A source whose file didn't load (maplibre-gl 4 announces metadata
-      // for it too) has nothing to judge: its own notice says why.
-      if (!source?.url) {
-        checked = false;
-        return;
-      }
-      const problem = notAProtomapsBasemap(source.vectorLayerIds, source.url);
-      if (!problem) {
-        // A Protomaps file from the older tile schema draws only land and
-        // water, silently (ml-aot.126): its metadata says which it is.
-        const url = source.url;
-        void archiveMetadata(url).then((metadata) => {
-          const older = olderProtomapsSchema(metadata, url);
-          if (!older || this.destroyed) return;
-          console.warn(`[maplibre-yaml] ${consoleText(older)}`);
-          options.onError?.(new Error(older), false, { kind: 'basemap' });
-        });
-        return;
-      }
-      console.warn(`[maplibre-yaml] ${consoleText(problem)}`);
-      options.onError?.(new Error(problem), false, { kind: 'basemap' });
-    });
-    // A basemap icon its sprite lacks (the generator names "townhall", which
-    // Protomaps' hosted sprite doesn't have): a blank image instead of a
-    // MapLibre console warning on every load. The document's own image
-    // names keep their warning (the styleimagemissing handler above).
-    map.on('styleimagemissing', (e: { id: string }) => {
-      if (this.imageRefs.names.has(e.id) || this.imageRefs.dynamic || map.hasImage(e.id)) return;
-      map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
-    });
-    // Right-to-left labels on a maplibre-gl older than 6.9 need MapLibre's
-    // plugin (renderer/basemap-assets).
-    const language = basemapLanguage(spec, pageLanguage);
-    ensureRightToLeftLabels(language, (pluginUrl) => {
+    const fail = (error: unknown) => {
+      // The generator didn't download (offline, a blocker, a self-hosted
+      // copy without dist/chunks/): no basemap, but the document's own
+      // layers still draw on a plain background, and the notice says why.
       if (this.destroyed) return;
-      const problem =
-        `The basemap's ${language} labels need MapLibre's right-to-left text plugin, which couldn't ` +
-        `be downloaded from ${new URL(pluginUrl).host}, so they may draw unjoined or reversed. ` +
-        'maplibre-gl 6.9 or later draws them without it.';
-      console.warn(`[maplibre-yaml] ${problem}`);
-      options.onError?.(new Error(problem), false, { kind: 'basemap' });
-    });
-    protomapsStyle(spec, {
-      ...(pageUrl ? { pageUrl } : {}),
-      ...(pageLanguage ? { pageLanguage } : {}),
-    }).then(
-      (style) => {
-        if (this.destroyed) return;
-        map.setStyle(style as never);
-        // Fonts or icons that don't load (Protomaps' host unreachable, a
-        // self-hosted path that 404s): one notice, naming the host and the fix.
-        const assets: BasemapAssets = {
-          glyphs: String(style['glyphs'] ?? ''),
-          sprite: String(style['sprite'] ?? ''),
-          hostedGlyphs: typeof spec.glyphs !== 'string',
-          hostedSprite: typeof spec.sprite !== 'string',
-        };
-        // Checked once: on the first error that may be about them (a style
-        // error; on maplibre-gl 4 a basemap tile error, which is how missing
-        // fonts show there), else after the map first goes idle — MapLibre
-        // reports a font that didn't load only on the console (5 and later).
-        let assetsChecked = false;
-        const checkAssets = () => {
-          if (assetsChecked || this.destroyed) return;
-          assetsChecked = true;
-          void probeBasemapAssets(assets).then((failed) => {
-            if (this.destroyed || failed.length === 0) return;
-            // maplibre-gl 4 parses no basemap tile whose labels lack their
-            // fonts: leave the labels out so the rest of the basemap draws.
-            const major = Number(runtimeVersion()?.split('.')[0]);
-            const labelsHidden = failed.includes('glyphs') && major > 0 && major < 5 && this.hideBasemapLabels();
-            const problem = basemapAssetMessage(failed, assets, { labelsHidden });
-            console.warn(`[maplibre-yaml] ${consoleText(problem)}`);
-            options.onError?.(new Error(problem), false, { kind: 'basemap' });
-          });
-        };
-        map.on('error', (event) => {
-          const e = event as unknown as { sourceId?: unknown; tile?: unknown; layer?: unknown };
-          if (e.layer !== undefined) return;
-          if (e.sourceId === undefined && e.tile === undefined) checkAssets();
-          else if (e.sourceId === PROTOMAPS_SOURCE_ID) checkAssets();
-        });
-        map.on('idle', checkAssets); // checkAssets runs once
-        // maplibre-gl 3 cannot read pmtiles:// (cloud-protocols).
-        const problem = pmtilesUnavailable();
-        if (problem) {
-          console.warn(`[maplibre-yaml] the basemap uses PMTiles: ${problem.message}`);
-          options.onError?.(problem, false, { kind: 'source', sourceId: PROTOMAPS_SOURCE_ID, basemap: true });
-        }
-      },
-      (error: unknown) => {
-        // The generator didn't download (offline, a blocker, a self-hosted
-        // copy without dist/chunks/): no basemap, but the document's own
-        // layers still draw on a plain background, and the notice says why.
-        if (this.destroyed) return;
-        const cause = error instanceof Error ? error : new Error(String(error));
-        map.setStyle(fallbackBasemapStyle(spec, pageUrl) as never);
-        console.warn(`[maplibre-yaml] the basemap could not be built: ${consoleText(cause.message)}`);
-        options.onError?.(cause, false, { kind: 'basemap' });
-      }
-    );
+      const cause = error instanceof Error ? error : new Error(String(error));
+      map.setStyle(fallbackBasemapStyle(spec, pageUrl) as never);
+      console.warn(`[maplibre-yaml] the basemap could not be built: ${consoleText(cause.message)}`);
+      options.onError?.(cause, false, { kind: 'basemap' });
+    };
+    getDecoder('protomaps-basemap').then((chunk) => {
+      if (this.destroyed) return;
+      chunk.showProtomapsBasemap({
+        map,
+        spec,
+        ...(pageUrl ? { pageUrl } : {}),
+        destroyed: () => this.destroyed,
+        documentImage: (id) => this.imageRefs.names.has(id) || this.imageRefs.dynamic,
+        report: (error, context) => options.onError?.(error, false, context),
+        fail,
+      });
+    }, fail);
   }
 
   /**
@@ -1884,7 +1788,54 @@ export class MapRenderer {
    */
   addControls(config: ControlsConfig): void {
     this.controlsAdded = true;
-    this.controlsManager.addControls(config);
+    this.withExtras('controls:', (extras) => this.controls(extras).addControls(config));
+  }
+
+  /** The controls' manager, created from the `extras` slot on first use. */
+  private controls(extras: ExtrasExtension): ControlsManager {
+    return (this.controlsManager ??= new extras.ControlsManager(this.map, {
+      ...(this.controlsTerrain ? { terrain: this.controlsTerrain } : {}),
+      beforeAttribution: () => this.attributionGuard.scrub(),
+    }));
+  }
+
+  /** The legend's builder, created from the `extras` slot on first use. */
+  private legend(extras: ExtrasExtension): LegendBuilder {
+    return (this.legendBuilder ??= new extras.LegendBuilder({ strings: this.strings }));
+  }
+
+  /**
+   * `apply` with the `extras` slot (ml-7qa.5 U3): now when it is filled,
+   * else once its chunk arrives (a host calling `addControls()` or
+   * `buildLegend()` itself); a chunk that doesn't download is reported
+   * once, naming `neededBy`.
+   */
+  private withExtras(neededBy: string, apply: (extras: ExtrasExtension) => void): void {
+    const extras = extensionSlot('extras');
+    if (extras) {
+      apply(extras);
+      return;
+    }
+    loadExtensions(['extras'], { extras: neededBy }).then(
+      () => {
+        if (!this.destroyed) apply(requireExtension('extras'));
+      },
+      (error: unknown) => {
+        if (!this.destroyed) this.reportExtrasFailure(error, neededBy);
+      }
+    );
+  }
+
+  /**
+   * The `extras` chunk couldn't be downloaded (ml-7qa.5 U3): the map draws
+   * without what needed it, and one notice says what, once per map.
+   */
+  private reportExtrasFailure(error: unknown, neededBy: string | undefined): void {
+    if (this.extrasReported) return;
+    this.extrasReported = true;
+    const message = extrasFailureMessage(error, neededBy);
+    console.warn(`[maplibre-yaml] ${message}`);
+    this.options.onError?.(Object.assign(new Error(message), { cause: error }), false, { kind: 'extras' });
   }
 
   /**
@@ -1897,8 +1848,12 @@ export class MapRenderer {
    */
   buildLegend(container: string | HTMLElement, layers: Layer[], config?: LegendConfig): void {
     this.legendBuilt = true;
-    this.legendTarget = { container, layers, ...(config ? { config } : {}) };
-    this.legendBuilder.build(container, layers, config);
+    const target = { container, layers, ...(config ? { config } : {}) };
+    this.legendTarget = target;
+    this.withExtras('legend:', (extras) => {
+      // Drawn later (the chunk was still on its way): only if it is still the legend to draw.
+      if (this.legendTarget === target) this.legend(extras).build(container, layers, config);
+    });
   }
 
   /**
@@ -1908,7 +1863,8 @@ export class MapRenderer {
    */
   private redrawLegend(): void {
     const target = this.legendTarget;
-    if (!target || this.destroyed) return;
+    // No builder yet: nothing was drawn (buildLegend draws when the extras arrive).
+    if (!target || this.destroyed || !this.legendBuilder) return;
     const el =
       typeof target.container === 'string' ? document.getElementById(target.container) : target.container;
     // Keep the reader's open/closed choice across a redraw (a refresh).
@@ -1935,7 +1891,7 @@ export class MapRenderer {
     if (this.paramsBuilt) return;
     const toggleableLayers = layers.flatMap((layer) => {
       const l = layer as unknown as Record<string, unknown>;
-      if (typeof l['label'] !== 'string' || l['toggleable'] === false) return [];
+      if (!isToggleableLayer(l)) return [];
       // Hidden is hidden however it was spelled: `visible: false` or the
       // spec-native `layout: { visibility: "none" }` passthrough — unless
       // the reader toggled it, which outlives a rebuild (KTD6).
@@ -1944,7 +1900,7 @@ export class MapRenderer {
       return [
         {
           id,
-          label: l['label'],
+          label: l['label'] as string,
           visible: this.visibility.get(id) ?? (l['visible'] !== false && layout?.['visibility'] !== 'none'),
         },
       ];
@@ -1961,10 +1917,14 @@ export class MapRenderer {
     // A rebuild with nothing left to show empties the slot it had.
     this.paramsMount?.replaceChildren();
     if (!hasPanelContent(panelConfig)) return;
+    // The panel's builder is the `extras` slot's (ml-7qa.5 U3): here for a
+    // document with panel content, unless its chunk failed (reported).
+    const extras = extensionSlot('extras');
+    if (!extras) return;
 
     this.paramsBuilt = true;
     const mount = (this.paramsMount ??= this.mountParams());
-    (this.paramsBuilder ??= new ParamsBuilder({
+    (this.paramsBuilder ??= new extras.ParamsBuilder({
       strings: this.strings,
       language: mapLanguage(this.map),
     })).build(mount, panelConfig, {
@@ -2156,7 +2116,10 @@ export class MapRenderer {
     this.markersManager?.destroy();
     this.markersManager = null;
     if (!markers || markers.length === 0) return;
-    this.markersManager = new MarkersManager(this.map, this.options.capabilities, {
+    // The `extras` slot's (ml-7qa.5 U3): here unless its chunk failed (reported).
+    const extras = extensionSlot('extras');
+    if (!extras) return;
+    this.markersManager = new extras.MarkersManager(this.map, this.options.capabilities, {
       onMarkersAdded: (count) => this.emit('markers:added', { count }),
       onMarkerClick: (index, at) => this.emit('marker:click', { index, at }),
       onMarkerIconError: (index, icon) => this.emit('marker:icon-error', { index, icon }),
@@ -2292,16 +2255,19 @@ export class MapRenderer {
   /** One 3D, projection or light block applied in place, or cleared when the document dropped it. */
   private applyScene(option: 'projection' | 'sky' | 'terrain' | 'light', value: unknown): void {
     const map3d = this.map as unknown as Scene3DMap;
+    // The setters are the `extras` slot's (ml-7qa.5 U3), loaded before the
+    // update for a document that declares the block; clearing one needs none.
+    const extras = extensionSlot('extras');
     switch (option) {
       case 'projection':
-        applyProjection(map3d, (value ?? { type: 'mercator' }) as ProjectionConfig);
+        extras?.applyProjection(map3d, (value ?? { type: 'mercator' }) as ProjectionConfig);
         return;
       case 'sky':
-        if (value) applySky(map3d, value as SkyConfig);
+        if (value) extras?.applySky(map3d, value as SkyConfig);
         else map3d.setSky?.call(map3d, undefined as never);
         return;
       case 'terrain':
-        if (value) applyTerrain(map3d, value as TerrainConfig, true);
+        if (value) extras?.applyTerrain(map3d, value as TerrainConfig, true);
         else map3d.setTerrain?.call(map3d, null);
         return;
       case 'light':
@@ -2600,10 +2566,16 @@ export class MapRenderer {
     try {
       // With the engine: what drawing `next` reads from the extension slots,
       // when a host hands the renderer a document the parser never saw
-      // (ml-7qa.5 U2: a classify record, a COG `colorRamp:`).
+      // (ml-7qa.5 U2: a classify record, a COG `colorRamp:`), and the map's
+      // extras the next document uses (U3: a legend, a marker, a control…).
       [engine] = await Promise.all([
         getDecoder('update'),
         renderExtensionsLoading({ layers: next.layers, sources: next.sources }),
+        extrasNeededBy(next) && !extensionSlot('extras')
+          ? loadExtensions(['extras'], { extras: extrasNeededBy(next)! }).catch((error: unknown) => {
+              throw new Error(extrasFailureMessage(error, extrasNeededBy(next)), { cause: error });
+            })
+          : undefined,
       ]);
     } catch (error) {
       if (stale()) return { outcome: 'superseded' };
@@ -2646,7 +2618,9 @@ export class MapRenderer {
       },
       setTitle: (title, description) => this.setTitle(title, description),
       loadImages: (images) =>
-        loadDocumentImages(this.map, images, (name, url) => this.emit('image:error', { name, url })),
+        // The `extras` slot's (ml-7qa.5 U3), loaded before the update for a document with `images:`.
+        extensionSlot('extras')?.loadDocumentImages(this.map, images, (name, url) => this.emit('image:error', { name, url })) ??
+        Promise.resolve(),
       applyScene: (option, value) => this.applyScene(option, value),
       applyMapOption: (option, value) => this.applyMapOption(option, value),
       fitTo: (fitTo, sources) => this.fitToSource(fitTo, sources),
@@ -2655,7 +2629,16 @@ export class MapRenderer {
       map: this.map,
       layerManager: this.layerManager,
       eventHandler: this.eventHandler,
-      controlsManager: this.controlsManager,
+      // The controls' manager from the `extras` slot (ml-7qa.5 U3), loaded
+      // before the update for a document that turns a control on: a block
+      // that turns none on has nothing to add without it.
+      controlsManager: {
+        removeAllControls: () => this.controlsManager?.removeAllControls(),
+        addControls: (controls) => {
+          const extras = extensionSlot('extras');
+          if (extras) this.controls(extras).addControls(controls);
+        },
+      },
       camera: this.options.camera ?? 'document',
       runtime,
       onError: (error, context) => this.options.onError?.(error, false, context),
@@ -2723,9 +2706,17 @@ export class MapRenderer {
 
   /**
    * Get the legend builder instance
+   *
+   * @remarks
+   * The builder is part of the map's extras (ml-7qa.5 U3). Imported from
+   * `@maplibre-yaml/core` it is always there. On a page that loads the CDN
+   * script (`register.js`) it is there once a map that draws a legend,
+   * controls, markers, images, a params panel or 3D has loaded.
+   *
+   * @throws {ExtensionPending} on the CDN script before the extras have loaded.
    */
   getLegendBuilder(): LegendBuilder {
-    return this.legendBuilder;
+    return this.legend(requireExtension('extras'));
   }
 
   /**
@@ -2806,7 +2797,7 @@ export class MapRenderer {
     this.markersManager = null;
     this.popupsManager?.destroy();
     this.popupsManager = null;
-    this.controlsManager.removeAllControls();
+    this.controlsManager?.removeAllControls();
     this.autoLegendContainer?.remove();
     this.autoLegendContainer = null;
     this.chrome?.destroy();

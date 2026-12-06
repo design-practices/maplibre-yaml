@@ -7,6 +7,7 @@ import type { z } from 'zod/v3';
 import { LayerSchema, LegendConfigSchema, LegendItemSchema } from '../schemas';
 import { escapeHtml } from '../utils/html';
 import { defaultStrings, elementLanguage, type Strings } from '../i18n';
+import { legendHeadingText } from '../i18n/strings';
 import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/record';
 import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
@@ -47,19 +48,9 @@ export type LegendEntry = LegendItem & {
 /** Per-layer classify records that supersede what the layers carry (a story's map reports them). */
 export type ClassifyOverrides = ReadonlyMap<string, ClassifyRecord>;
 
-/**
- * The author's `legend.title`, as a heading inside the panel — or `""` when
- * there is none, or it only repeats the toggle ("Legend", or the toggle's
- * translation), which would read "Legend / Legend".
- */
-export function legendHeadingText(title: unknown, strings: Strings = defaultStrings): string {
-  if (typeof title !== 'string') return '';
-  const text = title.trim();
-  if (!text) return '';
-  const lower = text.toLowerCase();
-  if (lower === 'legend' || lower === strings('maplibre-yaml.Legend.Title').trim().toLowerCase()) return '';
-  return text;
-}
+// In the entry (i18n/strings): a story's legend reads it before this
+// module's chunk has arrived (ml-7qa.5 U3).
+export { legendHeadingText };
 
 /** Options for {@link LegendBuilder}. */
 export interface LegendBuilderOptions {

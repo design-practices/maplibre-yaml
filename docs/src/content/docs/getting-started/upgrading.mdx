@@ -330,6 +330,15 @@ and what to do about each, if anything.
   map. Such a document now waits for that file (one small download, started
   as the document arrives) before it draws; the first cloud-native map of a
   page fetches its reader one round trip later.
+  So is the code for the legend, the params panel (`parameters:` and the
+  toggles of layers with a `label:`), `images:`, `markers:`, `terrain:`,
+  `sky:`, `projection:` and the controls (`chunks/extras.js`): with only the
+  script copied, such a map draws its layers without them and a notice says
+  what is missing. A map that uses one now applies them (and, for `images:`,
+  adds its layers) once that file is in: it starts downloading as soon as
+  the document is read, beside the basemap style, so the map usually shows
+  as before. The Protomaps basemap's style code moved into the file the
+  basemap already loaded (`chunks/protomaps-basemap.js`): no new request.
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

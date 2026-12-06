@@ -698,7 +698,9 @@ export class StoryElement {
     // (an author's slot="legend" markup still shows).
     const config = storyLegendConfig(story);
     if (!config && !slot) return;
-    const legend = new StoryLegend(this.el, { ...story, legend: (config ?? {}) as never }, slot);
+    const legend = new StoryLegend(this.el, { ...story, legend: (config ?? {}) as never }, slot, (message) =>
+      this.el.mapElement?._reportNotice(message, "failure")
+    );
     mapContainer.after(legend.layer);
     legend.layout();
     this.legend = legend;

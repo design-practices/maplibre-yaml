@@ -120,7 +120,13 @@ export function readDocument<K extends "map" | "story">(
 ): ReadResult<K extends "map" ? MapBlock : ScrollytellingBlock> | Promise<ReadResult<K extends "map" ? MapBlock : ScrollytellingBlock>> {
   const options = { kind: kind as "map", signals: doc.signals };
   // Start the chunks the text seems to need while it is parsed (the parse decides).
-  prefetchExtensions(extensionsNamedIn(doc.text));
+  const named = extensionsNamedIn(doc.text);
+  prefetchExtensions(named);
+  // A map element's classified document waits for `classify` before it is
+  // parsed, and then (its automatic legend) for the map's extras: started
+  // side by side instead (ml-7qa.5 U3). The renderer decides; this only
+  // starts the download early.
+  if (kind === "map" && named.includes("classify")) prefetchExtensions(["extras"]);
   const now = doc.reader ? undefined : readDocumentTextNow(doc.text, options);
   if (now) return now as never;
   return Promise.resolve(doc.reader)

@@ -72,8 +72,9 @@ const SCHEMA_PATH = /\/schema\/v(\d+)\.(\d+)\//g;
 /**
  * Files whose snippets pin one exact release on purpose but must still name
  * the release that has the file they point at (a `modulepreload` of
- * `dist/chunks/story.js`, which only exists from the release that split it
- * out). Exact pins in these files follow the package's current version.
+ * `dist/chunks/story.js` or `dist/chunks/extras.js`, which only exist from
+ * the release that split them out). Exact pins in these files follow the
+ * package's current version.
  */
 const EXACT_PIN_FILES = new Set(["docs/src/content/docs/integrations/scrollytelling-html.mdx"]);
 const EXACT_PIN = /@maplibre-yaml\/(core|astro|cli)@(\d+\.\d+\.\d+)(?![\d.])/g;
