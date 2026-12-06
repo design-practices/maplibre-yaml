@@ -1,10 +1,12 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
     include: ["tests/**/*.test.ts"],
+    // `*.cdn.test.ts` run under the CDN build's yaml only (vitest.config.cdn-yaml.ts, ml-7qa.5 U5).
+    exclude: [...configDefaults.exclude, "tests/**/*.cdn.test.ts"],
     // `classify:`, the source checks and the map's extras registered as `@maplibre-yaml/core` does at import (ml-7qa.5 U2, U3).
     setupFiles: ["tests/helpers/register-extensions.ts"],
     coverage: {

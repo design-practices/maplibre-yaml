@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": patch
+---
+
+The CDN bundle (`register.browser.js`) is about 4.5 KB (gzip) smaller: it reads YAML but never writes it, so it no longer carries the `yaml` library's writer. Documents read and validate exactly as before. A config or story given as an object (`<ml-map>`'s `config`, `update()`, `<ml-scrollytelling>`'s `story`, Astro's `config` props, `YAMLParser.safeParseMapBlockValue` and `safeParseScrollytellingBlockValue`) and a TOML document are now validated as a YAML document built from the value instead of being written out as YAML text and read back, with the same results, errors and warnings; `safeParseMapBlockValue(undefined)` now reports that the value is not a map instead of throwing. In every build, a YAML key that is itself a list or a mapping (`? [a, b]`) reads as the text the author wrote (`[a, b]`, where it used to read `[ a, b ]`) and its "Unknown key" warning points at that key, without `yaml`'s console warning. The npm build, `index.browser.js` and the CLI keep the full `yaml` library; in the CDN bundle a call that would write YAML throws an error saying the CDN build does not write YAML.

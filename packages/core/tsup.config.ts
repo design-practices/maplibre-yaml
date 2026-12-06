@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Options } from "tsup";
 import { stripDescribePlugin } from "./scripts/strip-describe";
 import { createHostLink } from "./scripts/host-link";
+import { yamlStringifyStubPlugin } from "./scripts/yaml-stringify-stub";
 
 // ---------------------------------------------------------------------------
 // On-demand format libraries (ml-7qa.5)
@@ -245,7 +246,13 @@ const hostLink = createHostLink({
   version: pkg.version,
   entry: resolve("src/register.ts"),
   chunks: coreChunkEntries,
-  resolvePlugins: [geotiffBrowserOnly as never, seamChunksExternal as never, cogCodecChunks as never],
+  // The stub too: the analysis sees the entry's modules as the entry build loads them.
+  resolvePlugins: [
+    geotiffBrowserOnly as never,
+    seamChunksExternal as never,
+    cogCodecChunks as never,
+    yamlStringifyStubPlugin as never,
+  ],
   alias: BROWSER_ALIAS,
   external: ["maplibre-gl"],
 });
@@ -397,6 +404,11 @@ function browserBuild(entry: Record<string, string>, kind: "entry" | "core-chunk
       // not size-gated) keeps its schema descriptions, as the npm build does.
       ...(chunks ? [seamChunksExternal as never, cogCodecChunks as never] : []),
       ...(kind !== "tooling" ? [stripDescribePlugin as never] : []),
+      // yaml's writer (ml-7qa.5 U5), CDN entry and chunks only: the CDN build
+      // reads YAML and never writes it, so `yaml/browser/dist/stringify/*`
+      // load as stubs that throw plainly (scripts/yaml-stringify-stub.ts).
+      // index.browser.js, the npm build and the CLI keep the real writer.
+      ...(kind !== "tooling" ? [yamlStringifyStubPlugin as never] : []),
     ],
     esbuildOptions(options) {
       options.banner = {

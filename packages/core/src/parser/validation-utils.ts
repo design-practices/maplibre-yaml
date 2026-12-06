@@ -240,8 +240,8 @@ export interface SourcePosition {
 
 /**
  * Positions from the text a value was read from, when that text was not
- * YAML (a TOML document, KTD5). The value is validated as YAML synthesized
- * from it; this answers for the text the author wrote instead.
+ * YAML (a TOML document, KTD5). The value is validated as a YAML document
+ * built from it; this answers for the text the author wrote instead.
  */
 export interface PositionIndex {
   /** Where the value at `path` starts, else its nearest ancestor that was written. */

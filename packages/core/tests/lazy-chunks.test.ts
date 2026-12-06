@@ -22,6 +22,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { YAML_STRINGIFY_STUB_ERROR } from "../scripts/yaml-stringify-stub";
 
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(PKG_ROOT, "dist");
@@ -563,6 +564,19 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(main.includes(walk), `register.browser.js has ${walk}`).toBe(false);
     // TOML's reader finds lost integers in the browser too: the wording stays in the entry.
     expect(main.includes("is beyond the integers a number keeps exactly (2^53)")).toBe(true);
+  });
+
+  it("leaves yaml's writer out of the entry and the chunks: stubs that throw plainly; index.browser.js keeps it (ml-7qa.5 U5)", () => {
+    // stringifyString's escapes and stringifyPair's own error, words only the writer has.
+    const writer = ['"001b"', '"0085"', "With simple keys, collection cannot be used as a key value"];
+    const chunks = readdirSync(join(DIST, "chunks")).filter((f) => f.endsWith(".js"));
+    for (const marker of writer) {
+      expect(main.includes(marker), `register.browser.js has ${marker}`).toBe(false);
+      for (const file of chunks) expect(read(`chunks/${file}`).includes(marker), `chunks/${file} has ${marker}`).toBe(false);
+      expect(read("index.browser.js").includes(marker), `index.browser.js lacks ${marker}`).toBe(true);
+    }
+    // What is left in its place says what happened (scripts/yaml-stringify-stub.ts).
+    expect(main).toContain(YAML_STRINGIFY_STUB_ERROR);
   });
 
   it("the COG chunk keeps its heavy codecs in their own files next to it (ml-cnv.11)", () => {
