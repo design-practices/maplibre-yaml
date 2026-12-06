@@ -45,6 +45,8 @@ import {
   DEPRECATED_ACTION_TRIGGERS,
   LEGACY_REFRESH_FIELDS,
 } from "../src/parser/validation-utils";
+// `classify:` is a slot (ml-7qa.5 U2): fill it before converting.
+import "../src/extensions-eager";
 import { MapBlockSchema } from "../src/schemas/map.schema";
 import { MapBlockV2Schema } from "../src/schemas/map-v2.schema";
 import { ScrollytellingBlockSchema } from "../src/schemas/scrollytelling.schema";

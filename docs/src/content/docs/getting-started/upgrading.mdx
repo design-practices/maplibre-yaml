@@ -322,6 +322,14 @@ and what to do about each, if anything.
   (`chunks/story.js`): a copy of only the script then shows "Couldn't show the
   story" in place of every story, and jsDelivr needs an exact version in the
   script URL ([Hosting maplibre-yaml's own files](/guides/publishing/#hosting-maplibre-yamls-own-files)).
+  So are the code for `classify:`, `categories:` and a COG's `colorRamp:`
+  (`chunks/classify.js`) and the checks for sources that name a cloud-native
+  file, are a grid, or have `stac:`, `format:`, `load:`, `columns:`,
+  `stream:` or `colorRamp:` (`chunks/source-checks.js`): with only the script
+  copied, such a document shows "Couldn't read the document" instead of the
+  map. Such a document now waits for that file (one small download, started
+  as the document arrives) before it draws; the first cloud-native map of a
+  page fetches its reader one round trip later.
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

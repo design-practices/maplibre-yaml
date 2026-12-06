@@ -97,12 +97,20 @@ vi.mock("../../src/renderer/map-renderer", () => ({
   }),
 }));
 
+// The vitest setup fills the extension slots (tests/helpers/register-extensions.ts),
+// which imports the STAC resolver, and with it the decoders, before this
+// file's mock: start from fresh modules so the mock reaches them, and fill
+// the slots again below (ml-7qa.5 U2).
+vi.hoisted(() => vi.resetModules());
+
 vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
 
 import { getDecoder } from "../../src/formats/decoders";
+// The slots filled again, on the modules this file's mocks reach.
+import "../../src/extensions-eager";
 import { FormatError } from "../../src/formats/errors";
 import { MLMap } from "../../src/components/ml-map";
 import { clearStacMemo } from "../../src/formats/lib/stac";

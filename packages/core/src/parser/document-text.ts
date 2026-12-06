@@ -15,8 +15,13 @@
  * - **TOML** is read by a reader loaded on first use, so YAML and JSON pages
  *   never download it.
  *
+ * - **`classify:` and the source checks** (ml-7qa.5 U2) are chunks too, in
+ *   the CDN build: a document that needs one that isn't loaded yet makes
+ *   the synchronous read throw `ExtensionPending`, and this function loads
+ *   it and reads again (extension-slots.ts).
+ *
  * The `YAMLParser` methods stay synchronous and unchanged; this function is
- * async only because TOML waits for its reader.
+ * async only because TOML and those chunks wait for their code.
  */
 
 import { parseDocument, isMap, stringify as stringifyYAML } from "yaml";
@@ -35,6 +40,8 @@ import type { MapBlockV2 } from "../schemas/map-v2.schema";
 import { LayerSchema } from "../schemas/layer.schema";
 import { MapConfigSchema } from "../schemas/map.schema";
 import { getDecoder } from "../formats/decoders";
+import { isExtensionPending, type ExtensionName, type ExtensionPending } from "../extension-slots";
+import { loadExtensions, prefetchExtensions } from "./extension-needs";
 import { bigIntegerMessage, schemaKeys } from "./validation-utils";
 
 export type { DocumentFormat };
@@ -121,15 +128,36 @@ export async function parseDocumentText(
   text: string,
   options: ParseDocumentTextOptions = {}
 ): Promise<FormattedParseResult<unknown> | DocumentTextResult> {
-  // A failed download of the TOML reader is the one rejection (KTD1).
-  return readDocumentTextNow(text, options) ?? readText(text, options, await getDecoder("toml"))!;
+  // A failed download of the TOML reader, or of a chunk the document needs
+  // (`classify:`, the source checks), is the one rejection (KTD1).
+  let toml: TomlReader | undefined;
+  // What a synchronous read of this same text found it needs: no second
+  // parse to find it again.
+  const known = lastPending?.text === text ? lastPending : undefined;
+  lastPending = undefined;
+  if (known) await loadExtensions(known.names, known.reasons);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const read = readText(text, options, toml);
+      if (read) return read;
+      toml = await getDecoder("toml");
+    } catch (error) {
+      // Each round registers what the last one named, so two are the most a document takes.
+      if (!isExtensionPending(error) || attempt > 2) throw error;
+      await loadExtensions(error.names, error.reasons);
+    }
+  }
 }
+
+/** The text a synchronous read last found waiting on chunks, and which. */
+let lastPending: { text: string; names: ExtensionName[]; reasons: ExtensionPending["reasons"] } | undefined;
 
 /**
  * {@link parseDocumentText} without waiting: the result for YAML, JSON and
- * empty text, or `undefined` when the text is TOML and needs its reader. The
- * elements use it so a YAML or JSON document renders in the same turn, as
- * it always has.
+ * empty text, or `undefined` when the text is TOML and needs its reader, or
+ * needs a chunk that isn't loaded yet (`classify:`, the source checks:
+ * their download starts here). The elements use it so a YAML or JSON
+ * document renders in the same turn, as it always has.
  *
  * @internal
  */
@@ -137,7 +165,14 @@ export function readDocumentTextNow(
   text: string,
   options: ParseDocumentTextOptions = {}
 ): FormattedParseResult<unknown> | DocumentTextResult | undefined {
-  return readText(text, options);
+  try {
+    return readText(text, options);
+  } catch (error) {
+    if (!isExtensionPending(error)) throw error;
+    prefetchExtensions(error.names);
+    lastPending = { text, names: error.names, reasons: error.reasons };
+    return undefined;
+  }
 }
 
 function readText(
@@ -157,6 +192,8 @@ function readText(
     else if (toml) outcome = withTomlLabelHint(body, readToml(toml, body, kind));
     else return undefined;
   } catch (err) {
+    // A chunk the document needs (ml-7qa.5 U2): the caller loads it and reads again.
+    if (isExtensionPending(err)) throw err;
     outcome = failure(`The document could not be read: ${err instanceof Error ? err.message : String(err)}`);
   }
   const result = {

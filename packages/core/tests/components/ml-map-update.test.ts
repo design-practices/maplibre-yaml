@@ -1308,3 +1308,186 @@ layers:
   });
 });
 
+
+describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () => {
+  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
+  let slots: { restore(): void };
+  beforeEach(async () => {
+    // As on a CDN page: nothing registered until a document needs it.
+    slots = (await import("../../src/extension-slots")).emptyExtensionSlotsForTests();
+  });
+  afterEach(() => {
+    slots.restore();
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+  });
+
+  const asked = () => vi.mocked(getDecoder).mock.calls.map(([name]) => name);
+  /** The named chunks can't be downloaded. */
+  function block_(...names: string[]): void {
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      names.includes(name)
+        ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: `chunks/${name}.js`, detail: "offline" }))
+        : realGetDecoder(name as never)) as never);
+  }
+  const classified = () =>
+    block({
+      layers: [{ id: "pts", type: "circle", source: "pts", classify: { field: "pop", breaks: [10, 100], palette: "Blues" } }],
+    });
+
+  it("a document with neither renders in the same turn and asks for no chunk", () => {
+    vi.mocked(getDecoder).mockClear();
+    const el = document.createElement("ml-map") as MLMap;
+    el.setAttribute("config", JSON.stringify(block()));
+    document.body.appendChild(el);
+    expect(renderers).toHaveLength(1);
+    expect(asked()).toEqual([]);
+  });
+
+  it("a classify: document waits for chunks/classify.js, then renders it compiled", async () => {
+    vi.mocked(getDecoder).mockClear();
+    const el = document.createElement("ml-map") as MLMap;
+    el.setAttribute("config", JSON.stringify(classified()));
+    document.body.appendChild(el);
+    expect(renderers).toHaveLength(0);
+    await settle();
+    expect(asked()).toContain("classify");
+    expect(asked()).not.toContain("source-checks");
+    expect(renderers).toHaveLength(1);
+    // toModel lowered the block with the chunk's compiler: a step expression and the record.
+    const layer = first().layers[0];
+    expect(layer.paint["circle-color"][0]).toBe("let");
+    expect(layer.metadata["maplibre-yaml:classify"].field).toBe("pop");
+  });
+
+  it("a config object with a cloud-native source waits for chunks/source-checks.js", async () => {
+    vi.mocked(getDecoder).mockClear();
+    const el = document.createElement("ml-map") as MLMap;
+    el.config = block({ sources: { pts: { type: "vector", url: "pmtiles://https://example.com/a.pmtiles" } }, layers: [] }) as any;
+    document.body.appendChild(el);
+    expect(renderers).toHaveLength(0);
+    await settle();
+    expect(asked()).toContain("source-checks");
+    expect(renderers).toHaveLength(1);
+  });
+
+  it("chunks/classify.js can't be downloaded: the document card names it; reload() reads the document again and renders", async () => {
+    block_("classify");
+    const el = document.createElement("ml-map") as MLMap;
+    const seen = record(el, EVENTS);
+    el.setAttribute("config", JSON.stringify(classified()));
+    document.body.appendChild(el);
+    await settle();
+    expect(renderers).toHaveLength(0);
+    const card = el.querySelector(".ml-map-error")!.textContent!;
+    expect(card).toContain("Couldn't read the document");
+    expect(card).toContain("This document has classify:, and");
+    expect(card).toContain("(chunks/classify.js) couldn't be downloaded");
+    expect(card).toContain("reload()");
+    expect(seen.map((e) => e.type)).toEqual(["ml-map:error"]);
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    await el.reload();
+    await settle();
+    expect(renderers).toHaveLength(1);
+    expect(el.querySelector(".ml-map-error")).toBeNull();
+  });
+
+  it("the same for a config object: the card, and the same object assigned again is read again", async () => {
+    block_("classify");
+    const el = document.createElement("ml-map") as MLMap;
+    el.config = classified() as any;
+    document.body.appendChild(el);
+    await settle();
+    expect(el.querySelector(".ml-map-error")!.textContent).toContain("(chunks/classify.js) couldn't be downloaded");
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    el.config = classified() as any;
+    await settle();
+    expect(renderers).toHaveLength(1);
+  });
+
+  /** Hold the named chunk's download until `release()`. */
+  function hold(name: string): () => void {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(getDecoder).mockImplementation(((n: string) =>
+      n === name ? gate.then(() => realGetDecoder(n as never)) : realGetDecoder(n as never)) as never);
+    return release;
+  }
+
+  it("update(object) that needs a chunk resolves once applied, with the renderer's own summary (review P1)", async () => {
+    const { el, seen } = await mounted();
+    const result = await el.update(classified() as any);
+    expect(first().update).toHaveBeenCalledTimes(1);
+    const { summary } = await first().update.mock.results[0]!.value;
+    expect(result).toEqual({ outcome: "applied", summary });
+    expect(seen.map((e) => e.type)).toEqual(["ml-map:update-applied"]);
+  });
+
+  it("update(object) whose chunk can't be downloaded resolves rejected, kind 'chunk' (review P1)", async () => {
+    const { el, seen } = await mounted();
+    block_("classify");
+    const result = await el.update(classified() as any);
+    expect(result.outcome).toBe("rejected");
+    expect(result.errors?.[0]).toMatchObject({ kind: "chunk", message: expect.stringContaining("chunks/classify.js") });
+    expect(seen.map((e) => e.type)).toEqual(["ml-map:update-rejected"]);
+    expect(first().update).not.toHaveBeenCalled();
+  });
+
+  it("update(object) waiting for its chunk and overtaken by a newer document resolves superseded (review P1)", async () => {
+    const { el } = await mounted();
+    const release = hold("classify");
+    const waiting = el.update(classified() as any);
+    const newer = el.update(block({}, { zoom: 4 }) as any);
+    release();
+    await expect(waiting).resolves.toEqual({ outcome: "superseded" });
+    await expect(newer).resolves.toMatchObject({ outcome: "applied" });
+    expect(first().update).toHaveBeenCalledTimes(1);
+    expect(first().update.mock.calls[0]![0].config.zoom).toBe(4);
+  });
+
+  it("a config object whose chunk failed: reload() reads the same object again and renders (review P3)", async () => {
+    block_("classify");
+    const el = document.createElement("ml-map") as MLMap;
+    el.config = classified() as any;
+    document.body.appendChild(el);
+    await settle();
+    expect(el.querySelector(".ml-map-error")!.textContent).toContain("chunks/classify.js");
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    await el.reload();
+    await settle();
+    expect(renderers).toHaveLength(1);
+    expect(el.querySelector(".ml-map-error")).toBeNull();
+  });
+
+  it("the card names what the document uses that needs the chunk (review P3)", async () => {
+    block_("source-checks", "classify");
+    const streamed = document.createElement("ml-map") as MLMap;
+    streamed.config = block({ sources: { pts: { type: "geojson", url: "/data/pts.geojson", stream: { url: "wss://example.com/s" } } } }) as any;
+    document.body.appendChild(streamed);
+    const categorized = document.createElement("ml-map") as MLMap;
+    categorized.config = block({
+      layers: [{ id: "pts", type: "circle", source: "pts", metadata: { field: "kind", categories: { b: 1, a: 2 } } }],
+    }) as any;
+    document.body.appendChild(categorized);
+    await settle();
+    const streamCard = streamed.querySelector(".ml-map-error")!.textContent!;
+    expect(streamCard).toContain('source "pts" (stream:)');
+    expect(streamCard).toContain("chunks/source-checks.js");
+    expect(streamCard).not.toContain("cloud-native, grid or STAC");
+    const categoriesCard = categorized.querySelector(".ml-map-error")!.textContent!;
+    expect(categoriesCard).toContain("categories:");
+    expect(categoriesCard).toContain("chunks/classify.js");
+  });
+
+  it("update(text) with classify: on a running map, the chunk blocked: refused with kind 'chunk', the map untouched", async () => {
+    const { el, seen } = await mounted();
+    block_("classify");
+    const result = await el.update(JSON.stringify(classified()));
+    expect(result.outcome).toBe("rejected");
+    expect(result.errors?.[0]).toMatchObject({ kind: "chunk", message: expect.stringContaining("chunks/classify.js") });
+    expect(seen.map((e) => e.type)).toEqual(["ml-map:update-rejected"]);
+    expect(first().update).not.toHaveBeenCalled();
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    await expect(el.update(JSON.stringify(classified()))).resolves.toMatchObject({ outcome: "applied" });
+    expect(first().update.mock.calls[0]![0].layers[0].metadata["maplibre-yaml:classify"].field).toBe("pop");
+  });
+});

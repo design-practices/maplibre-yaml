@@ -25,10 +25,10 @@
  */
 
 import type { Document, LineCounter } from "yaml";
-import { findPalette, paletteSizes, suggestPalette } from "../classify/palettes";
+import { requireExtension } from "../extension-slots";
 import { COG_TILE_SIZE, DEFAULT_RAMP_PALETTE, normalizeHex } from "../formats/cog-spec";
 import { formatOfSource } from "../formats/detect";
-import { sourcesOf, type SourceAt } from "./format-checks";
+import { sourcesOf, type SourceAt } from "./sources-of";
 import { positionForPath, type ValidationWarning } from "./validation-utils";
 
 interface CheckError {
@@ -132,7 +132,7 @@ export function checkCogSources(
     }
     errors.push(...checkRamp(ramp, rampPath, at));
     const paletteName = typeof ramp["palette"] === "string" ? ramp["palette"] : undefined;
-    const palette = paletteName ? findPalette(paletteName) : undefined;
+    const palette = paletteName ? requireExtension("classify").findPalette(paletteName) : undefined;
     if (palette?.type === "qualitative" && ramp["classes"] === undefined) {
       warnings.push({
         ...at([...rampPath, "palette"]),
@@ -154,6 +154,9 @@ function checkRamp(
   at: (path: (string | number)[]) => { path: string; line?: number; column?: number }
 ): CheckError[] {
   const errors: CheckError[] = [];
+  // The palettes are `classify`'s (its chunk, ml-7qa.5 U2): a document with a
+  // `colorRamp:` loads it before it is checked (parser/extension-needs.ts).
+  const { findPalette, paletteSizes, suggestPalette } = requireExtension("classify");
   const palette = ramp["palette"];
   const colors = ramp["colors"];
   if (palette !== undefined && colors !== undefined) {

@@ -28,7 +28,7 @@ import type {
   ScrollytellingBlock,
 } from "../schemas/scrollytelling.schema";
 import { STORY_MAP_KEYS } from "./keys";
-import { wantsAutomaticLegend } from "../classify/compile";
+import { wantsAutomaticLegend } from "../classify/record";
 import { storyColumns } from "../formats/columns";
 import { suggest } from "../utils/suggest";
 import { boundsProblem, toFlatBounds } from "../utils/bounds";

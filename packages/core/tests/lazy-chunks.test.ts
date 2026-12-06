@@ -135,6 +135,20 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "but the map has no layer by that name",
     "the story's map failed to load",
   ],
+  // `classify:` (ml-7qa.5 U2): a palette name, the layer checks' wording and
+  // the live runtime's author hints. A map whose layers aren't classified
+  // downloads none of it.
+  classify: ["okabe-ito", "computes breaks from the whole dataset", "holds no numbers", "is not a property of any feature"],
+  // The source checks and the STAC resolver (ml-7qa.5 U2): the COG ramp,
+  // grid, STAC and cloud-format checks' own wording.
+  "source-checks": [
+    "isn't a palette name",
+    "describe their pixel packing",
+    "stac: applies to geojson",
+    "load: only applies to FlatGeobuf",
+    "has an inline grid source",
+    "is relative and no baseUrl was given",
+  ],
 };
 
 /**
@@ -180,7 +194,7 @@ function staticClosure(files: string[]): string[] {
 describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
-      ["cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "stac", "story", "toml", "update"]
+      ["classify", "cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "source-checks", "stac", "story", "toml", "update"]
     );
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
@@ -409,7 +423,7 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story"]);
+    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks"]);
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
@@ -601,6 +615,27 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(main.includes("ml-scrollytelling-pending")).toBe(true);
   });
 
+  it("the classify and source-checks chunks carry no core module code, and none of each other's (ml-7qa.5 U2)", () => {
+    const classify = read("chunks/classify.js");
+    const checks = read("chunks/source-checks.js");
+    for (const code of [classify, checks]) {
+      expect(staticImports(code)).toEqual([]);
+      expect(dynamicImports(code)).toEqual([]);
+      // Wording of modules the entry owns (the parser, the messages): in the entry, not here.
+      for (const marker of ["The document is empty. Add a map or a story to it.", "YAML syntax error", "A wrong path often returns a web page instead"]) {
+        expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+        expect(code.includes(marker), `a parse-extension chunk has a copy of entry code: ${marker}`).toBe(false);
+      }
+    }
+    // The palettes are classify's alone: the COG ramp checks read them through its slot.
+    for (const file of ["chunks/source-checks.js", "chunks/story.js"]) {
+      for (const marker of LIBRARY_MARKERS.classify!) expect(read(file).includes(marker), `${file}: ${marker}`).toBe(false);
+    }
+    for (const marker of LIBRARY_MARKERS["source-checks"]!) expect(classify.includes(marker), `chunks/classify.js: ${marker}`).toBe(false);
+    // The card for a document whose chunk didn't load stays in the entry.
+    expect(main.includes("Couldn't read the document")).toBe(true);
+  });
+
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {
     const code = read("index.browser.js");
     expect(staticImports(code)).toEqual(["maplibre-gl"]);
@@ -637,6 +672,17 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
    */
   const indexOnly = built ? new Set(staticClosure(["index.js"]).filter((f) => !staticClosure(entries.filter((e) => e !== "index.js")).includes(f))) : new Set<string>();
 
+  /**
+   * What only the public index and `schemas/index.js` reach: they register
+   * `classify:` and the source checks at import (ml-7qa.5 U2), so their
+   * synchronous APIs read every document. `register.js`, `components/` and
+   * `/scrollytelling` load them through `formats/<name>.js`.
+   */
+  const EAGER_ENTRIES = ["index.js", "schemas/index.js"];
+  const eagerOnly = built
+    ? new Set(staticClosure(EAGER_ENTRIES).filter((f) => !staticClosure(entries.filter((e) => !EAGER_ENTRIES.includes(e))).includes(f)))
+    : new Set<string>();
+
   /** What only the DOM-free scrollytelling entry and the public index reach (the engine, on purpose). */
   const storyOnly = built
     ? new Set(staticClosure(STORY_ENTRIES).filter((f) => !staticClosure(entries.filter((e) => !STORY_ENTRIES.includes(e))).includes(f)))
@@ -662,6 +708,7 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
         if (name === "story" && storyOnly.has(file)) continue;
+        if ((name === "classify" || name === "source-checks") && eagerOnly.has(file)) continue;
         for (const marker of markers) expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
       }
       for (const marker of CODEC_MARKERS) expect(code.includes(marker), `${file} has a cog codec: ${marker}`).toBe(false);
@@ -670,6 +717,20 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
     }
     const dynamic = npmFiles.flatMap((f) => dynamicImports(read(f)));
     for (const name of SEAM_NAMES) expect(dynamic).toContain(`../formats/${name}.js`);
+  });
+
+  it("classify and the source checks reach register.js only through formats/<name>.js; index.js registers them at import (ml-7qa.5 U2)", () => {
+    const register = staticClosure(["register.js", "components/index.js", "scrollytelling/index.js"]);
+    for (const file of register) {
+      for (const name of ["classify", "source-checks"]) {
+        for (const marker of LIBRARY_MARKERS[name]!) expect(read(file).includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
+      }
+    }
+    // Not vacuous: the public index carries both, statically.
+    const index = staticClosure(["index.js"]);
+    for (const name of ["classify", "source-checks"]) {
+      for (const marker of LIBRARY_MARKERS[name]!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks ${name}: ${marker}`).toBe(true);
+    }
   });
 
   it("the live managers reach index.js only, as the public API's exports (KTD6)", () => {

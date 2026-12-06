@@ -122,6 +122,15 @@ const CORE_LOADERS = {
   // small shell in the entry (components/ml-scrollytelling.ts) that loads
   // this on connect, alongside the story's `src`.
   story: () => import("../components/story-element"),
+  // `classify:` (ml-7qa.5 U2): its schema, checks, compiler, palettes,
+  // legend lines and live runtime. The parser loads it for the first
+  // document with a `classify:` (or a COG `colorRamp:`, which reads the
+  // palettes) and fills the `classify` slot (extension-slots.ts).
+  classify: () => import("../classify/extension"),
+  // The cloud-native, COG, grid and STAC source checks and the STAC
+  // resolver (ml-7qa.5 U2): loaded by the parser for the first document
+  // whose sources need them, into the `source-checks` slot.
+  "source-checks": () => import("../parser/source-checks"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /**

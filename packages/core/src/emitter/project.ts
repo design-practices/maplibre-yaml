@@ -24,7 +24,7 @@
  * boundary is how they drift.
  */
 
-import { classifyRecordOf, isPending } from "../classify/compile";
+import { classifyRecordOf, isPending } from "../classify/record";
 import type { MapModel, LayerModel } from "../model/types";
 import type { EmitAsset, EmitImageRef } from "./assets";
 import { DOCUMENT_SPRITE_ID, declareDocumentSprite } from "./assets";

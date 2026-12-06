@@ -25,11 +25,14 @@
  */
 
 import type { StacHost, StacLimits } from "../renderer/stac-host";
-import type { StacResolution, StacSourceType, StacSpec } from "../formats/lib/stac";
+import type { StacResolution, StacSourceType } from "../formats/lib/stac";
 import { getDecoder } from "../formats/decoders";
 import { fetchWhole } from "../formats/http";
 import { formatError } from "../formats/errors";
 import { COG_TILE_SIZE } from "../formats/cog-spec";
+import { isObj, isV2, sitesOf, type Site } from "./stac-sites";
+
+export { hasStacSources } from "./stac-sites";
 
 type Obj = Record<string, unknown>;
 type Extent = [number, number, number, number];
@@ -76,61 +79,6 @@ export interface StacResolveResult<T> {
   failures: StacResolveFailure[];
   /** Known extents by source id, `[west, south, east, north]`: the item bbox, else the collection extent (R15). */
   extents: Record<string, Extent>;
-}
-
-const STAC_TYPES = new Set(["geojson", "vector", "raster", "raster-dem"]);
-
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** A source's `stac`, on the source (v1) or under its `runtime` (a v2 source object). */
-function stacOf(source: unknown): unknown {
-  if (!isObj(source)) return undefined;
-  const runtime = source["runtime"];
-  return source["stac"] ?? (isObj(runtime) ? runtime["stac"] : undefined);
-}
-
-/** A `stac:` source and where it sits, so the copy can be written. */
-interface Site {
-  sourceId: string;
-  layerId?: string;
-  source: Obj;
-  spec: StacSpec;
-  type: StacSourceType;
-  /** Write the resolved source into `root`: the copy's holder of `sources` and `layers`. */
-  write(root: Obj, next: Obj): void;
-}
-
-/** Where a document keeps `sources` and `layers`: at the root (v1), or under `style:` (format v2). */
-const isV2 = (doc: Obj): boolean => isObj(doc["style"]) && doc["sources"] === undefined;
-
-function sitesOf(doc: unknown): Site[] {
-  const sites: Site[] = [];
-  const add = (sourceId: string, source: unknown, write: Site["write"], layerId?: string) => {
-    const stac = stacOf(source);
-    if (stac === undefined || !isObj(source) || !STAC_TYPES.has(source["type"] as string)) return;
-    const spec = (typeof stac === "string" ? { href: stac } : stac) as StacSpec;
-    sites.push({ sourceId, source, spec, type: source["type"] as StacSourceType, write, ...(layerId ? { layerId } : {}) });
-  };
-  if (!isObj(doc)) return sites;
-  const root = isV2(doc) ? (doc["style"] as Obj) : doc;
-  const sources = root["sources"];
-  if (isObj(sources)) {
-    for (const id of Object.keys(sources)) add(id, sources[id], (out, next) => ((out["sources"] as Obj)[id] = next));
-  }
-  const layers = root["layers"];
-  if (Array.isArray(layers)) {
-    layers.forEach((layer, i) => {
-      if (!isObj(layer) || typeof layer["id"] !== "string") return;
-      const id = layer["id"];
-      add(`${id}-source`, layer["source"], (out, next) => ((out["layers"] as unknown[])[i] = { ...layer, source: next }), id);
-    });
-  }
-  return sites;
-}
-
-/** Whether `document` (a parsed map document, v1 or v2) has a `stac:` source, named or inline: cheap, synchronous, no chunk. */
-export function hasStacSources(document: unknown): boolean {
-  return sitesOf(document).length > 0;
 }
 
 /** The source as the renderer reads it: `url` for `stac`, plus what the resolution derived. */

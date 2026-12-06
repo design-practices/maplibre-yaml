@@ -14,6 +14,10 @@
  * ```
  */
 
+// `classify:` and the source checks, registered at import (ml-7qa.5 U2), so
+// the synchronous YAMLParser reads every document, as before.
+import '../extensions-eager';
+
 export { YAMLParser, safeParseAny, MULTI_PAGE_MESSAGE } from './yaml-parser';
 // The canonical parse options + `!html` tag — the single source of truth a
 // consumer parsing YAML itself imports rather than re-declaring (which drifts).

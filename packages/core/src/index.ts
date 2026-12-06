@@ -9,6 +9,11 @@
  * @module @maplibre-yaml/core
  */
 
+// `classify:` and the source checks, registered at import (ml-7qa.5 U2):
+// every API here is synchronous, as before. Only the CDN entry and
+// `/register` load them on first use.
+import "./extensions-eager";
+
 // Schemas
 export * from "./schemas";
 // The grid source's declaration type (grid source, ml-nb1.2), inferred from GridSourceSchema.
