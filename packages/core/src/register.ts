@@ -62,6 +62,9 @@ export { MLMap, registerMLMap, MLScrollytelling, registerMLScrollytelling };
 export type { MLMapEventMap, MLMapErrorDetail, MLMapCameraOwner } from "./components/ml-map.js";
 export type { UpdateResult, UpdateSummary, RejectionKind } from "./renderer/update/types.js";
 export type { MLScrollytellingEventMap } from "./components/ml-scrollytelling.js";
+// What `MapRenderer.getLegendBuilder()` throws before the map's extras have
+// loaded on this build (ml-7qa.5 U3): `await renderer.extrasReady()` first.
+export { isExtensionPending } from "./extension-slots.js";
 
 // Auto-register when imported in browser context
 if (typeof window !== "undefined") {

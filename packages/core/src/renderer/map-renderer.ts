@@ -20,9 +20,9 @@ import {
 import { EventHandler, type EventHandlerCallbacks } from './event-handler';
 import type { LegendBuilder } from './legend-builder';
 import type { ClassifyRuntime } from './classify-runtime';
-import { extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
+import { ExtensionPending, extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
 import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
-import { extrasFailureMessage, extrasNeededBy, hasPanelContent, isToggleableLayer } from './extras-needs';
+import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed } from './extras-needs';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
@@ -45,7 +45,8 @@ import type {
   SkyConfig,
   ProjectionConfig,
 } from '../schemas/map.schema';
-import type { Scene3DMap } from './scene-3d';
+import { applyProjection, applySky, applyTerrain, type Scene3DMap } from './scene-3d';
+import { configuredAttributionControl } from './attribution-control';
 import type {
   AppliedDocument,
   DiffHints,
@@ -619,13 +620,15 @@ export class MapRenderer {
   private controlsTerrain: TerrainConfig | undefined;
   /**
    * The `extras` chunk this document needs (ml-7qa.5 U3: its legend,
-   * controls, markers, images, params panel or 3D), downloading since the
+   * controls, markers, images or params panel), downloading since the
    * renderer was built; `null` when it needs none or the slot was filled.
-   * `load` waits for it before applying any of them.
+   * The chrome (and an `images:` document's layers) waits for it; nothing else.
    */
   private extrasLoading: Promise<void> | null = null;
   /** The `extras` chunk's failure was reported (once per map). */
   private extrasReported = false;
+  /** The configured attribution control (`controls.attribution`), the entry's (never the extras'). */
+  private attributionControl: { control: import('maplibre-gl').IControl } | null = null;
   private attributionGuard: AttributionGuard;
   private eventListeners: Map<string, Set<(data: any) => void>>;
   private isLoaded: boolean;
@@ -737,9 +740,10 @@ export class MapRenderer {
     this.strings = createStrings(config.locale);
     this.applied = { config, layers, sources: documentSources(sources, options), options: documentOptions(options) };
     this.options = options;
+    this.controlsTerrain = options.terrain;
     // The map's extras (ml-7qa.5 U3): downloading from now, in parallel
-    // with the style; `load` waits for them before applying any.
-    const extrasNeeded = extrasNeededBy({ layers, options: this.applied.options });
+    // with the style; the chrome applies them when they are in.
+    const extrasNeeded = extrasNeededBy({ layers, options: this.applied.options }, { legendSlot: Boolean(options.legendElement) });
     if (extrasNeeded && !extensionSlot('extras')) {
       this.extrasLoading = loadExtensions(['extras'], { extras: extrasNeeded });
       this.extrasLoading.catch(() => undefined); // reported at `load`
@@ -1105,25 +1109,7 @@ export class MapRenderer {
         report(protocolsPrepared.failed);
         void protocolsPrepared.readers.then(report);
       }
-      // The map's extras (ml-7qa.5 U3), started with the renderer: in the
-      // same turn when they are here (as they almost always are by now),
-      // else once they arrive. Without them (the chunk didn't download) the
-      // map loads with one notice saying what is missing.
-      const extras = this.extrasLoading;
-      if (!extras || extensionSlot('extras')) {
-        onStyleLoaded();
-        return;
-      }
-      extras.then(
-        () => {
-          if (!this.destroyed) onStyleLoaded();
-        },
-        (error: unknown) => {
-          if (this.destroyed) return;
-          this.reportExtrasFailure(error, extrasNeeded);
-          onStyleLoaded();
-        }
-      );
+      onStyleLoaded();
     });
     const onStyleLoaded = () => {
       this.isLoaded = true;
@@ -1172,15 +1158,11 @@ export class MapRenderer {
       // (an inline layer source), and only that retry warns. Each setter is
       // feature-detected and degrades with one warning, never a throw.
       const map3d = this.map as unknown as Scene3DMap;
-      // The setters are the `extras` slot's (ml-7qa.5 U3), here unless its
-      // chunk failed to download (reported above).
-      const extras = extensionSlot('extras');
-      if (extras && options.projection) extras.applyProjection(map3d, options.projection);
-      if (extras && options.sky) extras.applySky(map3d, options.sky);
+      if (options.projection) applyProjection(map3d, options.projection);
+      if (options.sky) applySky(map3d, options.sky);
       const terrainPending =
-        extras !== undefined &&
         options.terrain !== undefined &&
-        extras.applyTerrain(map3d, options.terrain, false) === 'pending';
+        applyTerrain(map3d, options.terrain, false) === 'pending';
       // The document's light shades fill-extrusion faces from the first
       // frame. A rejected light (setLight validates against the spec) warns
       // and the document keeps rendering under the basemap's light.
@@ -1192,48 +1174,83 @@ export class MapRenderer {
         }
       }
 
-      // Apply YAML-declared controls and legend once the map is ready.
-      // The guards keep manual addControls()/buildLegend() calls made before
-      // load from being duplicated here.
-      if (extras && options.controls && !this.controlsAdded) {
-        this.addControls(options.controls);
+      // A `parameters:` control's first value (a slider's midpoint, a
+      // toggle's false) is written now, by the entry (ml-7qa.5 U3 review):
+      // a filter reading it never sees null while the panel's code loads.
+      this.seedParameters(options.parameters, options.state, setState);
+
+      // The map's chrome: controls, legend, params panel, the host's slot
+      // children, markers — in that order, since each corner stacks in
+      // registration order and measures the controls already there. The
+      // controls, legend, panel and markers are the `extras` chunk's
+      // (ml-7qa.5 U3): applied now when it is here (always on the npm
+      // build, and usually on the CDN: it downloads beside the style), else
+      // the moment it arrives, while the sources, layers and `load` go on.
+      // The attribution control is the entry's and never waits.
+      const extrasPending = this.extrasLoading !== null && !extensionSlot('extras');
+      const applyChrome = (failed: boolean) => {
+        if (this.destroyed) return;
+        // The guards keep manual addControls()/buildLegend() calls made
+        // before load from being duplicated here.
+        if (options.controls && !this.controlsAdded && !failed) {
+          this.addControls(options.controls);
+        }
+        // A classified map without a `legend:` block gets one (0.9).
+        const legend = effectiveLegend(options.legend, layers, AUTO_LEGEND);
+        if (options.legendElement && !this.legendBuilt) {
+          // The `legend` slot replaces the built-in legend outright (mounted
+          // with the rest of the host's chrome, below, at the corner's edge).
+          this.legendBuilt = true;
+        } else if (!failed && legend && !this.legendBuilt) {
+          this.buildLegend(this.createLegendContainer(legend), layers, legend);
+        }
+
+        // Params/toggle panel (U8, R11) — chrome, so a failure here warns and
+        // the document keeps rendering (ml-blj): unlike sources, a broken
+        // panel is not a broken map.
+        try {
+          this.buildParamsPanel(layers, options, setState);
+        } catch (error) {
+          console.warn('[maplibre-yaml] params panel failed to build:', error);
+        }
+
+        // Host chrome (U9 slots) mounts last: built-in pieces keep the corner
+        // edge and author children stack after them (KTD10 registration order)
+        // — unless this map is a swap's, built off the page: the host mounts
+        // them when it commits (KTD8), and they stay on the old map until then.
+        if (!options.deferChrome) this.mountHostChrome();
+
+        // A narrow map opens MapLibre's compact attribution expanded, across
+        // a bottom-left legend/slot (ml-aot.26) or scale bar (ml-aot.38):
+        // start it collapsed instead, and again if a resize (phone rotation)
+        // re-expands it. (Constructing the layout touches no DOM.)
+        const chrome = this.chromeLayout();
+        chrome.collapseCompactAttribution();
+        this.map.on('resize', () => this.chrome?.collapseCompactAttribution());
+
+        // Standalone markers: DOM pins with the document's popup content run
+        // through the same trust gate as every popup sink (U5).
+        this.syncMarkers(options.markers);
+        // Controls that came late may be taller than the margin a fit kept.
+        if (extrasPending) this.refitForControls(fitTo);
+      };
+      if (!extrasPending) {
+        applyChrome(false);
+      } else {
+        // The credit never waits: the configured attribution control now
+        // (MapLibre's own is off), re-added after the other controls when
+        // they come, in the order a synchronous add gives.
+        if (options.controls && !this.controlsAdded) this.setAttributionControl(options.controls.attribution);
+        this.chromeLayout().collapseCompactAttribution();
+        this.extrasLoading!.then(
+          () => applyChrome(false),
+          (error: unknown) => {
+            if (this.destroyed) return;
+            this.reportExtrasFailure(error, extrasNeeded);
+            applyChrome(true);
+          }
+        );
       }
-      // A classified map without a `legend:` block gets one (0.9).
-      const legend = effectiveLegend(options.legend, layers, AUTO_LEGEND);
-      if (options.legendElement && !this.legendBuilt) {
-        // The `legend` slot replaces the built-in legend outright (mounted
-        // with the rest of the host's chrome, below, at the corner's edge).
-        this.legendBuilt = true;
-      } else if (extras && legend && !this.legendBuilt) {
-        this.buildLegend(this.createLegendContainer(legend), layers, legend);
-      }
-
-      // Params/toggle panel (U8, R11) — chrome, so a failure here warns and
-      // the document keeps rendering (ml-blj): unlike sources, a broken
-      // panel is not a broken map.
-      try {
-        this.buildParamsPanel(layers, options, setState);
-      } catch (error) {
-        console.warn('[maplibre-yaml] params panel failed to build:', error);
-      }
-
-      // Host chrome (U9 slots) mounts last: built-in pieces keep the corner
-      // edge and author children stack after them (KTD10 registration order)
-      // — unless this map is a swap's, built off the page: the host mounts
-      // them when it commits (KTD8), and they stay on the old map until then.
-      if (!options.deferChrome) this.mountHostChrome();
-
-      // A narrow map opens MapLibre's compact attribution expanded, across
-      // a bottom-left legend/slot (ml-aot.26) or scale bar (ml-aot.38):
-      // start it collapsed instead, and again if a resize (phone rotation)
-      // re-expands it. (Constructing the layout touches no DOM.)
-      const chrome = this.chromeLayout();
-      chrome.collapseCompactAttribution();
-      this.map.on('resize', () => this.chrome?.collapseCompactAttribution());
-
-      // Standalone markers: DOM pins with the document's popup content run
-      // through the same trust gate as every popup sink (U5).
-      this.syncMarkers(options.markers);
       // Standalone popups (U14): open at their coordinates, same trust gate.
       this.syncPopups(options.popups);
 
@@ -1241,30 +1258,27 @@ export class MapRenderer {
       // that listeners (attached after construction) can hear it.
       if (this.mapReadyFit) {
         this.fitApplied = true;
-        // Built framed before the controls had their credits: if they turn
-        // out taller than the margin kept for them (a long attribution on a
-        // phone, a scale bar), frame again with the measured room.
-        if (fitTo && fitTo.padding === undefined) {
-          const container = this.map.getContainer?.();
-          const measured = bottomControlsReserve(container);
-          const assumed =
-            (container?.clientWidth ?? 0) < NARROW_MAP_WIDTH ? ATTRIBUTION_RESERVE_NARROW : ATTRIBUTION_RESERVE_WIDE;
-          if (measured !== undefined && measured > assumed) {
-            this.map.fitBounds(this.mapReadyFit.bounds as never, this.fitOptions(fitTo));
-          }
-        }
+        this.refitForControls(fitTo);
         this.emit('camera:fit', this.mapReadyFit);
       }
 
       // Declared images register BEFORE layers so icon-image/*-pattern
       // references resolve on first render (never rejects — a failed image
       // warns and the layer draws without it, per ml-blj).
-      const imagesReady =
-        extras && options.images && Object.keys(options.images).length > 0
-          ? extras.loadDocumentImages(this.map, options.images, (name, url) =>
-              this.emit('image:error', { name, url })
-            )
-          : Promise.resolve();
+      // The loader is the `extras` chunk's (ml-7qa.5 U3): an `images:`
+      // document's layers wait for it, as they always waited for the images
+      // (it downloads beside the style). Without it they draw without them.
+      const images = options.images && Object.keys(options.images).length > 0 ? options.images : undefined;
+      const loadImages = (extras: ExtrasExtension) =>
+        extras.loadDocumentImages(this.map, images!, (name, url) => this.emit('image:error', { name, url }));
+      const imagesReady = !images
+        ? Promise.resolve()
+        : extensionSlot('extras')
+          ? loadImages(extensionSlot('extras')!)
+          : (this.extrasLoading ?? loadExtensions(['extras'], { extras: 'images:' })).then(
+              () => (this.destroyed ? undefined : loadImages(requireExtension('extras'))),
+              () => undefined
+            );
 
       // Add layers. Image loading pushes the adds behind network time, so a
       // destroy() during that window (SPA navigation, component unmount) must
@@ -1291,8 +1305,8 @@ export class MapRenderer {
           return Promise.all(layers.map(addOne)).then(() => {
             this.orderDocumentLayers(layers);
             this.layersAdded = true;
-            if (extras && terrainPending && options.terrain) {
-              extras.applyTerrain(map3d, options.terrain, true);
+            if (terrainPending && options.terrain) {
+              applyTerrain(map3d, options.terrain, true);
             }
             // Panel toggles made while layers were still loading apply now.
             for (const [layerId, visible] of this.pendingVisibility) {
@@ -1347,6 +1361,9 @@ export class MapRenderer {
       // MapLibre does not say which layer asked; only blame the document for
       // a name its own layers can produce (ml-aot.37). A basemap icon the
       // basemap's sprite lacks is MapLibre's own console warning already.
+      // A declared image the extras' loader never registered (its chunk
+      // didn't download): the map's notice says so already.
+      if (this.extrasReported && this.applied.options.images?.[id] !== undefined) return;
       if (this.imageRefs.names.has(id)) {
         console.warn(
           `[maplibre-yaml] layer references image "${id}" but no images: entry, ` +
@@ -1785,10 +1802,98 @@ export class MapRenderer {
    * Called automatically on map load when a `controls:` config was passed via
    * {@link MapRendererOptions}. Calling it manually marks controls as added so
    * the automatic invocation is skipped (no double-add).
+   *
+   * The controls but the attribution are the map's extras (ml-7qa.5 U3).
+   * Imported from `@maplibre-yaml/core` they are added at once. On the CDN
+   * script and in bundler builds of `/register` and `/components`, before
+   * the extras have loaded, `controls.attribution` is added at once and the
+   * others once `chunks/extras.js` is in (see {@link MapRenderer.extrasReady}).
    */
   addControls(config: ControlsConfig): void {
     this.controlsAdded = true;
-    this.withExtras('controls:', (extras) => this.controls(extras).addControls(config));
+    const extras = extensionSlot('extras');
+    const others = hasExtrasControls(config);
+    if (extras || !others) {
+      if (extras && others) this.controls(extras).addControls(config, { attribution: false });
+      this.setAttributionControl(config.attribution);
+      return;
+    }
+    // The credit now; the other controls once the extras are here (ml-7qa.5
+    // U3), then the credit again after them, in the order a synchronous add gives.
+    this.setAttributionControl(config.attribution);
+    this.withExtras('controls:', (loaded) => {
+      this.controls(loaded).addControls(config, { attribution: false });
+      this.setAttributionControl(config.attribution);
+    });
+  }
+
+  /**
+   * The configured attribution control (`controls.attribution`): replaced
+   * by a fresh one, or removed (`undefined`/`false`). In the entry, never
+   * the extras' (ml-7qa.5 U3 review): with `controls.attribution` MapLibre's
+   * own control is off, so this is the map's only credit.
+   */
+  private setAttributionControl(attribution: unknown): void {
+    if (this.attributionControl) {
+      this.map.removeControl(this.attributionControl.control as never);
+      this.attributionControl = null;
+    }
+    const configured = configuredAttributionControl(attribution);
+    if (!configured) return;
+    this.attributionGuard.scrub();
+    this.map.addControl(configured.control as never, configured.position as never);
+    this.attributionControl = { control: configured.control };
+  }
+
+  /**
+   * Frame a `fitTo` again when the bottom controls (a long attribution on a
+   * phone, a scale bar) turn out taller than the margin the first fit kept.
+   */
+  private refitForControls(fitTo: FitToConfig | undefined): void {
+    if (!this.mapReadyFit || !fitTo || fitTo.padding !== undefined || this.destroyed) return;
+    const container = this.map.getContainer?.();
+    const measured = bottomControlsReserve(container);
+    const assumed =
+      (container?.clientWidth ?? 0) < NARROW_MAP_WIDTH ? ATTRIBUTION_RESERVE_NARROW : ATTRIBUTION_RESERVE_WIDE;
+    if (measured !== undefined && measured > assumed) {
+      this.map.fitBounds(this.mapReadyFit.bounds as never, this.fitOptions(fitTo));
+    }
+  }
+
+  /**
+   * Write the first value of each `parameters:` control whose key has none
+   * yet (a range's midpoint, a toggle's `false`; see `parameterSeed`), as
+   * the panel did when it was built, with the same events. In the entry
+   * (ml-7qa.5 U3 review), so a filter reading the key never sees null while
+   * the panel's code loads, or when it can't.
+   */
+  private seedParameters(
+    parameters: Record<string, unknown> | undefined,
+    state: Record<string, unknown> | undefined,
+    setState: ((name: string, value: unknown) => void) | undefined
+  ): void {
+    if (!parameters || typeof setState !== 'function') return;
+    for (const [key, meta] of Object.entries(parameters)) {
+      if (this.stateValues.has(key) || stateDefault(state?.[key]) !== undefined) continue;
+      const seed = parameterSeed((meta ?? {}) as ParameterMeta);
+      if (seed === undefined || !this.writeState({ [key]: seed }, 'seed')) continue;
+      this.emit('parameter:change', { key, value: seed });
+      this.emitStateChange([key]);
+    }
+  }
+
+  /**
+   * Resolves once the map's extras — the legend's builder, the controls,
+   * the markers, the images loader and the params panel — are loaded
+   * (ml-7qa.5 U3). Imported from `@maplibre-yaml/core` they are loaded at
+   * import, and this resolves at once; on the CDN script and in bundler
+   * builds of `/register` and `/components` they are a file of their own
+   * (`chunks/extras.js`), which this starts downloading if no map has yet.
+   *
+   * @throws (rejects) the download's error when the file can't be downloaded.
+   */
+  extrasReady(): Promise<void> {
+    return extensionSlot('extras') ? Promise.resolve() : loadExtensions(['extras']);
   }
 
   /** The controls' manager, created from the `extras` slot on first use. */
@@ -1816,7 +1921,7 @@ export class MapRenderer {
       apply(extras);
       return;
     }
-    loadExtensions(['extras'], { extras: neededBy }).then(
+    void loadExtensions(['extras'], { extras: neededBy }).then(
       () => {
         if (!this.destroyed) apply(requireExtension('extras'));
       },
@@ -1845,6 +1950,11 @@ export class MapRenderer {
    * Called automatically on map load when a `legend:` config was passed via
    * {@link MapRendererOptions}. Calling it manually marks the legend as built
    * so the automatic invocation is skipped (no double-build).
+   *
+   * The legend's builder is part of the map's extras (ml-7qa.5 U3): on the
+   * CDN script and in bundler builds of `/register` and `/components`,
+   * before they have loaded, the legend is drawn once `chunks/extras.js` is
+   * in (see {@link MapRenderer.extrasReady}).
    */
   buildLegend(container: string | HTMLElement, layers: Layer[], config?: LegendConfig): void {
     this.legendBuilt = true;
@@ -1889,6 +1999,9 @@ export class MapRenderer {
     setState: ((name: string, value: unknown) => void) | undefined
   ): void {
     if (this.paramsBuilt) return;
+    // A rebuilt panel's new parameters get their first value from the entry
+    // too (the panel finds them set and writes nothing more).
+    this.seedParameters(options.parameters as Record<string, unknown> | undefined, options.state, setState);
     const toggleableLayers = layers.flatMap((layer) => {
       const l = layer as unknown as Record<string, unknown>;
       if (!isToggleableLayer(l)) return [];
@@ -2255,19 +2368,16 @@ export class MapRenderer {
   /** One 3D, projection or light block applied in place, or cleared when the document dropped it. */
   private applyScene(option: 'projection' | 'sky' | 'terrain' | 'light', value: unknown): void {
     const map3d = this.map as unknown as Scene3DMap;
-    // The setters are the `extras` slot's (ml-7qa.5 U3), loaded before the
-    // update for a document that declares the block; clearing one needs none.
-    const extras = extensionSlot('extras');
     switch (option) {
       case 'projection':
-        extras?.applyProjection(map3d, (value ?? { type: 'mercator' }) as ProjectionConfig);
+        applyProjection(map3d, (value ?? { type: 'mercator' }) as ProjectionConfig);
         return;
       case 'sky':
-        if (value) extras?.applySky(map3d, value as SkyConfig);
+        if (value) applySky(map3d, value as SkyConfig);
         else map3d.setSky?.call(map3d, undefined as never);
         return;
       case 'terrain':
-        if (value) extras?.applyTerrain(map3d, value as TerrainConfig, true);
+        if (value) applyTerrain(map3d, value as TerrainConfig, true);
         else map3d.setTerrain?.call(map3d, null);
         return;
       case 'light':
@@ -2563,6 +2673,7 @@ export class MapRenderer {
     if (!this.layersAdded) await new Promise<void>((resolve) => this.loadWaiters.push(resolve));
     if (stale()) return { outcome: 'superseded' };
     let engine: Awaited<ReturnType<typeof getDecoder<'update'>>>;
+    const nextExtras = extrasNeededBy(next, { legendSlot: Boolean(this.options.legendElement) });
     try {
       // With the engine: what drawing `next` reads from the extension slots,
       // when a host hands the renderer a document the parser never saw
@@ -2571,9 +2682,12 @@ export class MapRenderer {
       [engine] = await Promise.all([
         getDecoder('update'),
         renderExtensionsLoading({ layers: next.layers, sources: next.sources }),
-        extrasNeededBy(next) && !extensionSlot('extras')
-          ? loadExtensions(['extras'], { extras: extrasNeededBy(next)! }).catch((error: unknown) => {
-              throw new Error(extrasFailureMessage(error, extrasNeededBy(next)), { cause: error });
+        // A file that can't be downloaded doesn't hold the update back
+        // (review P2-b): the notice says what is missing, and everything
+        // else applies (the renderer's hooks leave out what needs it).
+        nextExtras && !extensionSlot('extras')
+          ? loadExtensions(['extras'], { extras: nextExtras }).catch((error: unknown) => {
+              if (!stale()) this.reportExtrasFailure(error, nextExtras);
             })
           : undefined,
       ]);
@@ -2633,10 +2747,15 @@ export class MapRenderer {
       // before the update for a document that turns a control on: a block
       // that turns none on has nothing to add without it.
       controlsManager: {
-        removeAllControls: () => this.controlsManager?.removeAllControls(),
+        removeAllControls: () => {
+          this.controlsManager?.removeAllControls();
+          this.setAttributionControl(undefined);
+        },
         addControls: (controls) => {
           const extras = extensionSlot('extras');
-          if (extras) this.controls(extras).addControls(controls);
+          if (extras && hasExtrasControls(controls)) this.controls(extras).addControls(controls, { attribution: false });
+          // The credit is the entry's: added whether or not the extras are here.
+          this.setAttributionControl(controls.attribution);
         },
       },
       camera: this.options.camera ?? 'document',
@@ -2709,14 +2828,23 @@ export class MapRenderer {
    *
    * @remarks
    * The builder is part of the map's extras (ml-7qa.5 U3). Imported from
-   * `@maplibre-yaml/core` it is always there. On a page that loads the CDN
-   * script (`register.js`) it is there once a map that draws a legend,
-   * controls, markers, images, a params panel or 3D has loaded.
+   * `@maplibre-yaml/core` it is always there. On the CDN script and in
+   * bundler builds of `/register` and `/components` it is there once the
+   * extras have loaded (a map with a legend, controls, markers, images or a
+   * params panel loads them; {@link MapRenderer.extrasReady} waits for them).
    *
-   * @throws {ExtensionPending} on the CDN script before the extras have loaded.
+   * @throws {ExtensionPending} before the extras have loaded there; the call
+   *   starts their download (`isExtensionPending()`, exported from
+   *   `/register` and the CDN script, recognizes it).
    */
   getLegendBuilder(): LegendBuilder {
-    return this.legend(requireExtension('extras'));
+    const extras = extensionSlot('extras');
+    if (!extras) {
+      // Start the download, so `extrasReady()` (or a retry) finds it on its way.
+      this.extrasReady().catch(() => undefined);
+      throw new ExtensionPending(['extras']);
+    }
+    return this.legend(extras);
   }
 
   /**
@@ -2798,6 +2926,8 @@ export class MapRenderer {
     this.popupsManager?.destroy();
     this.popupsManager = null;
     this.controlsManager?.removeAllControls();
+    if (this.attributionControl) this.map.removeControl(this.attributionControl.control as never);
+    this.attributionControl = null;
     this.autoLegendContainer?.remove();
     this.autoLegendContainer = null;
     this.chrome?.destroy();

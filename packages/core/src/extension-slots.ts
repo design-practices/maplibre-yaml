@@ -19,12 +19,13 @@
  *   document that needs neither parses in the same turn, as it always has.
  * - **Rendering** reads the same slots. A map only renders a parsed
  *   document, so a layer with a `classify:` record finds the slot filled.
- * - **The map's extras** (ml-7qa.5 U3): the legend, the params panel,
- *   `images:`, `markers:`, the 3D setters and the controls are a third
- *   slot, `extras` (renderer/extras.ts). The parser never needs it: the
- *   renderer decides from the document (renderer/extras-needs.ts), starts
- *   the download when it is built and waits for it at `load`, before it
- *   applies any of them; `<ml-map>` starts it right after the parse.
+ * - **The map's extras** (ml-7qa.5 U3): the legend, the params panel, the
+ *   `images:` loader, `markers:` and the controls but the attribution are a
+ *   third slot, `extras` (renderer/extras.ts). The parser never needs it:
+ *   the renderer decides from the document (renderer/extras-needs.ts),
+ *   starts the download when it is built and applies them when it is in
+ *   (the rest of the map doesn't wait); `<ml-map>` starts it right after
+ *   the parse.
  * - **Node, the npm root entry and the tooling bundle** register every slot at
  *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
  *   imports `@maplibre-yaml/core` see every API synchronous, as before.
@@ -79,8 +80,9 @@ export class ExtensionPending extends Error {
   constructor(names: ExtensionName[], reasons: Partial<Record<ExtensionName, string>> = {}) {
     super(
       names.length === 1 && names[0] === "extras"
-        ? "This map's legend, controls, markers, images, params panel or 3D settings need maplibre-yaml's extras code, " +
-            "which loads on first use: wait for the map's load event, or import @maplibre-yaml/core, which loads it at once."
+        ? "The map's legend builder, controls, markers, images loader and params panel are maplibre-yaml's extras code " +
+            "(chunks/extras.js), which loads on first use and is now downloading: await renderer.extrasReady() and ask again, " +
+            "or import @maplibre-yaml/core, which loads it at once."
         : `This document needs maplibre-yaml's ${names.join(" and ")} code, which loads on first use: ` +
             "read it with parseDocumentText() (asynchronous), or import @maplibre-yaml/core, which loads it at once."
     );

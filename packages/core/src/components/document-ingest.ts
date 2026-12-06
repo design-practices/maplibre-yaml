@@ -107,6 +107,9 @@ export async function fetchDocument(
   return { text, url: resolved, reader, signals: { url: target, responseUrl: response.url, contentType } };
 }
 
+/** `legend: false` written in a document's text (YAML, JSON or TOML): its legend turned off. */
+const LEGEND_OFF = /\blegend["']?\s*[:=]\s*false\b/;
+
 /**
  * Read document text in any format: at once for YAML and JSON, a promise
  * for TOML and for a document that needs a chunk not loaded yet
@@ -126,7 +129,8 @@ export function readDocument<K extends "map" | "story">(
   // parsed, and then (its automatic legend) for the map's extras: started
   // side by side instead (ml-7qa.5 U3). The renderer decides; this only
   // starts the download early.
-  if (kind === "map" && named.includes("classify")) prefetchExtensions(["extras"]);
+  // (`legend: false` turns that legend off: nothing to start.)
+  if (kind === "map" && named.includes("classify") && !LEGEND_OFF.test(doc.text)) prefetchExtensions(["extras"]);
   const now = doc.reader ? undefined : readDocumentTextNow(doc.text, options);
   if (now) return now as never;
   return Promise.resolve(doc.reader)

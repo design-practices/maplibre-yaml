@@ -671,6 +671,12 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
         expect(code.includes(marker), `chunks/${name}.js has a copy of entry code: ${marker}`).toBe(false);
       }
     }
+    // What never waits for the extras stays in the entry (review P1, P2-a): the
+    // 3D setters: a globe applies at style load.
+    for (const marker of ["projection could not be applied"]) {
+      expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+      expect(read("chunks/extras.js").includes(marker), `chunks/extras.js has ${marker}`).toBe(false);
+    }
     // What a failed download needs stays in the entry: the extras notice, the basemap's stand-in style.
     expect(main.includes("and maplibre-yaml's code for that (")).toBe(true);
     expect(main.includes("#eeeeee")).toBe(true);

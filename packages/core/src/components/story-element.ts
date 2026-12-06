@@ -54,7 +54,7 @@ import { normalizeDocumentBase } from "../utils/document-base.js";
 import { serializeDocument } from "../parser/serialize-document.js";
 import { displayPath } from "../parser/validation-utils.js";
 import { noteStoryImageRefs } from "../utils/image-refs.js";
-import { ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
+import { EXTRAS_NOTICE, ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
 import { defaultStrings } from "../i18n/strings.js";
 import { showAuthorHints } from "./author-hints.js";
 import {
@@ -699,7 +699,7 @@ export class StoryElement {
     const config = storyLegendConfig(story);
     if (!config && !slot) return;
     const legend = new StoryLegend(this.el, { ...story, legend: (config ?? {}) as never }, slot, (message) =>
-      this.el.mapElement?._reportNotice(message, "failure")
+      this.el.mapElement?._reportNotice(message, "failure", EXTRAS_NOTICE)
     );
     mapContainer.after(legend.layer);
     legend.layout();

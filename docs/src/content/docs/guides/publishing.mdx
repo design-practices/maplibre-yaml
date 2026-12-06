@@ -283,8 +283,8 @@ and `cog-zstd.js`), the
 [Protomaps basemap](/guides/host-your-own-basemap/) style
 generator and its checks (`protomaps-basemap.js`), the
 [story element](/integrations/scrollytelling-html/)'s own code (`story.js`),
-the legend, the params panel, `images:`, `markers:`, `terrain:`, `sky:`,
-`projection:` and the controls (`extras.js`),
+the legend, the params panel, the `images:` loader, `markers:` and the
+controls other than the attribution (`extras.js`),
 the code for [`classify:`](/guides/thematic-maps/), its `categories:` and a
 COG's `colorRamp:` (`classify.js`), and the checks a document is read with
 when a source names a cloud-native file, is a [grid](/guides/grid-sources/)
@@ -294,9 +294,9 @@ A copy of only `register.browser.js` works for every plain map; a map that
 needs a missing reader shows a notice naming the file, a document that uses
 `classify:`, `categories:` or `colorRamp:`, or whose sources use any of those
 keys or files, shows "Couldn't read the document" (naming what it uses)
-instead of the map, a map with a legend, controls, markers, images, a params
-panel or 3D draws its layers without them, with a notice naming what is
-missing and the file (`extras.js`), and **every story** shows "Couldn't show
+instead of the map, a map with a legend, controls, markers, images or a
+params panel draws everything else without them, with a notice naming what
+is missing and the file (`extras.js`), and **every story** shows "Couldn't show
 the story" instead of its chapters.
 
 ## Works locally, not once published

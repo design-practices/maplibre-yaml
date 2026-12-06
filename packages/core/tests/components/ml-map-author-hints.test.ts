@@ -6,6 +6,7 @@
  * with `debug`. `quiet` still hides everything. One function decides
  * (`showAuthorHints`), for `<ml-map>` and `<ml-scrollytelling>` alike.
  */
+import { EXTRAS_NOTICE } from "../../src/components/ml-map";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("maplibre-gl", () => ({ default: {}, Map: vi.fn() }));
@@ -243,5 +244,13 @@ describe("<ml-map>: failures always, hints while developing (ml-aot.57)", () => 
     expect(el.querySelector(".ml-map-notice")).toBeNull();
     el._reportNotice("Something failed.", "failure");
     expect(noticeText(el)).toContain("Something failed.");
+  });
+
+  it("the map's extras that didn't download: one line, whether the map or the story's legend says it first (ml-7qa.5 U3 review P3.6)", async () => {
+    const el = await mount();
+    el._reportNotice("This map has a legend, and maplibre-yaml's code for that (chunks/extras.js) couldn't be downloaded.", "failure", EXTRAS_NOTICE);
+    el._reportNotice("This map has legend: and markers:, and maplibre-yaml's code for that (chunks/extras.js) couldn't be downloaded.", "failure", EXTRAS_NOTICE);
+    const text = noticeText(el);
+    expect(text.split("chunks/extras.js").length - 1).toBe(1);
   });
 });

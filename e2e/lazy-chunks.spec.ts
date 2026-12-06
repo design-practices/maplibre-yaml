@@ -51,15 +51,17 @@
  * chunk has arrived, and with either chunk blocked the format's notice
  * appears and the other layers draw, and `reload()` asks for the chunk
  * again and the source draws.
- * The map's extras (ml-7qa.5 U3: the legend, the params panel, `images:`,
- * `markers:`, the 3D setters and the controls) are `dist/chunks/extras.js`:
- * the last describe asserts a legend page (and one with controls, markers,
- * a panel and globe) requests only that file, once; an `images:` map asks
- * for it while its style is still on its way; a Protomaps basemap page still
- * requests only its two chunks (the style code moved into
- * `chunks/protomaps-basemap.js`); with the file blocked the map draws its
- * layers and one notice names what is missing; and a live update that adds
- * a legend fetches it then.
+ * The map's extras (ml-7qa.5 U3: the legend, the params panel, the
+ * `images:` loader, `markers:` and the controls but the attribution) are
+ * `dist/chunks/extras.js`: the last describe asserts a legend page (and one
+ * with controls, markers, a panel and globe) requests only that file, once;
+ * an `images:` map asks for it while its style is still on its way; a
+ * Protomaps basemap page still requests only its two chunks (the style code
+ * moved into `chunks/protomaps-basemap.js`); with the file blocked the map
+ * draws everything else, its attribution included, and one notice names what
+ * is missing; while the file is on its way the layers, the attribution and
+ * `mapReady()` don't wait for it; a story legend's failure is the same one
+ * notice line; and a live update that adds a legend fetches it then.
  * Requires `pnpm build` (core's dist/).
  */
 import { test, expect, type Page } from "@playwright/test";
@@ -1211,7 +1213,10 @@ layers:
       site,
       pageHtml(
         `${SELF}/register.browser.js`,
-        extrasDoc("blocked-extras", "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]\nmarkers:\n  - { at: [10.3, 42.2] }")
+        extrasDoc(
+          "blocked-extras",
+          "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]\nmarkers:\n  - { at: [10.3, 42.2] }\ncontrols:\n  attribution: { compact: false, customAttribution: Ours }"
+        )
       )
     );
     await page.route(`**${SELF}/chunks/extras.js*`, (route) => route.abort("blockedbyclient"));
@@ -1225,6 +1230,69 @@ layers:
     await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
     await expect(page.locator("#map .maplibre-legend")).toHaveCount(0);
     await expect(page.locator("#map .maplibregl-marker")).toHaveCount(0);
+    // The credit never depends on the extras (review P1): `controls.attribution` turned MapLibre's own off, and ours is there.
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toContainText("Ours");
+    expect(errors).toEqual([]);
+  });
+
+  test("while chunks/extras.js is still on its way: the layers, the attribution and mapReady() don't wait; the legend and controls come with it (review P1, P2-a)", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        extrasDoc(
+          "slow-extras",
+          "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]\ncontrols:\n  navigation: true\n  attribution: { compact: false, customAttribution: Ours }"
+        )
+      )
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**${SELF}/chunks/extras.js*`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toContainText("Ours");
+    await expect(page.locator("#map .maplibre-legend")).toHaveCount(0);
+    await expect(page.locator("#map .maplibregl-ctrl-zoom-in")).toHaveCount(0);
+    release();
+    await expect(page.locator("#map .maplibre-legend")).toContainText("Towns");
+    await expect(page.locator("#map .maplibregl-ctrl-zoom-in")).toHaveCount(1);
+    // Still one credit: re-added after the other controls, as a synchronous add orders them.
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a story with a legend, chunks/extras.js blocked: the story draws, its legend keeps its title, and one notice says so (review P3.6)", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      storyPageHtml(`${SELF}/register.browser.js`).replace(
+        "chapters:",
+        'legend:\n  title: Key\n  items: [{ label: Towns, color: "#d62828" }]\nchapters:'
+      )
+    );
+    await page.route(`**${SELF}/chunks/extras.js*`, (route) => route.abort("blockedbyclient"));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("story") as any).mapReady());
+    await waitForLayer(page, "story-map", "marker");
+    const notice = page.locator("#story .ml-map-notice");
+    await expect(notice).toContainText("chunks/extras.js", { timeout: 30_000 });
+    expect(((await notice.textContent()) ?? "").split("chunks/extras.js").length - 1).toBe(1);
+    await expect(page.locator("#story .scrolly-legend-panel")).toContainText("Key");
+    await expect(page.locator("#story .scrolly-legend-panel")).not.toContainText("Towns");
     expect(errors).toEqual([]);
   });
 

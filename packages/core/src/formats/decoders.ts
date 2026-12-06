@@ -129,10 +129,10 @@ const CORE_LOADERS = {
   // resolver (ml-7qa.5 U2): loaded by the parser for the first document
   // whose sources need them, into the `source-checks` slot.
   "source-checks": () => import("../parser/source-checks"),
-  // The map's extras (ml-7qa.5 U3): the legend, the params panel, `images:`,
-  // `markers:`, the 3D setters and the controls. The renderer starts it when
-  // a document uses one (renderer/extras-needs.ts) and waits for it at the
-  // map's `load`, into the `extras` slot (extension-slots.ts).
+  // The map's extras (ml-7qa.5 U3): the legend, the params panel, the
+  // `images:` loader, `markers:` and the controls but the attribution. The
+  // renderer starts it when a document uses one (renderer/extras-needs.ts)
+  // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts).
   extras: () => import("../renderer/extras"),
   // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
   // @protomaps/basemaps generator with the style it builds, the file checks

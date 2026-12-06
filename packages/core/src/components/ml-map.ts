@@ -226,6 +226,9 @@ type NoticeOptions = Omit<NoticeEntry, "message" | "kind"> & { log?: boolean; ki
 /** A line to put on the notice, held until its map is the one showing (a swap's next map, KTD8). */
 type NoticeLine = [message: string, options: NoticeOptions];
 
+/** The notice line's `about` for the map's extras file that didn't download (ml-7qa.5 U3): one line per element. */
+export const EXTRAS_NOTICE = "chunk:extras";
+
 /** The author hints the renderer reports through `onError` — never map errors: the line for the notice, if the context is one. */
 function hintLine(error: Error, context: MapErrorContext | undefined): NoticeLine | undefined {
   if (!context) return undefined;
@@ -1556,7 +1559,9 @@ export class MLMap extends BaseElement {
     // The map's extras (a legend, controls, markers, images, a params panel,
     // 3D; ml-7qa.5 U3): a chunk the renderer waits for at `load`, so its
     // download starts with the basemap's, before the DOM-ready wait below.
-    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) })) prefetchExtensions(["extras"]);
+    // (A slotted legend is the host's: no builder to fetch for it.)
+    const legendSlot = this.querySelector(':scope > [slot="legend"]') !== null;
+    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) }, { legendSlot })) prefetchExtensions(["extras"]);
     if (applied && hasStacSources(applied)) {
       const controller = new AbortController();
       this.cancelDeferredRender = () => {
@@ -1928,7 +1933,9 @@ export class MLMap extends BaseElement {
         : [describeLayerProblem(context.layerId, error.message), { about }];
     }
     // The message is the whole notice (renderer/classify-runtime; a pmtiles: file that is not a Protomaps basemap, ml-cnv.7).
-    if (context?.kind === "classify" || context?.kind === "basemap" || context?.kind === "extras") return [error.message, {}];
+    if (context?.kind === "classify" || context?.kind === "basemap") return [error.message, {}];
+    // The map's extras that didn't download (ml-7qa.5 U3): once per element, whoever says it first (the story's legend too).
+    if (context?.kind === "extras") return [error.message, { about: EXTRAS_NOTICE }];
     if (context?.kind === "source" && context.sourceId) {
       return [
         describeSourceProblem(context.sourceId, error.message, error, {
@@ -1978,8 +1985,8 @@ export class MLMap extends BaseElement {
    *
    * @internal
    */
-  _reportNotice(message: string, kind: NoticeKind = "hint"): void {
-    this.reportProblem(message, { kind });
+  _reportNotice(message: string, kind: NoticeKind = "hint", about?: string): void {
+    this.reportProblem(message, { kind, ...(about ? { about } : {}) });
   }
 
   /**
@@ -2082,6 +2089,8 @@ export class MLMap extends BaseElement {
     if (options.log) console.error(`[maplibre-yaml] ${consoleText(message)}`);
     const kind = options.kind ?? "failure";
     const entry: NoticeEntry = { message, kind, ...(options.about ? { about: options.about } : {}) };
+    // One line per missing on-demand file, whatever asked for it (the map, a story's legend).
+    if (options.about?.startsWith("chunk:") && this.noticeEntries.some((e) => e.about === options.about)) return;
     // Reported again (an update's layer failing as before): a fresh entry,
     // newer than the lines the update settles (`settleNotices`).
     const at = this.noticeEntries.findIndex((e) => e.message === message);
