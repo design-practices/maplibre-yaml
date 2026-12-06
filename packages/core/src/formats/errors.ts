@@ -6,14 +6,14 @@
  * The decoders surface raw library strings ("Wrong magic number for PMTiles
  * archive", "Failed to fetch", "Server returned no content-length header…").
  * None of those tell a student what to do. Every failure is classified here
- * into a {@link FormatFailure} — a code plus the facts — and worded by the
- * shared on-page message catalogue (`components/student-messages.ts`,
- * {@link describeFormatFailure}), so the notice, the console and
+ * into a {@link FormatFailure} — a code plus the facts — and worded as the
+ * error is built ({@link describeFormatFailure}: by the reader chunk that
+ * raised it, else by the entry, ml-7qa.5 U4), so the notice, the console and
  * `ml-map:layer-data-error` all carry the same sentence, and the notice-split
  * work (ml-aot.57) can route these the way it routes every other message.
  */
 
-import { describeFormatFailure } from "../components/student-messages.js";
+import { describeFormatFailure } from "./describe-failure.js";
 import type { CloudFormat } from "./detect";
 
 /** Why a cloud-native source didn't load. */

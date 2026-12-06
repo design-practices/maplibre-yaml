@@ -36,7 +36,7 @@ import type { PmtilesHost } from "../renderer/cloud-host";
 import { getDecoder, type Decoders } from "./decoders";
 import { FormatError, formatError, isAbortError, isFormatError } from "./errors";
 import { rangeRepliesUnreadable } from "./http";
-import { LARGE_DATA_DOCS } from "../components/student-messages";
+import { LARGE_DATA_DOCS } from "./wording/docs";
 
 /** The slice of the maplibre-gl module this decoder needs (injected). */
 export interface ProtocolHost {

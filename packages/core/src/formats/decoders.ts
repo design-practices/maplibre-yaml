@@ -84,6 +84,7 @@
 import { FormatError, type FailureFormat } from "./errors";
 import type { CloudFormat } from "./detect";
 import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
+import { registerFailureWording, type FailureWording } from "./describe-failure";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -106,6 +107,8 @@ interface CogLibrary {
   // grid reads with, so one copy of geotiff.js serves the COG protocol and
   // the grid chunk (which reaches it through its host's `getDecoder`).
   readBands: typeof import("./lib/geotiff-bands").readBands;
+  // Its failures' wording (ml-7qa.5 U4), registered by the seam as it loads.
+  describeFailure: typeof import("./wording/cog").describeCogReaderFailure;
 }
 
 /**
@@ -253,6 +256,10 @@ export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F
     pending = load().then(
       (library) => {
         failedFiles.delete(name);
+        // A reader chunk words the failures it raises (ml-7qa.5 U4): its
+        // `describeFailure`, registered before the reader can raise one.
+        const wording = (library as { describeFailure?: unknown } | null)?.describeFailure;
+        if (typeof wording === "function") registerFailureWording(wording as FailureWording);
         return library;
       },
       (error: unknown) => {

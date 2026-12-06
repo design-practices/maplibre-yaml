@@ -56,8 +56,9 @@ export interface StacHost {
    */
   absoluteUrl(href: string, base?: string): string;
   /**
-   * The plain-language error for a failure. A factory, not the class: the
-   * class's constructor words the message from the whole message catalogue.
+   * The plain-language error for a failure. A factory, not the class (one
+   * class on the page, so `instanceof` holds); this chunk words the message
+   * (its `describeFailure`, formats/describe-failure.ts).
    */
   formatError(failure: FormatFailure): FormatError;
   /** The caps in force; the chunk's defaults where absent. */

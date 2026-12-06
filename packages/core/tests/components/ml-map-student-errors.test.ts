@@ -242,7 +242,7 @@ describe("<ml-map> on-page errors", () => {
     const commands = (hint: string) => [...hint.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
 
     it("LARGE_DATA_DOCS names the guide and the anchors the hints link", async () => {
-      const { LARGE_DATA_DOCS } = await import("../../src/components/student-messages");
+      const { LARGE_DATA_DOCS } = await import("../../src/formats/wording/large-data");
       const page = "https://docs.maplibre-yaml.org/guides/large-data/";
       expect(LARGE_DATA_DOCS).toMatchObject({
         guide: page,
@@ -259,7 +259,7 @@ describe("<ml-map> on-page errors", () => {
     });
 
     it("the overview-file and PMTiles commands are the guide's, one per route", async () => {
-      const { overviewsCommand, pmtilesCommand } = await import("../../src/components/student-messages");
+      const { overviewsCommand, pmtilesCommand } = await import("../../src/formats/wording/large-data");
       expect(commands(overviewsCommand("stops.parquet"))).toEqual([
         "uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('stops.parquet', 'stops-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\"",
       ]);
@@ -276,7 +276,7 @@ describe("<ml-map> on-page errors", () => {
 
     it("a large-data hint's guide link is a link in the notice", async () => {
       const el = await mount();
-      const { largeDataLinks } = await import("../../src/components/student-messages");
+      const { largeDataLinks } = await import("../../src/formats/wording/large-data");
       latest().options.onError(new Error(`\`lots.parquet\` is too dense. ${largeDataLinks("geoparquet", "overviews")}`), false, {
         kind: "source-hint",
         sourceId: "lots",

@@ -71,7 +71,7 @@ function host(): CogHost {
 
 /**
  * Whether `error` is a `FormatError`. Duck-typed, as formats/errors's own
- * (which this chunk doesn't import: its class pulls in the message catalogue).
+ * (which this chunk doesn't import: the class is the entry's).
  */
 function isFormatError(error: unknown): boolean {
   const failure = (error as { failure?: { code?: unknown; format?: unknown } } | null)?.failure;

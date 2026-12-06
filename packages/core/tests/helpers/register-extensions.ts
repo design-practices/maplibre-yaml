@@ -22,9 +22,18 @@ import { beforeAll } from "vitest";
 import * as classify from "../../src/classify/extension";
 import * as sourceChecks from "../../src/parser/source-checks";
 import { registerExtension } from "../../src/extension-slots";
+import { registerFailureWording } from "../../src/formats/describe-failure";
+import { describeCloudReaderFailure } from "../../src/formats/wording/large-data";
+import { describeCogReaderFailure } from "../../src/formats/wording/cog";
+import { describeGridReaderFailure } from "../../src/formats/wording/grid";
+import { describeStacReaderFailure } from "../../src/formats/wording/stac";
 
 registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
+// The reader chunks' wording (ml-7qa.5 U4), as the npm root entry registers it.
+for (const wording of [describeCloudReaderFailure, describeCogReaderFailure, describeGridReaderFailure, describeStacReaderFailure]) {
+  registerFailureWording(wording);
+}
 
 const objectUrls = globalThis.URL as unknown as { createObjectURL?: () => string; revokeObjectURL?: () => void };
 objectUrls.createObjectURL ??= () => "blob:vitest-setup";

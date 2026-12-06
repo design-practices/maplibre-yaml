@@ -30,10 +30,11 @@ const STALE = /another maplibre-yaml version/;
 /** A 0.9-shaped chunk: the library's own exports, no adapter, no `useHost`. */
 function staleChunk(lib: string, exports: Record<string, unknown>) {
   vi.resetModules();
-  // `useHost: undefined` stands for the missing export: vitest's module-mock
-  // proxy throws on a key the factory didn't return, a browser's namespace
-  // object reads it as undefined.
-  vi.doMock(lib, () => ({ useHost: undefined, ...exports }));
+  // `useHost: undefined` (and `describeFailure`, the wording the seam
+  // registers, ml-7qa.5 U4) stand for the missing exports: vitest's
+  // module-mock proxy throws on a key the factory didn't return, a
+  // browser's namespace object reads it as undefined.
+  vi.doMock(lib, () => ({ useHost: undefined, describeFailure: undefined, ...exports }));
 }
 
 const serve = (bytes: Uint8Array) =>

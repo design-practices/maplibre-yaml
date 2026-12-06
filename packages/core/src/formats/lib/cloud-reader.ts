@@ -19,7 +19,9 @@
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-import type { WholeFileCost } from "../../components/student-messages";
+// The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
+import * as messages from "../wording/large-data";
+import type { WholeFileCost } from "../wording/large-data";
 import type { FormatError } from "../errors";
 import type { LoadMode } from "../detect";
 import type { CloudHost, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "../../renderer/cloud-host";
@@ -49,7 +51,7 @@ export function host(): CloudHost {
 
 /**
  * Whether `error` is a `FormatError`. Duck-typed, as formats/errors's own
- * (which this chunk doesn't import: its class pulls in the message catalogue).
+ * (which this chunk doesn't import: the class is the entry's).
  */
 export function isFormatError(error: unknown): error is FormatError {
   const failure = (error as { failure?: { code?: unknown; format?: unknown } } | null)?.failure;
@@ -390,7 +392,7 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
    * GeoParquet, in the command itself. GeoParquet adds an overview file.
    */
   protected everyZoom(): string {
-    return `To draw it at every zoom (a citywide view too), convert it to PMTiles: ${host().messages.pmtilesCommand(this.url, this.format)}. `;
+    return `To draw it at every zoom (a citywide view too), convert it to PMTiles: ${messages.pmtilesCommand(this.url, this.format)}. `;
   }
 
   /** Whether a by-view read picks a level by zoom (a GeoParquet overview file), rather than reading from `minzoom`. */
@@ -424,7 +426,7 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
    * instead: why, and the ways to change it.
    */
   protected autoNote(tooLarge: WholeFileTooLarge | undefined, size?: number): void {
-    const cause = host().messages.wholeFileCause({
+    const cause = messages.wholeFileCause({
       format: this.format,
       size: tooLarge?.size ?? size,
       features: tooLarge?.features,
@@ -437,10 +439,10 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
         (this.readsLevels ? "at the overview level that fits the zoom. " : `from zoom ${this.minzoom}. `) +
         "Add `load: viewport` to the source to say so (this note then goes). " +
         (cause.raise !== undefined
-          ? `To load it whole anyway, raise \`load: { maxFeatures: ${cause.raise} }\` (${host().messages.raiseCost(cause.raise, false)}). `
+          ? `To load it whole anyway, raise \`load: { maxFeatures: ${cause.raise} }\` (${messages.raiseCost(cause.raise, false)}). `
           : "") +
         this.everyZoom() +
-        host().messages.largeDataLinks(this.format),
+        messages.largeDataLinks(this.format),
       "auto"
     );
   }
@@ -483,8 +485,8 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
               "out and the reader is asked to zoom in. " +
               (helps
                 ? `To read it from here, lower \`minzoom\` to ${lower} under \`load:\`; to draw it at every zoom, convert it to PMTiles. `
-                : `Further out its views hold more than \`maxFeatures\`, so a lower \`minzoom\` wouldn't draw it; to draw it at every zoom, convert it to PMTiles: ${host().messages.pmtilesCommand(this.url, this.format)}. `) +
-              host().messages.largeDataLinks(this.format)
+                : `Further out its views hold more than \`maxFeatures\`, so a lower \`minzoom\` wouldn't draw it; to draw it at every zoom, convert it to PMTiles: ${messages.pmtilesCommand(this.url, this.format)}. `) +
+              messages.largeDataLinks(this.format)
           )
         );
       }
@@ -507,14 +509,14 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
         // recreates (KTD14): a changed `maxFeatures` is worth a new hint.
         if (own !== undefined) this.hint(own, `dense-level:${max}`);
         else this.hint(
-          `\`${this.url}\` has about ${host().messages.formatCount(estimate)} features in view, more than one read ` +
-            `takes (\`maxFeatures\`: ${host().messages.formatCount(max)}), so nothing of it is drawn until the map is ` +
+          `\`${this.url}\` has about ${messages.formatCount(estimate)} features in view, more than one read ` +
+            `takes (\`maxFeatures\`: ${messages.formatCount(max)}), so nothing of it is drawn until the map is ` +
             "zoomed in. " +
             (raise <= SAFE_VIEW_FEATURES
-              ? `To draw this view, raise \`maxFeatures\` to ${raise} under \`load:\` (${host().messages.raiseCost(raise, true)}). `
+              ? `To draw this view, raise \`maxFeatures\` to ${raise} under \`load:\` (${messages.raiseCost(raise, true)}). `
               : "That is too many to draw at once in a browser. ") +
             this.everyZoom() +
-            host().messages.largeDataLinks(this.format),
+            messages.largeDataLinks(this.format),
           `dense:${max}`
         );
       }
