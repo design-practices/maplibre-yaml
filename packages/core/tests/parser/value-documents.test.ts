@@ -38,6 +38,7 @@ import { YAMLParser, materializeYamlValue, type ValueSource } from "../../src/pa
 import { normalizeDates } from "../../src/parser/normalize";
 import { readToml } from "../../src/parser/toml/index";
 import { PARITY_DOCUMENTS } from "../fixtures/parity";
+import { describeOddKeys } from "../helpers/odd-keys";
 
 const ERROR_CORPUS = join(dirname(fileURLToPath(import.meta.url)), "../fixtures/error-corpus");
 
@@ -161,13 +162,16 @@ describe("values only a program builds validate as they did written out as YAML"
     expect(stringify(undefined)).toBeUndefined();
     const result = YAMLParser.safeParseMapBlockValue(undefined);
     expect(result).toEqual(YAMLParser.safeParseMapBlockValue(null));
+    const story = YAMLParser.safeParseScrollytellingBlockValue(undefined);
+    expect(story).toEqual(YAMLParser.safeParseScrollytellingBlockValue(null));
+    expect(story.success).toBe(false);
     expect(result.success).toBe(false);
   });
 
-  it("a Map with an object key names it as JSON (before, yaml's writer gave it a broken path)", () => {
+  it("a Map with an object key names it as JSON, as its written-out block key now reads", () => {
     const value = { ...base(), sources: new Map<unknown, unknown>([[{ a: 1 }, { type: "geojson" }]]) };
-    expect(before("map", value).errors).toMatchObject([{ path: "sources.: 1" }]);
     expect(now("map", value).errors).toMatchObject([{ path: 'sources.{"a":1}' }]);
+    expect(now("map", value)).toEqual(before("map", value));
   });
 });
 
@@ -201,13 +205,7 @@ layers: []
     const value = materializeYamlValue(doc);
     expect("value" in value && (value.value as any).sources.a.data.properties).toEqual({ "{ a: 1 }": "collection key" });
   });
-
-  it("an alias of a mapping as a key reads as the alias", () => {
-    const value = materializeYamlValue("base: &b { a: 1 }\n? *b\n: x\n");
-    expect("value" in value && value.value, JSON.stringify(value)).toEqual({ base: { a: 1 }, "*b": "x" });
-  });
-
-  it("the throwing entry points read it the same way", () => {
-    expect(Object.keys(YAMLParser.parseMapBlock(doc).config)).toContain("[zoom, center]");
-  });
 });
+
+// The same checks run under the CDN build's yaml (yaml-stringify-stub.cdn.test.ts).
+describeOddKeys();

@@ -16,6 +16,7 @@ import { YAMLParser, materializeYamlValue } from "../../src/parser/yaml-parser";
 import { parseDocumentText } from "../../src/parser/document-text";
 import { YAML_STRINGIFY_STUB_ERROR } from "../../scripts/yaml-stringify-stub";
 import { PARITY_DOCUMENTS } from "../fixtures/parity";
+import { describeOddKeys } from "../helpers/odd-keys";
 
 describe("the cdn-yaml project", () => {
   it("has yaml's writer stubbed: writing throws the stub's plain error", () => {
@@ -78,8 +79,13 @@ layers: []
     expect(JSON.stringify(read)).not.toContain(YAML_STRINGIFY_STUB_ERROR);
   });
 
-  it("an alias of a mapping as a key", () => {
-    const value = materializeYamlValue("base: &b { a: 1 }\n? *b\n: x\n");
-    expect("value" in value && value.value).toEqual({ base: { a: 1 }, "*b": "x" });
+  it("a !html key: the document still reads (the writer would have thrown here)", async () => {
+    const html = "type: map\nid: m\nconfig:\n  center: [0, 0]\n  zoom: 2\n  mapStyle: https://example.com/style.json\n  !html foo: 1\nlayers: []\n";
+    const read = await parseDocumentText(html, { kind: "map" });
+    expect(read.success, JSON.stringify(read)).toBe(true);
+    expect(JSON.stringify(read)).not.toContain(YAML_STRINGIFY_STUB_ERROR);
   });
 });
+
+// The same checks, with the same expectations, run on the npm build's yaml (value-documents.test.ts).
+describeOddKeys();

@@ -206,22 +206,31 @@ function rejectMergeFanOut(doc: Document): string | null {
 }
 
 /**
- * Give every key that is a list or a mapping (`[a, b]: x`, `? {a: 1}`), or an
- * alias of one, the text it is written with, before the document becomes a
- * value.
+ * Give every key whose value is not a string or a number — a list or a
+ * mapping (`[a, b]: x`, `? {a: 1}`), a `!html` key (`!html foo: x`, which
+ * reads as `{ $html }`), or an alias of one — one line of text before the
+ * document becomes a value.
  *
  * @remarks
  * A JavaScript object's keys are strings, so `yaml` turns such a key into
  * text as it materializes, with its YAML writer (and a console warning). The
  * CDN build leaves that writer out (ml-7qa.5 U5: `yamlStringifyStub` in
  * tsup.config.ts), so the key gets its text here instead, in every build:
- * the key as the author wrote it (`[a, b]`, where the writer printed
- * `[ a, b ]`). A document built from a value has no text; a key there (a
- * `Map` with object keys) reads as JSON.
+ *
+ * - a flow list or mapping, as written, on one line (`[a, b]`, where the
+ *   writer printed `[ a, b ]`);
+ * - an alias, as written (`*base`);
+ * - a tagged scalar, its tag and its text (`!html foo`; the writer printed
+ *   `[object Object]`);
+ * - a block list or mapping, which spans lines, as JSON (`["a","b"]`), as
+ *   is a key in a document built from a value (a `Map` with object keys),
+ *   which has no text.
  *
  * Nested keys come first, so a key's JSON never meets a key of its own.
  */
 function keysAsWritten(doc: Document, text?: string): void {
+  const isObjectScalar = (node: unknown): node is Scalar =>
+    isScalar(node) && node.value !== null && typeof node.value === "object";
   const fix = (node: unknown): void => {
     if (!isCollection(node)) return;
     for (const item of node.items as unknown[]) {
@@ -232,10 +241,16 @@ function keysAsWritten(doc: Document, text?: string): void {
       fix(item.key);
       fix(item.value);
       const key = item.key as Node | null;
-      if (!key || !isCollection(isAlias(key) ? key.resolve(doc) : key)) continue;
+      if (!key) continue;
+      const target = isAlias(key) ? key.resolve(doc) : key;
+      if (!isCollection(target) && !isObjectScalar(target)) continue;
       const range = key.range;
-      const written =
-        text !== undefined && range ? text.slice(range[0], range[1]).trim() : JSON.stringify(key.toJS(doc));
+      const source = text !== undefined && range ? text.slice(range[0], range[1]).trim() : undefined;
+      let written: string;
+      if (source !== undefined && isAlias(key)) written = source;
+      else if (source !== undefined && isObjectScalar(key)) written = key.tag ? `${key.tag} ${source}` : source;
+      else if (source !== undefined && isCollection(key) && key.flow) written = source.replace(/\s*[\r\n]\s*/g, " ");
+      else written = JSON.stringify(key.toJS(doc));
       const scalar = new Scalar(written);
       if (range) scalar.range = range;
       item.key = scalar;

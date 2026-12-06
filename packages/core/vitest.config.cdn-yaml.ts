@@ -6,14 +6,13 @@
  * `*.cdn.test.ts` files, run here; any read that still reaches yaml's writer
  * throws the stub's error and fails them. One project of vitest.workspace.ts.
  */
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { defineProject } from "vitest/config";
 import { YAML_STRINGIFY_FILE, yamlStringifyStub } from "./scripts/yaml-stringify-stub";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
-const yamlBrowser = join(realpathSync(join(root, "node_modules/yaml")), "browser/index.js");
+// Core's own `yaml`, wherever the install put it (Node resolution, real path).
+const yamlBrowser = join(dirname(createRequire(import.meta.url).resolve("yaml/package.json")), "browser/index.js");
 
 export default defineProject({
   plugins: [
