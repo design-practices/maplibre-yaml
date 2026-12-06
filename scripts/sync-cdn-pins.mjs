@@ -69,6 +69,27 @@ const PIN = /@maplibre-yaml\/(core|astro|cli)@(\d+)\.(\d+)(?![\d.])/g;
  */
 const SCHEMA_PATH = /\/schema\/v(\d+)\.(\d+)\//g;
 
+/**
+ * Files whose snippets pin one exact release on purpose but must still name
+ * the release that has the file they point at (a `modulepreload` of
+ * `dist/chunks/story.js`, which only exists from the release that split it
+ * out). Exact pins in these files follow the package's current version.
+ */
+const EXACT_PIN_FILES = new Set(["docs/src/content/docs/integrations/scrollytelling-html.mdx"]);
+const EXACT_PIN = /@maplibre-yaml\/(core|astro|cli)@(\d+\.\d+\.\d+)(?![\d.])/g;
+
+/** `{ core: "0.9.1", ... }` (or overrides), for the exact pins above. */
+export function currentVersions(overrides = {}) {
+  const versions = {};
+  for (const name of PACKAGES) {
+    versions[name] = String(
+      overrides[name] ??
+        JSON.parse(readFileSync(join(repoRoot, "packages", name, "package.json"), "utf8")).version
+    ).split("-")[0];
+  }
+  return versions;
+}
+
 function skipped(path) {
   const rel = relative(repoRoot, path).split(sep).join("/");
   return SKIP.some((s) => rel === s || rel.startsWith(`${s}/`) || rel.split("/").includes(s));
@@ -100,7 +121,7 @@ export function currentMinors(overrides = {}) {
 /**
  * Every pin in the pinned files: `{ file, line, text, package, pinned, want }`.
  */
-export function findPins(minors = currentMinors()) {
+export function findPins(minors = currentMinors(), versions = currentVersions()) {
   const pins = [];
   for (const file of ROOTS.flatMap((r) => walk(join(repoRoot, r)))) {
     const lines = readFileSync(file, "utf8").split("\n");
@@ -114,6 +135,18 @@ export function findPins(minors = currentMinors()) {
           pinned: `${m[2]}.${m[3]}`,
           want: minors[m[1]],
         });
+      }
+      if (EXACT_PIN_FILES.has(relative(repoRoot, file).split(sep).join("/"))) {
+        for (const m of text.matchAll(EXACT_PIN)) {
+          pins.push({
+            file: relative(repoRoot, file),
+            line: i + 1,
+            text,
+            package: m[1],
+            pinned: m[2],
+            want: versions[m[1]],
+          });
+        }
       }
       for (const m of text.matchAll(SCHEMA_PATH)) {
         pins.push({
@@ -130,7 +163,10 @@ export function findPins(minors = currentMinors()) {
   return pins;
 }
 
-function rewrite(text, minors) {
+function rewrite(text, minors, versions, file) {
+  if (EXACT_PIN_FILES.has(file.split(sep).join("/"))) {
+    text = text.replace(EXACT_PIN, (_, pkg) => `@maplibre-yaml/${pkg}@${versions[pkg]}`);
+  }
   return text
     .replace(PIN, (_, pkg) => `@maplibre-yaml/${pkg}@${minors[pkg]}`)
     .replace(SCHEMA_PATH, () => `/schema/v${minors.core}/`);
@@ -150,7 +186,8 @@ function main(argv) {
     overrides[name] = version;
   });
   const minors = currentMinors(overrides);
-  const pins = findPins(minors);
+  const versions = currentVersions(overrides);
+  const pins = findPins(minors, versions);
   const stale = pins.filter((p) => p.pinned !== p.want);
 
   if (check) {
@@ -169,7 +206,7 @@ function main(argv) {
   for (const rel of files) {
     const path = join(repoRoot, rel);
     const before = readFileSync(path, "utf8");
-    const after = rewrite(before, minors);
+    const after = rewrite(before, minors, versions, rel);
     if (dryRun) {
       const a = before.split("\n");
       const b = after.split("\n");
