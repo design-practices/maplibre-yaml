@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Options } from "tsup";
@@ -223,6 +223,17 @@ function cogCodecEntries(): Record<string, string> {
 const BROWSER_ALIAS = { "@bokuweb/zstd-wasm": "./src/formats/zstd-unavailable.ts" };
 
 /**
+ * The core-code chunks' entries (`chunks/<name>` → source file, with its
+ * extension: tsup checks that an `entry` exists, and these are the build's own).
+ */
+const coreChunkEntries: Record<string, string> = Object.fromEntries(
+  Object.entries(seamEntries("chunks", (_spec, name) => coreChunks.has(name))).map(([out, file]) => [
+    out,
+    existsSync(`${file}.ts`) ? `${file}.ts` : file,
+  ])
+);
+
+/**
  * The host link (ml-7qa.5 U0, ml-7qa.8; scripts/host-link.ts), CDN build
  * only: `chunks/<core chunk>.js` reads the entry-owned modules it imports
  * from a registry `register.browser.js` publishes under
@@ -233,7 +244,7 @@ const hostLink = createHostLink({
   root: resolve("."),
   version: pkg.version,
   entry: resolve("src/register.ts"),
-  chunks: seamEntries("chunks", (_spec, name) => coreChunks.has(name)),
+  chunks: coreChunkEntries,
   resolvePlugins: [geotiffBrowserOnly as never, seamChunksExternal as never, cogCodecChunks as never],
   alias: BROWSER_ALIAS,
   external: ["maplibre-gl"],
@@ -320,8 +331,8 @@ export default defineConfig([
   browserBuild({ "register.browser": "src/register.ts" }, "entry"),
   // The core-code chunks (`CORE_LOADERS`): `chunks/<name>.js` too, each
   // linked to the entry above through the host link rather than carrying
-  // copies of the core modules it uses. None yet: no build.
-  ...(coreChunks.size > 0 ? [browserBuild(seamEntries("chunks", (_spec, name) => coreChunks.has(name)), "core-chunks")] : []),
+  // copies of the core modules it uses (the story element, ml-7qa.5 U1).
+  ...(coreChunks.size > 0 ? [browserBuild(coreChunkEntries, "core-chunks")] : []),
   // The full public API, browser-bundled, as ONE file (tooling pages want
   // one file; the seam's `import()`s are inlined). `index.js` bare-imports
   // yaml/zod which no browser resolves; this is what a page importing the

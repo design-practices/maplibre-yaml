@@ -12,17 +12,23 @@
  *
  * - **Chunk build** (`chunkPlugin`): every import that resolves to a module
  *   the CDN entry already bundles ("entry-owned") becomes a virtual module
- *   that reads the names the chunk uses from
- *   `globalThis[Symbol.for("maplibre-yaml/core@<version>")]["<module>"]`.
- *   Chunk-only modules are bundled into the chunk as usual. When the key is
- *   missing (a `chunks/` folder from another version next to this entry),
- *   the chunk throws an error named `HOST_LINK_ERROR` as it evaluates, and
- *   the seam reports the "copy the whole dist/" notice (`foreignChunk`).
+ *   that reads the names the chunk uses from the registry at
+ *   `globalThis[Symbol.for("maplibre-yaml/core@<version>")]`. Chunk-only
+ *   modules are bundled into the chunk as usual. When the key is missing (a
+ *   `chunks/` folder from another version next to this entry), or holds the
+ *   registry of another build of the same version, the chunk throws an error
+ *   named `HOST_LINK_ERROR` as it evaluates, and the seam reports the "copy
+ *   the whole dist/" notice (`foreignChunk`).
  * - **Entry build** (`entryPlugin`): the entry (`src/register.ts`) gets one
  *   more import, last, of a generated registry module that imports exactly
  *   those names from those modules and publishes them under the key — at
  *   startup, before any chunk can be requested. Named imports, not
  *   `import * as`, so the entry's tree-shaking is unchanged.
+ *
+ * The registry is `{ id, m }`: `m` holds the values by position (one array
+ * per module, in the order of the plan's `layout`), which keeps it to a few
+ * bytes per name in the entry, and `id` is a hash of that layout, which the
+ * chunk checks before reading a position.
  *
  * The values are the entry's own (the same functions, classes and objects),
  * so `instanceof` and module state are shared. They are read once, after the
@@ -38,6 +44,7 @@
  * modules between `dist/register.js` and `dist/formats/<name>.js`.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { HOST_LINK_ERROR, hostLinkKey } from "../src/formats/host-link";
@@ -93,6 +100,14 @@ export interface HostLinkPlan {
   entryOwned: Set<string>;
   /** Entry-owned module → the names the chunks import from it (`default` for a default import). */
   linked: Map<string, Set<string>>;
+  /**
+   * The registry's layout, in the order both sides use: each linked module
+   * (by key) with its names, sorted. The registry holds the values by
+   * position, so it stays a few bytes per name.
+   */
+  layout: { file: string; key: string; names: string[] }[];
+  /** A hash of the layout: a chunk checks the registry it finds is the one it was built against. */
+  fingerprint: string;
 }
 
 const NS = "ml-host-link";
@@ -153,7 +168,7 @@ export function createHostLink(options: HostLinkOptions): {
     const cwd = build.initialOptions.absWorkingDir ?? process.cwd();
     const entryOwned = new Set<string>();
     const linked = new Map<string, Set<string>>();
-    if (Object.keys(options.chunks).length === 0) return { key, entryOwned, linked };
+    if (Object.keys(options.chunks).length === 0) return finish(entryOwned, linked);
     // 1. The entry's modules, as the real entry build resolves them (the seam's chunks stay out).
     const entry = await build.esbuild.build({
       ...common(cwd),
@@ -208,7 +223,18 @@ export function createHostLink(options: HostLinkOptions): {
         }
       }
     }
-    return { key, entryOwned, linked };
+    return finish(entryOwned, linked);
+  }
+
+  function finish(entryOwned: Set<string>, linked: Map<string, Set<string>>): HostLinkPlan {
+    const layout = [...linked]
+      .map(([file, names]) => ({ file, key: moduleKey(options.root, file), names: [...names].sort() }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([options.version, layout.map(({ key, names }) => [key, names])]))
+      .digest("hex")
+      .slice(0, 12);
+    return { key, entryOwned, linked, layout, fingerprint };
   }
 
   const plan = (build: PluginBuild) => (pending ??= analyse(build));
@@ -228,20 +254,22 @@ export function createHostLink(options: HostLinkOptions): {
       });
       build.onResolve({ filter: new RegExp(`^${REGISTRY}$`) }, () => ({ path: "registry", namespace: NS }));
       build.onLoad({ filter: /^registry$/, namespace: NS }, async () => {
-        const { linked } = await plan(build);
+        const { layout, fingerprint } = await plan(build);
         const imports: string[] = [];
-        const entries: string[] = [];
+        const modules: string[] = [];
         let n = 0;
-        for (const [file, names] of [...linked].sort(([a], [b]) => a.localeCompare(b))) {
-          const pairs = [...names].sort().map((name) => [name, `$${n++}`] as const);
-          imports.push(`import { ${pairs.map(([name, local]) => `${name} as ${local}`).join(", ")} } from ${JSON.stringify(file)};`);
-          entries.push(`${JSON.stringify(moduleKey(options.root, file))}: { ${pairs.map(([name, local]) => `${JSON.stringify(name)}: ${local}`).join(", ")} }`);
+        for (const { file, key: id, names } of layout) {
+          const locals = names.map((name) => [name, `$${n++}`] as const);
+          imports.push(
+            `import { ${locals.map(([name, local]) => `${name} as ${local}`).join(", ")} } from ${JSON.stringify(file)}; // ${id}`
+          );
+          modules.push(`[${locals.map(([, local]) => local).join(", ")}]`);
         }
         const contents =
           `${imports.join("\n")}\n` +
           `const key = Symbol.for(${JSON.stringify(key)});\n` +
           // The first copy of this version on a page wins, as customElements.define does.
-          `if (!globalThis[key]) globalThis[key] = { ${entries.join(", ")} };\n`;
+          `if (!globalThis[key]) globalThis[key] = { id: ${JSON.stringify(fingerprint)}, m: [${modules.join(", ")}] };\n`;
         return { contents, loader: "js", resolveDir: options.root };
       });
     },
@@ -261,31 +289,29 @@ export function createHostLink(options: HostLinkOptions): {
         return { path: `module:${moduleKey(options.root, r.path)}`, namespace: NS, pluginData: r.path };
       });
       build.onLoad({ filter: /.*/, namespace: NS }, async (args) => {
+        const { layout, fingerprint } = await plan(build);
         if (args.path === "host") {
           const contents =
             `const registry = globalThis[Symbol.for(${JSON.stringify(key)})];\n` +
-            "export function host(module) {\n" +
-            "  const found = registry && registry[module];\n" +
-            "  if (found) return found;\n" +
-            `  const error = new Error(${JSON.stringify(`This chunk is from maplibre-yaml ${options.version}, and the page's maplibre-yaml is another version (no `)} + module + ")");\n` +
+            `if (!registry || registry.id !== ${JSON.stringify(fingerprint)}) {\n` +
+            `  const error = new Error(${JSON.stringify(
+              `This chunk is from maplibre-yaml ${options.version} (${fingerprint}), and the page's maplibre-yaml is another version or build`
+            )});\n` +
             `  error.name = ${JSON.stringify(HOST_LINK_ERROR)};\n` +
             "  throw error;\n" +
-            "}\n";
+            "}\n" +
+            "export const modules = registry.m;\n";
           return { contents, loader: "js" };
         }
-        const { linked } = await plan(build);
         const file = args.pluginData as string;
-        const names = linked.get(file);
-        if (!names) {
+        const index = layout.findIndex((m) => m.file === file);
+        if (index < 0) {
           throw new Error(`host-link: ${relative(options.root, file)} is imported by a core-code chunk, but the analysis did not see it`);
         }
-        const id = moduleKey(options.root, file);
-        const lines = [`import { host } from "${ACCESSOR}";`, `const m = host(${JSON.stringify(id)});`];
-        let n = 0;
-        for (const name of [...names].sort()) {
-          const local = `$${n++}`;
-          lines.push(`const ${local} = m[${JSON.stringify(name)}];`, `export { ${local} as ${name} };`);
-        }
+        const lines = [`import { modules } from "${ACCESSOR}";`, `const m = modules[${index}]; // ${layout[index]!.key}`];
+        layout[index]!.names.forEach((name, i) => {
+          lines.push(`const $${i} = m[${i}];`, `export { $${i} as ${name} };`);
+        });
         return { contents: `${lines.join("\n")}\n`, loader: "js", resolveDir: options.root };
       });
     },

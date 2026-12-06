@@ -136,10 +136,19 @@ function inline(yaml: string): MLScrollytelling {
   return el;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   registerMLScrollytelling();
   // jsdom has no layout: give elements a scrollIntoView to call.
   Element.prototype.scrollIntoView = vi.fn();
+  // The element's implementation loads on demand (ml-7qa.5 U1; its own
+  // tests are in ml-scrollytelling-shell.test.ts). Load it once, so every
+  // element below starts in the turn it connects, as every story after the
+  // first on a page does.
+  const first = document.createElement("ml-scrollytelling");
+  first.story = storyObject() as never;
+  document.body.appendChild(first);
+  await vi.waitFor(() => expect(first.story).not.toBeNull());
+  first.remove();
 });
 
 beforeEach(() => {
@@ -575,7 +584,7 @@ describe("chapter media that settled before the element listened (review N5)", (
     };
     const good = media(settledImage(true));
     const bad = media(settledImage(false));
-    el.checkMediaLoaded();
+    el.impl.checkMediaLoaded();
     await settle();
     expect(good.querySelector(".chapter-media-missing")).toBeNull();
     expect(bad.querySelector(".chapter-media-missing")?.textContent).toContain("Missing.JPG");

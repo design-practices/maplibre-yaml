@@ -237,6 +237,24 @@ A chapter's `callback:` value arrives as `callback` on the chapter event. The
 element also carries the active chapter's id in `data-active-chapter`, and
 `goToChapter(id)` scrolls to a chapter.
 
+### Start the story's code with the page
+
+The story element's code is a file of its own, `dist/chunks/story.js` next to
+the bundle, which a page downloads only when it has a story (a plain map page
+never asks for it). The element asks for it, and for your `src` file, as soon
+as it is on the page. To have the browser fetch it together with the bundle
+instead, add one line to the `<head>`, under the import map, naming the same
+version as the bundle:
+
+```html
+<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10/dist/chunks/story.js" />
+```
+
+If you copied maplibre-yaml to your own site, point it at your copy of the
+file (`/js/maplibre-yaml/chunks/story.js`, say), and copy the whole `dist/`
+folder: a page without `chunks/story.js` shows "Couldn't show the story"
+instead of the story.
+
 ### Check chapter positions with `debug`
 
 `debug` outlines each chapter (green while active) so you can see where it

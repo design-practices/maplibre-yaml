@@ -116,7 +116,13 @@ interface CogLibrary {
  * {@link LOADERS}, one `key: () => import("…")` per line: tsup.config.ts
  * reads this table by its name.
  */
-const CORE_LOADERS = {} satisfies Record<string, () => Promise<unknown>>;
+const CORE_LOADERS = {
+  // `<ml-scrollytelling>`'s implementation (ml-7qa.5 U1): the story engine,
+  // its renderers and stylesheet, the story legend. The element itself is a
+  // small shell in the entry (components/ml-scrollytelling.ts) that loads
+  // this on connect, alongside the story's `src`.
+  story: () => import("../components/story-element"),
+} satisfies Record<string, () => Promise<unknown>>;
 
 /**
  * The on-demand libraries, one literal `import()` each. The key is the

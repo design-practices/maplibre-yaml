@@ -76,6 +76,8 @@ describe("the host link (fixture build)", () => {
     await buildFixture(dir, "1.2.3", { chunk: join(FIXTURE, "chunk.ts") });
     // The same chunk, built by another version: next to an entry of 1.2.3.
     await buildFixture(foreign, "9.9.9", { chunk: join(FIXTURE, "chunk.ts") }, false);
+    // And by another build of the same version (it links a different set of names).
+    await buildFixture(join(foreign, "other-build"), "1.2.3", { chunk: join(FIXTURE, "chunk-let-free.ts") }, false);
   }, 60_000);
 
   afterAll(() => {
@@ -121,6 +123,12 @@ describe("the host link (fixture build)", () => {
     const notice = chunkFailure("story" as never, error);
     expect(notice.message).toBe(foreignChunk("story" as never).message);
     expect(notice.message).toContain("copy the whole");
+    // Same version, another build: its registry layout differs, and the chunk says so the same way.
+    const otherBuild = await import(/* @vite-ignore */ pathToFileURL(join(foreign, "other-build", "chunk.js")).href).then(
+      () => null,
+      (e: unknown) => e as Error
+    );
+    expect(otherBuild?.name).toBe(HOST_LINK_ERROR);
     // Any other download failure stays the plain chunk error, naming the file.
     const offline = chunkFailure("story" as never, new TypeError("Failed to fetch dynamically imported module"), "https://x.test/chunks/story.js");
     expect(offline.message).not.toBe(foreignChunk("story" as never).message);

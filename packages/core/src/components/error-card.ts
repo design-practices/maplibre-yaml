@@ -129,19 +129,44 @@ export function createErrorCard(doc: Document, options: ErrorCardOptions): HTMLE
  * `reload()` downloads it again.
  */
 export function tomlReaderCard(error: unknown): ErrorCardContent {
-  const url = (error as { url?: unknown } | null)?.url;
   return {
     title: "Couldn't read the TOML document",
-    errors: [
-      {
-        path: "",
-        message:
-          `This document is TOML, and the TOML reader (${typeof url === "string" ? url : "chunks/toml.js"}) ` +
-          "couldn't be downloaded. maplibre-yaml loads it on demand from the folder its script came from: " +
-          "if you copied maplibre-yaml to your own site, copy the whole dist/ folder (not just register.js), " +
-          "or load it from the CDN. Offline or a content blocker can also stop it.",
-      },
-    ],
+    errors: [{ path: "", message: `This document is TOML, and the TOML reader (${chunkFile(error, "toml")}) ${CHUNK_HELP}` }],
     hint: "Once it can be downloaded, call reload() on the element or reload the page. YAML and JSON documents need no reader.",
   };
 }
+
+/**
+ * `<ml-scrollytelling>`'s own code (`chunks/story.js`, ml-7qa.5 U1) couldn't
+ * be loaded: the story element shows this card, with none of its own
+ * styles (they are in that file). Reconnecting the element (or reloading
+ * the page) asks for the file again.
+ */
+export function storyChunkCard(error: unknown): ErrorCardContent {
+  const detail = (error as { failure?: { detail?: unknown } } | null)?.failure?.detail;
+  const foreign = typeof detail === "string" && detail.includes("another maplibre-yaml version");
+  return {
+    title: "Couldn't show the story",
+    errors: [
+      {
+        path: "",
+        message: foreign
+          ? `The story element's code (${chunkFile(error, "story")}) is from another maplibre-yaml version than the page's script: copy the whole dist/ folder (not just register.js), or load it from the CDN.`
+          : `The story element's code (${chunkFile(error, "story")}) ${CHUNK_HELP}`,
+      },
+    ],
+    hint: "Once it can be downloaded, reload the page.",
+  };
+}
+
+/** The file a chunk failure names (the seam's `FormatError.url`), else where it lives. */
+function chunkFile(error: unknown, name: string): string {
+  const url = (error as { url?: unknown } | null)?.url;
+  return typeof url === "string" ? url : `chunks/${name}.js`;
+}
+
+/** What a chunk card says after naming the file. */
+const CHUNK_HELP =
+  "couldn't be downloaded. maplibre-yaml loads it on demand from the folder its script came from: " +
+  "if you copied maplibre-yaml to your own site, copy the whole dist/ folder (not just register.js), " +
+  "or load it from the CDN. Offline or a content blocker can also stop it.";
