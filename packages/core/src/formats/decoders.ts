@@ -133,6 +133,10 @@ const LOADERS = {
   // bundled EPSG table. The reader chunks ask for it through their host's
   // `getDecoder("proj")` (renderer/cloud-host) for a file in a projected CRS.
   proj: () => import("./lib/proj"),
+  // The STAC resolver (formats/lib/stac, STAC sources U2): the catalog walk,
+  // item lookup, asset rules and media-type map, awaited by a host for the
+  // `stac:` sources of a document before its renderer is built.
+  stac: () => import("./lib/stac"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /** The library module behind each on-demand name. */

@@ -12,8 +12,10 @@ export interface ValidationError {
    * Carried through from the parser. Deprecations are exempt from strict
    * promotion unless `--strict-deprecations`, so this must survive the
    * mapping into CLI shape or the exemption silently stops working.
+   * `resolve` marks an error from `--resolve` (a `stac:` source whose
+   * catalog could not be read, or names an asset the source cannot read).
    */
-  kind?: 'deprecation' | 'unimplemented' | 'note';
+  kind?: 'deprecation' | 'unimplemented' | 'note' | 'resolve';
 }
 
 export interface ValidationResult {

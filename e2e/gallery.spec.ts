@@ -146,6 +146,13 @@ const CASES: Array<{
   { slug: "data-across-the-antimeridian", layers: ["boxes", "meridian"], rendered: "boxes" },
   { slug: "add-a-lon-lat-cog", layers: ["imagery", "hills"] },
   { slug: "add-a-global-grid-cog", layers: ["grid"] },
+  // 0.11 (ml-37r.10): sources named by a STAC catalog, YAML only. The
+  // bespoke test below asserts what each `stac:` resolved to.
+  {
+    slug: "load-data-from-a-stac-catalog",
+    layers: ["imagery", "districts", "district-outlines", "stations"],
+    rendered: "districts",
+  },
   // Wave 2. Config-flag pages assert behavior in the bespoke tests below;
   // label twins assert presence + error-freeness (the local style serves
   // empty glyphs, so no visible text renders hermetically). Docs-only, no
@@ -739,6 +746,95 @@ test.describe("gallery twins: each shipped example's YAML renders via <ml-map>",
     });
     expect(belowThreshold, "sub-threshold features rendered — filter fell open").toBe(0);
 
+    expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+});
+
+test.describe("load-data-from-a-stac-catalog: sources named by a STAC catalog (ml-37r.10)", () => {
+  test("each stac: resolves to the asset its type reads; fitTo framed the catalog extent at load; the catalog's attribution shows; the popup reads the GeoParquet", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    // The camera at ml-map:load, before any data: what framed it is the
+    // catalog's extent (the fixture bbox is [10, 42, 10.4, 42.3]).
+    await page.addInitScript(() => {
+      document.addEventListener(
+        "ml-map:load",
+        (e) => {
+          const map = (e.target as any).getMap();
+          const c = map.getCenter();
+          (window as any).__loadCamera = { center: [c.lng, c.lat], zoom: map.getZoom() };
+        },
+        true
+      );
+    });
+    await openExample(page, "load-data-from-a-stac-catalog", ["imagery", "districts", "stations"]);
+    const origin = new URL(page.url()).origin;
+    const CLOUD = `${origin}/gallery-assets/cloud-native/`;
+
+    // The renderer's document is the resolved one: url, format and
+    // attribution in place of stac. One collection href, two source types,
+    // two assets; the raster walked catalog → raster → raster/imagery → r1.
+    const resolved = await page.evaluate(() => {
+      const el = document.getElementById("map") as any;
+      const sources = el.getRenderer().getDocument().sources;
+      const pick = (s: any) => ({ url: s.url ?? null, format: s.format ?? null, attribution: s.attribution ?? null, stac: s.stac ?? null });
+      return { districts: pick(sources.districts), stations: pick(sources.stations), imagery: pick(sources.imagery) };
+    });
+    expect(resolved.districts).toEqual({ url: `${CLOUD}districts.parquet`, format: "geoparquet", attribution: "maplibre-yaml fixtures · CC0-1.0", stac: null });
+    expect(resolved.stations).toEqual({ url: `${CLOUD}districts.pmtiles`, format: "pmtiles", attribution: "maplibre-yaml fixtures · CC0-1.0", stac: null });
+    expect(resolved.imagery).toEqual({ url: `${CLOUD}imagery.cog.tif`, format: "cog", attribution: "maplibre-yaml fixtures · CC-BY-4.0", stac: null });
+
+    // What MapLibre holds: the protocol forms for the tiles and the COG,
+    // decoded features (no url) for the GeoParquet.
+    const style = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const s = map.getStyle().sources;
+      return { districts: { type: s.districts.type, url: s.districts.url ?? null }, stations: { type: s.stations.type, url: s.stations.url }, imagery: { type: s.imagery.type, url: s.imagery.url } };
+    });
+    expect(style.districts).toEqual({ type: "geojson", url: null });
+    expect(style.stations).toEqual({ type: "vector", url: `pmtiles://${CLOUD}districts.pmtiles` });
+    expect(style.imagery).toEqual({ type: "raster", url: `cog://${CLOUD}imagery.cog.tif` });
+
+    // fitTo framed the collection's extent at load, from the catalog.
+    const camera = await page.evaluate(() => (window as any).__loadCamera);
+    expect(camera, "no ml-map:load recorded").toBeTruthy();
+    expect(Math.abs(camera.center[0] - 10.2), `centre ${camera.center}`).toBeLessThan(0.05);
+    expect(Math.abs(camera.center[1] - 42.15), `centre ${camera.center}`).toBeLessThan(0.05);
+    expect(camera.zoom, "zoom at load").toBeGreaterThan(8);
+
+    // The attribution the reader sees is the catalog's providers and license.
+    const attrib = page.locator("#map .maplibregl-ctrl-attrib");
+    await expect(attrib).toContainText("maplibre-yaml fixtures · CC0-1.0");
+    await expect(attrib).toContainText("maplibre-yaml fixtures · CC-BY-4.0");
+
+    // The districts drew from the GeoParquet, the stations from the
+    // archive's `points` layer.
+    await page.waitForFunction(
+      () => {
+        const map = (document.getElementById("map") as any).getMap();
+        return ["districts", "stations"].every((id) => map.queryRenderedFeatures(undefined, { layers: [id] }).length > 0);
+      },
+      undefined,
+      { timeout: 30_000 }
+    );
+
+    // Clicking a district opens its popup with the name read from the GeoParquet
+    // (inside one district: the bbox centre is on a shared corner).
+    const hit = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      const p = map.project([10.175, 42.125]);
+      const rect = map.getCanvas().getBoundingClientRect();
+      const f = map.queryRenderedFeatures([p.x, p.y], { layers: ["districts"] })[0];
+      return { x: rect.left + p.x, y: rect.top + p.y, name: f?.properties?.name ?? null };
+    });
+    expect(hit.name, "no district at 10.175, 42.125").toBeTruthy();
+    await page.mouse.click(hit.x, hit.y);
+    const popup = page.locator(".maplibregl-popup");
+    await expect(popup).toBeVisible();
+    await expect(popup.locator("h3")).toHaveText(hit.name);
+
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
 });

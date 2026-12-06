@@ -209,7 +209,8 @@ function rebaseString(value: unknown, base: string): unknown {
  * The URL fields of one source object — a raw document source, or either
  * half of a {@link SourceModel}: `url` (GeoJSON file, TileJSON, image
  * overlay), `tiles`, video `urls`, a GeoJSON `data` *string* (MapLibre
- * fetches it; inline objects are left alone), and `stream.url`.
+ * fetches it; inline objects are left alone), `stream.url`, and the STAC
+ * catalog `stac` names (a string, or `stac.href`).
  */
 function rebaseSourceObject(source: unknown, base: string): unknown {
   if (!isObject(source)) return source;
@@ -221,6 +222,9 @@ function rebaseSourceObject(source: unknown, base: string): unknown {
   };
   const stream = source["stream"];
   if (isObject(stream)) changes["stream"] = patch(stream, { url: rebaseString(stream["url"], base) });
+  // `stac:` (ml-37r.10): the catalog href, as a string or as `stac.href`.
+  const stac = source["stac"];
+  changes["stac"] = isObject(stac) ? patch(stac, { href: rebaseString(stac["href"], base) }) : rebaseString(stac, base);
   return patch(source, changes);
 }
 

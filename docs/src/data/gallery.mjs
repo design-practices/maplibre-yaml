@@ -44,6 +44,7 @@ const FLATGEOBUF = { label: "FlatGeobuf", href: "/guides/flatgeobuf/" };
 const GEOPARQUET = { label: "GeoParquet", href: "/guides/geoparquet/" };
 const COG = { label: "Cloud Optimized GeoTIFF (COG)", href: "/guides/cog/" };
 const PROJECTIONS = { label: "Projected data", href: "/guides/projections/" };
+const STAC = { label: "STAC catalogs", href: "/guides/stac/" };
 const LIVE = { label: "Live data & streaming", href: "/guides/live-data/" };
 const LAYERS = { label: "Layers & styling", href: "/guides/layers/" };
 const THEMATIC = { label: "Thematic maps & legends", href: "/guides/thematic-maps/" };
@@ -313,6 +314,7 @@ export const GROUPS = [
       { slug: "data-across-the-antimeridian", title: "Draw projected data across the antimeridian", kind: "yaml", note: "A FlatGeobuf file in Alaska Albers across 180°, drawn in one piece and framed by `fitTo`.", guides: [PROJECTIONS] },
       { slug: "add-a-lon-lat-cog", title: "Add a COG in longitude/latitude", kind: "yaml", note: "Imagery and a hillshade from COGs in EPSG:4326, warped to Web Mercator in the browser.", guides: [COG, PROJECTIONS] },
       { slug: "add-a-global-grid-cog", title: "Add a global grid COG", kind: "yaml", note: "A world grid in longitudes 0° to 360°, coloured with `colorRamp:`.", guides: [COG, PROJECTIONS] },
+      { slug: "load-data-from-a-stac-catalog", title: "Load data from a STAC catalog", kind: "yaml", note: "`stac:` names a collection or an item; the source type picks the asset, and `fitTo` and the attribution come from the catalog.", guides: [STAC] },
     ],
   },
   {

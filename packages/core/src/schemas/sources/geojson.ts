@@ -12,6 +12,8 @@ import { z } from "zod/v3";
 import {
   ResourceURLSchema,
   SourceFormatSchema,
+  StacSchema,
+  addStacExclusivityIssue,
   SourceLoadSchema,
   SourceColumnsSchema,
   StreamConfigSchema,
@@ -137,6 +139,7 @@ export const GeoJSONSourceSchema = z
       "URL of a GeoJSON file, or of a FlatGeobuf (.fgb) or GeoParquet (.parquet) file"
     ),
     format: SourceFormatSchema.optional(),
+    stac: StacSchema.optional(),
     load: SourceLoadSchema.optional(),
     columns: SourceColumnsSchema.optional(),
     // v1 keeps `data` as `z.any()` deliberately (R2/R10 byte-for-byte compat):
@@ -237,7 +240,10 @@ export const GeoJSONSourceSchema = z
   // a second chained refine blows the inferred LayerSchema union past
   // TypeScript's serialization buffer (TS7056 on layer.schema.ts:856,911).
   .superRefine((d, ctx) => {
-    if (!d.url && !d.data && !d.prefetchedData) {
+    // `stac:` resolves to a URL at load (ml-37r.10): it satisfies the data
+    // requirement, and is not written beside url:/data:.
+    if (addStacExclusivityIssue(d, d.stac, ["stac"], ctx)) return;
+    if (!d.url && !d.data && !d.prefetchedData && d.stac === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message:

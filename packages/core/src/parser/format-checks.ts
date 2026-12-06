@@ -19,6 +19,7 @@
  * | `format:` disagreeing with the URL | warning: `format:` wins |
  * | `load:` on a source that isn't FlatGeobuf or GeoParquet | warning: no effect |
  * | `columns:` or `load: { overviews }` on a source that isn't GeoParquet | warning: no effect |
+ * | either on a `stac:` source with no `format:` | nothing yet: the format is known once the catalog is read (ml-37r.10) |
  * | `stream:` without `refresh:` (or `refreshInterval:`) | warning: the stream never connects |
  * | a GeoParquet `columns:` list without a property the document uses | warning: names each one (it would read as missing) |
  *
@@ -161,6 +162,9 @@ export function checkSourceFormats(
     const declared = runtime["format"];
     const fromUrl = formatFromUrl(url);
     const format = isCloudFormat(declared) ? declared : fromUrl;
+    // A `stac:` source's format is known once the catalog is read (ml-37r.10):
+    // with no `format:` to go on, the "does nothing here" guesses below wait.
+    const formatPending = format === undefined && runtime["stac"] !== undefined;
 
     // `format:` and the URL disagree: format wins (the URL may redirect).
     if (isCloudFormat(declared) && fromUrl && fromUrl !== declared) {
@@ -174,7 +178,7 @@ export function checkSourceFormats(
     }
 
     // `load:` only means something for FlatGeobuf and GeoParquet.
-    if (runtime["load"] !== undefined && !FEATURE_FILE_FORMATS.has(format)) {
+    if (runtime["load"] !== undefined && !FEATURE_FILE_FORMATS.has(format) && !formatPending) {
       warnings.push({
         path: [...runtimePath, "load"].join("."),
         message:
@@ -186,7 +190,7 @@ export function checkSourceFormats(
 
     // `columns:` and `load: { overviews }` only mean something for
     // GeoParquet (`load:` itself already warned above on other formats).
-    if (format !== "geoparquet") {
+    if (format !== "geoparquet" && !formatPending) {
       const load = runtime["load"];
       const geoparquetOnly: [string, (string | number)[]][] = [];
       if (runtime["columns"] !== undefined) geoparquetOnly.push(["columns", [...runtimePath, "columns"]]);

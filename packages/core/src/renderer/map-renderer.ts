@@ -173,12 +173,14 @@ function ensureZoomInStyles(doc: Document): void {
 /**
  * How a `fitTo` (U14) resolves against the document's named sources.
  *
- * - `bounds` — inline data: known before the map exists.
+ * - `bounds` — inline data, or an extent the host already knows (a COG
+ *   header read ahead, ml-aot.120; a STAC catalog's bbox, ml-37r.10 R15):
+ *   known before the map exists.
  * - `deferred` — a fetched geojson source: fit on its first data load.
  * - `tile-bounds` — a COG (ml-cnv.2): fit to the extent its reader reports
  *   once the source's metadata loads.
- * - `unsupported` — missing name, non-geojson source, or empty data: the
- *   authored center/zoom stand, with one warning naming why.
+ * - `unsupported` — missing name, a tiled source with no known extent, or
+ *   empty data: the authored center/zoom stand, with one warning naming why.
  */
 type FitResolution =
   | { kind: 'bounds'; bounds: Bounds }
@@ -188,7 +190,8 @@ type FitResolution =
 
 function resolveFitTo(
   fitTo: FitToConfig,
-  sources: Record<string, unknown> | undefined
+  sources: Record<string, unknown> | undefined,
+  known?: [number, number, number, number]
 ): FitResolution {
   const keep = 'keeping the authored center/zoom.';
   const source = sources?.[fitTo.source] as Record<string, unknown> | undefined;
@@ -203,19 +206,26 @@ function resolveFitTo(
       missing: { suggestion },
     };
   }
+  // A known extent frames any source type (KTD6); fetched GeoJSON already in hand still wins below.
+  const fromKnown: FitResolution | undefined = known && {
+    kind: 'bounds',
+    bounds: [[known[0], known[1]], [known[2], known[3]]] as Bounds,
+  };
   if (
     (source['type'] === 'raster' || source['type'] === 'raster-dem') &&
     formatOfSource(source) === 'cog'
   ) {
-    return { kind: 'tile-bounds' };
+    return fromKnown ?? { kind: 'tile-bounds' };
   }
   if (source['type'] !== 'geojson') {
-    return {
-      kind: 'unsupported',
-      reason:
-        `fitTo.source "${fitTo.source}" is a ${String(source['type'])} source; only ` +
-        `GeoJSON sources and COGs have an extent to fit (other tiled sources do not); ${keep}`,
-    };
+    return (
+      fromKnown ?? {
+        kind: 'unsupported',
+        reason:
+          `fitTo.source "${fitTo.source}" is a ${String(source['type'])} source; only ` +
+          `GeoJSON sources and COGs have an extent to fit (other tiled sources do not); ${keep}`,
+      }
+    );
   }
   const inline = source['data'] ?? source['prefetchedData'];
   if (inline !== undefined && !source['url']) {
@@ -230,7 +240,7 @@ function resolveFitTo(
     const bounds = geojsonBounds(source['prefetchedData']);
     if (bounds) return { kind: 'bounds', bounds };
   }
-  return { kind: 'deferred' };
+  return fromKnown ?? { kind: 'deferred' };
 }
 
 /**
@@ -443,10 +453,12 @@ export interface MapRendererOptions {
    */
   sourceData?: LayerManagerDataOptions;
   /**
-   * Extents the host already read, `[west, south, east, north]` by source id
-   * (ml-aot.120): `<ml-map>` reads a `fitTo` COG's header before it builds
-   * the map, so the map is built framed on the file instead of jumping
-   * there once the COG reader reports it.
+   * Extents the host already knows, `[west, south, east, north]` by source
+   * id: `<ml-map>` reads a `fitTo` COG's header before it builds the map
+   * (ml-aot.120), and `resolveStacSources` reports each `stac:` source's
+   * catalog bbox (ml-37r.10 R15), so the map is built framed on the source
+   * — of any type — instead of jumping there once its data or metadata
+   * loads. An inline layer source's id is `<layerId>-source`.
    */
   prefetchedExtents?: Record<string, [number, number, number, number]>;
   /**
@@ -780,10 +792,9 @@ export class MapRenderer {
     // constructed already framed (MapLibre's own `bounds` option — no
     // camera jump); fetched data fits once its first load lands (below).
     const { fitTo, ...mapConfig } = config as MapConfig & { fitTo?: FitToConfig };
-    let fit = fitTo ? resolveFitTo(fitTo, sources) : null;
-    // A COG whose header the host already read (ml-aot.120): framed now.
-    const extent = fitTo && fit?.kind === 'tile-bounds' ? options.prefetchedExtents?.[fitTo.source] : undefined;
-    if (extent) fit = { kind: 'bounds', bounds: [[extent[0], extent[1]], [extent[2], extent[3]]] as Bounds };
+    // An extent the host already knows — a COG's header read ahead
+    // (ml-aot.120), a STAC catalog's bbox (R15) — frames the map now.
+    let fit = fitTo ? resolveFitTo(fitTo, sources, options.prefetchedExtents?.[fitTo.source]) : null;
     if (fitTo && fit) this.fitTarget = { fitTo, fit };
     if (carried) {
       fit = null;

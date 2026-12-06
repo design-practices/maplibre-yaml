@@ -109,6 +109,10 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "coordinates must be finite numbers",
     "446.448,-125.157,542.06",
   ],
+  // The STAC resolver (formats/lib/stac; STAC sources U2): the media-type
+  // table and the link extension it reads — the entry words the notices and
+  // detects formats by URL, so it carries none of these.
+  stac: ["application/vnd.apache.parquet", "application/vnd.flatgeobuf", "profile=cloud-optimized", "pmtiles:layers"],
 };
 
 /** geotiff's codecs, in chunks/cog-<codec>.js (ml-cnv.11): never in a main bundle either. */
@@ -146,7 +150,7 @@ function staticClosure(files: string[]): string[] {
 describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
-      ["cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "toml", "update"]
+      ["cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "stac", "toml", "update"]
     );
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
@@ -339,6 +343,25 @@ describe("the seam", () => {
     for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
     // The host's module (what reader chunks reach `getDecoder("proj")` through) is types only.
     expect(valueImports("renderer/cloud-host.ts")).toEqual([]);
+  });
+
+  it("the STAC chunk's sources import core as types only, plus two leaves (STAC sources U2)", () => {
+    const chunkFiles = ["formats/lib/stac.ts"];
+    // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
+    const leaves = ["formats/detect.ts", "utils/suggest.ts"];
+    const valueImports = (file: string): string[] => {
+      const code = readFileSync(join(PKG_ROOT, "src", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      return [...code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
+    };
+    for (const file of chunkFiles) {
+      const reached = valueImports(file).map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
+      expect(reached.filter((f) => !chunkFiles.includes(f) && !leaves.includes(f)), file).toEqual([]);
+      // No `import()` of its own: everything runtime comes through the host.
+      expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", file), "utf8")), file).toEqual([]);
+    }
+    for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    // The host's module is types only.
+    expect(valueImports("renderer/stac-host.ts")).toEqual([]);
   });
 
   it("describes where each build puts the readers as tsup.config.ts does (ml-cnv.19)", () => {

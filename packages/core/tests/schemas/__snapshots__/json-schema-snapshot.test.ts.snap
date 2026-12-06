@@ -551,6 +551,53 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                         ],
                         "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                       },
+                      "stac": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                            "description": "The href of a STAC catalog, collection or item JSON to read the data URL from"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "href": {
+                                "type": "string",
+                                "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                                "description": "The STAC catalog, collection or item JSON (a URL, or a path on your site, resolved like url:)"
+                              },
+                              "collection": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The collection id to find from a catalog href, following its child links (Portolan ids are paths: boundaries/us-counties)"
+                              },
+                              "item": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The item id within the collection whose asset to read"
+                              },
+                              "asset": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The asset to read: a key, or a role (data, visual); by default the one that fits the source type"
+                              },
+                              "version": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Read an archived version instead: a date (2026-08-26) or any suffix of a version-<suffix> asset key"
+                              }
+                            },
+                            "required": [
+                              "href"
+                            ],
+                            "additionalProperties": false,
+                            "patternProperties": {
+                              "^x-": {}
+                            }
+                          }
+                        ],
+                        "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                      },
                       "load": {
                         "anyOf": [
                           {
@@ -884,6 +931,10 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                         "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/format",
                         "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                       },
+                      "stac": {
+                        "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                        "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                      },
                       "tiles": {
                         "type": "array",
                         "items": {
@@ -987,6 +1038,10 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                       "format": {
                         "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/format",
                         "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                      },
+                      "stac": {
+                        "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                        "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                       },
                       "colorRamp": {
                         "type": "object",
@@ -1113,6 +1168,10 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                       "format": {
                         "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/format",
                         "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                      },
+                      "stac": {
+                        "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                        "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                       },
                       "tiles": {
                         "type": "array",
@@ -5022,6 +5081,53 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                     ],
                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                   },
+                  "stac": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                        "description": "The href of a STAC catalog, collection or item JSON to read the data URL from"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "href": {
+                            "type": "string",
+                            "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                            "description": "The STAC catalog, collection or item JSON (a URL, or a path on your site, resolved like url:)"
+                          },
+                          "collection": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The collection id to find from a catalog href, following its child links (Portolan ids are paths: boundaries/us-counties)"
+                          },
+                          "item": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The item id within the collection whose asset to read"
+                          },
+                          "asset": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The asset to read: a key, or a role (data, visual); by default the one that fits the source type"
+                          },
+                          "version": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Read an archived version instead: a date (2026-08-26) or any suffix of a version-<suffix> asset key"
+                          }
+                        },
+                        "required": [
+                          "href"
+                        ],
+                        "additionalProperties": false,
+                        "patternProperties": {
+                          "^x-": {}
+                        }
+                      }
+                    ],
+                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                  },
                   "load": {
                     "anyOf": [
                       {
@@ -5355,6 +5461,10 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                     "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/format",
                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                   },
+                  "stac": {
+                    "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                  },
                   "tiles": {
                     "type": "array",
                     "items": {
@@ -5458,6 +5568,10 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                   "format": {
                     "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/format",
                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                  },
+                  "stac": {
+                    "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                   },
                   "colorRamp": {
                     "type": "object",
@@ -5584,6 +5698,10 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                   "format": {
                     "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/format",
                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                  },
+                  "stac": {
+                    "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/stac",
+                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                   },
                   "tiles": {
                     "type": "array",
@@ -9087,6 +9205,53 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                     ],
                                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                                   },
+                                  "stac": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                                        "description": "The href of a STAC catalog, collection or item JSON to read the data URL from"
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "href": {
+                                            "type": "string",
+                                            "pattern": "^(?:[a-zA-Z][a-zA-Z\\\\d+\\\\-.]*:|\\\\/|\\\\.\\\\.?\\\\/|[^\\\\s:/?#][^:/?#]*(?:[/?#]|$))",
+                                            "description": "The STAC catalog, collection or item JSON (a URL, or a path on your site, resolved like url:)"
+                                          },
+                                          "collection": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "description": "The collection id to find from a catalog href, following its child links (Portolan ids are paths: boundaries/us-counties)"
+                                          },
+                                          "item": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "description": "The item id within the collection whose asset to read"
+                                          },
+                                          "asset": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "description": "The asset to read: a key, or a role (data, visual); by default the one that fits the source type"
+                                          },
+                                          "version": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "description": "Read an archived version instead: a date (2026-08-26) or any suffix of a version-<suffix> asset key"
+                                          }
+                                        },
+                                        "required": [
+                                          "href"
+                                        ],
+                                        "additionalProperties": false,
+                                        "patternProperties": {
+                                          "^x-": {}
+                                        }
+                                      }
+                                    ],
+                                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                                  },
                                   "load": {
                                     "anyOf": [
                                       {
@@ -9420,6 +9585,10 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                     "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/format",
                                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
                                   },
+                                  "stac": {
+                                    "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/stac",
+                                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
+                                  },
                                   "tiles": {
                                     "type": "array",
                                     "items": {
@@ -9523,6 +9692,10 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                   "format": {
                                     "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/format",
                                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                                  },
+                                  "stac": {
+                                    "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/stac",
+                                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                                   },
                                   "colorRamp": {
                                     "type": "object",
@@ -9649,6 +9822,10 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                   "format": {
                                     "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/format",
                                     "description": "File format, when the URL doesn't show it (pmtiles, flatgeobuf, geoparquet, cog)"
+                                  },
+                                  "stac": {
+                                    "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/stac",
+                                    "description": "A STAC catalog, collection or item JSON to read the data URL from, instead of url: (an href, or { href, collection, item, asset, version })"
                                   },
                                   "tiles": {
                                     "type": "array",

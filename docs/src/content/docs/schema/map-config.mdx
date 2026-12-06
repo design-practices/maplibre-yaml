@@ -144,6 +144,8 @@ layers:
   way in.
 - **Tiled sources** (vector tiles, PMTiles, raster tiles) have no extent the
   browser can read. `fitTo` on one warns once and keeps `center` and `zoom`.
+  A source declared with [`stac:`](/guides/stac/#extent-and-attribution) is
+  the exception: its catalog's extent frames it, tiles included.
 - `fitTo: countries` is short for `fitTo: { source: countries }`. When both
   `fitTo` and `bounds` are set, `fitTo` wins. A refresh of the data doesn't
   re-fit: after the map opens, the reader owns the camera.
@@ -543,7 +545,8 @@ lists the keys, and how to name the map for screen readers with `title:` and
   it needs ([Runtime requirements](#runtime-requirements)), and tilt the
   camera to see the sky.
 - **`fitTo` doesn't frame anything**: it works on GeoJSON, FlatGeobuf,
-  GeoParquet and COG sources only, not on tiles.
+  GeoParquet and COG sources only, not on tiles, unless the source is
+  declared with `stac:` ([STAC catalogs](/guides/stac/#extent-and-attribution)).
 
 More: [Troubleshooting](/troubleshooting/).
 

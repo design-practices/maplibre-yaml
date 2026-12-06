@@ -231,3 +231,63 @@ describe("projectStyle — attribution is sanitized on emit (GHSA-jrc7-96c5-q579
     expect(warnings.filter((w) => w.path.endsWith(".attribution"))).toEqual([]);
   });
 });
+
+describe("projectStyle — stac: sources (ml-37r.10, U1)", () => {
+  const HREF = "https://data.example.org/stac/boundaries/collection.json";
+
+  it("a resolved source (url present beside stac) emits with no warning about stac, and stac never reaches style.json", () => {
+    const { style, warnings } = emit({
+      ...base,
+      sources: {
+        roads: { type: "vector", url: "https://data.example.org/roads.pmtiles", stac: HREF },
+        counties: { type: "geojson", url: "https://data.example.org/counties.geojson", stac: { href: HREF, asset: "data" } },
+      },
+      layers: [
+        { id: "roads", type: "line", source: "roads", "source-layer": "roads" },
+        { id: "counties", type: "fill", source: "counties" },
+      ],
+    });
+    expect(JSON.stringify(style)).not.toContain("stac");
+    expect(warnings.filter((w) => /stac/.test(w.path) || w.construct === "source.stac")).toEqual([]);
+    const sources = style["sources"] as Record<string, Record<string, unknown>>;
+    expect(sources["roads"]!["url"]).toBe("pmtiles://https://data.example.org/roads.pmtiles");
+  });
+
+  it("an unresolved source (stac without url) warns with the export class, lossy, and --strict refuses", () => {
+    const input = {
+      ...base,
+      sources: { roads: { type: "vector", stac: HREF } },
+      layers: [{ id: "roads", type: "line", source: "roads", "source-layer": "roads" }],
+    };
+    const { style, warnings } = emit(input);
+    expect(JSON.stringify(style)).not.toContain("stac");
+    const warning = warnings.find((w) => w.path === "sources.roads.stac");
+    expect(warning, JSON.stringify(warnings)).toBeDefined();
+    expect(warning).toMatchObject({ kind: "lossy", construct: "source.stac", exportClass: "exports" });
+    expect(warning!.message).toMatch(/resolve/i);
+    expect(() => emit(input, "strict")).toThrow(EmitError);
+  });
+
+  it("an inline layer source is treated the same", () => {
+    const resolved = emit({
+      ...base,
+      layers: [
+        {
+          id: "imagery",
+          type: "raster",
+          source: { type: "raster", url: "https://data.example.org/scene.tif", stac: { href: HREF, item: "r1" } },
+        },
+      ],
+    });
+    expect(resolved.warnings.filter((w) => w.construct === "source.stac")).toEqual([]);
+    expect(JSON.stringify(resolved.style)).not.toContain('"stac"');
+    const unresolved = emit({
+      ...base,
+      layers: [{ id: "imagery", type: "raster", source: { type: "raster", stac: HREF } }],
+    });
+    expect(unresolved.warnings.find((w) => w.construct === "source.stac")).toMatchObject({
+      path: "layers.imagery.source.stac",
+      kind: "lossy",
+    });
+  });
+});

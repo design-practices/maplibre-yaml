@@ -461,10 +461,32 @@ function pushSourceRuntimeWarnings(
   warnings: EmitWarning[],
   basePath: string,
   runtime: Record<string, unknown>,
-  hasData: boolean
+  hasData: boolean,
+  spec?: Record<string, unknown>
 ): void {
   for (const key of Object.keys(runtime)) {
     if (isSchemaDefault("source", key, runtime[key])) continue;
+    // `stac:` (ml-37r.10) is how the URL is found, not what is live. Resolved
+    // (the spec carries a url or tiles — `mlym emit` resolves before
+    // projection, R20): nothing to report, the emitted source is complete.
+    // Unresolved: no URL at all, so the emitted source renders empty — lossy,
+    // and --strict refuses.
+    if (key === "stac") {
+      const resolved = spec !== undefined && (spec["url"] !== undefined || spec["tiles"] !== undefined);
+      if (resolved) continue;
+      const definition = requireExportClass("source.stac");
+      warnings.push({
+        path: `${basePath}.${key}`,
+        kind: "lossy",
+        construct: "source.stac",
+        exportClass: definition.class,
+        message:
+          `\`${key}\` — ${definition.onEmit} This source was not resolved before emit (mlym emit ` +
+          "reads the catalog; without network access it cannot), so the emitted source has no URL " +
+          "and renders empty.",
+      });
+      continue;
+    }
     if (!(SOURCE_RUNTIME_KEYS as readonly string[]).includes(key)) {
       // A passthrough unknown (v2 runtime blocks accept forward-compat keys):
       // warn generically, never throw — the pre-doctrine posture for
@@ -558,7 +580,13 @@ export function projectStyle(
       // loads it, once.
       const hasData =
         isPlainObject(source.spec) && ("data" in source.spec || hasGeoJSONUrl(source.spec));
-      pushSourceRuntimeWarnings(warnings, `sources.${name}`, source.runtime, hasData);
+      pushSourceRuntimeWarnings(
+        warnings,
+        `sources.${name}`,
+        source.runtime,
+        hasData,
+        isPlainObject(source.spec) ? source.spec : undefined
+      );
     }
   }
 
@@ -632,8 +660,9 @@ export function projectStyle(
 
     // Captured before the hoist below replaces the inline object with a
     // generated source name — the contract/lossy split needs it.
+    const inlineSpec = isPlainObject(spec["source"]) ? spec["source"] : undefined;
     const inlineHasData =
-      isPlainObject(spec["source"]) && ("data" in spec["source"] || hasGeoJSONUrl(spec["source"]));
+      inlineSpec !== undefined && ("data" in inlineSpec || hasGeoJSONUrl(inlineSpec));
 
     // The style spec has no inline-source concept: `layer.source` must name an
     // entry in `sources:`. An inline source is hoisted into a generated one.
@@ -682,7 +711,8 @@ export function projectStyle(
               warnings,
               `layers.${id}.source`,
               sourceRuntime,
-              inlineHasData
+              inlineHasData,
+              inlineSpec
             );
           }
           continue;

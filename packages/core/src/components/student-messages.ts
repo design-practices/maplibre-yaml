@@ -462,6 +462,8 @@ const FORMAT_LABELS: Record<string, string> = {
   // A grid source (any encoding): the `expected` fact names the file kind
   // where it matters (`not-format`), the label stands in elsewhere.
   grid: "grid",
+  // A `stac:` source's catalog, collection or item JSON (STAC sources U2).
+  stac: "STAC",
 };
 
 /** The file name at the end of a URL, for command examples. */
@@ -741,6 +743,7 @@ export function describeFormatFailure(failure: FormatFailure): string {
   // The live-data chunk (polling and streaming) is no file-format reader:
   // its own words, before the reader label (FORMAT_LABELS has no entry).
   if (isLiveChunkFailure(failure)) return describeLiveCodeFailure(failure.url);
+  if (failure.code.startsWith("stac-")) return describeStacFailure(failure);
   const label = FORMAT_LABELS[failure.format] ?? failure.format;
   const file = `\`${failure.url}\``;
   switch (failure.code) {
@@ -756,11 +759,11 @@ export function describeFormatFailure(failure: FormatFailure): string {
         "`npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
       );
     case "cors":
-      if (failure.format === "grid") {
+      if (failure.format === "grid" || failure.format === "stac") {
         // Fetched whole: no Range header to allow.
         return (
           `The browser couldn't read ${file}: the server didn't allow this page to load it ` +
-          "(CORS), or it couldn't be reached. A grid file on another site needs that site to " +
+          `(CORS), or it couldn't be reached. A ${label} file on another site needs that site to ` +
           "send `Access-Control-Allow-Origin`."
         );
       }
@@ -783,6 +786,8 @@ export function describeFormatFailure(failure: FormatFailure): string {
       // A grid is fetched and decoded whole: no by-view read, no conversion
       // to tiles — the ways out are a coarser grid or a smaller extent.
       if (failure.format === "grid") return describeGridTooLarge(failure);
+      // A catalog's JSON is read whole and is small by nature: the cause, nothing to tune.
+      if (failure.format === "stac") return `${file} ${wholeFileCause(failure).text}.`;
       // The cause first (a count when that is what decided, ml-37r.16: the
       // bytes on the wire say little about the decoded size), then why it
       // can't be read by view, then every way to make it draw — each with
@@ -902,6 +907,49 @@ export function describeFormatFailure(failure: FormatFailure): string {
         `${file} couldn't be read as ${failure.format === "grid" ? "a grid" : label}` +
         (failure.detail ? `: ${failure.detail.replace(/[.\s]+$/, "")}.` : ".")
       );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// STAC sources (U2): what the resolver found in the catalog instead of what
+// the source asked for, listing what is there (R9).
+// ---------------------------------------------------------------------------
+
+/** The `stac-*` codes' sentences, about "Collection `boundaries/districts`" (else the document's URL). */
+function describeStacFailure(f: FormatFailure): string {
+  const d = f.document;
+  const s = d?.id ? `${d.kind} \`${d.id}\`` : d ? `the ${d.kind} at \`${f.url}\`` : `\`${f.url}\``;
+  const S = s[0]!.toUpperCase() + s.slice(1);
+  const list = (xs: readonly string[] | undefined) => (xs?.length ? xs.join(", ") : "none");
+  const mean = f.suggestion ? ` Did you mean \`${f.suggestion}\`?` : "";
+  const assets = list(f.assets?.map((a) => `${a.key} (${[a.format, ...a.roles].filter(Boolean).join(", ")})`));
+  const has = `; it has: ${assets}`;
+  switch (f.code) {
+    case "stac-fetch":
+      return (
+        `\`${f.url}\` couldn't be read as a STAC catalog, collection or item${f.detail ? ` (${f.detail})` : ""}. ` +
+        "`stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+      );
+    case "stac-collection":
+      if (d?.kind !== "catalog") return `\`${f.url}\` is ${d?.kind === "item" ? "an item of " : ""}collection \`${f.children?.[0] ?? "?"}\`, not \`${f.wanted}\`.`;
+      return f.wanted === undefined
+        ? `${S} is a catalog: add \`collection:\` naming one of its collections (${list(f.children)}).`
+        : `${S} has no collection \`${f.wanted}\`; it has: ${list(f.children)}.${mean}`;
+    case "stac-item":
+      if (d?.kind === "item") return `\`${f.url}\` is item \`${d.id ?? "?"}\`, not \`${f.wanted}\`.`;
+      return `${S} has no item \`${f.wanted}\`; its items are: ${list(f.items)}.`;
+    case "stac-asset":
+      if (f.ambiguous) return `${S} has several assets with role \`${f.wanted}\`: ${assets}; name one by key.`;
+      if (f.detail) return `${S}: asset \`${f.wanted}\` is ${f.detail}, which a ${f.sourceType} source cannot read${has}.`;
+      if (f.wanted !== undefined) return `${S} has no asset \`${f.wanted}\` (as a key or a role)${has}.${mean}`;
+      return `${S} has no asset for a ${f.sourceType} source${has}.${f.itemCount ? ` Its ${f.itemCount} items hold the data: name one with \`item:\`.` : ""}`;
+    case "stac-version":
+      return `${S} has no \`version-${f.wanted}\` asset; its versions are: ${list(f.versions)}.`;
+    case "stac-unreachable":
+      return `\`${f.url}\` couldn't be reached${f.detail ? ` (${f.detail})` : ""}. Check the address, and that the catalog's host is up.`;
+    case "stac-scheme":
+    default:
+      return `${S} ${f.wanted ? `keeps asset \`${f.wanted}\` at` : "links to"} \`${f.href ?? f.url}\`, which browsers cannot fetch; publish it over https.`;
   }
 }
 
