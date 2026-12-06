@@ -10,6 +10,13 @@
  * interop module, so they are registered in a `beforeAll`: after the test
  * file's own `vi.mock("maplibre-gl", …)` is in place, so they share its
  * mocked module rather than load the real one first.
+ *
+ * In a file that doesn't mock maplibre-gl, that registration loads the real
+ * one. maplibre-gl 4 and 5 are a UMD bundle that calls
+ * `URL.createObjectURL` (for its worker) when it loads, and jsdom has no
+ * object URLs: the same shim the renderer conformance suites use, here once
+ * for every file, so the 4.x and 5.x CI legs load it too (6.x is ESM, with
+ * no load-time call).
  */
 import { beforeAll } from "vitest";
 import * as classify from "../../src/classify/extension";
@@ -18,6 +25,10 @@ import { registerExtension } from "../../src/extension-slots";
 
 registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
+
+const objectUrls = globalThis.URL as unknown as { createObjectURL?: () => string; revokeObjectURL?: () => void };
+objectUrls.createObjectURL ??= () => "blob:vitest-setup";
+objectUrls.revokeObjectURL ??= () => undefined;
 
 beforeAll(async () => {
   registerExtension("extras", await import("../../src/renderer/extras"));
