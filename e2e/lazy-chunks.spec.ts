@@ -247,7 +247,7 @@ layers:
     // which are a chunk too: without chunks/ it can't be read at all.
     const card = page.locator("#map .ml-map-error");
     await expect(card).toContainText("Couldn't read the document", { timeout: 30_000 });
-    await expect(card).toContainText(/This document uses a cloud-native, grid or STAC source, and maplibre-yaml's code for it \((http:\/\/localhost:\d+\/my-site\/js\/)?chunks\/source-checks\.js\) couldn't be downloaded/);
+    await expect(card).toContainText(/This document has source "outlines" \(a PMTiles URL\), and maplibre-yaml's code for that \((http:\/\/localhost:\d+\/my-site\/js\/)?chunks\/source-checks\.js\) couldn't be downloaded/);
     await expect(card).toContainText("copy the whole dist/ folder (not just register.js)");
     await page.screenshot({ path: "e2e/results/lazy_missing_chunks.png" });
     // No unhandled rejection, no uncaught error.
@@ -1025,7 +1025,7 @@ test.describe("classify: and the source checks load on first use (ml-7qa.5 U2)",
     await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
     const card = page.locator("#map .ml-map-error");
     await expect(card).toContainText("Couldn't read the document", { timeout: 30_000 });
-    await expect(card).toContainText("This document uses classify:");
+    await expect(card).toContainText("This document has classify:");
     await expect(card).toContainText("chunks/classify.js");
     await expect(card).toContainText("copy the whole dist/ folder");
     expect(await page.evaluate(() => (window as any).__mapErrors.length)).toBe(1);

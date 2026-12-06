@@ -444,14 +444,23 @@ export class StoryElement {
       this.applyResult(read, null);
       return;
     }
+    // Disconnected meanwhile (review P3): nothing renders on a detached
+    // element; the story is kept and shown when it connects again.
+    const detached = () => {
+      if (this.initialized) return false;
+      this.appliedKey = null;
+      this.pendingValue = value;
+      return true;
+    };
     void read.then(
       (result) => {
-        if (generation === this.generation) this.applyResult(result, null);
+        if (generation !== this.generation || detached()) return;
+        this.applyResult(result, null);
       },
       (error: unknown) => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || detached()) return;
         this.appliedKey = null;
-        const card = documentChunkCard(error);
+        const card = documentChunkCard(error, { element: "story" });
         this.fail(card.errors, [], { title: card.title, hint: card.hint, source: null });
       }
     );
@@ -472,7 +481,7 @@ export class StoryElement {
       if (generation !== this.generation || !this.initialized) return;
       if ("chunk" in result) {
         this.appliedKey = null;
-        const card = documentChunkCard(result.chunk);
+        const card = documentChunkCard(result.chunk, { element: "story" });
         this.fail(card.errors, [], { title: card.title, hint: card.hint, source });
       } else this.applyResult(result, source);
     });

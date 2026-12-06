@@ -8,7 +8,7 @@ import { LayerSchema, LegendConfigSchema, LegendItemSchema } from '../schemas';
 import { escapeHtml } from '../utils/html';
 import { defaultStrings, elementLanguage, type Strings } from '../i18n';
 import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/record';
-import { requireExtension } from '../extension-slots';
+import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
 
 /**
@@ -261,7 +261,10 @@ export class LegendBuilder {
     if (raw && typeof raw === 'object') {
       try {
         return requireExtension('classify').resolveClassify(raw as ClassifyConfig, layer.type);
-      } catch {
+      } catch (error) {
+        // The slot empty (a story controller driven without a parse): say so,
+        // rather than drop the layer's classes from the legend quietly.
+        if (isExtensionPending(error)) throw error;
         return undefined;
       }
     }

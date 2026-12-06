@@ -40,7 +40,7 @@ import type { MapBlockV2 } from "../schemas/map-v2.schema";
 import { LayerSchema } from "../schemas/layer.schema";
 import { MapConfigSchema } from "../schemas/map.schema";
 import { getDecoder } from "../formats/decoders";
-import { isExtensionPending, type ExtensionName } from "../extension-slots";
+import { isExtensionPending, type ExtensionName, type ExtensionPending } from "../extension-slots";
 import { loadExtensions, prefetchExtensions } from "./extension-needs";
 import { bigIntegerMessage, schemaKeys } from "./validation-utils";
 
@@ -133,9 +133,9 @@ export async function parseDocumentText(
   let toml: TomlReader | undefined;
   // What a synchronous read of this same text found it needs: no second
   // parse to find it again.
-  const known = lastPending?.text === text ? lastPending.names : undefined;
+  const known = lastPending?.text === text ? lastPending : undefined;
   lastPending = undefined;
-  if (known) await loadExtensions(known);
+  if (known) await loadExtensions(known.names, known.reasons);
   for (let attempt = 0; ; attempt++) {
     try {
       const read = readText(text, options, toml);
@@ -144,13 +144,13 @@ export async function parseDocumentText(
     } catch (error) {
       // Each round registers what the last one named, so two are the most a document takes.
       if (!isExtensionPending(error) || attempt > 2) throw error;
-      await loadExtensions(error.names);
+      await loadExtensions(error.names, error.reasons);
     }
   }
 }
 
 /** The text a synchronous read last found waiting on chunks, and which. */
-let lastPending: { text: string; names: ExtensionName[] } | undefined;
+let lastPending: { text: string; names: ExtensionName[]; reasons: ExtensionPending["reasons"] } | undefined;
 
 /**
  * {@link parseDocumentText} without waiting: the result for YAML, JSON and
@@ -170,7 +170,7 @@ export function readDocumentTextNow(
   } catch (error) {
     if (!isExtensionPending(error)) throw error;
     prefetchExtensions(error.names);
-    lastPending = { text, names: error.names };
+    lastPending = { text, names: error.names, reasons: error.reasons };
     return undefined;
   }
 }

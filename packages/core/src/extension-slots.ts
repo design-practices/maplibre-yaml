@@ -64,13 +64,16 @@ let classifySchemaOnly: z.ZodType<ClassifyConfig> | undefined;
  */
 export class ExtensionPending extends Error {
   readonly names: ExtensionName[];
-  constructor(names: ExtensionName[]) {
+  /** What in the document needs each slot (`classify:`, `source "w" (type: grid)`), when known: for the card a failed download shows. */
+  readonly reasons: Partial<Record<ExtensionName, string>>;
+  constructor(names: ExtensionName[], reasons: Partial<Record<ExtensionName, string>> = {}) {
     super(
       `This document needs maplibre-yaml's ${names.join(" and ")} code, which loads on first use: ` +
         "read it with parseDocumentText() (asynchronous), or import @maplibre-yaml/core, which loads it at once."
     );
     this.name = "ExtensionPending";
     this.names = names;
+    this.reasons = reasons;
   }
 }
 

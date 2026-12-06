@@ -491,6 +491,13 @@ export class MLMap extends BaseElement {
   /** The document text being read, with its outcome: assigning the same text again joins it. */
   private pendingText: { text: string; routed: Promise<Routed> } | null = null;
 
+  /**
+   * The last document handed in as an object (the `config` property,
+   * `update()`), which `reload()` validates again; `null` once a document
+   * comes as text (`src`, a script, the attribute or a string).
+   */
+  private configObject: unknown = null;
+
   /** Document text assigned before the element connected: read when it does. */
   private textBeforeConnect: string | null = null;
 
@@ -753,6 +760,7 @@ export class MLMap extends BaseElement {
       this.textBeforeConnect = text;
       if (value === null) {
         this.appliedConfigKey = null;
+        this.configObject = null;
         if (this.initialized) {
           // Newer than any text still being read (a TOML document waiting
           // for its reader): that read resolves superseded instead of
@@ -774,7 +782,7 @@ export class MLMap extends BaseElement {
     const key = configKey(value);
     if (key !== null && key === this.appliedConfigKey) return;
 
-    this.applyValidatedConfig(value, key);
+    void this.applyValidatedConfig(value, key);
   }
 
   /**
@@ -805,42 +813,53 @@ export class MLMap extends BaseElement {
    */
   private applyValidatedConfig(
     candidate: unknown,
-    key: string | null = configKey(candidate)
-  ): void {
+    key: string | null = configKey(candidate),
+    hints: DiffHints = NO_HINTS
+  ): Promise<Routed> | undefined {
     // A newer document than any read still in flight (KTD8).
     const generation = ++this.generation;
     this.appliedConfigKey = key;
     this.documentUrl = null;
+    // What reload() reads again when the document came as an object.
+    this.configObject = candidate;
     // A document with `classify:` or a cloud-native, grid or STAC source
     // waits for that code's chunk (ml-7qa.5 U2), as a TOML text waits for
     // its reader; any other is validated and rendered in this turn.
     const read = withExtensions(() => YAMLParser.safeParseMapBlockValue(candidate));
     if (!(read instanceof Promise)) {
-      this.applyParsedConfig(read);
-      return;
+      this.applyParsedConfig(read, hints);
+      return undefined;
     }
     this.cancelEmptyConfigCheck();
-    void read.then(
-      (result) => {
-        if (generation === this.generation && this.initialized) this.applyParsedConfig(result);
+    // The outcome update() resolves with (review P1): the render's or the
+    // card's once the chunk is here, `superseded` if a newer document came first.
+    const stale = () => generation !== this.generation || !this.initialized;
+    const routed = read.then(
+      (result): Routed => {
+        if (stale()) return SUPERSEDED;
+        this.applyParsedConfig(result, hints);
+        return { outcome: this.lastUpdate! };
       },
-      (error: unknown) => {
-        if (generation !== this.generation || !this.initialized) return;
+      (error: unknown): Routed => {
+        if (stale()) return SUPERSEDED;
         // The chunk may download next time: the same config must be read again.
         this.appliedConfigKey = null;
         const card = documentChunkCard(error);
         this.documentFailed(card.errors, "chunk", card);
+        return { outcome: this.lastUpdate! };
       }
     );
+    this.lastUpdate = routed.then((r) => r.outcome);
+    return routed;
   }
 
   /** {@link applyValidatedConfig}'s tail: render the validated config, or show the error card. */
-  private applyParsedConfig(result: ParseResult<MapBlock | MapBlockV2>): void {
+  private applyParsedConfig(result: ParseResult<MapBlock | MapBlockV2>, hints: DiffHints = NO_HINTS): void {
     // Advisory, never in the error card (decision D11) — same as YAML.
     this.logWarnings(result.warnings);
 
     if (result.success && result.data) {
-      this.renderDocument(result.data as MapBlock);
+      this.renderDocument(result.data as MapBlock, hints);
     } else {
       this.documentFailed(result.errors);
     }
@@ -971,7 +990,7 @@ export class MLMap extends BaseElement {
       return;
     }
     if (this._config) {
-      this.applyValidatedConfig(this._config);
+      void this.applyValidatedConfig(this._config);
       return;
     }
 
@@ -1064,6 +1083,7 @@ export class MLMap extends BaseElement {
   ): Promise<Routed> {
     const generation = ++this.generation;
     this.cancelEmptyConfigCheck();
+    this.configObject = null;
     const stale = () => generation !== this.generation || !this.initialized;
     return Promise.resolve(
       after(load(stale), (doc) => {
@@ -2959,7 +2979,9 @@ export class MLMap extends BaseElement {
    * applied (a TOML document still waiting for its reader included). A
    * document equal to the applied one resolves `applied` with nothing in the
    * summary. Text that is TOML when the TOML reader can't be downloaded is
-   * refused with `kind: "chunk"`, the map untouched.
+   * refused with `kind: "chunk"`, the map untouched; so is a document (text
+   * or object) whose `classify:` or source-checks code can't be downloaded,
+   * and one that waits for that code resolves once it is applied.
    *
    * @example
    * ```javascript
@@ -3015,7 +3037,8 @@ export class MLMap extends BaseElement {
    *
    * @remarks
    * Re-fetches `src` (or re-reads the inline script, or the `config`
-   * attribute) and applies the result to the running map as an update
+   * attribute, or validates again the document last given as an object)
+   * and applies the result to the running map as an update
    * (KTD11): sources whose last load failed are retried even when the
    * document is unchanged, and so is a TOML reader that couldn't be
    * downloaded. From an error card, a valid document renders fresh.
@@ -3032,6 +3055,10 @@ export class MLMap extends BaseElement {
     if (src) await this.loadFromURL(src, hints);
     else if (script?.textContent) await this.loadFromScript(script, hints);
     else if (attr) await this.readText(attr, hints, true);
+    else if (this.configObject !== null) {
+      // A config object (review P3): validated again, so a chunk that failed is asked for again.
+      await this.applyValidatedConfig(this.configObject, configKey(this.configObject), hints);
+    }
   }
 }
 

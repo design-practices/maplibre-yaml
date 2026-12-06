@@ -811,11 +811,41 @@ describe("stories in any format (U4)", () => {
       const card = el.querySelector(".scrolly-error")!.textContent!;
       expect(card).toContain("Couldn't read the document");
       expect(card).toContain("(chunks/classify.js) couldn't be downloaded");
+      // A story element has no reload(): the card doesn't send the reader to one.
+      expect(card).not.toContain("reload()");
       vi.mocked(getDecoder).mockImplementation(realGetDecoder);
       el.story = classified() as never;
       for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter"); i++) await settle(5);
       expect(el.querySelectorAll(".scrolly-chapter").length).toBe(2);
       expect(el.querySelector(".scrolly-error")).toBeNull();
+    } finally {
+      slots.restore();
+    }
+  });
+
+  it("a story object still waiting for its chunk when the element disconnects doesn't render detached; reconnected, it renders (review P3)", async () => {
+    const { emptyExtensionSlotsForTests } = await import("../../src/extension-slots");
+    const slots = emptyExtensionSlotsForTests();
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      vi.mocked(getDecoder).mockImplementation(((name: string) =>
+        name === "classify" ? gate.then(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
+      const el = document.createElement("ml-scrollytelling") as MLScrollytelling;
+      document.body.appendChild(el);
+      el.story = {
+        ...storyObject(),
+        layers: [{ id: "pts", type: "circle", source: { type: "geojson", data: { type: "FeatureCollection", features: [] } }, classify: { field: "pop", breaks: [10] } }],
+      } as never;
+      el.remove();
+      release();
+      await settle();
+      expect(el.querySelector(".scrolly-chapter")).toBeNull();
+      expect(el.querySelector("ml-map")).toBeNull();
+      expect(el.story).toBeNull();
+      document.body.appendChild(el);
+      for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter"); i++) await settle(5);
+      expect(el.querySelectorAll(".scrolly-chapter").length).toBe(2);
     } finally {
       slots.restore();
     }

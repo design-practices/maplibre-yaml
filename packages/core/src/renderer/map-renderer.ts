@@ -21,6 +21,7 @@ import { EventHandler, type EventHandlerCallbacks } from './event-handler';
 import { LegendBuilder } from './legend-builder';
 import type { ClassifyRuntime } from './classify-runtime';
 import { requireExtension } from '../extension-slots';
+import { renderExtensionsLoading } from '../parser/extension-needs';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
@@ -2597,7 +2598,13 @@ export class MapRenderer {
     if (stale()) return { outcome: 'superseded' };
     let engine: Awaited<ReturnType<typeof getDecoder<'update'>>>;
     try {
-      engine = await getDecoder('update');
+      // With the engine: what drawing `next` reads from the extension slots,
+      // when a host hands the renderer a document the parser never saw
+      // (ml-7qa.5 U2: a classify record, a COG `colorRamp:`).
+      [engine] = await Promise.all([
+        getDecoder('update'),
+        renderExtensionsLoading({ layers: next.layers, sources: next.sources }),
+      ]);
     } catch (error) {
       if (stale()) return { outcome: 'superseded' };
       // The seam rejects with the chunk wording (FormatError, code "chunk"); anything else is the same story to a host.

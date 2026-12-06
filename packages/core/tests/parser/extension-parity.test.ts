@@ -17,7 +17,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { YAMLParser } from "../../src/parser/yaml-parser";
+import { parse as parseYAML } from "yaml";
+import { YAMLParser, YAML_PARSE_OPTIONS } from "../../src/parser/yaml-parser";
 import { parseDocumentText, readDocumentTextNow, type DocumentKind } from "../../src/parser/document-text";
 import { emptyExtensionSlotsForTests, isExtensionPending, extensionSlot } from "../../src/extension-slots";
 import { extensionsNeededBy, extensionsNamedIn } from "../../src/parser/extension-needs";
@@ -100,6 +101,17 @@ function parseNow(doc: CorpusDocument): unknown {
 
 const options = (doc: CorpusDocument) => ({ kind: doc.kind as "any", signals: doc.fileName ? { fileName: doc.fileName } : {} });
 
+/**
+ * The value the parser validates, and the version its source checks read
+ * it with (2 for a `version: 2` map, else 1): the YAML text materialized
+ * as the parser does. Sugar expansion only adds `data:` payloads, which
+ * the rules skip.
+ */
+function valueOf(doc: CorpusDocument): [unknown, 1 | 2] {
+  const value = parseYAML(doc.text, YAML_PARSE_OPTIONS) as { version?: unknown } | null;
+  return [value, value && typeof value === "object" && value.version === 2 ? 2 : 1];
+}
+
 let slots: { restore(): void } | null = null;
 afterEach(() => {
   slots?.restore();
@@ -136,7 +148,8 @@ describe("with the slots empty, the synchronous parse is the registered one, or 
       }
       if (pending) {
         waited++;
-        expect(pending.length, doc.id).toBeGreaterThan(0);
+        // Exactly the slots the document's value needs (every slot is empty here).
+        expect(pending, doc.id).toEqual(extensionsNeededBy(...valueOf(doc)));
         continue;
       }
       same++;

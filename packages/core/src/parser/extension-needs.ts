@@ -27,7 +27,8 @@
  */
 
 import { getDecoder } from "../formats/decoders";
-import { formatFromUrl } from "../formats/detect";
+import { FORMAT_INFO, formatFromUrl } from "../formats/detect";
+import { FormatError, isFormatError } from "../formats/errors";
 import {
   ExtensionPending,
   extensionSlot,
@@ -44,14 +45,18 @@ const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null &
 /** Keys whose subtree is data, never document (the classify checks skip them too). */
 const PAYLOAD_KEYS = new Set(["data", "prefetchedData"]);
 
-/** Keys that put an object in `classify`'s hands. */
-const CLASSIFY_KEYS = ["classify", "colorRamp", "maplibre-yaml:classify"];
+/** Keys that put an object in `classify`'s hands, and how the card names each. */
+const CLASSIFY_KEYS: ReadonlyArray<[string, string]> = [
+  ["classify", "classify:"],
+  ["colorRamp", "colorRamp:"],
+  ["maplibre-yaml:classify", "maplibre-yaml:classify metadata"],
+];
 
 /** Source keys the source checks read. */
 const SOURCE_CHECK_KEYS = ["format", "load", "columns", "stream", "stac", "colorRamp"];
 
-/** Whether a document needs the `classify` slot. */
-export function usesClassify(value: unknown): boolean {
+/** What in a document needs the `classify` slot (`classify:`, `categories:` …), or undefined. */
+export function classifyNeededBy(value: unknown): string | undefined {
   const stack: unknown[] = [value];
   while (stack.length > 0) {
     const node = stack.pop();
@@ -60,58 +65,106 @@ export function usesClassify(value: unknown): boolean {
       continue;
     }
     if (!isObject(node)) continue;
-    for (const key of CLASSIFY_KEYS) if (Object.prototype.hasOwnProperty.call(node, key)) return true;
-    if (isObject(node["categories"])) return true;
+    for (const [key, words] of CLASSIFY_KEYS) if (Object.prototype.hasOwnProperty.call(node, key)) return words;
+    if (isObject(node["categories"])) return "categories:";
     for (const key of Object.keys(node)) {
       if (PAYLOAD_KEYS.has(key)) continue;
       const child = node[key];
       if (child !== null && typeof child === "object") stack.push(child);
     }
   }
-  return false;
+  return undefined;
 }
 
-/** Whether a document needs the `source-checks` slot (`version` as the checks take it: 1 for a v1 map or a story). */
-export function usesSourceChecks(value: unknown, version: 1 | 2): boolean {
-  if (!isObject(value)) return false;
-  for (const { source, runtime } of sourcesOf(value, version)) {
-    if (source["type"] === "grid" || formatFromUrl(source["url"]) !== undefined) return true;
+/** Whether a document needs the `classify` slot. */
+export function usesClassify(value: unknown): boolean {
+  return classifyNeededBy(value) !== undefined;
+}
+
+/** How the card names the source at `path`: `source "w"`, or `the source of layer "l"`. */
+function sourceLabel(value: Obj, version: 1 | 2, path: (string | number)[]): string {
+  if (path[path.length - 2] === "sources") return `source "${String(path[path.length - 1])}"`;
+  const root = version === 2 ? value["style"] : value;
+  const layers = isObject(root) ? root["layers"] : undefined;
+  const layer = Array.isArray(layers) ? layers[path[path.length - 2] as number] : undefined;
+  return isObject(layer) && typeof layer["id"] === "string" ? `the source of layer "${layer["id"]}"` : "an inline source";
+}
+
+/**
+ * What in a document needs the `source-checks` slot (`source "w" (type:
+ * grid)`, `source "p" (a PMTiles URL)`), or undefined. `version` as the
+ * checks take it: 1 for a v1 map or a story.
+ */
+export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | undefined {
+  if (!isObject(value)) return undefined;
+  for (const { source, path, runtime } of sourcesOf(value, version)) {
+    const label = () => sourceLabel(value, version, path);
+    if (source["type"] === "grid") return `${label()} (type: grid)`;
+    const format = formatFromUrl(source["url"]);
+    if (format !== undefined) return `${label()} (a ${FORMAT_INFO[format].label} URL)`;
     const nested = isObject(source["runtime"]) ? source["runtime"] : undefined;
     for (const holder of [source, runtime, nested]) {
-      if (holder && SOURCE_CHECK_KEYS.some((key) => holder[key] !== undefined)) return true;
+      const key = holder && SOURCE_CHECK_KEYS.find((k) => holder[k] !== undefined);
+      if (key) return `${label()} (${key}:)`;
     }
   }
-  return false;
+  return undefined;
+}
+
+/** Whether a document needs the `source-checks` slot. */
+export function usesSourceChecks(value: unknown, version: 1 | 2): boolean {
+  return sourceChecksNeededBy(value, version) !== undefined;
+}
+
+/** The slots a document needs, registered or not, with what needs each. */
+function needs(value: unknown, version: 1 | 2): Partial<Record<ExtensionName, string>> {
+  const out: Partial<Record<ExtensionName, string>> = {};
+  const classify = classifyNeededBy(value);
+  if (classify) out.classify = classify;
+  const checks = sourceChecksNeededBy(value, version);
+  if (checks) out["source-checks"] = checks;
+  return out;
 }
 
 /** The slots a document needs, registered or not. */
 export function extensionsNeededBy(value: unknown, version: 1 | 2): ExtensionName[] {
-  const names: ExtensionName[] = [];
-  if (usesClassify(value)) names.push("classify");
-  if (usesSourceChecks(value, version)) names.push("source-checks");
-  return names;
+  return Object.keys(needs(value, version)) as ExtensionName[];
 }
 
 /**
  * Throw {@link ExtensionPending} when the document needs a slot that is
- * still empty (every such slot, at once).
+ * still empty (every such slot, at once, with what needs it).
  */
 export function requireExtensionsFor(value: unknown, version: 1 | 2): void {
-  const missing = extensionsNeededBy(value, version).filter((name) => !extensionSlot(name));
-  if (missing.length > 0) throw new ExtensionPending(missing);
+  const reasons = needs(value, version);
+  const missing = (Object.keys(reasons) as ExtensionName[]).filter((name) => !extensionSlot(name));
+  if (missing.length > 0) throw new ExtensionPending(missing, reasons);
 }
 
 /**
  * Download and register the named slots' chunks, side by side.
  *
+ * @param reasons - What in the document needs each ({@link ExtensionPending.reasons}):
+ *   a failure carries it as `neededBy`, for the card.
  * @throws {FormatError} (code `"chunk"`) when a chunk can't be downloaded,
  *   as {@link getDecoder} does; nothing is kept, so the next call asks again.
  */
-export async function loadExtensions(names: Iterable<ExtensionName>): Promise<void> {
+export async function loadExtensions(
+  names: Iterable<ExtensionName>,
+  reasons: Partial<Record<ExtensionName, string>> = {}
+): Promise<void> {
   await Promise.all(
     [...new Set(names)].map(async (name) => {
       if (extensionSlot(name)) return;
-      const extension = (await getDecoder(name)) as ExtensionSlots[typeof name];
+      let extension: ExtensionSlots[typeof name];
+      try {
+        extension = (await getDecoder(name)) as ExtensionSlots[typeof name];
+      } catch (error) {
+        // A copy of the seam's error (it may be shared by other waiters), saying what needed the file.
+        const neededBy = reasons[name];
+        if (neededBy && isFormatError(error)) throw Object.assign(new FormatError(error.failure), { neededBy });
+        throw error;
+      }
       registerExtension(name, extension as never);
     })
   );
@@ -133,8 +186,22 @@ export function withExtensions<T>(parse: () => T, attempts = 3): T | Promise<T> 
     return parse();
   } catch (error) {
     if (!isExtensionPending(error) || attempts <= 1) throw error;
-    return loadExtensions(error.names).then(() => withExtensions(parse, attempts - 1));
+    return loadExtensions(error.names, error.reasons).then(() => withExtensions(parse, attempts - 1));
   }
+}
+
+/**
+ * The slots drawing `value` (a layer, or a document's layers and sources)
+ * reads that are still empty, loading: `undefined` when there is nothing to
+ * wait for, so a caller stays synchronous then. The render side reads only
+ * `classify` (a layer's record, a COG `colorRamp:`'s palettes); a parsed
+ * document has it already, a layer handed to `addLayer` or a programmatic
+ * update may not.
+ */
+export function renderExtensionsLoading(value: unknown): Promise<void> | undefined {
+  if (extensionSlot("classify")) return undefined;
+  const neededBy = classifyNeededBy(value);
+  return neededBy ? loadExtensions(["classify"], { classify: neededBy }) : undefined;
 }
 
 /**

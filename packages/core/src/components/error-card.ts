@@ -140,16 +140,47 @@ export function tomlReaderCard(error: unknown): ErrorCardContent {
 /**
  * A chunk the document needs before it can be read couldn't be loaded: the
  * TOML reader ({@link tomlReaderCard}), or (ml-7qa.5 U2) the code for
- * `classify:` (`chunks/classify.js`) or for checking cloud-native, grid and
- * STAC sources (`chunks/source-checks.js`). Like the TOML card, it is the
- * whole document: none of it is drawn. `reload()` asks again.
+ * `classify:` (`chunks/classify.js`) or for checking sources
+ * (`chunks/source-checks.js`). Like the TOML card, it is the whole
+ * document: none of it is drawn. The card names what in the document needed
+ * the file (`neededBy`, from the parser), and how to ask again: `reload()`
+ * on a map; a story is shown again by reloading the page.
  */
-export function documentChunkCard(error: unknown): ErrorCardContent {
+export function documentChunkCard(error: unknown, options: { element?: "map" | "story" } = {}): ErrorCardContent {
+  const again =
+    options.element === "story"
+      ? "Once it can be downloaded, reload the page."
+      : "Once it can be downloaded, call reload() on the element or reload the page.";
+  // A chunk that downloaded but never filled its slot (the parse gave up waiting for it).
+  if ((error as { name?: unknown } | null)?.name === "ExtensionPending") {
+    const names = ((error as { names?: unknown }).names as string[] | undefined) ?? [];
+    const files = names.map((name) => `chunks/${name}.js`).join(" and ");
+    return {
+      title: "Couldn't read the document",
+      errors: [
+        {
+          path: "",
+          message:
+            `maplibre-yaml loaded its code for this document (${files}) but couldn't use it. The chunks/ folder may ` +
+            "not match the script: copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL.",
+        },
+      ],
+      hint: "Reload the page.",
+    };
+  }
   const failure = (error as { failure?: { format?: unknown; detail?: unknown } } | null)?.failure;
   const format = failure?.format;
-  if (format !== "classify" && format !== "source-checks") return tomlReaderCard(error);
-  const uses =
-    format === "classify" ? "classify: (or a colorRamp:)" : "a cloud-native, grid or STAC source";
+  if (format !== "classify" && format !== "source-checks") {
+    const toml = tomlReaderCard(error);
+    return options.element === "story" ? { ...toml, hint: `${again} YAML and JSON documents need no reader.` } : toml;
+  }
+  const neededBy = (error as { neededBy?: unknown }).neededBy;
+  const what =
+    typeof neededBy === "string"
+      ? neededBy
+      : format === "classify"
+        ? "classify: (or a colorRamp: or categories:)"
+        : "a source maplibre-yaml checks";
   const file = chunkFile(error, format);
   return {
     title: "Couldn't read the document",
@@ -158,12 +189,12 @@ export function documentChunkCard(error: unknown): ErrorCardContent {
         path: "",
         message:
           failure?.detail === FOREIGN_CHUNK_DETAIL
-            ? `This document uses ${uses}, and maplibre-yaml's code for it (${file}) is from another maplibre-yaml version than the page's script: ` +
+            ? `This document has ${what}, and maplibre-yaml's code for that (${file}) is from another maplibre-yaml version than the page's script: ` +
               "copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL (all three numbers, not a range like @1.2)."
-            : `This document uses ${uses}, and maplibre-yaml's code for it (${file}) ${CHUNK_HELP}`,
+            : `This document has ${what}, and maplibre-yaml's code for that (${file}) ${CHUNK_HELP}`,
       },
     ],
-    hint: "Once it can be downloaded, call reload() on the element or reload the page.",
+    hint: again,
   };
 }
 

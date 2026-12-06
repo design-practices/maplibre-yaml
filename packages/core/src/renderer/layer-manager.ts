@@ -31,6 +31,7 @@ import type { PollingManager } from "../data/polling-manager";
 import type { StreamManager } from "../data/streaming/stream-manager";
 import type { DataMerger, MergeStrategy } from "../data/merge/data-merger";
 import { foreignChunk, getDecoder, prefetchDecoder, type Decoders } from "../formats/decoders";
+import { renderExtensionsLoading } from "../parser/extension-needs";
 import { sanitizeAttribution } from "../utils/attribution";
 import { declaredColumns, formatOfSource, typeReadsFormat } from "../formats/detect";
 // FlatGeobuf and GeoParquet are read by their reader chunks (bundle
@@ -1198,6 +1199,11 @@ export class LayerManager {
     }
     this.claimedLayerIds.add(layer.id);
     try {
+      // A layer the parser never saw (`addLayer`, a programmatic update) may
+      // need the `classify` slot to be drawn (a COG `colorRamp:`'s palettes,
+      // ml-7qa.5 U2): loaded first, and only then is anything awaited here.
+      const loading = renderExtensionsLoading(layer);
+      if (loading) await loading;
       await this.addClaimedLayer(layer, beforeId, options.awaitData !== false);
     } catch (error) {
       // A layer that failed to add holds no id, no source claim and no inline

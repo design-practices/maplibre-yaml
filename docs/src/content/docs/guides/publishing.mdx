@@ -283,15 +283,17 @@ and `cog-zstd.js`), the
 [Protomaps basemap](/guides/host-your-own-basemap/) style
 generator (`protomaps-basemap.js`), the
 [story element](/integrations/scrollytelling-html/)'s own code (`story.js`),
-the code for [`classify:`](/guides/thematic-maps/) and a COG's `colorRamp:`
-(`classify.js`), and the checks a document with a cloud-native,
-[grid](/guides/grid-sources/) or [STAC](/guides/stac/) source is read with
+the code for [`classify:`](/guides/thematic-maps/), its `categories:` and a
+COG's `colorRamp:` (`classify.js`), and the checks a document is read with
+when a source names a cloud-native file, is a [grid](/guides/grid-sources/)
+or has `stac:`, `format:`, `load:`, `columns:`, `stream:` or `colorRamp:`
 (`source-checks.js`).
 A copy of only `register.browser.js` works for every plain map; a map that
-needs a missing reader shows a notice naming the file, a document with
-`classify:`, a `colorRamp:` or a cloud-native, grid or STAC source shows
-"Couldn't read the document" instead of the map, and **every story** shows
-"Couldn't show the story" instead of its chapters.
+needs a missing reader shows a notice naming the file, a document that uses
+`classify:`, `categories:` or `colorRamp:`, or whose sources use any of those
+keys or files, shows "Couldn't read the document" (naming what it uses)
+instead of the map, and **every story** shows "Couldn't show the story"
+instead of its chapters.
 
 ## Works locally, not once published
 
@@ -301,7 +303,7 @@ needs a missing reader shows a notice naming the file, a document with
 | Every file 404s locally after adding `base` | Serve the folder above the repository, or preview the Astro build: [Previewing a subpath](#previewing-a-subpath-on-your-computer) |
 | A PMTiles, FlatGeobuf, GeoParquet or COG file fails on one host but not another | [Range requests and CORS](#large-files-range-requests-and-cors) |
 | "The … reader (`…/chunks/….js`) couldn't be downloaded" on a site hosting maplibre-yaml itself | Copy the whole `dist/` folder: [Hosting maplibre-yaml's own files](#hosting-maplibre-yamls-own-files) |
-| "Couldn't read the document … maplibre-yaml's code for it (`…/chunks/classify.js` or `…/chunks/source-checks.js`) couldn't be downloaded" | Copy the whole `dist/` folder, or, from a CDN, pin an exact version in the script URL: [Hosting maplibre-yaml's own files](#hosting-maplibre-yamls-own-files) |
+| "Couldn't read the document … maplibre-yaml's code for that (`…/chunks/classify.js` or `…/chunks/source-checks.js`) couldn't be downloaded" | Copy the whole `dist/` folder, or, from a CDN, pin an exact version in the script URL: [Hosting maplibre-yaml's own files](#hosting-maplibre-yamls-own-files) |
 | "Couldn't show the story" in place of a story | Its code (`chunks/story.js`) didn't load: copy the whole `dist/` folder, or, from a CDN, pin an exact version in the script URL: [Hosting maplibre-yaml's own files](#hosting-maplibre-yamls-own-files) |
 | Notes you saw on the map locally are gone | Expected: author hints show only while you develop; add `debug` to see them |
 | Something else | [Troubleshooting](/troubleshooting/) |

@@ -247,7 +247,9 @@ test("a classified story with no legend: pins an automatic legend, and its map b
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(STORY_AUTO, { waitUntil: "domcontentloaded" });
   const panel = page.locator(".scrolly-legend-panel");
-  await expect(panel).toContainText("50–200", { timeout: 60_000 });
+  // "10–50" is an edge from the data: the legend as the map classified it,
+  // not the first one drawn from the block alone ("< 50", "50–200", "≥ 200").
+  await expect(panel).toContainText("10–50", { timeout: 60_000 });
   await expect(page.locator(".scrolly-legend-toggle")).toHaveText("Legend");
   const lines = await panel.locator(".legend-group-heading, .legend-label").allTextContents();
   expect(lines).toEqual(["Cases per 100k", "10–50", "50–200", "200–300", "No data"]);

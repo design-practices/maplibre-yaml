@@ -113,6 +113,30 @@ describe("a page that registered nothing", () => {
   });
 });
 
+describe("the document card for a chunk the document needed (review P3)", () => {
+  it("a download that failed names what the document uses: the key that needed the chunk", async () => {
+    const { documentChunkCard } = await import("../../src/components/error-card");
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      Promise.reject(new FormatError({ code: "chunk", format: name as never, url: `chunks/${name}.js`, detail: "offline" }))) as never);
+    const grid = `${HEAD}sources:\n  w: { type: grid, url: w.json, encoding: nullschool-json }\nlayers: []\n`;
+    const card = documentChunkCard(await parseDocumentText(grid, { kind: "map" }).catch((e: unknown) => e));
+    expect(card.title).toBe("Couldn't read the document");
+    expect(card.errors[0]!.message).toContain('source "w" (type: grid)');
+    expect(card.errors[0]!.message).toContain("chunks/source-checks.js");
+    const classified = documentChunkCard(await parseDocumentText(CLASSIFIED, { kind: "map" }).catch((e: unknown) => e));
+    expect(classified.errors[0]!.message).toContain("classify:");
+    expect(classified.errors[0]!.message).toContain("chunks/classify.js");
+  });
+
+  it("a chunk that loaded but never filled its slot has its own words, not the TOML reader's", async () => {
+    const { documentChunkCard } = await import("../../src/components/error-card");
+    const card = documentChunkCard(new ExtensionPending(["classify"]));
+    expect(card.title).toBe("Couldn't read the document");
+    expect(card.errors[0]!.message).not.toMatch(/TOML/);
+    expect(card.errors[0]!.message).toContain("chunks/classify.js");
+  });
+});
+
 describe("JSON Schema emission", () => {
   it("fills the classify slot before converting: the emitted layer schema has the classify: block", async () => {
     expect(extensionSlot("classify")).toBeUndefined();
