@@ -346,6 +346,19 @@ and what to do about each, if anything.
   downloaded. A page that uses them makes one more request. The Protomaps basemap's style code moved into the
   file the basemap already loaded (`chunks/protomaps-basemap.js`): no new
   request.
+  So are the wording of the error card and the notice, the card's markup and
+  the notice itself (`chunks/messages.js`), fetched on a page's first
+  problem: a parse error's or a basemap's card, and the notice's lines, show
+  one download after the problem (the map is taken down at once, the card
+  follows), and a `src` that answered with an HTTP error or a web page fires
+  its `ml-map:error` (on a running map, `ml-map:update-rejected`) once that
+  file is in. Every other event fires as it
+  did: a parse error's `ml-map:error` in the same turn, and
+  `ml-map:layer-data-error` and `ml-map:error` for a source or a layer with
+  the same `error.message` as before (a reader words its own failures now,
+  in its own file). With only the script copied, or offline, the card and
+  the notice still show, plainer. A cloud-native reader's file grows by the
+  words for its own failures (1 to 3 KB).
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

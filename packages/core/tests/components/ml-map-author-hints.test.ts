@@ -13,8 +13,8 @@ vi.mock("maplibre-gl", () => ({ default: {}, Map: vi.fn() }));
 
 /** Whether the page counts as served from this computer (jsdom is localhost). */
 let local = true;
-vi.mock("../../src/components/map-notice", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/components/map-notice")>();
+vi.mock("../../src/components/local-page", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/components/local-page")>();
   return { ...actual, isLocalPage: () => local };
 });
 

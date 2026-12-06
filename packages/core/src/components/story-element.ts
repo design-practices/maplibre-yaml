@@ -20,7 +20,7 @@
 
 import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
-import { documentChunkCard } from "./error-card.js";
+import { documentChunkCard } from "./chunk-cards.js";
 import { withExtensions } from "../parser/extension-needs.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { GridField } from "../renderer/grid-host.js";
@@ -64,7 +64,7 @@ import {
   STORY_LANDSCAPE_QUERY,
 } from "../scrollytelling/story-legend.js";
 import type { ClassifyRecord } from "../classify/compile.js";
-import type { ErrorCardContent } from "./student-messages.js";
+import type { ErrorCardContent } from "./first-line.js";
 import type { MLScrollytelling, StoryHandoff } from "./ml-scrollytelling.js";
 
 /** The layout breakpoint the stylesheet switches to stacked cards at. */

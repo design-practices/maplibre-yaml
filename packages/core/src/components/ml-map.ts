@@ -70,10 +70,21 @@ import {
 } from "../model/index.js";
 import type { MapModel } from "../model/types.js";
 import { hasStacSources, sitesOf } from "../data/stac-sites.js";
-import { createErrorCard, documentChunkCard, ERROR_CARD_CLASS } from "./error-card.js";
+import { documentChunkCard } from "./chunk-cards.js";
 import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
-import { MapNotice, appendMessage, type NoticeKind } from "./map-notice.js";
+import {
+  BareNotice,
+  ERROR_CARD_CLASS,
+  appendMessage,
+  bareErrorCard,
+  filePageWorkerCard,
+  isFilePage,
+  type ErrorCardContent,
+  type NoticeKind,
+} from "./first-line.js";
+import { loadMessages, messagesNow } from "./messages-slot.js";
+import type { MessagesExtension as Messages } from "../extension-slots.js";
 import { showAuthorHints } from "./author-hints.js";
 import {
   createStrings,
@@ -84,23 +95,6 @@ import {
   type StringParams,
   type Strings,
 } from "../i18n/strings.js";
-import {
-  describeDataProblem,
-  describeFetchRejection,
-  describeHostLayerCollision,
-  describeImageProblem,
-  describeLayerProblem,
-  describeRejectedUpdate,
-  describeStyleRejection,
-  describeMarkerIconProblem,
-  describeSourceProblem,
-  describeFitToProblem,
-  describeSwappedCenter,
-  filePageWorkerCard,
-  isFilePage,
-  styleFailureCard,
-  type ErrorCardContent,
-} from "./student-messages.js";
 import {
   getEffectsHost,
   onEffectsHost,
@@ -207,9 +201,44 @@ function configKey(value: unknown): string | null {
   }
 }
 
+/**
+ * A notice line the message catalogue words (`chunks/messages.js`, ml-7qa.5
+ * U4), which a page loads on its first problem. `key` stands for the line
+ * until then — the same report gives the same key, so a repeat replaces it
+ * and a withdrawal finds it, as the text did — and `fallback` is what shows
+ * when the catalogue can't load (offline, no `chunks/`): the error's own
+ * message, or nothing.
+ */
+interface LazyLine {
+  key: string;
+  text: (messages: Messages) => string;
+  fallback?: string | undefined;
+}
+
+/** A catalogue line (see {@link LazyLine}): `key` from what words it. */
+function lazy(key: unknown[], text: (messages: Messages) => string, fallback?: string): LazyLine {
+  return { key: `\u0000${JSON.stringify(key)}`, text, fallback };
+}
+
+/** A line as it is reported: its text, or the catalogue's line. */
+type LineSource = string | LazyLine;
+
+/** What the notice shows (the catalogue's `MapNotice`, or the first-line bare one). */
+interface NoticeView {
+  add(message: string, kind: NoticeKind): void;
+  clear(): void;
+}
+
+/** A card's content, or how the catalogue words it (`undefined`: it couldn't load). */
+type CardContent = ErrorCardContent & { showHelp?: boolean };
+type CardSource = CardContent | ((messages: Messages | undefined) => CardContent);
+
 /** One line of the non-fatal notice and how it was reported (see `reportProblem`). */
 interface NoticeEntry {
+  /** The line's text, or its catalogue line's key. */
   message: string;
+  /** The catalogue's line, when it words this one. */
+  line?: LazyLine;
   kind: NoticeKind;
   /**
    * What the line is about, so a successful retry or replacement withdraws
@@ -224,7 +253,7 @@ interface NoticeEntry {
 type NoticeOptions = Omit<NoticeEntry, "message" | "kind"> & { log?: boolean; kind?: NoticeKind };
 
 /** A line to put on the notice, held until its map is the one showing (a swap's next map, KTD8). */
-type NoticeLine = [message: string, options: NoticeOptions];
+type NoticeLine = [message: LineSource, options: NoticeOptions];
 
 /** The notice line's `about` for the map's extras file that didn't download (ml-7qa.5 U3): one line per element. */
 export const EXTRAS_NOTICE = "chunk:extras";
@@ -233,12 +262,23 @@ export const EXTRAS_NOTICE = "chunk:extras";
 function hintLine(error: Error, context: MapErrorContext | undefined): NoticeLine | undefined {
   if (!context) return undefined;
   // A fitTo.source typo (ml-aot.51): the renderer already warned on the console.
-  if (context.kind === "fit" && context.sourceId) return [describeFitToProblem(context.sourceId, context.suggestion), { kind: "hint" }];
+  if (context.kind === "fit" && context.sourceId) {
+    const { sourceId, suggestion } = context;
+    return [lazy(["fit", sourceId, suggestion], (m) => m.describeFitToProblem(sourceId, suggestion)), { kind: "hint" }];
+  }
   // A classified field the data has no value for (ml-aot.95), a source's or a layer's hint: the message is the whole line.
   if (context.kind === "classify-field" || context.kind === "source-hint" || context.kind === "layer-hint") return [error.message, { kind: "hint" }];
   // `center: [lat, lng]` (ml-aot.65).
-  if (context.kind === "center" && context.center && context.swapped) return [describeSwappedCenter(context.center, context.swapped), { kind: "hint" }];
+  if (context.kind === "center" && context.center && context.swapped) {
+    const { center, swapped } = context;
+    return [lazy(["center", center, swapped], (m) => m.describeSwappedCenter(center, swapped)), { kind: "hint" }];
+  }
   return undefined;
+}
+
+/** The hint for a refused document (KTD9), worded by the catalogue. */
+function rejectedLine(errors: ReadonlyArray<{ path?: string; message: string }>): LazyLine {
+  return lazy(["rejected", errors.map((e) => [e.path, e.message])], (m) => m.describeRejectedUpdate(errors));
 }
 
 /** The normalized document as the renderer keeps it (KTD15): what `update()` takes. */
@@ -590,7 +630,13 @@ export class MLMap extends BaseElement {
    * The non-fatal "part of this map couldn't load" notice (ml-aot.15), created
    * on the first layer/source/data problem of the current render.
    */
-  private notice: MapNotice | null = null;
+  private notice: NoticeView | null = null;
+  /** The notice up is the first-line bare one: the catalogue couldn't load (ml-7qa.5 U4). */
+  private noticeBare = false;
+  /** The notice waits for the catalogue (ml-7qa.5 U4): rebuilt once it is in, or bare. */
+  private noticeWaiting = false;
+  /** The error card waiting for the catalogue (ml-7qa.5 U4); a newer card or render drops it. */
+  private pendingCard: object | null = null;
   /**
    * Every line reported for the current render, shown or not — so turning
    * `debug` on (or `quiet` off) later can rebuild the notice (ml-aot.57).
@@ -1154,7 +1200,7 @@ export class MLMap extends BaseElement {
     }
     const message = card.errors[0]?.message ?? reason;
     this.lastUpdate = Promise.resolve(
-      this.rejectUpdate("fetch", [{ kind: "fetch", message }], describeFetchRejection(src, resolved, reason))
+      this.rejectUpdate("fetch", [{ kind: "fetch", message }], lazy(["fetch", src, resolved, reason], (m) => m.describeFetchRejection(src, resolved, reason)))
     );
   }
 
@@ -1170,7 +1216,7 @@ export class MLMap extends BaseElement {
   ): void {
     const rejection = toUpdateErrors(kind, errors);
     if (this.renderer || this.swap) {
-      this.lastUpdate = Promise.resolve(this.rejectUpdate(kind, rejection, describeRejectedUpdate(errors)));
+      this.lastUpdate = Promise.resolve(this.rejectUpdate(kind, rejection, rejectedLine(errors)));
       return;
     }
     this.lastUpdate = Promise.resolve({ outcome: "rejected", errors: rejection });
@@ -1260,13 +1306,13 @@ export class MLMap extends BaseElement {
    */
   private async updateDocument(renderer: MapRenderer, mapBlock: MapBlock, hints: DiffHints): Promise<UpdateResult> {
     const missing = this.basemapMissing(mapBlock);
-    if (missing) return this.rejectUpdate("validation", toUpdateErrors("validation", missing), describeRejectedUpdate(missing));
+    if (missing) return this.rejectUpdate("validation", toUpdateErrors("validation", missing), rejectedLine(missing));
     let model: MapModel;
     try {
       model = applyDocumentBase(toModel(mapBlock as never), this.base);
     } catch (error) {
       const errors = [{ path: "", message: `Failed to read the document: ${error instanceof Error ? error.message : String(error)}` }];
-      return this.rejectUpdate("validation", toUpdateErrors("validation", errors), describeRejectedUpdate(errors));
+      return this.rejectUpdate("validation", toUpdateErrors("validation", errors), rejectedLine(errors));
     }
     let next = toApplied(model);
     this.clearRejectionHint();
@@ -1316,7 +1362,7 @@ export class MLMap extends BaseElement {
         this.rollback = null;
       }
       const errors = result.errors ?? [];
-      this.rejectUpdate(errors[0]?.kind ?? "chunk", errors, describeRejectedUpdate(errors));
+      this.rejectUpdate(errors[0]?.kind ?? "chunk", errors, rejectedLine(errors));
     }
     return result;
   }
@@ -1326,10 +1372,10 @@ export class MLMap extends BaseElement {
    * `ml-map:update-rejected` for the host. The refused document does not
    * count as applied, so assigning it again tries again.
    */
-  private rejectUpdate(kind: RejectionKind, errors: NonNullable<UpdateResult["errors"]>, hint: string): UpdateResult {
+  private rejectUpdate(kind: RejectionKind, errors: NonNullable<UpdateResult["errors"]>, hint: LineSource): UpdateResult {
     this.appliedConfigKey = null;
     this.clearRejectionHint();
-    this.rejectionHint = hint;
+    this.rejectionHint = typeof hint === "string" ? hint : hint.key;
     this.reportProblem(hint, { kind: "hint" });
     this.dispatchEvent(
       new CustomEvent("ml-map:update-rejected", {
@@ -1407,7 +1453,7 @@ export class MLMap extends BaseElement {
         this.documentLoaded = wasLoaded;
         old.resume();
         const errors = [{ path: "", message: `Failed to create map: ${error instanceof Error ? error.message : String(error)}` }];
-        resolve(this.rejectUpdate("validation", toUpdateErrors("validation", errors), describeRejectedUpdate(errors)));
+        resolve(this.rejectUpdate("validation", toUpdateErrors("validation", errors), rejectedLine(errors)));
         return;
       }
       // What the resolution reported goes on the next map's notice too (commitSwap clears the old one's).
@@ -1464,7 +1510,11 @@ export class MLMap extends BaseElement {
     const key = isV2 ? "style.basemap" : "config.mapStyle";
     const url = context?.kind === "style" ? context.url : undefined;
     swap.resolve(
-      this.rejectUpdate("style", [{ kind: "style", message: error.message }], describeStyleRejection(key, url, error.message))
+      this.rejectUpdate(
+        "style",
+        [{ kind: "style", message: error.message }],
+        lazy(["style", key, url, error.message], (m) => m.describeStyleRejection(key, url, error.message))
+      )
     );
     this.drainQueued();
   }
@@ -1682,7 +1732,7 @@ export class MLMap extends BaseElement {
     } catch (error) {
       // As when the `stac` chunk itself doesn't load: every stac source says so.
       for (const { sourceId } of sitesOf(doc)) {
-        report(describeSourceProblem(sourceId, (error as Error).message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });
+        report(this.sourceLine(sourceId, error as Error), { log: true, about: `source:${sourceId}` });
       }
       return { ...doc, extents: {}, notices };
     }
@@ -1691,7 +1741,7 @@ export class MLMap extends BaseElement {
       const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
       // (A `stac` chunk that didn't load is a failure of every stac source, in the chunk error's words.)
       for (const { sourceId, error } of failures) {
-        report(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });
+        report(this.sourceLine(sourceId, error), { log: true, about: `source:${sourceId}` });
       }
       // R12: a layer over a PMTiles archive the catalog described draws
       // nothing without `source-layer:`; the hint names the layers it has.
@@ -1889,7 +1939,7 @@ export class MLMap extends BaseElement {
           queueMicrotask(() => {
             if (this.renderer !== renderer) return;
             if (isFilePage(this.ownerDocument)) {
-              this.showContentCard(filePageWorkerCard(this.strings));
+              this.showCard(filePageWorkerCard(this.strings));
             } else {
               this.showErrorCard([{ path: "", message: error.message }], {
                 title: this.strings("maplibre-yaml.ErrorCard.MapError"),
@@ -1928,25 +1978,29 @@ export class MLMap extends BaseElement {
     if (context?.kind === "layer" && context.layerId) {
       const about = `layer:${context.layerId}`;
       // A document layer whose id the page already used (KTD1): an author hint, not a draw failure.
+      const layerId = context.layerId;
       return context.reason === "host-layer-collision"
-        ? [describeHostLayerCollision(context.layerId), { kind: "hint", about }]
-        : [describeLayerProblem(context.layerId, error.message), { about }];
+        ? [lazy(["collision", layerId], (m) => m.describeHostLayerCollision(layerId)), { kind: "hint", about }]
+        : [lazy(["layer", layerId, error.message], (m) => m.describeLayerProblem(layerId, error.message), error.message), { about }];
     }
     // The message is the whole notice (renderer/classify-runtime; a pmtiles: file that is not a Protomaps basemap, ml-cnv.7).
     if (context?.kind === "classify" || context?.kind === "basemap") return [error.message, {}];
     // The map's extras that didn't download (ml-7qa.5 U3): once per element, whoever says it first (the story's legend too).
     if (context?.kind === "extras") return [error.message, { about: EXTRAS_NOTICE }];
     if (context?.kind === "source" && context.sourceId) {
-      return [
-        describeSourceProblem(context.sourceId, error.message, error, {
-          pageUrl: this.ownerDocument.baseURI,
-          base: this.base,
-          ...(context.basemap ? { basemap: true } : {}),
-        }),
-        { about: `source:${context.sourceId}` },
-      ];
+      return [this.sourceLine(context.sourceId, error, context.basemap), { about: `source:${context.sourceId}` }];
     }
     return undefined;
+  }
+
+  /** A source that failed (its tiles, its file, its catalog), worded by the catalogue: the error's own message without it. */
+  private sourceLine(sourceId: string, error: Error, basemap?: boolean): LazyLine {
+    const context = { pageUrl: this.ownerDocument.baseURI, base: this.base, ...(basemap ? { basemap: true } : {}) };
+    return lazy(
+      ["source", sourceId, error.message, context],
+      (m) => m.describeSourceProblem(sourceId, error.message, error, context),
+      error.message
+    );
   }
 
   /**
@@ -1975,6 +2029,9 @@ export class MLMap extends BaseElement {
       // the non-fatal notice, never the error card.
       if (warning.onPage) this.documentNotices.push(`${warning.message}${location}`);
     }
+    // They go on the notice for an author (ml-aot.57), which the catalogue
+    // sets (ml-7qa.5 U4): start it now, while the map is built.
+    if (this.documentNotices.length && !this.quiet && showAuthorHints(this)) void loadMessages();
   }
 
   /**
@@ -2085,10 +2142,12 @@ export class MLMap extends BaseElement {
    * @param options.about - what the line describes (see `noticeEntries`),
    *   so a successful retry or replacement withdraws it.
    */
-  private reportProblem(message: string, options: NoticeOptions = {}): void {
-    if (options.log) console.error(`[maplibre-yaml] ${consoleText(message)}`);
+  private reportProblem(source: LineSource, options: NoticeOptions = {}): void {
+    if (options.log) this.logLine(source);
     const kind = options.kind ?? "failure";
-    const entry: NoticeEntry = { message, kind, ...(options.about ? { about: options.about } : {}) };
+    const line = typeof source === "string" ? undefined : source;
+    const message = line ? line.key : (source as string);
+    const entry: NoticeEntry = { message, kind, ...(line ? { line } : {}), ...(options.about ? { about: options.about } : {}) };
     // One line per missing on-demand file, whatever asked for it (the map, a story's legend).
     if (options.about?.startsWith("chunk:") && this.noticeEntries.some((e) => e.about === options.about)) return;
     // Reported again (an update's layer failing as before): a fresh entry,
@@ -2096,23 +2155,70 @@ export class MLMap extends BaseElement {
     const at = this.noticeEntries.findIndex((e) => e.message === message);
     if (at >= 0) this.noticeEntries[at] = entry;
     else this.noticeEntries.push(entry);
-    this.showNoticeLine(message, kind);
+    this.showNoticeLine(entry);
   }
 
-  /** Add one line to the notice, if `quiet` and the hint rules allow it. */
-  private showNoticeLine(message: string, kind: NoticeKind): void {
+  /** `console.error` a line, in the catalogue's words once it is in (its fallback without it). */
+  private logLine(source: LineSource): void {
+    const log = (text: string) => console.error(`[maplibre-yaml] ${consoleText(text)}`);
+    if (typeof source === "string") return log(source);
+    const messages = messagesNow();
+    if (messages) return log(source.text(messages));
+    void loadMessages().then((m) => log(m ? source.text(m) : (source.fallback ?? "")));
+  }
+
+  /**
+   * Add one line to the notice, if `quiet` and the hint rules allow it. The
+   * notice and its catalogue lines are the `messages` chunk's (ml-7qa.5 U4):
+   * until it is in, the line waits (the first problem starts it) and the
+   * notice is rebuilt from every line once it is — or, when it can't load,
+   * shown bare with what reads without it.
+   */
+  private showNoticeLine(entry: NoticeEntry): void {
     if (this.quiet || !this.mapContainer) return;
     const hints = showAuthorHints(this);
-    if (kind === "hint" && !hints) return;
-    this.notice ??= new MapNotice(this.mapContainer, { openDetails: hints, strings: this.strings });
-    this.notice.add(message, kind);
+    if (entry.kind === "hint" && !hints) return;
+    const messages = messagesNow();
+    if (!messages) return this.noticeAfterMessages();
+    // The bare notice from a load that failed: the catalogue's replaces it, every line.
+    if (this.noticeBare) return this.rebuildNotice();
+    this.notice ??= new messages.MapNotice(this.mapContainer, { openDetails: hints, strings: this.strings });
+    this.notice.add(entry.line ? entry.line.text(messages) : entry.message, entry.kind);
+  }
+
+  /** Rebuild the notice once the catalogue is in (or bare, when it can't load). */
+  private noticeAfterMessages(): void {
+    if (this.noticeWaiting) return;
+    this.noticeWaiting = true;
+    void loadMessages().then((messages) => {
+      this.noticeWaiting = false;
+      if (messages) this.rebuildNotice();
+      else this.showBareNotice();
+    });
+  }
+
+  /** The notice with no catalogue: the lines that read without it (first-line.ts). */
+  private showBareNotice(): void {
+    this.notice?.clear();
+    this.notice = null;
+    this.noticeBare = false;
+    if (this.quiet || !this.mapContainer) return;
+    const hints = showAuthorHints(this);
+    for (const { message, line, kind } of this.noticeEntries) {
+      const text = line ? line.fallback : message;
+      if (!text || (kind === "hint" && !hints)) continue;
+      this.notice ??= new BareNotice(this.mapContainer, this.strings);
+      this.notice.add(text, kind);
+      this.noticeBare = true;
+    }
   }
 
   /** Rebuild the notice from every line reported for this render. */
   private rebuildNotice(): void {
     this.notice?.clear();
     this.notice = null;
-    for (const { message, kind } of this.noticeEntries) this.showNoticeLine(message, kind);
+    this.noticeBare = false;
+    for (const entry of this.noticeEntries) this.showNoticeLine(entry);
   }
 
   /**
@@ -2135,13 +2241,12 @@ export class MLMap extends BaseElement {
       const errors = this.pendingStyleErrors;
       this.pendingStyleErrors = null;
       if (!errors || this.renderer !== renderer) return;
-      this.showContentCard(
-        styleFailureCard(errors, {
-          url,
-          isV2,
-          filePage: isFilePage(this.ownerDocument),
-          strings: this.strings,
-        })
+      const filePage = isFilePage(this.ownerDocument);
+      const strings = this.strings;
+      this.showCard((m) =>
+        m
+          ? m.styleFailureCard(errors, { url, isV2, filePage, strings })
+          : { title: strings("maplibre-yaml.ErrorCard.StyleNotLoaded"), errors: [{ path: "", message: errors[0]?.message ?? "" }] }
       );
     }, 0);
   }
@@ -2356,13 +2461,18 @@ export class MLMap extends BaseElement {
     // Layer data error — also on the page: the layer is silently empty
     // otherwise, and nothing reached the console either (ml-aot.15).
     renderer.on("layer:data-error", ({ layerId, error }) => {
+      const context = {
+        pageUrl: this.ownerDocument.baseURI,
+        documentUrl: this.documentUrl ?? undefined,
+        filePage: isFilePage(this.ownerDocument),
+        base: this.base,
+      };
       this.reportProblem(
-        describeDataProblem(layerId, error, {
-          pageUrl: this.ownerDocument.baseURI,
-          documentUrl: this.documentUrl ?? undefined,
-          filePage: isFilePage(this.ownerDocument),
-          base: this.base,
-        }),
+        lazy(
+          ["data", layerId, error.message, (error as { url?: unknown }).url, context],
+          (m) => m.describeDataProblem(layerId, error, context),
+          error.message
+        ),
         { log: true, about: `data:${layerId}` }
       );
       this.dispatchEvent(
@@ -2411,7 +2521,7 @@ export class MLMap extends BaseElement {
       );
     });
     renderer.on("marker:icon-error", ({ index, icon }) => {
-      this.reportProblem(describeMarkerIconProblem(index, icon));
+      this.reportProblem(lazy(["marker", index, icon], (m) => m.describeMarkerIconProblem(index, icon)));
       this.dispatchEvent(
         new CustomEvent("ml-map:marker-icon-error", {
           bubbles: true,
@@ -2432,7 +2542,7 @@ export class MLMap extends BaseElement {
 
     // Declared images (U6): a failed entry — the document keeps rendering
     renderer.on("image:error", ({ name, url }) => {
-      this.reportProblem(describeImageProblem(name, url));
+      this.reportProblem(lazy(["image", name, url], (m) => m.describeImageProblem(name, url)));
       this.dispatchEvent(
         new CustomEvent("ml-map:image-error", {
           bubbles: true,
@@ -2544,6 +2654,7 @@ export class MLMap extends BaseElement {
     this.teardownEffects();
     this.notice?.clear();
     this.notice = null;
+    this.noticeBare = false;
     this.noticeEntries = [];
     this.pendingStyleErrors = null;
     this.rollback = null;
@@ -2556,6 +2667,8 @@ export class MLMap extends BaseElement {
   }
 
   private removeErrorCards(): void {
+    // A card still waiting for the catalogue is dropped with them.
+    this.pendingCard = null;
     for (const el of Array.from(this.children)) {
       if (el.classList.contains(ERROR_CARD_CLASS)) el.remove();
     }
@@ -2566,10 +2679,6 @@ export class MLMap extends BaseElement {
     this.handleError(content.errors, { title: content.title, hint: content.hint });
   }
 
-  /** Show the card for a prepared failure (no event; see {@link showErrorCard}). */
-  private showContentCard(content: ErrorCardContent): void {
-    this.showErrorCard(content.errors, { title: content.title, hint: content.hint });
-  }
 
   private handleError(
     errors: ParseError[],
@@ -2611,6 +2720,16 @@ export class MLMap extends BaseElement {
       hint,
     }: { showHelp?: boolean; title?: string; hint?: string } = {}
   ): void {
+    this.showCard({ title, errors, ...(hint !== undefined ? { hint } : {}), showHelp });
+  }
+
+  /**
+   * Replace the map with the card (no event). The map goes at once; the card
+   * is set by the catalogue (`chunks/messages.js`, ml-7qa.5 U4) — in the same
+   * turn when it is in, else once it loads (a failure's first problem starts
+   * it), and as the first-line bare card when it can't load.
+   */
+  private showCard(content: CardSource): void {
     this.loading.stop();
     // Targeted replacement (KTD9): the error card takes the map container's
     // place; author children (inline YAML, parked slot children) survive so
@@ -2620,9 +2739,23 @@ export class MLMap extends BaseElement {
     this.removeErrorCards();
     this.mapContainer?.remove();
 
-    this.appendChild(
-      createErrorCard(this.ownerDocument, { title, errors, hint, showHelp, strings: this.strings })
-    );
+    const token = {};
+    this.pendingCard = token;
+    const strings = this.strings;
+    const mount = (messages: Messages | undefined) => {
+      // A newer card, render or swap took its place meanwhile.
+      if (this.pendingCard !== token) return;
+      this.pendingCard = null;
+      const card = typeof content === "function" ? content(messages) : content;
+      this.appendChild(
+        messages
+          ? messages.createErrorCard(this.ownerDocument, { ...card, strings })
+          : bareErrorCard(this.ownerDocument, card, strings)
+      );
+    };
+    const messages = messagesNow();
+    if (messages) mount(messages);
+    else void loadMessages().then(mount);
   }
 
   /**

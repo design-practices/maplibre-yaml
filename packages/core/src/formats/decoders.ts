@@ -137,6 +137,10 @@ const CORE_LOADERS = {
   // renderer starts it when a document uses one (renderer/extras-needs.ts)
   // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts).
   extras: () => import("../renderer/extras"),
+  // The message catalogue, the error card and the notice (ml-7qa.5 U4):
+  // `<ml-map>` loads it on its first problem (components/messages-slot.ts)
+  // into the `messages` slot; the first-line set stays in the entry.
+  messages: () => import("../components/messages"),
   // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
   // @protomaps/basemaps generator with the style it builds, the file checks
   // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter

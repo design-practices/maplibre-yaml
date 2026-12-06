@@ -201,6 +201,19 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "ml-map-params",
     "the document stops waiting for it.",
   ],
+  // The message catalogue, the error card's markup and the notice (ml-7qa.5
+  // U4): what a src that didn't load, a basemap, a layer, a data file or a
+  // refused update says, the card's "How to configure" box, the notice's
+  // layout. A page with no problem downloads none of it.
+  messages: [
+    "points at an HTML page, not a YAML file",
+    "relative paths start from the page, not from the YAML file",
+    "If this site is published under",
+    "keyed styles (MapTiler, Stadia",
+    "The map kept its last document",
+    "How to configure:",
+    "didn't draw: ",
+  ],
   // The source checks and the STAC resolver (ml-7qa.5 U2): the COG ramp,
   // grid, STAC and cloud-format checks' own wording.
   "source-checks": [
@@ -256,7 +269,26 @@ function staticClosure(files: string[]): string[] {
 describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
-      ["classify", "cog", "convert", "extras", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "source-checks", "stac", "story", "toml", "update"]
+      [
+        "classify",
+        "cog",
+        "convert",
+        "extras",
+        "flatgeobuf",
+        "geoparquet",
+        "geoparquet-brotli",
+        "grid",
+        "live",
+        "messages",
+        "pmtiles",
+        "proj",
+        "protomaps-basemap",
+        "source-checks",
+        "stac",
+        "story",
+        "toml",
+        "update",
+      ]
     );
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
@@ -346,6 +378,7 @@ describe("the seam", () => {
       // Their own failures' and hints' wording (ml-7qa.5 U4), a copy in each.
       "formats/wording/large-data.ts",
       "formats/wording/reader.ts",
+      "formats/wording/docs.ts",
     ];
     // Leaf modules each CDN chunk carries a copy of (checked below: they import nothing).
     const leaves = [
@@ -355,7 +388,7 @@ describe("the seam", () => {
       "formats/large-data.ts",
       "formats/wording/labels.ts",
       "formats/wording/http.ts",
-      "formats/wording/docs.ts",
+      "formats/wording/mlt-docs.ts",
     ];
     // The libraries themselves.
     const libraries = [
@@ -487,14 +520,14 @@ describe("the seam", () => {
 
   it("the STAC chunk's sources import core as types only, plus their leaves (STAC sources U2)", () => {
     // With its own failures' wording (ml-7qa.5 U4): a catalog too large to read is worded as a large file is.
-    const chunkFiles = ["formats/lib/stac.ts", "formats/wording/stac.ts", "formats/wording/large-data.ts", "formats/wording/reader.ts"];
+    const chunkFiles = ["formats/lib/stac.ts", "formats/wording/stac.ts", "formats/wording/large-data.ts", "formats/wording/reader.ts", "formats/wording/docs.ts"];
     // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
     const leaves = [
       "formats/detect.ts",
       "utils/suggest.ts",
       "formats/wording/labels.ts",
       "formats/wording/http.ts",
-      "formats/wording/docs.ts",
+      "formats/wording/mlt-docs.ts",
       "formats/large-data.ts",
     ];
     const valueImports = (file: string): string[] => {
@@ -519,7 +552,7 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "protomaps-basemap"]);
+    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "protomaps-basemap"]);
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
@@ -789,6 +822,39 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     }
   });
 
+  it("the messages chunk carries no core module code; the first-line set stays in the entry (ml-7qa.5 U4)", () => {
+    const code = read("chunks/messages.js");
+    expect(staticImports(code)).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    // Wording of modules the entry owns (the parser, the chunk cards, the reader notices): in the entry, not here.
+    for (const marker of [
+      "The document is empty. Add a map or a story to it.",
+      "YAML syntax error",
+      "Couldn't read the document",
+      "file-format readers on demand from the folder its script came from",
+    ]) {
+      expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+      expect(code.includes(marker), `chunks/messages.js has a copy of entry code: ${marker}`).toBe(false);
+    }
+    // What must read when no chunk can load (offline, file://, a self-hosted
+    // copy without chunks/): the file:// hint, a src the network refused,
+    // the chunk cards and the reader and live-update chunk notices, and the
+    // bare card and notice to show them with.
+    for (const marker of [
+      "browsers block it from loading",
+      "The request didn't complete. Check the address",
+      "Couldn't load the map file",
+      "Couldn't show the story",
+      "and the TOML reader (",
+      "but its live updates stopped: their code",
+      "and maplibre-yaml's code for that (",
+      "ml-map-error",
+      "ml-map-notice",
+    ]) {
+      expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+    }
+  });
+
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {
     const code = read("index.browser.js");
     expect(staticImports(code)).toEqual(["maplibre-gl"]);
@@ -861,7 +927,7 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
         if (name === "story" && storyOnly.has(file)) continue;
-        if ((name === "classify" || name === "source-checks" || name === "extras") && eagerOnly.has(file)) continue;
+        if ((name === "classify" || name === "source-checks" || name === "extras" || name === "messages") && eagerOnly.has(file)) continue;
         for (const marker of markers) {
           if (READER_WORDING.has(marker) && eagerOnly.has(file)) continue;
           expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
@@ -887,6 +953,18 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
     for (const name of ["classify", "source-checks"]) {
       for (const marker of LIBRARY_MARKERS[name]!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks ${name}: ${marker}`).toBe(true);
     }
+  });
+
+  it("the message catalogue reaches register.js only through formats/messages.js; index.js carries it statically (ml-7qa.5 U4)", () => {
+    expect(existsSync(join(DIST, "formats/messages.js"))).toBe(true);
+    const register = staticClosure(["register.js", "components/index.js", "scrollytelling/index.js"]);
+    expect(register.flatMap((f) => dynamicImports(read(f)))).toContain("../formats/messages.js");
+    for (const file of register) {
+      for (const marker of LIBRARY_MARKERS.messages!) expect(read(file).includes(marker), `${file} has messages: ${marker}`).toBe(false);
+    }
+    // Not vacuous: the public index carries it (registered at import: every card and notice in the same turn).
+    const index = staticClosure(["index.js"]);
+    for (const marker of LIBRARY_MARKERS.messages!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks messages: ${marker}`).toBe(true);
   });
 
   it("the map's extras reach register.js only through formats/extras.js; index.js carries them statically (ml-7qa.5 U3)", () => {

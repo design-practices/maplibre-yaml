@@ -72,7 +72,9 @@
 import { BaseElement } from "./base-element.js";
 import { fetchDocument } from "./document-ingest.js";
 import { findDocumentScript } from "./document-script.js";
-import { createErrorCard, storyChunkCard } from "./error-card.js";
+import { storyChunkCard } from "./chunk-cards.js";
+import { bareErrorCard } from "./first-line.js";
+import { messagesNow } from "./messages-slot.js";
 import { getDecoder, type Decoders } from "../formats/decoders.js";
 import { registerMLMap, type MLMap } from "./ml-map.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -389,7 +391,9 @@ export class MLScrollytelling extends BaseElement {
   private chunkFailed(error: Error): void {
     this.removeAttribute(PENDING);
     const content = storyChunkCard(error);
-    const card = createErrorCard(this.ownerDocument, content);
+    // The card as the catalogue sets it when it is already in; else (as
+    // when the chunks can't load at all) the first-line card (ml-7qa.5 U4).
+    const card = messagesNow()?.createErrorCard(this.ownerDocument, content) ?? bareErrorCard(this.ownerDocument, content);
     this.clearChunkCard();
     // In place of the story, as a story that fails to load shows its card:
     // a server render's map and chapters (Astro) are hidden while it shows.

@@ -21,6 +21,7 @@
 import { beforeAll } from "vitest";
 import * as classify from "../../src/classify/extension";
 import * as sourceChecks from "../../src/parser/source-checks";
+import * as messages from "../../src/components/messages";
 import { registerExtension } from "../../src/extension-slots";
 import { registerFailureWording } from "../../src/formats/describe-failure";
 import { describeCloudReaderFailure } from "../../src/formats/wording/large-data";
@@ -30,6 +31,8 @@ import { describeStacReaderFailure } from "../../src/formats/wording/stac";
 
 registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
+// The message catalogue and the error UI (ml-7qa.5 U4): cards and notices in the same turn.
+registerExtension("messages", messages);
 // The reader chunks' wording (ml-7qa.5 U4), as the npm root entry registers it.
 for (const wording of [describeCloudReaderFailure, describeCogReaderFailure, describeGridReaderFailure, describeStacReaderFailure]) {
   registerFailureWording(wording);

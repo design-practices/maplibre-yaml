@@ -3,14 +3,14 @@
  * @module @maplibre-yaml/core/formats/wording/docs
  *
  * @description
- * A leaf: the readers' large-data wording (formats/wording/large-data.ts),
- * `classify:`'s `mlym breaks` hint and the entry's MLT notice all link these.
+ * The readers' large-data wording (formats/wording/large-data.ts) and
+ * `classify:`'s `mlym breaks` hint link these; the entry's MLT notice links
+ * only the one in mlt-docs.ts.
  */
 
-/** The docs site's guides. */
-const GUIDES = "https://docs.maplibre-yaml.org/guides/";
-/** The Large data guide: which format for how many features, one command per route (0.10 U5, KTD14). */
-const LARGE_DATA = `${GUIDES}large-data/`;
+import { GUIDES, LARGE_DATA, MLT_TILES_DOCS } from "./mlt-docs";
+
+export { MLT_TILES_DOCS };
 
 /**
  * The docs pages large-data hints link: the Large data guide and the
@@ -24,7 +24,7 @@ export const LARGE_DATA_DOCS = {
   pmtiles: `${LARGE_DATA}#parcel-fabrics-pmtiles`,
   overviews: `${LARGE_DATA}#overview-geoparquet`,
   classBreaks: `${LARGE_DATA}#class-breaks`,
-  mlt: `${LARGE_DATA}#mlt-tiles`,
+  mlt: MLT_TILES_DOCS,
   geoparquet: `${GUIDES}geoparquet/#large-files`,
   flatgeobuf: `${GUIDES}flatgeobuf/#large-files`,
 } as const;

@@ -13,50 +13,40 @@
  * those as code.
  */
 
-import type { ParseError } from "../parser/yaml-parser.js";
 import { suggestColorName } from "../schemas/css-colors.js";
 import { SPEC_LAYOUT_KEYS, SPEC_PAINT_KEYS } from "../parser/spec-keys.generated.js";
 import { suggest } from "../utils/suggest.js";
 import { normalizeDocumentBase } from "../utils/document-base.js";
 import type { FormatFailure } from "../formats/errors.js";
-import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings.js";
-import { CHUNK_HINT, isLiveChunkFailure } from "../formats/describe-failure.js";
+import { defaultStrings, type Strings } from "../i18n/strings.js";
+import { isLiveChunkFailure } from "../formats/describe-failure.js";
+import {
+  FILE_PAGE_HINT,
+  describeLiveUpdatesStopped,
+  resolveUrl,
+  type ErrorCardContent,
+} from "./first-line.js";
 import { RANGE_REFUSED_HINT, STATUS_TEXT } from "../formats/wording/http.js";
+
+// What must read with no chunk at all (the file:// hint, a src that didn't
+// load, the chunk-failure text) is the entry's: components/first-line.ts
+// (ml-7qa.5 U4). Re-exported here, where it always was.
+export {
+  FILE_PAGE_HINT,
+  describeLiveUpdatesStopped,
+  filePageWorkerCard,
+  isFilePage,
+  looksLikeHtml,
+  resolveUrl,
+  srcFetchFailedCard,
+  type ErrorCardContent,
+} from "./first-line.js";
 
 // Titles and hints a reader can meet on a map whose document WAS read (the
 // basemap failed, the worker couldn't start) come from the UI string table,
 // so the document's `locale:` translates them. Messages shown before a
 // document is read (a `src` that didn't load) have no `locale:` to read and
 // stay English, like every author diagnostic in this file.
-
-/** What the error card shows: a title, the errors, and how to fix them. */
-export interface ErrorCardContent {
-  title: string;
-  errors: ParseError[];
-  /** One short paragraph: what to do next. */
-  hint?: string;
-}
-
-/** Whether `doc` was opened straight from disk (`file://`). */
-export function isFilePage(doc: Document | undefined): boolean {
-  try {
-    return doc?.location?.protocol === "file:";
-  } catch {
-    return false;
-  }
-}
-
-/** The fix for a page opened from disk (English; see the string table). */
-export const FILE_PAGE_HINT: string = DEFAULT_STRINGS["maplibre-yaml.ErrorCard.LocalServerHint"];
-
-/** `url` resolved against `base` (the page), or `url` itself if it will not parse. */
-export function resolveUrl(url: string, base: string | undefined): string {
-  try {
-    return base ? new URL(url, base).href : new URL(url).href;
-  } catch {
-    return url;
-  }
-}
 
 /** Whether a reference resolves relative to something (no scheme, no leading `/`). */
 function isRelativeReference(url: string): boolean {
@@ -166,56 +156,9 @@ export function baseLookupHint(
   );
 }
 
-/**
- * Whether a fetched `src` body is a web page rather than YAML — what a dev
- * server or host with an SPA fallback returns (status 200) for a path that
- * does not exist.
- */
-export function looksLikeHtml(body: string, contentType: string | null): boolean {
-  const start = body.trimStart().slice(0, 64).toLowerCase();
-  if (start.startsWith("<!doctype html") || start.startsWith("<html")) return true;
-  return start.startsWith("<") && /text\/html/i.test(contentType ?? "");
-}
-
 const PATH_HINT =
   'Check the file name and folder. A path without a leading "/" is relative to ' +
   'this page\'s folder; one starting with "/" starts at the site root.';
-
-/** `fetch(src)` itself threw (no HTTP response at all). */
-export function srcFetchFailedCard(
-  src: string,
-  resolved: string,
-  error: unknown,
-  filePage: boolean
-): ErrorCardContent {
-  if (filePage) {
-    return {
-      title: "Open this page through a local web server",
-      errors: [
-        {
-          path: "",
-          message:
-            `This page was opened from a file (file://), and browsers block it from ` +
-            `loading "${src}" that way.`,
-        },
-      ],
-      hint: FILE_PAGE_HINT,
-    };
-  }
-  const reason = error instanceof Error ? error.message : String(error);
-  return {
-    title: "Couldn't load the map file",
-    errors: [
-      {
-        path: "",
-        message: `Couldn't load src="${src}" (${resolved}): ${reason}.`,
-      },
-    ],
-    hint:
-      "The request didn't complete. Check the address and that the server is " +
-      "running. A file on another site must allow cross-origin requests (CORS).",
-  };
-}
 
 /** `src` answered with an HTTP error status. */
 export function srcHttpErrorCard(
@@ -264,22 +207,6 @@ export function srcHtmlCard(
       `${underBase ?? PATH_HINT} Many servers answer a missing file with the site's main ` +
       "page instead of a 404, which is why this is an HTML page." +
       (baseHint ? ` ${baseHint}` : ""),
-  };
-}
-
-/** The worker could not start because the page was opened from disk. */
-export function filePageWorkerCard(strings: Strings = defaultStrings): ErrorCardContent {
-  return {
-    title: strings("maplibre-yaml.ErrorCard.LocalServer"),
-    errors: [
-      {
-        path: "",
-        message:
-          "This page was opened from a file (file://), and browsers won't start " +
-          "the map's background worker for a page opened that way.",
-      },
-    ],
-    hint: strings("maplibre-yaml.ErrorCard.LocalServerHint"),
   };
 }
 
@@ -434,20 +361,6 @@ function pathOfSameOrigin(url: string, pageUrl: string): string {
 // ---------------------------------------------------------------------------
 
 export { describeFormatFailure } from "../formats/describe-failure.js";
-
-/**
- * A source with `refresh:` (or a stream) whose live updates couldn't start
- * because their code (`chunks/live.js`, loaded on demand) didn't download.
- * Its first data is on the map; it just won't change. `name` is the (first)
- * layer drawing the source.
- */
-export function describeLiveUpdatesStopped(name: string, url: string): string {
-  return (
-    `\`${name}\` shows the data it loaded first, but its live updates stopped: their code ` +
-    `(\`${url}\`) couldn't be downloaded. ${CHUNK_HINT} Reload the map to try again; ` +
-    "other layers are unaffected."
-  );
-}
 
 /**
  * A layer's GeoJSON file did not load. Says which file, why, where the

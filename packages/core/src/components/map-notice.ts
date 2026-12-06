@@ -25,9 +25,13 @@
  */
 
 import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings";
+import { appendMessage, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
+import { isLocalPage } from "./local-page.js";
 
-/** Class on the notice element. */
-export const NOTICE_CLASS = "ml-map-notice";
+// The notice's class, its line kinds and its text rendering are the entry's
+// (first-line.ts: the bare notice shows a missing chunk's line with no
+// chunk at all); where a page is served from is the author-hints rule's.
+export { appendMessage, isLocalPage, NOTICE_CLASS, type NoticeKind };
 
 /**
  * The notice's lead line, for every reader (English; a document's `locale:`
@@ -44,31 +48,6 @@ export const NOTICE_HINTS_TITLE = DEFAULT_STRINGS["maplibre-yaml.Notice.HintsTit
 /** The disclosure's summary line (`maplibre-yaml.Notice.AuthorDetails`). */
 export const NOTICE_DETAILS_SUMMARY = DEFAULT_STRINGS["maplibre-yaml.Notice.AuthorDetails"];
 
-/** What a notice line is: something failed, or a hint for the author. */
-export type NoticeKind = "failure" | "hint";
-
-/** Whether a page is being served from this computer (an author working on it). */
-export function isLocalPage(doc: Document | undefined): boolean {
-  try {
-    const location = doc?.location;
-    if (!location) return false;
-    if (location.protocol === "file:") return true;
-    const host = location.hostname.replace(/^\[|\]$/g, "");
-    return (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "::1" ||
-      /^127\./.test(host) ||
-      // A dev server bound to every interface (`--host`), opened at the
-      // address it prints.
-      host === "0.0.0.0" ||
-      host === "::"
-    );
-  } catch {
-    return false;
-  }
-}
-
 /** Options for {@link MapNotice}. */
 export interface MapNoticeOptions {
   /** Start with the author's details open (default: on a local page). */
@@ -79,49 +58,6 @@ export interface MapNoticeOptions {
 
 /** More than this many items collapse into "and N more". */
 const MAX_ITEMS = 6;
-
-/**
- * Append `text` to `parent`, rendering `` `backticked` `` spans as `<code>`.
- * Built with text nodes only — nothing in a message is ever parsed as HTML.
- */
-export function appendMessage(doc: Document, parent: HTMLElement, text: string): void {
-  text.split("`").forEach((part, index) => {
-    if (part === "") return;
-    if (index % 2 === 1) {
-      const code = doc.createElement("code");
-      code.textContent = part;
-      code.style.cssText =
-        "font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(120, 53, 15, 0.08); padding: 0 3px; border-radius: 3px;";
-      parent.appendChild(code);
-    } else {
-      appendLinked(doc, parent, part);
-    }
-  });
-}
-
-/**
- * The docs links a message ends with ("More: https://docs.maplibre-yaml.org/…"),
- * as links that open in a new tab (ml-cnv.35). Only this site's pages: any
- * other URL in a message (a data file's) stays text.
- */
-const DOCS_LINK = /(https:\/\/docs\.maplibre-yaml\.org\/[A-Za-z0-9/_#.-]*[A-Za-z0-9/_#-])/;
-
-function appendLinked(doc: Document, parent: HTMLElement, text: string): void {
-  text.split(DOCS_LINK).forEach((part, index) => {
-    if (part === "") return;
-    if (index % 2 === 1) {
-      const link = doc.createElement("a");
-      link.href = part;
-      link.textContent = part;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.style.cssText = "color: inherit; text-decoration: underline;";
-      parent.appendChild(link);
-    } else {
-      parent.appendChild(doc.createTextNode(part));
-    }
-  });
-}
 
 /**
  * A dismissible list of non-fatal document problems, shown over the map.
