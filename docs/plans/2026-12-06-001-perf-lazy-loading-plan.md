@@ -71,4 +71,6 @@ U0 first; then U1, U2, U3 in that order (largest clean boundary first, parse sem
 
 ## Residuals
 - **Story-only exports in entry modules (from U1 review, not a regression).** A few names the story chunk links live in modules the entry owns but only the story uses (`noteStoryImageRefs` in utils/image-refs, `storyColumns` in formats/columns): the registry keeps them alive in the entry (~0.2 KB). Moving them into story-only modules would put them in `chunks/story.js` instead.
-
+- **Parse extensions as built (U2).** Two core-code chunks, `classify` and `source-checks` (the cloud/COG/grid/STAC checks with the STAC resolver), fill module-level slots (`src/extension-slots.ts`); the parser decides from the parsed value (`parser/extension-needs.ts`), a text scan only prefetches. The npm root entry, the parser barrel and `/schemas` register at import, so every synchronous API is unchanged outside the CDN entry and `/register`.
+- **Cloud-format documents wait for `source-checks` before their reader (from U2, a timing change).** The reader chunk is requested when the renderer is built, after the parse that waited for `chunks/source-checks.js`: one more round trip on the first cloud-format map of a page. Prefetching the reader from the text scan would overlap them, at the risk of a false positive downloading a large reader (COG is 142 KB).
+- **A COG `colorRamp:` loads all of `classify` for its palettes (from U2).** The palettes are 4.4 KB of the 16 KB chunk; a palettes chunk of their own, read through the slot by both, would save the rest for those pages.

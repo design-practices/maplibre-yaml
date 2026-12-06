@@ -138,6 +138,36 @@ export function tomlReaderCard(error: unknown): ErrorCardContent {
 }
 
 /**
+ * A chunk the document needs before it can be read couldn't be loaded: the
+ * TOML reader ({@link tomlReaderCard}), or (ml-7qa.5 U2) the code for
+ * `classify:` (`chunks/classify.js`) or for checking cloud-native, grid and
+ * STAC sources (`chunks/source-checks.js`). Like the TOML card, it is the
+ * whole document: none of it is drawn. `reload()` asks again.
+ */
+export function documentChunkCard(error: unknown): ErrorCardContent {
+  const failure = (error as { failure?: { format?: unknown; detail?: unknown } } | null)?.failure;
+  const format = failure?.format;
+  if (format !== "classify" && format !== "source-checks") return tomlReaderCard(error);
+  const uses =
+    format === "classify" ? "classify: (or a colorRamp:)" : "a cloud-native, grid or STAC source";
+  const file = chunkFile(error, format);
+  return {
+    title: "Couldn't read the document",
+    errors: [
+      {
+        path: "",
+        message:
+          failure?.detail === FOREIGN_CHUNK_DETAIL
+            ? `This document uses ${uses}, and maplibre-yaml's code for it (${file}) is from another maplibre-yaml version than the page's script: ` +
+              "copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL (all three numbers, not a range like @1.2)."
+            : `This document uses ${uses}, and maplibre-yaml's code for it (${file}) ${CHUNK_HELP}`,
+      },
+    ],
+    hint: "Once it can be downloaded, call reload() on the element or reload the page.",
+  };
+}
+
+/**
  * `<ml-scrollytelling>`'s own code (`chunks/story.js`, ml-7qa.5 U1) couldn't
  * be loaded: the story element shows this card, with none of its own
  * styles (they are in that file). Reconnecting the element (or reloading

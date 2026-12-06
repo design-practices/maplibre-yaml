@@ -27,7 +27,7 @@
 import type { Chapter, ScrollytellingBlock } from "../schemas/scrollytelling.schema";
 import type { ControlPosition } from "../schemas/map.schema";
 import { LegendBuilder, legendHeadingText } from "../renderer/legend-builder";
-import { effectiveLegend, type ClassifyRecord } from "../classify/compile";
+import { effectiveLegend, type ClassifyRecord } from "../classify/record";
 
 /**
  * The legend a story pins: its `legend:` block; else, when a layer is

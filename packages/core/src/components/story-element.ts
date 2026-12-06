@@ -20,7 +20,8 @@
 
 import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
-import { tomlReaderCard } from "./error-card.js";
+import { documentChunkCard } from "./error-card.js";
+import { withExtensions } from "../parser/extension-needs.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { GridField } from "../renderer/grid-host.js";
 import {
@@ -435,8 +436,25 @@ export class StoryElement {
     }
     if (key !== null && key === this.appliedKey && this._story) return;
     this.appliedKey = key;
-    ++this.generation;
-    this.applyResult(YAMLParser.safeParseScrollytellingBlockValue(value), null);
+    const generation = ++this.generation;
+    // A story with `classify:` or a cloud-native, grid or STAC source waits
+    // for that code's chunk (ml-7qa.5 U2); any other is read in this turn.
+    const read = withExtensions(() => YAMLParser.safeParseScrollytellingBlockValue(value));
+    if (!(read instanceof Promise)) {
+      this.applyResult(read, null);
+      return;
+    }
+    void read.then(
+      (result) => {
+        if (generation === this.generation) this.applyResult(result, null);
+      },
+      (error: unknown) => {
+        if (generation !== this.generation) return;
+        this.appliedKey = null;
+        const card = documentChunkCard(error);
+        this.fail(card.errors, [], { title: card.title, hint: card.hint, source: null });
+      }
+    );
   }
 
   /**
@@ -454,7 +472,7 @@ export class StoryElement {
       if (generation !== this.generation || !this.initialized) return;
       if ("chunk" in result) {
         this.appliedKey = null;
-        const card = tomlReaderCard(result.chunk);
+        const card = documentChunkCard(result.chunk);
         this.fail(card.errors, [], { title: card.title, hint: card.hint, source });
       } else this.applyResult(result, source);
     });

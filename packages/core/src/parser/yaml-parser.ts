@@ -263,9 +263,10 @@ import {
   expandSugarInScrollytellingBlock,
   type SugarRemap,
 } from "./expand-sugar";
-import { checkClassify, checkClassifiedLegendItems } from "../classify/checks";
 import { checkLayerSources, refNotFoundMessage } from "./source-refs";
-import { restoreCategoryOrder, type AuthoredOrder } from "../classify/category-order";
+import type { AuthoredOrder } from "../classify/category-order";
+import { extensionSlot } from "../extension-slots";
+import { requireExtensionsFor } from "./extension-needs";
 import { MapBlockSchema } from "../schemas/map.schema";
 import { MapBlockV2Schema, type MapBlockV2 } from "../schemas/map-v2.schema";
 import { ScrollytellingBlockSchema } from "../schemas/scrollytelling.schema";
@@ -293,10 +294,6 @@ import {
 import { isLikelyMisspelling } from "../utils/suggest";
 import { checkDocument, chapterLabel, checkLocaleKeys, mapOptionsWarnings, missingBasemapWarning, pmtilesBasemapNote } from "./document-checks";
 import { SOURCE_RUNTIME_KEYS } from "../model/normalize";
-import { checkSourceFormats } from "./format-checks";
-import { applyCogDefaults, checkCogSources } from "./cog-checks";
-import { checkGridSources } from "./grid-checks";
-import { checkStacSources } from "./stac-checks";
 import { reservedPrefixWarnings } from "./reserved-prefix";
 import { boundsProblem } from "../utils/bounds";
 import { explainIndentationError, explainQuoteError } from "./yaml-errors";
@@ -594,8 +591,15 @@ export class YAMLParser {
     lineCounter: LineCounter,
     schema: z.ZodType<T>,
     resolveRefs: boolean,
-    remaps: SugarRemap[] = []
+    remaps: SugarRemap[] = [],
+    version: 1 | 2 = 1
   ): ParseResult<T> {
+    // `classify:` and the source checks load on first use (ml-7qa.5 U2): a
+    // document that needs one that isn't here yet throws ExtensionPending,
+    // before anything else, and the async readers load it and read again.
+    requireExtensionsFor(value, version);
+    const classify = extensionSlot("classify");
+
     // Warnings are collected from the raw value regardless of validity so
     // typos and deprecations still surface when other hard errors are present.
     const warnings = collectWarnings(
@@ -633,7 +637,7 @@ export class YAMLParser {
       // worth knowing alongside a typo in the block.
       // Not for a layer the schema already rejected outside its classify:
       // block (a mistyped `type:` would only echo as "no colour to classify").
-      const classifyErrors = checkClassify(value, { doc, lineCounter }).filter((c) => {
+      const classifyErrors = (classify?.checkClassify(value, { doc, lineCounter }) ?? []).filter((c) => {
         const layer = c.path.replace(/\.(classify|paint|filter)(\..*)?$/, "");
         return !errors.some(
           (e) =>
@@ -669,17 +673,17 @@ export class YAMLParser {
 
     // `classify:` checks that need the layer around the block (layer type,
     // the paint property it writes, the source kind for `method:`).
-    const classifyErrors = checkClassify(value, { doc, lineCounter });
+    const classifyErrors = classify?.checkClassify(value, { doc, lineCounter }) ?? [];
     if (classifyErrors.length > 0 || sourceRefs.errors.length > 0) {
       return { success: false, errors: [...sourceRefs.errors, ...classifyErrors], warnings };
     }
 
     // A `categories:` map with numeric keys keeps the order it was written
     // in (JavaScript would list the numbers first).
-    restoreCategoryOrder(result.data, doc, reading?.authoredOrder);
+    classify?.restoreCategoryOrder(result.data, doc, reading?.authoredOrder);
 
     // Hand-written legend items beside a classified layer (ml-aot.94).
-    warnings.push(...checkClassifiedLegendItems(value, { doc, lineCounter }));
+    warnings.push(...(classify?.checkClassifiedLegendItems(value, { doc, lineCounter }) ?? []));
 
     // A field that tolerates an empty value still lost what the author
     // wrote: say so, as a warning.
@@ -937,7 +941,8 @@ export class YAMLParser {
             m.lineCounter,
             MapBlockV2Schema,
             false,
-            remaps
+            remaps,
+            2
           )
         ),
         m.value,
@@ -1917,18 +1922,22 @@ function withFormatChecks<T>(
   version: 1 | 2,
   positions: { doc: Document; lineCounter: LineCounter } | undefined
 ): ParseResult<T> {
-  const checks = checkSourceFormats(value, version, positions);
+  // The `source-checks` slot (ml-7qa.5 U2): validateAgainst loaded it for a
+  // document whose sources need it; for any other they find nothing.
+  const ext = extensionSlot("source-checks");
+  if (!ext) return result;
+  const checks = ext.checkSourceFormats(value, version, positions);
   // COG sources (ml-cnv.2): colorRamp/encoding checks, and tileSize 256
   // unless the author wrote one.
-  const cog = checkCogSources(value, version, positions);
-  if (result.success) applyCogDefaults(result.data, value, version);
+  const cog = ext.checkCogSources(value, version, positions);
+  if (result.success) ext.applyCogDefaults(result.data, value, version);
   checks.errors.push(...cog.errors);
   // Grid sources (ml-nb1.2): geometry, range, nodata, bands, `format:`, and
   // a layer drawn over a grid.
-  const grid = checkGridSources(value, version, positions);
+  const grid = ext.checkGridSources(value, version, positions);
   checks.errors.push(...grid.errors);
   // STAC references (ml-37r.10): `stac:` on a source type that cannot use it.
-  const stac = checkStacSources(value, version, positions);
+  const stac = ext.checkStacSources(value, version, positions);
   checks.errors.push(...stac.errors);
   // A specific colorRamp warning, or a grid error (`format:` on a grid), or a
   // stac error, replaces the generic "Unknown key" one at the same key.
@@ -2438,7 +2447,7 @@ function findMatchingSourceBranch(
 function throwOnClassifyErrors(value: unknown): void {
   // The document-level checks the throwing entry points share with
   // validateAgainst: classify, and layer sources that name nothing (ml-aot.133).
-  const errors = [...checkLayerSources(value).errors, ...checkClassify(value)];
+  const errors = [...checkLayerSources(value).errors, ...(extensionSlot("classify")?.checkClassify(value) ?? [])];
   if (errors.length > 0) {
     throw new Error(errors.map((e) => `${e.path}: ${e.message}`).join("\n"));
   }

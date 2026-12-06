@@ -39,6 +39,7 @@ import {
 } from "../formats/detect";
 import { columnsLeftOut } from "../formats/columns";
 import { positionForPath, type ValidationWarning } from "./validation-utils";
+import { sourcesOf } from "./sources-of";
 
 /** An error a check found (the parser's ParseError shape). */
 interface FormatCheckError {
@@ -53,38 +54,7 @@ const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null &
 
 export { formatTypeMessage } from "./format-messages";
 
-/** One source the checks visit: the object, its path, and where its runtime keys sit. */
-export interface SourceAt {
-  source: Obj;
-  path: (string | number)[];
-  /** The object holding `format`/`load`/`refresh` (the source in v1, `runtime:` in v2). */
-  runtime: Obj;
-  runtimePath: (string | number)[];
-}
-
-/** Every source object of a document (named, then inline on layers). */
-export function sourcesOf(value: Obj, version: 1 | 2): SourceAt[] {
-  const root = version === 2 ? value["style"] : value;
-  if (!isObject(root)) return [];
-  const base: (string | number)[] = version === 2 ? ["style"] : [];
-  const out: SourceAt[] = [];
-  const add = (source: unknown, path: (string | number)[]) => {
-    if (!isObject(source)) return;
-    const runtime = version === 2 && isObject(source["runtime"]) ? source["runtime"] : version === 2 ? {} : source;
-    out.push({ source, path, runtime, runtimePath: version === 2 ? [...path, "runtime"] : path });
-  };
-  const sources = root["sources"];
-  if (isObject(sources)) {
-    for (const [name, source] of Object.entries(sources)) add(source, [...base, "sources", name]);
-  }
-  const layers = root["layers"];
-  if (Array.isArray(layers)) {
-    layers.forEach((layer, i) => {
-      if (isObject(layer)) add(layer["source"], [...base, "layers", i, "source"]);
-    });
-  }
-  return out;
-}
+export { sourcesOf, type SourceAt } from "./sources-of";
 
 /** A label for the URL in messages (or the format, when only `format:` says it). */
 function fileLabel(url: unknown, format: CloudFormat): string {

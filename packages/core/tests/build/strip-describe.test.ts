@@ -121,7 +121,12 @@ describe("stripped and unstripped schemas validate the same corpus identically",
     const esbuild = createRequire(join(tsup, "package.json"))("esbuild") as Esbuild;
     dir = mkdtempSync(join(tmpdir(), "ml-strip-describe-"));
     const entry = join(dir, "entry.ts");
-    writeFileSync(entry, `export { YAMLParser } from ${JSON.stringify(join(PKG_ROOT, "src/parser/yaml-parser.ts"))};\n`);
+    // With `classify:` and the source checks registered, as the npm entry does (ml-7qa.5 U2).
+    writeFileSync(
+      entry,
+      `import ${JSON.stringify(join(PKG_ROOT, "src/extensions-eager.ts"))};\n` +
+        `export { YAMLParser } from ${JSON.stringify(join(PKG_ROOT, "src/parser/yaml-parser.ts"))};\n`
+    );
     // The seam's import()s (readers, TOML) are never reached by a YAML parse: left external.
     const seam = resolve(PKG_ROOT, "src/formats/decoders.ts");
     const seamExternal = {

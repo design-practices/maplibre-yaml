@@ -10,11 +10,14 @@
  * share live here:
  *
  * - {@link fetchDocument}: fetch `src`, or the card for the way it failed;
- * - {@link readDocument}: read text, or report that the TOML reader couldn't
- *   be downloaded.
+ * - {@link readDocument}: read text, or report that the TOML reader (or a
+ *   chunk the document needs: `classify:`, the source checks) couldn't be
+ *   downloaded.
  *
  * YAML and JSON are read in the same turn, as they always were. A TOML read
- * waits for its reader, so each element bumps its own generation counter
+ * waits for its reader, and a document with `classify:` or a cloud-native,
+ * grid or STAC source for that code's chunk (ml-7qa.5 U2: started from a
+ * scan of the text before it is parsed), so each element bumps its own generation counter
  * before it starts one and drops a result that a newer document overtook.
  */
 
@@ -27,6 +30,7 @@ import {
 } from "../parser/document-text.js";
 import type { MapBlock, ScrollytellingBlock } from "../parser/yaml-parser.js";
 import { getDecoder } from "../formats/decoders.js";
+import { extensionsNamedIn, prefetchExtensions } from "../parser/extension-needs.js";
 import { resolveDocumentUrl } from "../utils/document-base.js";
 import {
   isFilePage,
@@ -55,7 +59,7 @@ export interface FetchFailure {
   reason: string;
 }
 
-/** What {@link readDocument} returns: the parse result, or the TOML reader's download failure. */
+/** What {@link readDocument} returns: the parse result, or the download failure of the TOML reader or a chunk the document needs. */
 export type ReadResult<T> = FormattedParseResult<T> | { chunk: unknown };
 
 /**
@@ -105,14 +109,18 @@ export async function fetchDocument(
 
 /**
  * Read document text in any format: at once for YAML and JSON, a promise
- * for TOML. That resolves `{ chunk }` when the TOML reader couldn't be
- * downloaded, the one failure that is not about the text.
+ * for TOML and for a document that needs a chunk not loaded yet
+ * (`classify:`, the source checks). That resolves `{ chunk }` when the
+ * TOML reader or such a chunk couldn't be downloaded, the one failure that
+ * is not about the text.
  */
 export function readDocument<K extends "map" | "story">(
   doc: DocumentText,
   kind: K
 ): ReadResult<K extends "map" ? MapBlock : ScrollytellingBlock> | Promise<ReadResult<K extends "map" ? MapBlock : ScrollytellingBlock>> {
   const options = { kind: kind as "map", signals: doc.signals };
+  // Start the chunks the text seems to need while it is parsed (the parse decides).
+  prefetchExtensions(extensionsNamedIn(doc.text));
   const now = doc.reader ? undefined : readDocumentTextNow(doc.text, options);
   if (now) return now as never;
   return Promise.resolve(doc.reader)

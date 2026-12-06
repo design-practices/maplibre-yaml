@@ -24,7 +24,7 @@
  */
 
 import type { Document, LineCounter } from "yaml";
-import { sourcesOf } from "./format-checks";
+import { sourcesOf } from "./sources-of";
 import { positionForPath } from "./validation-utils";
 
 /** An error this check found (the parser's ParseError shape). */

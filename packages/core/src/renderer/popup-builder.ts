@@ -14,7 +14,7 @@ import {
 } from "../utils/html";
 import { allowsHtml, DEFAULT_POLICY, type CapabilityPolicy } from "../capabilities";
 import { formatNumber, type NumberFormat } from "../i18n/number-format";
-import { numericValue } from "../classify/breaks";
+import { numericValue } from "../classify/values";
 
 /**
  * The number a popup `format:` formats: a finite number, or a non-blank

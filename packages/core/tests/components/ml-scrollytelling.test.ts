@@ -784,6 +784,43 @@ describe("stories in any format (U4)", () => {
     expect(el.querySelector("ml-map")).toBeNull();
   });
 
+  it("a story object with classify: waits for chunks/classify.js (ml-7qa.5 U2): the card when it can't be downloaded, the story once it can", async () => {
+    mute("error");
+    const { emptyExtensionSlotsForTests } = await import("../../src/extension-slots");
+    const slots = emptyExtensionSlotsForTests();
+    try {
+      vi.mocked(getDecoder).mockImplementation(((name: string) =>
+        name === "classify"
+          ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: "chunks/classify.js", detail: "offline" }))
+          : realGetDecoder(name as never)) as never);
+      const classified = () => ({
+        ...storyObject(),
+        layers: [
+          {
+            id: "pts",
+            type: "circle",
+            source: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+            classify: { field: "pop", breaks: [10] },
+          },
+        ],
+      });
+      const el = document.createElement("ml-scrollytelling") as MLScrollytelling;
+      el.story = classified() as never;
+      document.body.appendChild(el);
+      await settled(el);
+      const card = el.querySelector(".scrolly-error")!.textContent!;
+      expect(card).toContain("Couldn't read the document");
+      expect(card).toContain("(chunks/classify.js) couldn't be downloaded");
+      vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+      el.story = classified() as never;
+      for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter"); i++) await settle(5);
+      expect(el.querySelectorAll(".scrolly-chapter").length).toBe(2);
+      expect(el.querySelector(".scrolly-error")).toBeNull();
+    } finally {
+      slots.restore();
+    }
+  });
+
   it("an unsupported story script type is named instead of 'No story provided' (R5)", async () => {
     mute("error");
     const el = document.createElement("ml-scrollytelling");

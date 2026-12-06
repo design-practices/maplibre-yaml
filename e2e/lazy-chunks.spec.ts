@@ -229,29 +229,60 @@ layers:
     expect([...new Set(scripts.filter((s) => s.includes("/my-site/")))].sort()).toEqual([
       "/my-site/js/maplibre-yaml/chunks/flatgeobuf.js",
       "/my-site/js/maplibre-yaml/chunks/pmtiles.js",
+      // The cloud-native source checks (ml-7qa.5 U2): the document is read with them.
+      "/my-site/js/maplibre-yaml/chunks/source-checks.js",
       "/my-site/js/maplibre-yaml/register.browser.js",
     ]);
     await page.screenshot({ path: "e2e/results/lazy_self_hosted.png" });
     expect(errors).toEqual([]);
   });
 
-  test("only the bundle copied (no chunks/): a plain notice per format, the rest renders", async ({ page }) => {
+  test("only the bundle copied (no chunks/): a cloud-native document's card names the source checks' file and says to copy dist/", async ({
+    page,
+  }) => {
     const errors = await guard(page);
     await serveSite(page, site, pageHtml("/my-site/js/maplibre-yaml.js", CLOUD_DOC));
     await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
-    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
-    // Everything that needs no reader still draws.
-    await waitForLayer(page, "map", "marker");
-    const notice = page.locator("#map .ml-map-notice");
-    await expect(notice).toContainText(/The PMTiles reader \(http:\/\/localhost:\d+\/my-site\/js\/chunks\/pmtiles\.js\) couldn't be downloaded/, {
-      timeout: 30_000,
-    });
-    await expect(notice).toContainText(/The FlatGeobuf reader \((http:\/\/localhost:\d+\/my-site\/js\/)?chunks\/flatgeobuf\.js\) couldn't be downloaded/);
-    await expect(notice).toContainText("copy the whole dist/ folder (not just register.js), or load it from the CDN");
-    await expect(notice).toContainText("outlines");
-    await expect(notice).toContainText("districts");
+    // The document is read with the cloud-native source checks (ml-7qa.5 U2),
+    // which are a chunk too: without chunks/ it can't be read at all.
+    const card = page.locator("#map .ml-map-error");
+    await expect(card).toContainText("Couldn't read the document", { timeout: 30_000 });
+    await expect(card).toContainText(/This document uses a cloud-native, grid or STAC source, and maplibre-yaml's code for it \((http:\/\/localhost:\d+\/my-site\/js\/)?chunks\/source-checks\.js\) couldn't be downloaded/);
+    await expect(card).toContainText("copy the whole dist/ folder (not just register.js)");
     await page.screenshot({ path: "e2e/results/lazy_missing_chunks.png" });
     // No unhandled rejection, no uncaught error.
+    expect(errors).toEqual([]);
+  });
+
+  test("only the bundle copied, a plain document: it draws, asking for no chunk", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        "/my-site/js/maplibre-yaml.js",
+        `
+type: map
+id: only-bundle-plain
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+layers:
+  - id: marker
+    type: circle
+    source:
+      type: geojson
+      data: { type: FeatureCollection, features: [ { type: Feature, properties: {}, geometry: { type: Point, coordinates: [10.2, 42.15] } } ] }
+    paint: { circle-radius: 8, circle-color: "#d62828" }
+`
+      )
+    );
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    expect(scripts.filter((s) => s.includes("/chunks/"))).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -634,7 +665,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(errors).toEqual([]);
   });
 
-  test("a FlatGeobuf page requests chunks/flatgeobuf.js once, and no other chunk", async ({ page }) => {
+  test("a FlatGeobuf page requests chunks/source-checks.js and chunks/flatgeobuf.js once, and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("fgb", "/gallery-assets/cloud-native/districts.fgb")));
@@ -642,11 +673,11 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/flatgeobuf.js`]);
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/flatgeobuf.js`]);
     expect(errors).toEqual([]);
   });
 
-  test("a GeoParquet page requests chunks/geoparquet.js once, and no other chunk", async ({ page }) => {
+  test("a GeoParquet page requests chunks/source-checks.js and chunks/geoparquet.js once, and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("gp", "/gallery-assets/cloud-native/districts.parquet")));
@@ -654,7 +685,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/geoparquet.js`]);
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/geoparquet.js`]);
     expect(errors).toEqual([]);
   });
 
@@ -670,7 +701,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/geoparquet.js`, `${SELF}/chunks/geoparquet-brotli.js`]);
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/geoparquet.js`, `${SELF}/chunks/geoparquet-brotli.js`]);
     expect(errors).toEqual([]);
   });
 
@@ -709,7 +740,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(order.filter((e) => e === "file requested")).toHaveLength(1);
     expect(errors).toEqual([]);
   });
-  test("a PMTiles page requests chunks/pmtiles.js once, and no other chunk", async ({ page }) => {
+  test("a PMTiles page requests chunks/source-checks.js and chunks/pmtiles.js once, and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, tiledDoc("pm", "pmtiles")));
@@ -717,11 +748,11 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "tiled", "districts");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/pmtiles.js`]);
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/pmtiles.js`]);
     expect(errors).toEqual([]);
   });
 
-  test("a COG page requests chunks/cog.js once, and no codec for its DEFLATE file", async ({ page }) => {
+  test("a COG page requests chunks/source-checks.js and chunks/cog.js once, and no codec for its DEFLATE file", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, tiledDoc("cog", "cog")));
@@ -729,7 +760,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForTiled(page, "map", "tiled");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/cog.js`]);
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/cog.js`]);
     expect(errors).toEqual([]);
   });
 
@@ -893,6 +924,119 @@ test.describe("the story element's code loads on demand (ml-7qa.5 U1)", () => {
     expect(events).toHaveLength(1);
     expect(events[0].errors[0].message).toContain("chunks/story.js");
     await expect(page.locator("#story ml-map")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+/** A classified layer over inline points (`classify:`, ml-7qa.5 U2), plus `extra` sources. */
+function classifyDoc(id: string, extraSources = "", extraLayers = ""): string {
+  return `
+type: map
+id: ${id}
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  pts:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - { type: Feature, properties: { pop: 5 }, geometry: { type: Point, coordinates: [10.1, 42.1] } }
+        - { type: Feature, properties: { pop: 50 }, geometry: { type: Point, coordinates: [10.2, 42.15] } }
+        - { type: Feature, properties: { pop: 500 }, geometry: { type: Point, coordinates: [10.3, 42.2] } }
+${extraSources}
+layers:
+  - id: pts
+    type: circle
+    source: pts
+    label: Population
+    paint: { circle-radius: 10 }
+    classify: { field: pop, breaks: [10, 100], palette: Blues }
+${extraLayers}
+`;
+}
+
+test.describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () => {
+  test("a classify: page requests chunks/classify.js once, and draws the classes and their legend", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, classifyDoc("classified")));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "pts");
+    const paint = await page.evaluate(() => (document.getElementById("map") as any).getMap().getPaintProperty("pts", "circle-color"));
+    expect(JSON.stringify(paint)).toContain('"step"');
+    await expect(page.locator("#map .maplibre-legend")).toContainText("Population");
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/classify.js`]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a document that needs both asks for them side by side, not one after the other", async ({ page }) => {
+    const errors = await guard(page);
+    // (Before the chunk route: a later route wins.)
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        classifyDoc("both", "  districts: { type: geojson, url: /gallery-assets/cloud-native/districts.fgb }", '  - { id: districts, type: line, source: districts, paint: { line-color: "#1d3557" } }')
+      )
+    );
+    const order: string[] = [];
+    let checksAsked!: () => void;
+    const asked = new Promise<void>((resolve) => (checksAsked = resolve));
+    page.on("request", (r) => {
+      if (r.url().includes("/chunks/source-checks.js")) {
+        order.push("source-checks requested");
+        checksAsked();
+      }
+    });
+    await page.route(`**${SELF}/chunks/classify.js*`, async (route) => {
+      order.push("classify requested");
+      await Promise.race([asked, new Promise((done) => setTimeout(done, 10_000))]);
+      order.push("classify served");
+      await route.fallback();
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "pts");
+    await waitForFeatures(page, "map", "districts");
+    expect(order.indexOf("source-checks requested"), order.join(" → ")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("source-checks requested"), order.join(" → ")).toBeLessThan(order.indexOf("classify served"));
+    expect(errors).toEqual([]);
+  });
+
+  test("chunks/classify.js blocked: the document's card names it; back online, reload() asks again and the map draws", async ({ page }) => {
+    const errors = await guard(page);
+    // (Before the chunk route: a later route wins.)
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, classifyDoc("blocked-classify")));
+    let offline = true;
+    const asked: string[] = [];
+    await page.route(`**${SELF}/chunks/classify.js*`, (route) => {
+      asked.push(new URL(route.request().url()).search || "(no query)");
+      return offline ? route.abort("blockedbyclient") : route.fallback();
+    });
+    await page.addInitScript(() => {
+      (window as any).__mapErrors = [];
+      document.addEventListener("ml-map:error", (e) => (window as any).__mapErrors.push((e as CustomEvent).detail));
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("#map .ml-map-error");
+    await expect(card).toContainText("Couldn't read the document", { timeout: 30_000 });
+    await expect(card).toContainText("This document uses classify:");
+    await expect(card).toContainText("chunks/classify.js");
+    await expect(card).toContainText("copy the whole dist/ folder");
+    expect(await page.evaluate(() => (window as any).__mapErrors.length)).toBe(1);
+    offline = false;
+    const failedAsks = asked.length;
+    await page.evaluate(() => (document.getElementById("map") as any).reload());
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "pts");
+    await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
+    expect(asked.length).toBeGreaterThan(failedAsks);
+    expect(asked.at(-1)).toMatch(/^\?retry=\d+$/);
     expect(errors).toEqual([]);
   });
 });

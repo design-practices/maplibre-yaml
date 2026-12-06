@@ -297,11 +297,14 @@ test.describe("COG with no page JavaScript", () => {
     const land = await pixelAt(page, "#map", [10.2, 42.15]);
     expect(distance(land, BACKGROUND), `land pixel ${land}`).toBeGreaterThan(60);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    // The bundle, and the one reader this document needs, from dist/chunks/ —
-    // and no codec file (chunks/cog-<codec>.js): these COGs are DEFLATE.
+    // The bundle, and the one reader this document needs (with the source
+    // checks it is read with), from dist/chunks/ — and no codec file
+    // (chunks/cog-<codec>.js): these COGs are DEFLATE.
     expect(scripts.filter((p) => /\/chunks\/cog-/.test(p))).toEqual([]);
     expect([...new Set(scripts.filter((p) => p.startsWith("/cdn/")))].sort()).toEqual([
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/cog.js",
+      // The source checks the document is read with (ml-7qa.5 U2).
+      "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/source-checks.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/register.browser.js",
       "/cdn/@maplibre-yaml/core@0.9.0/register.js",
     ]);
@@ -329,6 +332,8 @@ test.describe("COG with no page JavaScript", () => {
     expect(tif.length).toBeGreaterThan(0);
     expect([...new Set(scripts.filter((p) => p.startsWith("/cdn/")))].sort()).toEqual([
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/cog.js",
+      // The source checks the document is read with (ml-7qa.5 U2).
+      "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/source-checks.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/register.browser.js",
       "/cdn/@maplibre-yaml/core@0.9.0/register.js",
     ]);

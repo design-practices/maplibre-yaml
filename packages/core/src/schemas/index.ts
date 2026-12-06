@@ -231,3 +231,10 @@ export type { Chapter, ChapterAction, ChapterLayers, ScrollytellingBlock } from 
 // Site-wide map defaults (the Astro integration's `loadGlobalMapConfig`)
 export { GlobalConfigSchema } from "./global-config.schema";
 export type { GlobalConfig } from "./global-config.schema";
+
+// `LayerSchema`'s `classify:` key reads its schema from a slot the CDN entry
+// fills on first use (ml-7qa.5 U2): importing the schemas fills it, so
+// `LayerSchema.parse(...)` validates a `classify:` block as before.
+import { ClassifySchema as classifySchemaForSlot } from "./classify.schema";
+import { registerClassifySchema } from "../extension-slots";
+registerClassifySchema(classifySchemaForSlot);

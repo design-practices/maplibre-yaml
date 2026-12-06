@@ -22,9 +22,11 @@
  * Pure: no DOM, no maplibre-gl, no plugin. The palette names are the ones
  * `classify:` uses (ColorBrewer, viridis, cividis, okabe-ito), resolved to
  * colours here, so the plugin's own list of ramp names never has to match.
+ * They are read from the `classify` slot (extension-slots.ts), which a
+ * document with a `colorRamp:` filled when it was parsed.
  */
 
-import { findPalette, paletteColors, paletteSizes } from "../classify/palettes";
+import { requireExtension } from "../extension-slots";
 import { stripScheme } from "./detect";
 
 /** The tile size the COG protocol draws (MapLibre's default is 512). */
@@ -75,6 +77,9 @@ export function colorRampColors(ramp: Obj): string[] | undefined {
     return classes !== undefined ? spreadColors(colors as string[], classes) : (colors as string[]);
   }
   const name = typeof ramp["palette"] === "string" ? ramp["palette"] : DEFAULT_RAMP_PALETTE;
+  // The palettes are `classify`'s (its chunk, ml-7qa.5 U2): a document with
+  // a `colorRamp:` loaded it to be parsed.
+  const { findPalette, paletteColors, paletteSizes } = requireExtension("classify");
   const palette = findPalette(name);
   if (!palette) return undefined;
   if (classes !== undefined) return paletteColors(palette, classes);

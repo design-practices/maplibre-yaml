@@ -18,7 +18,7 @@
  */
 
 import { HOVER_FEATURE_STATE_KEY } from "../interactions/built-ins";
-import { classifyRecordOf } from "../classify/compile";
+import { classifyRecordOf } from "../classify/record";
 
 /**
  * The paint property each layer type highlights through.

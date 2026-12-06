@@ -21,7 +21,8 @@ import {
   ZoomLevelSchema,
 } from "./base.schema";
 import { LayerSourceSchema } from "./source.schema";
-import { ClassifySchema } from "./classify.schema";
+import type { ClassifyConfig } from "./classify.schema";
+import { classifySchema } from "../extension-slots";
 import { markOpenSchema } from "../parser/validation-utils";
 import { getEffectsHost, type EffectBlock } from "../effects-host";
 import { LINK_TARGET_VALUES } from "../utils/html";
@@ -745,8 +746,10 @@ export const BaseLayerPropertiesSchema = z.object({
   legend: LayerLegendSchema.optional(),
   effect: EffectConfigSchema.optional(),
   // Thematic classes (0.9, ml-6x0): compiles to a step/match paint
-  // expression; the layer-type checks live in classify/checks.ts.
-  classify: ClassifySchema.optional(),
+  // expression; the layer-type checks live in classify/checks.ts. The
+  // schema is the `classify` slot's (extension-slots.ts, ml-7qa.5 U2): the
+  // CDN entry loads it with the first document that has a `classify:`.
+  classify: z.lazy((): z.ZodType<ClassifyConfig> => classifySchema()).optional(),
   metadata: z.record(z.any()).optional().describe("Custom metadata"),
 });
 

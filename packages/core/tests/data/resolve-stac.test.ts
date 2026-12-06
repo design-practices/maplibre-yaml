@@ -14,6 +14,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The vitest setup fills the extension slots (tests/helpers/register-extensions.ts),
+// which imports the STAC resolver, and with it the decoders, before this
+// file's mock: start from fresh modules so the mock reaches them (ml-7qa.5 U2).
+vi.hoisted(() => vi.resetModules());
+
 vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };

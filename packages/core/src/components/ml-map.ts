@@ -44,8 +44,12 @@ import {
   YAMLParser,
   type MapBlock,
   type ParseError,
+  type ParseResult,
   type ValidationWarning,
 } from "../parser/yaml-parser.js";
+import type { MapBlockV2 } from "../schemas/map-v2.schema.js";
+import { loadExtensions, withExtensions } from "../parser/extension-needs.js";
+import { requireExtension } from "../extension-slots.js";
 import { BaseElement } from "./base-element.js";
 import { MapRenderer } from "../renderer/map-renderer.js";
 import type {
@@ -64,8 +68,8 @@ import {
   denormalizeOptions,
 } from "../model/index.js";
 import type { MapModel } from "../model/types.js";
-import { hasStacSources, resolveStacSources } from "../data/resolve-stac.js";
-import { createErrorCard, ERROR_CARD_CLASS, tomlReaderCard } from "./error-card.js";
+import { hasStacSources, sitesOf } from "../data/stac-sites.js";
+import { createErrorCard, documentChunkCard, ERROR_CARD_CLASS } from "./error-card.js";
 import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
 import { MapNotice, appendMessage, type NoticeKind } from "./map-notice.js";
@@ -804,16 +808,39 @@ export class MLMap extends BaseElement {
     key: string | null = configKey(candidate)
   ): void {
     // A newer document than any read still in flight (KTD8).
-    ++this.generation;
+    const generation = ++this.generation;
     this.appliedConfigKey = key;
     this.documentUrl = null;
-    const result = YAMLParser.safeParseMapBlockValue(candidate);
+    // A document with `classify:` or a cloud-native, grid or STAC source
+    // waits for that code's chunk (ml-7qa.5 U2), as a TOML text waits for
+    // its reader; any other is validated and rendered in this turn.
+    const read = withExtensions(() => YAMLParser.safeParseMapBlockValue(candidate));
+    if (!(read instanceof Promise)) {
+      this.applyParsedConfig(read);
+      return;
+    }
+    this.cancelEmptyConfigCheck();
+    void read.then(
+      (result) => {
+        if (generation === this.generation && this.initialized) this.applyParsedConfig(result);
+      },
+      (error: unknown) => {
+        if (generation !== this.generation || !this.initialized) return;
+        // The chunk may download next time: the same config must be read again.
+        this.appliedConfigKey = null;
+        const card = documentChunkCard(error);
+        this.documentFailed(card.errors, "chunk", card);
+      }
+    );
+  }
 
+  /** {@link applyValidatedConfig}'s tail: render the validated config, or show the error card. */
+  private applyParsedConfig(result: ParseResult<MapBlock | MapBlockV2>): void {
     // Advisory, never in the error card (decision D11) — same as YAML.
     this.logWarnings(result.warnings);
 
     if (result.success && result.data) {
-      this.renderDocument(result.data);
+      this.renderDocument(result.data as MapBlock);
     } else {
       this.documentFailed(result.errors);
     }
@@ -1045,9 +1072,9 @@ export class MLMap extends BaseElement {
         return after(readDocument(doc, "map"), (read): Routed => {
           if (stale()) return SUPERSEDED;
           if ("chunk" in read) {
-            // The reader may download next time: the same text must be read again.
+            // The reader (or chunk) may download next time: the same text must be read again.
             this.appliedConfigKey = null;
-            const card = tomlReaderCard(read.chunk);
+            const card = documentChunkCard(read.chunk);
             this.documentFailed(card.errors, "chunk", card);
           } else {
             this.documentUrl = doc.url ?? null;
@@ -1613,13 +1640,25 @@ export class MLMap extends BaseElement {
    */
   private async resolveStac(doc: Pick<AppliedDocument, "sources" | "layers">, signal?: AbortSignal): Promise<StacResolved> {
     const pageUrl = this.ownerDocument.baseURI;
+    const notices: NoticeLine[] = [];
+    const report = (...line: NoticeLine) => {
+      notices.push(line);
+      this.reportProblem(...line);
+    };
+    // The resolver is in the `source-checks` chunk (ml-7qa.5 U2), which the
+    // parse that read this document loaded; this only waits if it didn't.
     try {
+      await loadExtensions(["source-checks"]);
+    } catch (error) {
+      // As when the `stac` chunk itself doesn't load: every stac source says so.
+      for (const { sourceId } of sitesOf(doc)) {
+        report(describeSourceProblem(sourceId, (error as Error).message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });
+      }
+      return { ...doc, extents: {}, notices };
+    }
+    try {
+      const { resolveStacSources } = requireExtension("source-checks");
       const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
-      const notices: NoticeLine[] = [];
-      const report = (...line: NoticeLine) => {
-        notices.push(line);
-        this.reportProblem(...line);
-      };
       // (A `stac` chunk that didn't load is a failure of every stac source, in the chunk error's words.)
       for (const { sourceId, error } of failures) {
         report(describeSourceProblem(sourceId, error.message, error, { pageUrl, base: this.base }), { log: true, about: `source:${sourceId}` });

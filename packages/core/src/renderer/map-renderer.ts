@@ -19,8 +19,9 @@ import {
 } from './layer-manager';
 import { EventHandler, type EventHandlerCallbacks } from './event-handler';
 import { LegendBuilder } from './legend-builder';
-import { ClassifyRuntime } from './classify-runtime';
-import { effectiveLegend, type ClassifyRecord } from '../classify/compile';
+import type { ClassifyRuntime } from './classify-runtime';
+import { requireExtension } from '../extension-slots';
+import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
 const AUTO_LEGEND = { position: 'top-left', collapsed: false } as const satisfies Partial<LegendConfig>;
@@ -1077,8 +1078,7 @@ export class MapRenderer {
       // highlighted layer draws from, so they get feature ids (ml-aot.142).
       namedSourcesNeedingIds: namedSourcesNeedingIds(layers),
     });
-    const classifyRuntime = this.createClassify(layers, sources);
-    if (classifyRuntime.active) this.classify = classifyRuntime;
+    this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
     this.legendBuilder = new LegendBuilder({ strings: this.strings });
     this.controlsManager = new ControlsManager(this.map, {
@@ -2113,8 +2113,15 @@ export class MapRenderer {
     if (this.paramsMount) this.syncParamsPanel(this.applied.layers, this.applied.options);
   }
 
-  /** The classify runtime over `layers` and `sources`, wired to the legend, the event bus and the error path. */
-  private createClassify(layers: Layer[], sources: Record<string, LayerSource> | undefined): ClassifyRuntime {
+  /**
+   * The classify runtime over `layers` and `sources`, wired to the legend,
+   * the event bus and the error path; `null` when no layer is classified.
+   * The runtime is the `classify` slot's (ml-7qa.5 U2), filled when a
+   * document with a classified layer was parsed.
+   */
+  private createClassify(layers: Layer[], sources: Record<string, LayerSource> | undefined): ClassifyRuntime | null {
+    if (!layers.some((layer) => classifyRecordOf(layer) !== undefined)) return null;
+    const { ClassifyRuntime } = requireExtension('classify');
     return new ClassifyRuntime(
       this.map,
       layers as never,
@@ -2197,7 +2204,7 @@ export class MapRenderer {
   private syncClassify(layers: Layer[], sources: Record<string, LayerSource>, layerIds: readonly string[]): void {
     if (!this.classify) {
       const runtime = this.createClassify(layers, sources);
-      if (!runtime.active) return;
+      if (!runtime) return;
       this.classify = runtime;
     } else {
       this.classify.reseed(layers as never, sources, layerIds);

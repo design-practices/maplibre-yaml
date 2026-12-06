@@ -1,0 +1,140 @@
+/**
+ * @file The extension slots: `classify:` and the source checks, filled on first use (ml-7qa.5 U2)
+ * @module @maplibre-yaml/core/extension-slots
+ *
+ * @description
+ * Two parts of the library only some documents use, and that the CDN entry
+ * therefore doesn't carry: `classify:` (its schema, checks, compiler,
+ * palettes, legend lines and live runtime) and the checks for cloud-native,
+ * COG, grid and STAC sources (with the STAC resolver). Each is a core-code
+ * chunk (`CORE_LOADERS` in formats/decoders.ts: `classify`,
+ * `source-checks`), and the code that would have imported it reads this
+ * module's slot instead:
+ *
+ * - **Parsing** runs synchronously with whatever is registered. A document
+ *   that needs an empty slot (parser/extension-needs.ts says which, from
+ *   the parsed value: never from a scan of the text) makes the parse throw
+ *   {@link ExtensionPending}; the async readers (`parseDocumentText`, the
+ *   elements) load the chunks, register them and read the text again. A
+ *   document that needs neither parses in the same turn, as it always has.
+ * - **Rendering** reads the same slots. A map only renders a parsed
+ *   document, so a layer with a `classify:` record finds the slot filled.
+ * - **Node, the npm root entry and the tooling bundle** register both at
+ *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
+ *   imports `@maplibre-yaml/core` see every API synchronous, as before.
+ *   `@maplibre-yaml/core/schemas` registers the `classify:` schema alone.
+ *
+ * The slots are module state, not a `globalThis` key: two bundles on a page
+ * (the CDN entry and `index.browser.js`) each keep their own zod and their
+ * own copy of the extensions.
+ *
+ * A leaf (types and zod only), so the schemas can read it.
+ */
+
+import { z } from "zod/v3";
+import type { ClassifyConfig } from "./schemas/classify.schema";
+
+/** What the `classify` chunk exports (classify/extension.ts). */
+export type ClassifyExtension = typeof import("./classify/extension");
+
+/** What the `source-checks` chunk exports (parser/source-checks.ts). */
+export type SourceChecksExtension = typeof import("./parser/source-checks");
+
+/** Each slot's extension, by its chunk name. */
+export interface ExtensionSlots {
+  classify: ClassifyExtension;
+  "source-checks": SourceChecksExtension;
+}
+
+/** A slot's name: the name of the chunk that fills it. */
+export type ExtensionName = keyof ExtensionSlots;
+
+/** The registered extensions. */
+let slots: Partial<ExtensionSlots> = {};
+
+/** The `classify:` schema alone (`@maplibre-yaml/core/schemas`), when its extension isn't registered. */
+let classifySchemaOnly: z.ZodType<ClassifyConfig> | undefined;
+
+/**
+ * Thrown by a synchronous parse that reached a document needing an
+ * extension that isn't registered yet: load {@link ExtensionPending.names}
+ * (parser/extension-needs.ts `loadExtensions`) and parse again. Only a
+ * reader that never registered the extensions can see it: the npm root
+ * entry, the CLI and the tooling bundle register both at import.
+ */
+export class ExtensionPending extends Error {
+  readonly names: ExtensionName[];
+  constructor(names: ExtensionName[]) {
+    super(
+      `This document needs maplibre-yaml's ${names.join(" and ")} code, which loads on first use: ` +
+        "read it with parseDocumentText() (asynchronous), or import @maplibre-yaml/core, which loads it at once."
+    );
+    this.name = "ExtensionPending";
+    this.names = names;
+  }
+}
+
+/** Whether `error` is an {@link ExtensionPending}. */
+export function isExtensionPending(error: unknown): error is ExtensionPending {
+  return error instanceof ExtensionPending;
+}
+
+/** Fill a slot. Registering again replaces it (the same module, from either path). */
+export function registerExtension<N extends ExtensionName>(name: N, extension: ExtensionSlots[N]): void {
+  slots[name] = extension;
+}
+
+/** Register the `classify:` schema without the rest of its extension (the `schemas` entry). */
+export function registerClassifySchema(schema: z.ZodType<ClassifyConfig>): void {
+  classifySchemaOnly = schema;
+}
+
+/** A slot's extension, or undefined while it isn't registered. */
+export function extensionSlot<N extends ExtensionName>(name: N): ExtensionSlots[N] | undefined {
+  return slots[name];
+}
+
+/**
+ * A slot's extension, for code that runs only for a document that needs it
+ * (a parsed document's `classify:` layer, a COG `colorRamp:`).
+ *
+ * @throws {ExtensionPending} when it isn't registered: a document reached
+ *   this code without going through the parser.
+ */
+export function requireExtension<N extends ExtensionName>(name: N): ExtensionSlots[N] {
+  const extension = slots[name];
+  if (!extension) throw new ExtensionPending([name]);
+  return extension;
+}
+
+/**
+ * A `classify:` block read while the slot is empty. The parser never lets a
+ * document with one reach the schema before the slot is filled; anything
+ * else that validates one (a schema imported piecemeal) gets
+ * {@link ExtensionPending} rather than a quiet pass.
+ */
+const PENDING_CLASSIFY = z.custom<ClassifyConfig>(() => {
+  throw new ExtensionPending(["classify"]);
+});
+
+/** The schema behind `LayerSchema`'s `classify:` key (a `z.lazy`): the registered one. */
+export function classifySchema(): z.ZodType<ClassifyConfig> {
+  return slots.classify?.ClassifySchema ?? classifySchemaOnly ?? PENDING_CLASSIFY;
+}
+
+/**
+ * Empty every slot until `restore()` (tests of the lazy path).
+ *
+ * @internal
+ */
+export function emptyExtensionSlotsForTests(): { restore(): void } {
+  const saved = { slots, classifySchemaOnly };
+  slots = {};
+  classifySchemaOnly = undefined;
+  return {
+    restore() {
+      slots = saved.slots;
+      classifySchemaOnly = saved.classifySchemaOnly;
+    },
+  };
+}

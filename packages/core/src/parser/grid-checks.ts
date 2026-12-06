@@ -32,7 +32,7 @@
 
 import type { Document, LineCounter } from "yaml";
 import { GRID_ENCODINGS, type GridEncoding } from "../schemas/source.schema";
-import { sourcesOf } from "./format-checks";
+import { sourcesOf } from "./sources-of";
 import { positionForPath, type ValidationWarning } from "./validation-utils";
 
 /** An error this check found (the parser's ParseError shape). */

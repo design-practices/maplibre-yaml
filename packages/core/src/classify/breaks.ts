@@ -26,33 +26,8 @@ import { declaredPropertyNames } from "../data/property-names";
 export const CLASSIFY_METHODS = ["quantile", "equal", "jenks"] as const;
 export type ClassifyMethod = (typeof CLASSIFY_METHODS)[number];
 
-/**
- * A feature property's numeric value, read the way the compiled guard reads
- * it: a finite-or-infinite number, or a non-empty string MapLibre's
- * `to-number` converts (CSV-derived GeoJSON carries `"15"`). Anything else —
- * null, missing, `""`, `"n/a"`, `NaN`, a boolean, an array — is no data.
- */
-export function numericValue(raw: unknown): number | undefined {
-  if (typeof raw === "number") return Number.isNaN(raw) ? undefined : raw;
-  if (typeof raw === "string") {
-    if (raw === "") return undefined;
-    const n = Number(raw);
-    return Number.isNaN(n) ? undefined : n;
-  }
-  return undefined;
-}
-
-/**
- * A feature property's category label, read the way the compiled `match`
- * reads it (`to-string`): null, missing and `""` are no data.
- */
-export function categoryValue(raw: unknown): string | undefined {
-  if (raw === null || raw === undefined) return undefined;
-  if (typeof raw === "string") return raw === "" ? undefined : raw;
-  if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
-  // to-string of an array/object is its JSON — never a listed category.
-  return JSON.stringify(raw);
-}
+export { numericValue, categoryValue } from "./values";
+import { numericValue, categoryValue } from "./values";
 
 /** What one pass over a dataset learned about a field. */
 export interface FieldStats {

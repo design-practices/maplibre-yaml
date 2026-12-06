@@ -29,7 +29,7 @@
  * prefetch agree on one list.
  */
 
-import { classifyRecordOf } from "../classify/compile";
+import { classifyRecordOf } from "../classify/record";
 import { declaredColumns, formatOfSource, typeReadsFormat } from "./detect";
 
 type Obj = Record<string, unknown>;

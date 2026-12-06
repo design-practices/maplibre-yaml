@@ -7,13 +7,8 @@ import type { z } from 'zod/v3';
 import { LayerSchema, LegendConfigSchema, LegendItemSchema } from '../schemas';
 import { escapeHtml } from '../utils/html';
 import { defaultStrings, elementLanguage, type Strings } from '../i18n';
-import {
-  classifyLegendEntries,
-  classifyRecordOf,
-  isPending,
-  resolveClassify,
-  type ClassifyRecord,
-} from '../classify/compile';
+import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/record';
+import { requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
 
 /**
@@ -240,7 +235,8 @@ export class LegendBuilder {
         ([key, value]) => key.endsWith('-color') && typeof value === 'string'
       );
       items.push(
-        ...(classifyLegendEntries(record, {
+        // The `classify` slot (ml-7qa.5 U2): a layer with a record was parsed with it.
+        ...(requireExtension('classify').classifyLegendEntries(record, {
           title: (layer as { label?: string }).label,
           layerType: layer.type,
           strings: this.strings,
@@ -264,7 +260,7 @@ export class LegendBuilder {
     const raw = (layer as { classify?: unknown }).classify;
     if (raw && typeof raw === 'object') {
       try {
-        return resolveClassify(raw as ClassifyConfig, layer.type);
+        return requireExtension('classify').resolveClassify(raw as ClassifyConfig, layer.type);
       } catch {
         return undefined;
       }
