@@ -10,11 +10,19 @@
  * for the failure cases). Runs on every maplibre-gl leg of the CI matrix
  * (4/5/6); PMTiles and FlatGeobuf need maplibre-gl 4+, the floor of that
  * matrix. Only the MLT cases are version-gated: maplibre-gl draws MLT from
- * 6.0 (the 6 leg draws them, the 4 and 5 legs check the author note).
+ * 6.0 (the 6 leg draws them, the 4 and 5 legs check the author note), and
+ * MLT int64 columns from 6.21 (below it, the int64 archive is one notice).
  */
 import { test, expect, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
 import { differingPixels } from "./pixels";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { meetsVersion, MLT_INT64_RUNTIME_FLOOR } from "../packages/core/src/capabilities";
+
+/** The vendored maplibre-gl version: VERIFY_MAPLIBRE_DIR, else the repo's (the CI matrix overrides it per leg). */
+const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
+const VENDOR_MAPLIBRE_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
 
 /** Fail on page errors and off-origin requests (hermeticity). */
 async function guard(page: Page, allow: RegExp = /^$/): Promise<string[]> {
@@ -597,7 +605,7 @@ layers: []
     expect(errors).toEqual([]);
   });
 
-  test("MLT tiles in a PMTiles archive draw with no encoding: in the YAML; an int64 column is one notice (maplibre-gl 6, U4)", async ({
+  test("MLT tiles in a PMTiles archive draw with no encoding: in the YAML; an int64 column draws from 6.21, below it is one notice (maplibre-gl 6, U4)", async ({
     page,
   }) => {
     const errors = await guard(page);
@@ -629,23 +637,40 @@ layers: []
     expect(drawn.rendered).toBeGreaterThan(0);
     await expect(page.locator("#mlt .ml-map-notice")).toHaveCount(0);
 
-    // The int64 archive (its source's promoteId names the int64 column, so
-    // every tile fails in the worker): one notice with the cause and both fixes.
-    const notice = page.locator("#mlt-int64 .ml-map-notice");
-    await expect(notice).toContainText(
-      "Source lots didn't load: /gallery-assets/cloud-native/lots-mlt-int64.pmtiles holds MLT tiles with 64-bit " +
-        "integer columns, which this MapLibre version can't draw. Write those columns as doubles or strings, or " +
-        "build MVT tiles."
-    );
-    // Pan and zoom, so more tiles fail; still one of each.
-    await page.evaluate(() => (document.getElementById("mlt-int64") as any).getMap().jumpTo({ zoom: 10.5, center: [10.25, 42.2] }));
-    await page.waitForTimeout(1500);
-    const mlErrors = await page.evaluate(() => (window as any).mlErrors.filter((e: { id: string }) => e.id === "mlt-int64"));
-    expect(mlErrors).toHaveLength(1);
+    if (meetsVersion(VENDOR_MAPLIBRE_VERSION, MLT_INT64_RUNTIME_FLOOR)) {
+      // maplibre-gl 6.21 reads int64 columns as numbers (#9205): the int64
+      // archive draws like the other one, and there is nothing to say.
+      await waitForFeatures(page, "mlt-int64", "lots", "lots");
+      const int64 = await page.evaluate(() => {
+        const map = (document.getElementById("mlt-int64") as any).getMap();
+        return { encoding: map.getSource("lots").encoding, rendered: map.queryRenderedFeatures({ layers: ["lots"] }).length };
+      });
+      expect(int64.encoding).toBe("mlt");
+      expect(int64.rendered).toBeGreaterThan(0);
+      // Pan and zoom, so more tiles load; still nothing to say.
+      await page.evaluate(() => (document.getElementById("mlt-int64") as any).getMap().jumpTo({ zoom: 10.5, center: [10.25, 42.2] }));
+      await page.waitForTimeout(1500);
+      await expect(page.locator("#mlt-int64 .ml-map-notice")).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).mlErrors)).toEqual([]);
+    } else {
+      // The int64 archive (its source's promoteId names the int64 column, so
+      // every tile fails in the worker): one notice with the cause and the fixes.
+      const notice = page.locator("#mlt-int64 .ml-map-notice");
+      await expect(notice).toContainText(
+        "Source lots didn't load: /gallery-assets/cloud-native/lots-mlt-int64.pmtiles holds MLT tiles with 64-bit " +
+          "integer columns, which this MapLibre version can't draw. Use maplibre-gl 6.21 or later, write those " +
+          "columns as doubles or strings, or build MVT tiles."
+      );
+      // Pan and zoom, so more tiles fail; still one of each.
+      await page.evaluate(() => (document.getElementById("mlt-int64") as any).getMap().jumpTo({ zoom: 10.5, center: [10.25, 42.2] }));
+      await page.waitForTimeout(1500);
+      const mlErrors = await page.evaluate(() => (window as any).mlErrors.filter((e: { id: string }) => e.id === "mlt-int64"));
+      expect(mlErrors).toHaveLength(1);
+      // One console line for it (the error object itself: its message is the notice's).
+      expect(consoleLines.filter((l) => /\[maplibre-yaml\] map error/.test(l))).toHaveLength(1);
+      expect(mlErrors[0].message).toContain("holds MLT tiles with 64-bit integer columns");
+    }
     expect(consoleLines.filter((l) => /BigInt/i.test(l))).toEqual([]);
-    // One console line for it (the error object itself: its message is the notice's).
-    expect(consoleLines.filter((l) => /\[maplibre-yaml\] map error/.test(l))).toHaveLength(1);
-    expect(mlErrors[0].message).toContain("holds MLT tiles with 64-bit integer columns");
     expect(await page.evaluate(() => (window as any).mlErrors.filter((e: { id: string }) => e.id === "mlt"))).toEqual([]);
     await page.screenshot({ path: "e2e/results/cnv_mlt.png" });
     expect(errors).toEqual([]);

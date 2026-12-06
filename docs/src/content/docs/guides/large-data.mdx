@@ -299,12 +299,13 @@ sources:
 
 - **Below maplibre-gl 6**, the encoding isn't set, and an author hint says
   the archive needs maplibre-gl 6 or later, or a build with MVT tiles.
-- **64-bit integer columns.** MapLibre decodes them as BigInt and can fail
+- **64-bit integer columns** draw on maplibre-gl 6.21 or later, which reads
+  them as numbers. Before 6.21, MapLibre decodes them as BigInt and can fail
   on them: a `promoteId` naming one fails every tile, and so did freestiler's
   MLT build of NYC's parcels with its 64-bit `BBL` column. The map shows one
   notice: "…holds MLT tiles with 64-bit integer columns, which this MapLibre
-  version can't draw. Write those columns as doubles or strings, or build MVT
-  tiles."
+  version can't draw. Use maplibre-gl 6.21 or later, write those columns as
+  doubles or strings, or build MVT tiles."
 - **A page that registers its own `pmtiles` protocol** keeps it, and
   maplibre-yaml sets no encoding for it: write `encoding: mlt` yourself.
 

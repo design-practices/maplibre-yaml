@@ -181,21 +181,25 @@ a bundle needs the worker step in [Using a bundler](#using-a-bundler-vite).
 
 ### Features and the MapLibre release they need
 
-A few keys arrived in a specific maplibre-gl release. Every document
-validates the same way whatever version you load; on an older runtime the
-key is ignored (or the map degrades as the table says) and you get one
-console notice naming the release it needs. `mlym emit --target` below the
-release reports the same key as lossy.
+A few keys, and a few kinds of data, arrived in a specific maplibre-gl
+release. Every document validates the same way whatever version you load; on
+an older runtime the key is ignored (or the map degrades as the table says)
+and you get one notice naming the release it needs. For keys,
+`mlym emit --target` below the release reports the same key as lossy.
 
-| Key | Needs maplibre-gl | On an older runtime |
+| Key or data | Needs maplibre-gl | On an older runtime |
 |---|---|---|
 | `terrain:` | 2.2 | the map renders flat |
 | `sky:` | 4.5 | no sky or fog |
 | `projection: { type: globe }` | 5.0 | renders in mercator |
 | `state:` and `["global-state", …]` | 5.6 | an export inlines each default; the live map cannot change the value |
 | `type: color-relief` layers | 5.6 | the layer is skipped |
+| MLT (MapLibre Tiles) in a PMTiles archive | 6.0 | the source doesn't draw, with one notice for it |
+| `dragRotate: { around: … }` | 6.15 | rotation stays on, around the map centre |
+| `maxBounds` with an open longitude (`-.inf`, `.inf`) | 6.16 | longitude is closed at ±180 |
 | `sparse: true` on a vector source | 6.17 | the key is ignored; missing tiles stay empty |
 | `fill-layer-blend`, `line-layer-blend`, `raster-layer-blend` | 6.18 | the key is ignored; the layer draws with normal blending |
+| MLT tiles with 64-bit integer columns | 6.21 | the source can fail to draw, with one notice for it |
 
 The releases are exported as constants (`GLOBE_RUNTIME_FLOOR`,
 `LAYER_BLEND_RUNTIME_FLOOR`, …) in the

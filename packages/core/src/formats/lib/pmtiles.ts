@@ -169,7 +169,8 @@ export async function withEncoding<T extends { data?: unknown }>(
  * What core says about an archive's MLT tiles (0.10, U4; design §8.3), shown
  * by the main bundle: with `runtime`, the running maplibre-gl draws no MLT
  * (KTD11, an author hint); without, the tiles failed on 64-bit integer
- * columns, which MapLibre's worker can't pass on (KTD10, the source's notice).
+ * columns, which MapLibre's worker can't pass on before 6.21 (KTD10, the
+ * source's notice; MLT_INT64_RUNTIME_FLOOR in ../../capabilities).
  *
  * @param archive - The archive URL (`pmtiles://` scheme or not).
  * @param runtime - The running maplibre-gl version, when it is below 6.
@@ -181,7 +182,7 @@ export function mltNotice(archive: string, runtime?: string): string {
       ? `${file} holds MLT tiles, which maplibre-gl draws from version 6; this page runs ${runtime}. ` +
         "Use maplibre-gl 6 or later, or build the archive with MVT tiles."
       : `${file} holds MLT tiles with 64-bit integer columns, which this MapLibre version can't draw. ` +
-        "Write those columns as doubles or strings, or build MVT tiles.") +
+        "Use maplibre-gl 6.21 or later, write those columns as doubles or strings, or build MVT tiles.") +
     // The Large data guide's MLT section (core's LARGE_DATA_DOCS.mlt, through the host).
     ` More: ${host().mltDocs}`
   );
