@@ -119,9 +119,10 @@ test.describe("a Protomaps basemap from a .pmtiles file, YAML only", () => {
     // Everything came from the site, under /my-repo/, and nothing it asked for 404'd.
     const own = files.filter((f) => /\/(brooklyn\.pmtiles|protomaps-assets\/)/.test(f.path));
     expect(own.some((f) => f.path === "/my-repo/protomaps/brooklyn.pmtiles")).toBe(true);
-    // The style generator and the PMTiles reader came as on-demand chunks.
+    // The style generator and the PMTiles reader came as on-demand chunks, and
+    // the message catalogue for the page's two maps that show a notice (ml-7qa.5 U4).
     expect(files.filter((f) => /\/chunks\//.test(f.path)).map((f) => [f.path.replace(/^.*\/chunks\//, ""), f.status]).sort())
-      .toEqual([["pmtiles.js", 200], ["protomaps-basemap.js", 200]]);
+      .toEqual([["messages.js", 200], ["pmtiles.js", 200], ["protomaps-basemap.js", 200]]);
     expect(own.some((f) => f.path === "/my-repo/protomaps-assets/fonts/Noto Sans Regular/0-255.pbf")).toBe(true);
     expect(own.some((f) => f.path === "/my-repo/protomaps-assets/sprites/v4/light.json")).toBe(true);
     // (The fixture has the 0-255 glyph range only; other ranges may 404 harmlessly.)

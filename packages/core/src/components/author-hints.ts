@@ -24,7 +24,10 @@
  * The console is not affected: every hint is still logged as before.
  */
 
-import { isLocalPage } from "./map-notice.js";
+import { isLocalPage } from "./local-page.js";
+
+export { isLocalPage };
+
 
 /** Why {@link authorHintsDecision} decided as it did. */
 export type AuthorHintsReason =

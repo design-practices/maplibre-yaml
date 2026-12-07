@@ -110,7 +110,8 @@ describe("getDecoder", () => {
     const load = vi
       .spyOn(fresh.reimport, "load")
       .mockRejectedValueOnce(new TypeError(`Failed to fetch dynamically imported module: ${CHUNK_URL}pmtiles.js?retry=1`))
-      .mockResolvedValueOnce({ Protocol: class {} });
+      // This version's chunk words its own failures (ml-7qa.5 U4): one without `describeFailure` is another version's.
+      .mockResolvedValueOnce({ Protocol: class {}, describeFailure: () => undefined });
     await expect(fresh.getDecoder("pmtiles")).rejects.toMatchObject({ failure: { url: `${CHUNK_URL}pmtiles.js` } });
     expect(load).toHaveBeenLastCalledWith(`${CHUNK_URL}pmtiles.js?retry=1`);
     // …and the next one `?retry=2`, which loads.
@@ -150,6 +151,7 @@ describe("the readers' callers", () => {
       Protocol: class {
         tile = tile;
       },
+      describeFailure: () => undefined,
     });
     await expect(handler(request, new AbortController())).resolves.toEqual({ data: "tile" });
     expect(tile).toHaveBeenCalledTimes(1);

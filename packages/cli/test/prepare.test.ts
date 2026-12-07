@@ -30,7 +30,7 @@ import {
   pmtilesCommand,
   sortedParquetCommand,
   indexedFlatGeobufCommand,
-} from '../../core/src/components/student-messages';
+} from '../../core/src/formats/wording/large-data';
 // …and what the CLI imports: the built core's exports (U5 removed the CLI's copies).
 import * as core from '@maplibre-yaml/core';
 import { EXIT_CODES } from '../src/types';

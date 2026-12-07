@@ -33,7 +33,7 @@ import type { Document, LineCounter } from "yaml";
 import { positionForKey, positionForPath, type ValidationWarning } from "../parser/validation-utils";
 import { suggest } from "../utils/suggest";
 import { formatOfSource, loadModeOf } from "../formats/detect";
-import { breaksCommand } from "../components/student-messages";
+import { breaksCommand } from "../formats/wording/large-data";
 import { CLASSIFY_COLOR_PROPERTIES, defaultClassifyProperty } from "./compile";
 
 /** A classify check failure (the parser's ParseError shape). */

@@ -32,15 +32,8 @@ import type { MapBlock, ScrollytellingBlock } from "../parser/yaml-parser.js";
 import { getDecoder } from "../formats/decoders.js";
 import { extensionsNamedIn, prefetchExtensions } from "../parser/extension-needs.js";
 import { resolveDocumentUrl } from "../utils/document-base.js";
-import {
-  isFilePage,
-  looksLikeHtml,
-  resolveUrl,
-  srcFetchFailedCard,
-  srcHtmlCard,
-  srcHttpErrorCard,
-  type ErrorCardContent,
-} from "./student-messages.js";
+import { isFilePage, looksLikeHtml, resolveUrl, srcBareCard, srcFetchFailedCard, type ErrorCardContent } from "./first-line.js";
+import { loadMessages } from "./messages-slot.js";
 
 /** Document text and what is known about where it came from. */
 export interface DocumentText {
@@ -86,10 +79,14 @@ export async function fetchDocument(
   try {
     response = await fetch(target);
     if (!response.ok) {
+      const reason = `${response.status}${response.statusText ? ` ${response.statusText}` : ""}`;
+      // Worded by the catalogue (`chunks/messages.js`, ml-7qa.5 U4: the
+      // card and its `ml-map:error` wait for it), bare when it can't load.
+      const messages = await loadMessages();
       return {
-        failed: srcHttpErrorCard(src, resolved, response.status, response.statusText, context),
+        failed: messages?.srcHttpErrorCard(src, resolved, response.status, response.statusText, context) ?? srcBareCard(src, resolved, reason),
         resolved,
-        reason: `${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
+        reason,
       };
     }
     text = await response.text();
@@ -102,7 +99,9 @@ export async function fetchDocument(
   }
   const contentType = response.headers?.get?.("content-type") ?? null;
   if (looksLikeHtml(text, contentType)) {
-    return { failed: srcHtmlCard(src, resolved, context), resolved, reason: "it is a web page, not a YAML file" };
+    const reason = "it is a web page, not a YAML file";
+    const messages = await loadMessages();
+    return { failed: messages?.srcHtmlCard(src, resolved, context) ?? srcBareCard(src, resolved, reason), resolved, reason };
   }
   return { text, url: resolved, reader, signals: { url: target, responseUrl: response.url, contentType } };
 }

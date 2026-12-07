@@ -23,3 +23,5 @@ export { isCloudOptimized, readCogHeader, readCogHeaderParts } from "../cog-head
 export { dropFirstBlock, shareFirstBlock } from "./cog-first-block";
 export { classifyCogError, handle, preflight, useHost } from "./cog-reader";
 export { readBands } from "./geotiff-bands";
+// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
+export { describeCogReaderFailure as describeFailure } from "../wording/cog";

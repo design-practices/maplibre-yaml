@@ -52,19 +52,8 @@ import {
 } from "../formats/http";
 import { registerSourceDataLoader, type SourceDataLoader } from "../data/source-data";
 import { recordPropertyNames } from "../data/property-names";
-import {
-  commandStem,
-  formatCount,
-  indexedFlatGeobufCommand,
-  largeDataLinks,
-  overviewsCommand,
-  pmtilesCommand,
-  raiseCost,
-  sortedParquetCommand,
-  wholeFileCause,
-  type WholeFileCost,
-} from "../components/student-messages";
 import { consoleText } from "../utils/console-text";
+import type { WholeFileCost } from "../formats/wording/large-data";
 import type { CloudHost, ColumnChoice, SizeLimits, StartedOpen, StartedTail } from "./cloud-host";
 import type { AsyncBuffer } from "../formats/lib/cloud-reader";
 import type { FlatGeobufFacts } from "../formats/lib/flatgeobuf";
@@ -301,17 +290,6 @@ export const cloudHost: CloudHost = {
   http: { fetchTail, fetchWhole, httpError, isEncodedRange, rangeRepliesUnreadable },
   consoleText,
   recordPropertyNames,
-  messages: {
-    commandStem,
-    formatCount,
-    indexedFlatGeobufCommand,
-    largeDataLinks,
-    overviewsCommand,
-    pmtilesCommand,
-    raiseCost,
-    sortedParquetCommand,
-    wholeFileCause,
-  },
 };
 
 /** The reader chunks already loaded and given the host, by format. */

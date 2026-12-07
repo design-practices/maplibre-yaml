@@ -329,7 +329,7 @@ test.describe("src fetch failures (ml-aot.13)", () => {
    * maplibre-gl from a CDN. The CDN is simulated: https://cdn.test/ is routed
    * to this server with the CORS header a real CDN sends.
    */
-  async function openAsFile(page: Page, baseURL: string, body: string): Promise<void> {
+  async function openAsFile(page: Page, baseURL: string, body: string, options: { offlineChunks?: boolean } = {}): Promise<void> {
     const dir = mkdtempSync(join(tmpdir(), "mlym-file-"));
     writeFileSync(join(dir, "map.yaml"), "type: map\nid: m\nconfig:\n  center: [0, 0]\n  zoom: 1\n  mapStyle: \"https://cdn.test/examples/verification/configs/local-style.json\"\nlayers: []\n");
     writeFileSync(
@@ -341,6 +341,8 @@ test.describe("src fetch failures (ml-aot.13)", () => {
 </head><body>${body}</body></html>`
     );
     await page.route("https://cdn.test/**", async (route: Route) => {
+      // No chunk reachable (ml-7qa.5 U4): the entry alone, as when the network dropped after it loaded.
+      if (options.offlineChunks && /\/dist\/chunks\//.test(route.request().url())) return route.abort("internetdisconnected");
       const local = route.request().url().replace("https://cdn.test", baseURL);
       const response = await route.fetch({ url: local });
       await route.fulfill({
@@ -360,6 +362,24 @@ test.describe("src fetch failures (ml-aot.13)", () => {
     expect(shown).toContain('This page was opened from a file (file://), and browsers block it from loading "map.yaml" that way.');
     expect(shown).toContain('npx serve .');
     expect(shown).not.toContain("Failed to fetch");
+  });
+
+  test("a page opened from a file with no chunk reachable still shows the card, in the same words (ml-7qa.5 U4)", async ({ page, baseURL }) => {
+    await guard(page);
+    const chunks: string[] = [];
+    page.on("requestfailed", (r) => {
+      if (/\/dist\/chunks\//.test(r.url())) chunks.push(new URL(r.url()).pathname);
+    });
+    await openAsFile(page, baseURL!, '<ml-map src="map.yaml" style="display:block;height:400px"></ml-map>', { offlineChunks: true });
+    const card = page.locator("ml-map .ml-map-error");
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    expect(await card.getAttribute("role")).toBe("alert");
+    const shown = await text(page, "ml-map .ml-map-error");
+    expect(shown).toContain("Open this page through a local web server");
+    expect(shown).toContain('This page was opened from a file (file://), and browsers block it from loading "map.yaml" that way.');
+    expect(shown).toContain("npx serve .");
+    // The card's markup is the catalogue's, which it asked for and couldn't get: the first-line card stood in.
+    expect(chunks).toContain("/packages/core/dist/chunks/messages.js");
   });
 
   const INLINE_MAP = `<ml-map style="display:block;height:400px"><script type="text/yaml">

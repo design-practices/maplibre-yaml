@@ -45,7 +45,7 @@ const COLOR_TYPE_NAMES: Record<number, string> = {
 
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
-/** The shape a refused image has (worded by the message catalogue, in the main bundle). */
+/** The shape a refused image has (worded by the grid chunk, formats/wording/grid.ts). */
 export interface PngImageShape {
   bitDepth: number;
   colorType: string;

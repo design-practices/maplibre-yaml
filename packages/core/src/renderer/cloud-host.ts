@@ -6,7 +6,7 @@
  * The FlatGeobuf and GeoParquet adapters and their data providers live in
  * their readers' on-demand chunks (`chunks/flatgeobuf.js`,
  * `chunks/geoparquet.js`), next to the libraries they call. What they need
- * from core — the plain-language error, the student-message builders, the
+ * from core — the plain-language error, the
  * HTTP helpers that start a read in the main bundle, the size guards — is
  * handed to them as one {@link CloudHost}, built once in the main bundle
  * (`renderer/cloud-sources.ts`) and given to each chunk as it loads, as the
@@ -22,7 +22,6 @@ import type { FormatError, FormatFailure } from "../formats/errors";
 import type { Decoders } from "../formats/decoders";
 import type { OpenedFile } from "../formats/flatgeobuf";
 import type * as http from "../formats/http";
-import type * as messages from "../components/student-messages";
 import type { LoadMode } from "../formats/detect";
 import type { WholeFileTooLarge } from "./cloud-sources";
 
@@ -130,20 +129,6 @@ export interface FormatLoader {
   readonly suspended?: boolean;
 }
 
-/** The student-message builders the readers' notes and hints use. */
-export type CloudMessages = Pick<
-  typeof messages,
-  | "commandStem"
-  | "formatCount"
-  | "indexedFlatGeobufCommand"
-  | "largeDataLinks"
-  | "overviewsCommand"
-  | "pmtilesCommand"
-  | "raiseCost"
-  | "sortedParquetCommand"
-  | "wholeFileCause"
->;
-
 /** The HTTP helpers (formats/http) the readers' range and whole-file reads use. */
 export type CloudHttp = Pick<
   typeof http,
@@ -153,8 +138,9 @@ export type CloudHttp = Pick<
 /** Everything the FlatGeobuf and GeoParquet chunks use from core. */
 export interface CloudHost {
   /**
-   * The plain-language error for a failure. A factory, not the class: the
-   * class's constructor words the message from the whole message catalogue.
+   * The plain-language error for a failure. A factory, not the class (one
+   * class on the page, so `instanceof` holds); this chunk words the message
+   * (its `describeFailure`, formats/describe-failure.ts).
    */
   formatError(failure: FormatFailure): FormatError;
   /**
@@ -179,7 +165,6 @@ export interface CloudHost {
   consoleText(message: string): string;
   /** Record a file's own column names against the data read from it (the property-name hints read them back). */
   recordPropertyNames(data: object, names: readonly string[]): void;
-  messages: CloudMessages;
 }
 
 /**

@@ -30,7 +30,7 @@
  * Imports core as types only; what it needs from core — the plain-language
  * failure, the seam, the size guards — comes in as a {@link GridHost}
  * (renderer/grid-host.ts). Every failure is a `FormatFailure` of format
- * `grid`, worded by the message catalogue in the main bundle.
+ * `grid`, worded by this chunk (formats/wording/grid.ts).
  */
 
 import type { GridSource } from "../../schemas/source.schema";
@@ -48,6 +48,8 @@ import type {
 import { decodePng, PngError, readPngHeader } from "./png";
 
 export type { GridField, GridGeometry, GridHost, GridLoadHost, GridPosition, ScalarGridField, VectorGridField, VectorSample };
+// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
+export { describeGridReaderFailure as describeFailure } from "../wording/grid";
 
 /**
  * Cells (`nx * ny`) above which a grid isn't decoded: a 0.25° global grid is

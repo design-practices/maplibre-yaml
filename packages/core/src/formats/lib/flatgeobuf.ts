@@ -56,6 +56,8 @@ import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../../rendere
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
 import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";
+// The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
+import * as messages from "../wording/large-data";
 import {
   costLimits,
   droppedNote,
@@ -73,6 +75,8 @@ import {
 
 export { deserialize };
 export { useHost, viewAround, VIEWPORT_DEBOUNCE_MS } from "./cloud-reader";
+// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
+export { describeCloudReaderFailure as describeFailure } from "../wording/large-data";
 
 // ---------------------------------------------------------------------------
 // The spatial index, one level of it
@@ -811,12 +815,12 @@ export async function loadFlatGeobufWhole(
         if (noteSize !== undefined) {
           const byView = header.indexed
             ? `To read only the part in view, add \`load: viewport\` (it has a spatial index${ranges ? "" : "; it needs a host with HTTP range requests"})`
-            : `To read only the part in view, give it a spatial index (${host().messages.indexedFlatGeobufCommand(url)}) and add \`load: viewport\``;
+            : `To read only the part in view, give it a spatial index (${messages.indexedFlatGeobufCommand(url)}) and add \`load: viewport\``;
           console.warn(
             "[maplibre-yaml] " +
               host().consoleText(
               `${url} is ${mb(noteSize)}; loading it whole may take a few seconds. ${byView}; to draw it at ` +
-                `every zoom, convert it to PMTiles. ${host().messages.largeDataLinks("flatgeobuf")}`
+                `every zoom, convert it to PMTiles. ${messages.largeDataLinks("flatgeobuf")}`
             )
           );
         }

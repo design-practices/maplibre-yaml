@@ -4,7 +4,7 @@
  *
  * @description
  * The browser's large-file hints name a command per route, built by core's
- * `components/student-messages.ts` (`sortedParquetCommand`,
+ * `formats/wording/large-data.ts` (`sortedParquetCommand`,
  * `indexedFlatGeobufCommand`, `pmtilesCommand`, `overviewsCommand`, exported
  * from `@maplibre-yaml/core`). `mlym prepare` prints those same builders'
  * commands, so an author sees one command per route whether it comes from

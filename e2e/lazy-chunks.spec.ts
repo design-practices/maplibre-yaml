@@ -1312,3 +1312,189 @@ layers:
     expect(errors).toEqual([]);
   });
 });
+
+/** A self-hosted page whose `<ml-map>` reads `src`, maplibre-yaml from `script`. */
+function srcPageHtml(script: string, src: string): string {
+  return pageHtml(script, "").replace('<ml-map id="map"><script type="text/yaml"></script></ml-map>', `<ml-map id="map" src="${src}"></ml-map>`);
+}
+
+/** Record every `ml-map:*` event the map fires, in order, with what identifies it. */
+async function recordEvents(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen: string[] = ((window as any).__events = []);
+    for (const name of ["ml-map:loading", "ml-map:error", "ml-map:load", "ml-map:layer-data-error", "ml-map:layer-data-loaded", "ml-map:update-rejected"]) {
+      document.addEventListener(name, (e) => {
+        const d = (e as CustomEvent).detail ?? {};
+        const text = d.error?.message ?? d.errors?.[0]?.message ?? d.layerId ?? "";
+        seen.push(`${name.slice(7)}${d.layerId ? `(${d.layerId})` : ""}: ${text}`);
+        // Whether the card was already up when the event fired.
+        if (name === "ml-map:error") seen.push(`card at error: ${Boolean(document.querySelector("#map .ml-map-error"))}`);
+      });
+    }
+  });
+}
+
+const events = (page: Page) => page.evaluate(() => (window as any).__events as string[]);
+const MESSAGES = `${SELF}/chunks/messages.js`;
+
+/** A map that loads, one layer whose GeoJSON file 404s and one whose FlatGeobuf file does. */
+const PROBLEM_DOC = `
+type: map
+id: problems
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  gone: { type: geojson, url: /gallery-assets/cloud-native/missing.fgb }
+layers:
+  - id: missing-json
+    type: circle
+    source: { type: geojson, data: /examples/verification/data/missing.geojson }
+    paint: { circle-radius: 4, circle-color: "#333" }
+  - { id: missing-fgb, type: fill, source: gone, paint: { fill-color: "#e9c46a" } }
+  - id: marker
+    type: circle
+    source:
+      type: geojson
+      data: { type: FeatureCollection, features: [ { type: Feature, properties: {}, geometry: { type: Point, coordinates: [10.2, 42.15] } } ] }
+    paint: { circle-radius: 8, circle-color: "#d62828" }
+`;
+
+test.describe("the messages and the error UI load on the first problem (ml-7qa.5 U4)", () => {
+  test("a map with no problem requests no chunks/messages.js", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, extrasDoc("fine")));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    expect(scripts).not.toContain(MESSAGES);
+    expect(errors).toEqual([]);
+  });
+
+  test("a YAML syntax error: ml-map:error fires first, then the card from chunks/messages.js (one request)", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await recordEvents(page);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, "type: map\nid: broken\nconfig: [\n"));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("#map .ml-map-error");
+    await expect(card).toContainText("YAML syntax error", { timeout: 30_000 });
+    // The catalogue's card (its icon), not the first-line one.
+    await expect(card.locator("svg")).toHaveCount(1);
+    expect(await events(page)).toEqual([expect.stringMatching(/^error: .*YAML syntax error/), "card at error: false"]);
+    expect(scripts.filter((s) => s === MESSAGES)).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a src that 404s: one ml-map:error, worded by the catalogue, and the card with the base advice", async ({ page }) => {
+    const errors = await guard(page);
+    await recordEvents(page);
+    await serveSite(page, site, srcPageHtml(`${SELF}/register.browser.js`, "maps/nowhere.yaml"));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("#map .ml-map-error");
+    await expect(card).toContainText("Map file not found", { timeout: 30_000 });
+    await expect(card).toContainText("The browser looked for it at");
+    expect(await events(page)).toEqual([
+      "loading: ",
+      'error: Couldn\'t load src="maps/nowhere.yaml": 404 Not Found.',
+      "card at error: false",
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  test("while chunks/messages.js is held back, every event still fires, whole; the notice comes with the file", async ({ page }) => {
+    const errors = await guard(page);
+    await recordEvents(page);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, PROBLEM_DOC));
+    await page.route(`**${MESSAGES}*`, async (route) => {
+      await held;
+      return route.fallback();
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    await expect
+      .poll(() => events(page), { timeout: 30_000 })
+      .toEqual(
+        expect.arrayContaining([
+          "load: ",
+          // A data file's failure and a MapLibre source error, as they were reported, with no catalogue.
+          "layer-data-error(gone): HTTP 404: Not Found for /gallery-assets/cloud-native/missing.fgb",
+          expect.stringMatching(/^error: .*Not Found \(404\).*missing\.geojson$/),
+        ])
+      );
+    // The notice is the catalogue's: it comes with the file.
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    release();
+    const notice = page.locator("#map .ml-map-notice");
+    await expect(notice).toContainText("missing.geojson", { timeout: 30_000 });
+    await expect(notice).toContainText("missing.fgb");
+    expect(errors).toEqual([]);
+  });
+
+  test("offline (every chunks/ file blocked): the first-line card and notice still say what happened", async ({ page }) => {
+    const errors = await guard(page);
+    // Registered after the site, so it wins over it (the last route registered runs first).
+    const offline = () => page.route(`**${SELF}/chunks/**`, (route) => route.abort("internetdisconnected"));
+    // A src that 404s: the bare card names the file and the status.
+    await serveSite(page, site, srcPageHtml(`${SELF}/register.browser.js`, "maps/nowhere.yaml"));
+    await offline();
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("#map .ml-map-error");
+    await expect(card).toContainText("Couldn't load the map file", { timeout: 30_000 });
+    await expect(card).toContainText('src="maps/nowhere.yaml"');
+    await expect(card).toContainText("404 Not Found");
+    expect(await card.getAttribute("role")).toBe("alert");
+    // A document that needs a chunk: the chunk card, bare.
+    await page.unroute(/\/my-site\//);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, classifyDoc("offline-classify")));
+    await offline();
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#map .ml-map-error")).toContainText("Couldn't read the document", { timeout: 30_000 });
+    await expect(page.locator("#map .ml-map-error")).toContainText("chunks/classify.js");
+    // A cloud source whose checks can't download: that card too.
+    await page.unroute(/\/my-site\//);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, tiledDoc("offline-pmtiles", "pmtiles")));
+    await offline();
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#map .ml-map-error")).toContainText("chunks/source-checks.js", { timeout: 30_000 });
+    expect(errors).toEqual([]);
+  });
+
+  test("offline, a map whose extras and reader can't download: one bare notice with each chunk's line", async ({ page }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(`${SELF}/register.browser.js`, tiledDoc("offline-notice", "pmtiles", "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]"))
+    );
+    // The source checks load; the extras, the PMTiles reader and the notice's catalogue can't.
+    await page.route(`**${SELF}/chunks/**`, (route) =>
+      /\/chunks\/source-checks\.js/.test(route.request().url()) ? route.fallback() : route.abort("internetdisconnected")
+    );
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    const notice = page.locator("#map .ml-map-notice");
+    await expect(notice).toContainText("chunks/pmtiles.js", { timeout: 30_000 });
+    await expect(notice).toContainText("chunks/extras.js");
+    await expect(notice).toContainText("copy the whole");
+    expect(await notice.getAttribute("role")).toBe("status");
+    await waitForLayer(page, "map", "marker");
+    expect(errors).toEqual([]);
+  });
+
+  test("an author on localhost: a document with an on-page hint asks for chunks/messages.js at parse, and the hint shows", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    // `markers:` written under `config:`: valid, but it does nothing there (an on-page hint, ml-aot.48).
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, extrasDoc("hinted").replace("  zoom: 9\n", "  zoom: 9\n  markers: [{ at: [10.2, 42.15] }]\n")));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#map .ml-map-notice")).toContainText("belongs at the top level", { timeout: 30_000 });
+    expect(scripts.filter((s) => s === MESSAGES)).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+});
