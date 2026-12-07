@@ -64,7 +64,7 @@
  * ```
  */
 
-import { parse as parseYAML, parseDocument, stringify as stringifyYAML, visit, isSeq, isScalar, LineCounter, type Document } from "yaml";
+import { parseDocument, visit, isAlias, isCollection, isPair, isSeq, isScalar, Document, LineCounter, Scalar, type Node } from "yaml";
 import type { ScalarTag, ParseOptions, DocumentOptions, SchemaOptions } from "yaml";
 import type { HtmlMarker } from "../utils/html.js";
 
@@ -206,6 +206,104 @@ function rejectMergeFanOut(doc: Document): string | null {
 }
 
 /**
+ * Give every key whose value is not a string or a number — a list or a
+ * mapping (`[a, b]: x`, `? {a: 1}`), a `!html` key (`!html foo: x`, which
+ * reads as `{ $html }`), or an alias of one — one line of text before the
+ * document becomes a value.
+ *
+ * @remarks
+ * A JavaScript object's keys are strings, so `yaml` turns such a key into
+ * text as it materializes, with its YAML writer (and a console warning). The
+ * CDN build leaves that writer out (ml-7qa.5 U5: `yamlStringifyStub` in
+ * tsup.config.ts), so the key gets its text here instead, in every build:
+ *
+ * - a flow list or mapping, as written, on one line (`[a, b]`, where the
+ *   writer printed `[ a, b ]`);
+ * - an alias, as written (`*base`);
+ * - a tagged scalar, its tag and its text (`!html foo`; the writer printed
+ *   `[object Object]`);
+ * - a block list or mapping, which spans lines, as JSON (`["a","b"]`), as
+ *   is a key in a document built from a value (a `Map` with object keys),
+ *   which has no text.
+ *
+ * Nested keys come first, so a key's JSON never meets a key of its own.
+ */
+function keysAsWritten(doc: Document, text?: string): void {
+  const isObjectScalar = (node: unknown): node is Scalar =>
+    isScalar(node) && node.value !== null && typeof node.value === "object";
+  const fix = (node: unknown): void => {
+    if (!isCollection(node)) return;
+    for (const item of node.items as unknown[]) {
+      if (!isPair(item)) {
+        fix(item);
+        continue;
+      }
+      fix(item.key);
+      fix(item.value);
+      const key = item.key as Node | null;
+      if (!key) continue;
+      const target = isAlias(key) ? key.resolve(doc) : key;
+      if (!isCollection(target) && !isObjectScalar(target)) continue;
+      const range = key.range;
+      const source = text !== undefined && range ? text.slice(range[0], range[1]).trim() : undefined;
+      let written: string;
+      if (source !== undefined && isAlias(key)) written = source;
+      else if (source !== undefined && isObjectScalar(key)) written = key.tag ? `${key.tag} ${source}` : source;
+      else if (source !== undefined && isCollection(key) && key.flow) written = source.replace(/\s*[\r\n]\s*/g, " ");
+      else written = JSON.stringify(key.toJS(doc));
+      const scalar = new Scalar(written);
+      if (range) scalar.range = range;
+      item.key = scalar;
+    }
+  };
+  fix(doc.contents);
+}
+
+/**
+ * A YAML document of `value`, built as `yaml`'s `stringify` builds one, for
+ * the value entry points to validate the way they validate text
+ * (ml-7qa.5 U5).
+ *
+ * @remarks
+ * Until 0.11 a value was written out as YAML and read back. Reading the
+ * document built from it gives the same value without the writer (which
+ * the CDN build leaves out), and this keeps what the round trip did to the
+ * few values it changed: a `BigInt` reads as a number, and a symbol or a
+ * function, which the writer refused, is refused in its words.
+ */
+function valueDocument(value: unknown, merge: boolean): Document {
+  const doc = new Document(value, { ...YAML_PARSE_OPTIONS, merge });
+  visit(doc, {
+    Scalar(_, node) {
+      const v: unknown = node.value;
+      if (typeof v === "bigint") node.value = Number(v);
+      else if (typeof v === "symbol" || typeof v === "function") {
+        const name = (v as { constructor?: { name?: string } }).constructor?.name ?? typeof v;
+        throw new Error(`Tag not resolved for ${name} value`);
+      }
+    },
+  });
+  return doc;
+}
+
+/**
+ * `yaml`'s `parse` with the library's options, for the throwing entry
+ * points: the first error throws and warnings are reported as `parse`
+ * reports them, but keys are given their text by {@link keysAsWritten}.
+ */
+function parseYAML(text: string): unknown {
+  const doc = parseDocument(text, YAML_PARSE_OPTIONS);
+  const host = (globalThis as { process?: { emitWarning?: (warning: Error) => void } }).process;
+  for (const warning of doc.warnings) {
+    if (typeof host?.emitWarning === "function") host.emitWarning(warning);
+    else console.warn(warning);
+  }
+  if (doc.errors.length > 0) throw doc.errors[0];
+  keysAsWritten(doc, text);
+  return doc.toJS();
+}
+
+/**
  * Materialize a parsed document, converting expansion failures into errors.
  *
  * @remarks
@@ -222,7 +320,7 @@ function rejectMergeFanOut(doc: Document): string | null {
  * reporting a typo in the wording reserved for a resource-exhaustion attack
  * helps nobody reading logs or a caret-less CLI error.
  */
-function toJSSafe(doc: Document): { value: unknown } | { error: ParseError } {
+function toJSSafe(doc: Document, text?: string): { value: unknown } | { error: ParseError } {
   const fanOut = rejectMergeFanOut(doc);
   if (fanOut) {
     return {
@@ -236,6 +334,7 @@ function toJSSafe(doc: Document): { value: unknown } | { error: ParseError } {
     };
   }
   try {
+    keysAsWritten(doc, text);
     return { value: doc.toJS() as unknown };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -487,15 +586,24 @@ export class YAMLParser {
    * Uses the `yaml` document API with a {@link LineCounter} so that YAML syntax
    * errors carry `{ line, column }` and Zod issue paths can be mapped back to
    * source positions via node ranges.
+   *
+   * Given a document built from a value ({@link valueDocument}), it has no
+   * text and so no syntax errors, and no positions unless the value was read
+   * from TOML.
    */
-  private static parseToDocument(yaml: string): {
+  private static parseToDocument(yaml: string | Document): {
     doc: Document;
     lineCounter: LineCounter;
     syntaxError?: ParseError;
   } {
     const lineCounter = new LineCounter();
-    // YAML synthesized from a value read elsewhere (TOML) has no merge keys:
-    // a key the author named `<<` is a key there, as it is in JSON.
+    if (typeof yaml !== "string") {
+      if (reading) registerPositions(yaml, reading.positions);
+      return { doc: yaml, lineCounter };
+    }
+    // YAML text given with a `source` (TOML, read elsewhere) has no merge keys,
+    // as a document built from that value has none (valueDocument): a key the
+    // author named `<<` is a key there, as it is in JSON.
     const doc = parseDocument(yaml, { lineCounter, ...YAML_PARSE_OPTIONS, ...(reading ? { merge: false } : {}) });
     if (reading) registerPositions(doc, reading.positions);
 
@@ -556,7 +664,7 @@ export class YAMLParser {
    * sees it; callers fold `normalized` into their result.
    */
   private static materialize(
-    yaml: string
+    yaml: string | Document
   ):
     | { value: unknown; doc: Document; lineCounter: LineCounter; normalized: Normalized }
     | { error: ParseError } {
@@ -565,7 +673,7 @@ export class YAMLParser {
       return { error: syntaxError };
     }
 
-    const materialized = toJSSafe(doc);
+    const materialized = toJSSafe(doc, typeof yaml === "string" ? yaml : undefined);
     if ("error" in materialized) {
       return { error: materialized.error };
     }
@@ -812,7 +920,7 @@ export class YAMLParser {
     // Parse YAML string to JavaScript object
     let parsed: unknown;
     try {
-      parsed = parseYAML(yaml, YAML_PARSE_OPTIONS);
+      parsed = parseYAML(yaml);
     } catch (error) {
       throw new Error(
         `YAML syntax error: ${
@@ -866,13 +974,13 @@ export class YAMLParser {
 
   /**
    * {@link safeParseMapBlock}, with `positioned: false` for the value entry
-   * point: its YAML is a serialization the author never saw, so whole-document
-   * messages count items instead of quoting its line numbers.
+   * point: its document was built from a value, not text the author wrote, so
+   * whole-document messages count items instead of quoting line numbers.
    *
    * @internal
    */
   private static parseMapBlockText(
-    yaml: string,
+    yaml: string | Document,
     positioned: boolean
   ): ParseResult<MapBlock | MapBlockV2> {
     // One materialization feeds both version detection and validation, so the
@@ -999,23 +1107,24 @@ export class YAMLParser {
    * @remarks
    * The YAML entry points validate; these did not, so a well-formed object that
    * failed the schema went straight to the renderer and produced a broken map
-   * with no diagnostic. Reuses the YAML pipeline by round-tripping through
-   * YAML, so errors, unknown-key suggestions and deprecation warnings are
-   * identical across every entry path.
+   * with no diagnostic. Reuses the YAML pipeline on a YAML document built
+   * from the value ({@link valueDocument}), so errors, unknown-key
+   * suggestions and deprecation warnings are identical across every entry
+   * path.
    *
-   * Positions are stripped: they would refer to the serialized YAML, not to
-   * anything the caller wrote, and a line number pointing at text the author
-   * never saw is worse than none. Given a `source` (the value was read from
-   * TOML text), positions point into that text instead.
+   * Positions are stripped: a document built from a value has none, and a
+   * line number pointing at text the author never saw would be worse than
+   * none. Given a `source` (the value was read from TOML text), positions
+   * point into that text instead.
    */
   static safeParseMapBlockValue(
     value: unknown,
     source?: ValueSource
   ): ParseResult<MapBlock | MapBlockV2> {
-    let asYaml: string;
+    let asDocument: Document;
     try {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
-      asYaml = stringifyYAML(source ? value : normalizeDates(value));
+      asDocument = valueDocument(source ? value : normalizeDates(value), !source);
     } catch (error) {
       return {
         success: false,
@@ -1031,8 +1140,8 @@ export class YAMLParser {
       };
     }
 
-    if (source) return readingFrom(source, () => this.parseMapBlockText(asYaml, true));
-    const result = this.parseMapBlockText(asYaml, false);
+    if (source) return readingFrom(source, () => this.parseMapBlockText(asDocument, true));
+    const result = this.parseMapBlockText(asDocument, false);
     const stripPosition = <T extends { line?: number; column?: number }>(
       entry: T
     ): T => {
@@ -1089,7 +1198,7 @@ export class YAMLParser {
     // Parse YAML string to JavaScript object
     let parsed: unknown;
     try {
-      parsed = parseYAML(yaml, YAML_PARSE_OPTIONS);
+      parsed = parseYAML(yaml);
     } catch (error) {
       throw new Error(
         `YAML syntax error: ${
@@ -1145,7 +1254,7 @@ export class YAMLParser {
    * @internal
    */
   private static parseScrollytellingText(
-    yaml: string,
+    yaml: string | Document,
     positioned: boolean
   ): ParseResult<ScrollytellingBlock> {
     const m = this.materialize(yaml);
@@ -1183,20 +1292,20 @@ export class YAMLParser {
    * Astro's `<Scrollytelling config>`).
    *
    * @remarks
-   * The scrollytelling twin of {@link safeParseMapBlockValue}: round-trips
-   * through YAML so errors, unknown-key suggestions and sugar expansion are
-   * identical to the YAML entry points. Positions are stripped — they would
-   * point into serialized text the author never wrote — unless a `source`
-   * says what text the value was read from.
+   * The scrollytelling twin of {@link safeParseMapBlockValue}: validates a
+   * YAML document built from the value, so errors, unknown-key suggestions
+   * and sugar expansion are identical to the YAML entry points. Positions are
+   * stripped (the value has none) unless a `source` says what text the value
+   * was read from.
    */
   static safeParseScrollytellingBlockValue(
     value: unknown,
     source?: ValueSource
   ): ParseResult<ScrollytellingBlock> {
-    let asYaml: string;
+    let asDocument: Document;
     try {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
-      asYaml = stringifyYAML(source ? value : normalizeDates(value));
+      asDocument = valueDocument(source ? value : normalizeDates(value), !source);
     } catch (error) {
       return {
         success: false,
@@ -1212,8 +1321,8 @@ export class YAMLParser {
       };
     }
 
-    if (source) return readingFrom(source, () => this.parseScrollytellingText(asYaml, true));
-    const result = this.parseScrollytellingText(asYaml, false);
+    if (source) return readingFrom(source, () => this.parseScrollytellingText(asDocument, true));
+    const result = this.parseScrollytellingText(asDocument, false);
     const stripPosition = <T extends { line?: number; column?: number }>(
       entry: T
     ): T => {
@@ -1260,7 +1369,30 @@ export class YAMLParser {
    * ```
    */
   static safeParseAny(yaml: string, source?: ValueSource): SafeParseAnyResult {
-    if (source) return readingFrom(source, () => this.safeParseAny(yaml));
+    return source ? readingFrom(source, () => this.parseAny(yaml)) : this.parseAny(yaml);
+  }
+
+  /**
+   * {@link safeParseAny} for a value read from other text: the TOML reader's
+   * value, with the reader's positions (`source`), validated as a YAML
+   * document built from it ({@link valueDocument}), never written out as
+   * YAML (ml-7qa.5 U5).
+   *
+   * @internal For `parseDocumentText` (parser/document-text.ts).
+   */
+  static safeParseAnyValue(value: unknown, source: ValueSource): SafeParseAnyResult {
+    let asDocument: Document;
+    try {
+      asDocument = valueDocument(value, false);
+    } catch (error) {
+      const message = `Document could not be validated: ${error instanceof Error ? error.message : String(error)}`;
+      return { blockType: "unknown", result: { success: false, errors: [{ path: "", message }], warnings: [] } };
+    }
+    return readingFrom(source, () => this.parseAny(asDocument));
+  }
+
+  /** {@link safeParseAny} on YAML text or a document built from a value. */
+  private static parseAny(yaml: string | Document): SafeParseAnyResult {
     // Parse once (with a LineCounter) to inspect the top-level `type:`
     // discriminator and surface positioned syntax errors.
     const { doc: yamlDoc, lineCounter, syntaxError } = this.parseToDocument(yaml);
@@ -1274,7 +1406,7 @@ export class YAMLParser {
     // Same guarded materialization as every other entry point. This is the
     // dispatcher `mlym validate` and the preview server call, and its own
     // contract says it never throws — an earlier version left it bare.
-    const materialized = toJSSafe(yamlDoc);
+    const materialized = toJSSafe(yamlDoc, typeof yaml === "string" ? yaml : undefined);
     if ("error" in materialized) {
       return {
         blockType: "unknown",
@@ -1289,13 +1421,17 @@ export class YAMLParser {
     const type = doc?.type;
 
     if (type === "map") {
-      return { blockType: "map", result: this.safeParseMapBlock(yaml) };
+      return {
+        blockType: "map",
+        result: typeof yaml === "string" ? this.safeParseMapBlock(yaml) : this.parseMapBlockText(yaml, true),
+      };
     }
 
     if (type === "scrollytelling") {
       return {
         blockType: "scrollytelling",
-        result: this.safeParseScrollytellingBlock(yaml),
+        result:
+          typeof yaml === "string" ? this.safeParseScrollytellingBlock(yaml) : this.parseScrollytellingText(yaml, true),
       };
     }
 
@@ -2110,7 +2246,7 @@ export function materializeYamlValue(yaml: string): { value: unknown } | { error
   // parseToDocument is private to the class's API, not to this module.
   const { doc, syntaxError } = YAMLParser["parseToDocument"](yaml);
   if (syntaxError) return { error: syntaxError };
-  return toJSSafe(doc);
+  return toJSSafe(doc, yaml);
 }
 
 /**

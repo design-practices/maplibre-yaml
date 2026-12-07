@@ -24,7 +24,7 @@
  * async only because TOML and those chunks wait for their code.
  */
 
-import { parseDocument, isMap, stringify as stringifyYAML } from "yaml";
+import { parseDocument, isMap } from "yaml";
 import {
   YAMLParser,
   YAML_PARSE_OPTIONS,
@@ -535,7 +535,7 @@ function readToml(toml: TomlReader, text: string, kind: DocumentKind): Outcome {
       ? { blockType: "map", result: YAMLParser.safeParseMapBlockValue(read.value, source) }
       : kind === "story"
         ? { blockType: "scrollytelling", result: YAMLParser.safeParseScrollytellingBlockValue(read.value, source) }
-        : YAMLParser.safeParseAny(stringifyYAML(read.value), source);
+        : YAMLParser.safeParseAnyValue(read.value, source);
   const keys = (knownKeys ??= { layer: schemaKeys(LayerSchema), config: schemaKeys(MapConfigSchema) });
   const { result } = outcome;
   // Integers that lost digits (ml-4cn.12): the reader knows them as written.
