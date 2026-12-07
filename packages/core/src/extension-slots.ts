@@ -26,6 +26,10 @@
  *   starts the download when it is built and applies them when it is in
  *   (the rest of the map doesn't wait); `<ml-map>` starts it right after
  *   the parse.
+ * - **The message catalogue and the error UI** (ml-7qa.5 U4): a fourth slot,
+ *   `messages` (components/messages.ts), which `<ml-map>` fills on its first
+ *   problem (components/messages-slot.ts) to word its card and notice; what
+ *   must read without it is the entry's (components/first-line.ts).
  * - **Node, the npm root entry and the tooling bundle** register every slot at
  *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
  *   imports `@maplibre-yaml/core` see every API synchronous, as before.
@@ -50,11 +54,15 @@ export type SourceChecksExtension = typeof import("./parser/source-checks");
 /** What the `extras` chunk exports (renderer/extras.ts, ml-7qa.5 U3). */
 export type ExtrasExtension = typeof import("./renderer/extras");
 
+/** What the `messages` chunk exports (components/messages.ts, ml-7qa.5 U4). */
+export type MessagesExtension = typeof import("./components/messages");
+
 /** Each slot's extension, by its chunk name. */
 export interface ExtensionSlots {
   classify: ClassifyExtension;
   "source-checks": SourceChecksExtension;
   extras: ExtrasExtension;
+  messages: MessagesExtension;
 }
 
 /** A slot's name: the name of the chunk that fills it. */
@@ -141,14 +149,14 @@ export function classifySchema(): z.ZodType<ClassifyConfig> {
 }
 
 /**
- * Empty every slot until `restore()` (tests of the lazy path).
+ * Empty every slot (or only `names`) until `restore()` (tests of the lazy path).
  *
  * @internal
  */
-export function emptyExtensionSlotsForTests(): { restore(): void } {
+export function emptyExtensionSlotsForTests(names?: ExtensionName[]): { restore(): void } {
   const saved = { slots, classifySchemaOnly };
-  slots = {};
-  classifySchemaOnly = undefined;
+  slots = names ? Object.fromEntries(Object.entries(slots).filter(([name]) => !names.includes(name as ExtensionName))) : {};
+  if (!names || names.includes("classify")) classifySchemaOnly = undefined;
   return {
     restore() {
       slots = saved.slots;

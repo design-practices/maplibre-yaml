@@ -6,13 +6,8 @@ import { describe, it, expect } from "vitest";
 import "../helpers/cloud-host";
 import { FormatError, isFormatError } from "../../src/formats/errors";
 import { classifyPmtilesError } from "../../src/formats/lib/pmtiles";
-import {
-  describeFormatFailure,
-  describeDataProblem,
-  describeSourceProblem,
-  raiseCost,
-  wholeFileCause,
-} from "../../src/components/student-messages";
+import { describeFormatFailure, describeDataProblem, describeSourceProblem } from "../../src/components/student-messages";
+import { raiseCost, wholeFileCause } from "../../src/formats/wording/large-data";
 
 const URL = "/data/x.pmtiles";
 

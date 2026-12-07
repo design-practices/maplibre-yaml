@@ -216,7 +216,7 @@ export {
   overviewsCommand,
   pmtilesCommand,
   sortedParquetCommand,
-} from "./components/student-messages";
+} from "./formats/wording/large-data";
 
 // Capability policy — what a document may do, given where it is compiled
 export {

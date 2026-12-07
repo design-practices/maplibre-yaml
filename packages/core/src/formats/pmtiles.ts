@@ -36,7 +36,7 @@ import type { PmtilesHost } from "../renderer/cloud-host";
 import { getDecoder, type Decoders } from "./decoders";
 import { FormatError, formatError, isAbortError, isFormatError } from "./errors";
 import { rangeRepliesUnreadable } from "./http";
-import { LARGE_DATA_DOCS } from "../components/student-messages";
+import { MLT_TILES_DOCS } from "./wording/mlt-docs";
 
 /** The slice of the maplibre-gl module this decoder needs (injected). */
 export interface ProtocolHost {
@@ -128,7 +128,7 @@ export function mltNotice(url: string, runtime?: string): Promise<string | undef
 export const pmtilesHost: PmtilesHost = {
   formatError,
   rangeRepliesUnreadable,
-  mltDocs: LARGE_DATA_DOCS.mlt,
+  mltDocs: MLT_TILES_DOCS,
 };
 
 /** The reader chunk once it has loaded and been given the host. */
@@ -136,9 +136,8 @@ let ready: Decoders["pmtiles"] | undefined;
 
 /**
  * The reader chunk, given the host before anything in it runs (a failed
- * download: the seam's `chunk` error). A chunk without the failure path (a
- * `chunks/` folder older than this bundle) still reads: its failures are
- * then reported as the library words them.
+ * download, or a chunk from another version without its own wording: the
+ * seam's `chunk` error, ml-7qa.5 U4).
  */
 function pmtilesReader(): Promise<Decoders["pmtiles"]> {
   return getDecoder("pmtiles").then((lib) => {

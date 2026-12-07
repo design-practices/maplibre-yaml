@@ -30,10 +30,11 @@ const STALE = /another maplibre-yaml version/;
 /** A 0.9-shaped chunk: the library's own exports, no adapter, no `useHost`. */
 function staleChunk(lib: string, exports: Record<string, unknown>) {
   vi.resetModules();
-  // `useHost: undefined` stands for the missing export: vitest's module-mock
-  // proxy throws on a key the factory didn't return, a browser's namespace
-  // object reads it as undefined.
-  vi.doMock(lib, () => ({ useHost: undefined, ...exports }));
+  // `useHost: undefined` (and `describeFailure`, the wording the seam
+  // registers, ml-7qa.5 U4) stand for the missing exports: vitest's
+  // module-mock proxy throws on a key the factory didn't return, a
+  // browser's namespace object reads it as undefined.
+  vi.doMock(lib, () => ({ useHost: undefined, describeFailure: undefined, ...exports }));
 }
 
 const serve = (bytes: Uint8Array) =>
@@ -125,4 +126,41 @@ describe("a reader chunk from another maplibre-yaml version (no useHost)", () =>
     await expectStaleNotice(second, "cog");
     expect(cogProtocol).not.toHaveBeenCalled();
   });
+});
+
+/**
+ * A reader chunk from the release before U4 (ml-7qa.5): it has the adapter
+ * (`useHost`) but words nothing itself — no `describeFailure` — and reads
+ * the large-data commands from a host field this core no longer sends
+ * (`CloudHost.messages`). Passing the `useHost` check, it would throw a
+ * TypeError at its first size hint: the seam treats it as another
+ * version's, the chunk notice, and never hands it the host.
+ */
+describe("a reader chunk from before U4 (useHost, no describeFailure)", () => {
+  it("FlatGeobuf: the chunk notice; its adapter is never given the host", async () => {
+    const useHost = vi.fn();
+    staleChunk(FGB_LIB, { useHost, deserialize: () => undefined });
+    serve(fgb);
+    const { cloudSourceDataLoader, loadedCloudReaders } = await import("../../src/renderer/cloud-sources");
+    const error = await cloudSourceDataLoader({ type: "geojson", url: "https://h.org/d.fgb" })!.catch((e: unknown) => e);
+    await expectStaleNotice(error, "flatgeobuf");
+    expect(useHost).not.toHaveBeenCalled();
+    expect(loadedCloudReaders("flatgeobuf")).toBeUndefined();
+  });
+
+  for (const [name, lib] of [
+    ["pmtiles", "../../src/formats/lib/pmtiles"],
+    ["grid", "../../src/formats/lib/grid"],
+    ["stac", "../../src/formats/lib/stac"],
+    ["cog", COG_LIB],
+    ["geoparquet", GP_LIB],
+  ] as const) {
+    it(`${name}: the seam rejects it with the chunk notice`, async () => {
+      staleChunk(lib, { useHost: vi.fn() });
+      const { getDecoder } = await import("../../src/formats/decoders");
+      const error = await getDecoder(name).catch((e: unknown) => e);
+      await expectStaleNotice(error, name);
+      vi.doUnmock(lib);
+    });
+  }
 });

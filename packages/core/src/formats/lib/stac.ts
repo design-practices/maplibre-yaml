@@ -50,6 +50,8 @@ import { formatFromUrl, schemeFormat, stripScheme } from "../detect";
 import { suggest } from "../../utils/suggest";
 
 export type { StacHost, StacLimits };
+// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
+export { describeStacReaderFailure as describeFailure } from "../wording/stac";
 
 /** The normalized `stac:` of a source: a string `stac:` is `{ href }`. */
 export interface StacSpec {

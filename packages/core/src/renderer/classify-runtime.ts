@@ -51,7 +51,7 @@ import {
 } from "../classify/compile";
 import { classifyFieldProblems, isFeatureData, type ClassifyFieldProblem } from "../classify/breaks";
 import { DataFetcher } from "../data/data-fetcher";
-import { breaksCommand, LARGE_DATA_DOCS } from "../components/student-messages";
+import { breaksCommand, LARGE_DATA_DOCS } from "../formats/wording/large-data";
 import { classifiedHighlightProperty, withHighlight } from "./highlight-paint";
 
 /** A renderer layer (loosely: the v1 layer shape, after `toModel`). */

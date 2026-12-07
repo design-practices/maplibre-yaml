@@ -289,7 +289,9 @@ the code for [`classify:`](/guides/thematic-maps/), its `categories:` and a
 COG's `colorRamp:` (`classify.js`), and the checks a document is read with
 when a source names a cloud-native file, is a [grid](/guides/grid-sources/)
 or has `stac:`, `format:`, `load:`, `columns:`, `stream:` or `colorRamp:`
-(`source-checks.js`).
+(`source-checks.js`), and the wording, the error card and the notice a map
+shows when part of it goes wrong (`messages.js`, fetched on a page's first
+problem).
 A copy of only `register.browser.js` works for every plain map; a map that
 needs a missing reader shows a notice naming the file, a document that uses
 `classify:`, `categories:` or `colorRamp:`, or whose sources use any of those
@@ -297,7 +299,10 @@ keys or files, shows "Couldn't read the document" (naming what it uses)
 instead of the map, a map with a legend, controls, markers, images or a
 params panel draws everything else without them, with a notice naming what
 is missing and the file (`extras.js`), and **every story** shows "Couldn't show
-the story" instead of its chapters.
+the story" instead of its chapters. Without `messages.js`, those cards and
+notices, and any other problem's, still show, in plainer words and a plainer
+box (a `src` that didn't load names the file and the status, a layer whose
+data didn't load the error as the browser reported it).
 
 ## Works locally, not once published
 

@@ -127,8 +127,9 @@ export interface GridLimits {
 /** Everything the grid chunk uses from core. */
 export interface GridHost {
   /**
-   * The plain-language error for a failure. A factory, not the class: the
-   * class's constructor words the message from the whole message catalogue.
+   * The plain-language error for a failure. A factory, not the class (one
+   * class on the page, so `instanceof` holds); this chunk words the message
+   * (its `describeFailure`, formats/describe-failure.ts).
    */
   formatError(failure: FormatFailure): FormatError;
   /**

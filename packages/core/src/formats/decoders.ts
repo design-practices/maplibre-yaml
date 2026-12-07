@@ -84,6 +84,7 @@
 import { FormatError, type FailureFormat } from "./errors";
 import type { CloudFormat } from "./detect";
 import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
+import { registerFailureWording, type FailureWording } from "./describe-failure";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -106,6 +107,8 @@ interface CogLibrary {
   // grid reads with, so one copy of geotiff.js serves the COG protocol and
   // the grid chunk (which reaches it through its host's `getDecoder`).
   readBands: typeof import("./lib/geotiff-bands").readBands;
+  // Its failures' wording (ml-7qa.5 U4), registered by the seam as it loads.
+  describeFailure: typeof import("./wording/cog").describeCogReaderFailure;
 }
 
 /**
@@ -134,6 +137,10 @@ const CORE_LOADERS = {
   // renderer starts it when a document uses one (renderer/extras-needs.ts)
   // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts).
   extras: () => import("../renderer/extras"),
+  // The message catalogue, the error card and the notice (ml-7qa.5 U4):
+  // `<ml-map>` loads it on its first problem (components/messages-slot.ts)
+  // into the `messages` slot; the first-line set stays in the entry.
+  messages: () => import("../components/messages"),
   // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
   // @protomaps/basemaps generator with the style it builds, the file checks
   // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter
@@ -191,6 +198,9 @@ export type Decoders = { [K in keyof typeof LOADERS]: Awaited<ReturnType<(typeof
 
 /** The names {@link getDecoder} can load. */
 export type DecodedFormat = keyof Decoders;
+
+/** The reader chunks that word their own failures (`describeFailure`, ml-7qa.5 U4): one without it is another version's. */
+const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]);
 
 /** In-flight or settled loads, one per name per page. A failure is evicted. */
 const loading = new Map<DecodedFormat, Promise<unknown>>();
@@ -253,6 +263,18 @@ export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F
     pending = load().then(
       (library) => {
         failedFiles.delete(name);
+        // A reader chunk words the failures it raises (ml-7qa.5 U4): its
+        // `describeFailure`, registered before the reader can raise one. A
+        // reader chunk without it is from another version (a cached or
+        // half-copied `chunks/`: one from before U4 still reads its commands
+        // from a host field this core no longer sends) — the same notice as
+        // a core-code chunk that found no registry of its version.
+        const wording = (library as { describeFailure?: unknown } | null)?.describeFailure;
+        if (typeof wording === "function") registerFailureWording(wording as FailureWording);
+        else if (WORDED_READERS.has(name)) {
+          loading.delete(name);
+          throw foreignChunk(name);
+        }
         return library;
       },
       (error: unknown) => {
