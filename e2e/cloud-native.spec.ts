@@ -70,7 +70,8 @@ test.describe("cloud-native data: PMTiles and FlatGeobuf with no page JavaScript
     await page.goto("/examples/verification/cloud-native/formats.html", { waitUntil: "domcontentloaded" });
 
     for (const id of ["v1", "v2"]) {
-      await page.evaluate((id) => (document.getElementById(id) as any).mapReady(), id);
+      // The legend read below is the map's extras (chunks/extras.js), which may follow the load.
+      await page.evaluate((id) => (document.getElementById(id) as any).extrasReady(), id);
       await waitForFeatures(page, id, "districts");
       await waitForFeatures(page, id, "outlines", "districts");
       await page.waitForFunction(

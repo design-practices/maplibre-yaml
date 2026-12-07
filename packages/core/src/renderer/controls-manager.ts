@@ -9,13 +9,12 @@ import {
   GeolocateControl,
   ScaleControl,
   FullscreenControl,
-  AttributionControl,
   GlobeControl,
   TerrainControl,
 } from "./maplibre-interop";
 import type { z } from "zod/v3";
 import { ControlsConfigSchema } from "../schemas";
-import { sanitizeCustomAttribution } from "../utils/attribution";
+import { configuredAttributionControl } from "./attribution-control";
 import type { TerrainConfig } from "../schemas/map.schema";
 
 type ControlsConfig = z.infer<typeof ControlsConfigSchema>;
@@ -49,8 +48,11 @@ export class ControlsManager {
 
   /**
    * Add controls to the map based on configuration
+   *
+   * @param options.attribution - `false`: leave `controls.attribution` out
+   *   (the renderer adds that one itself, in the entry).
    */
-  addControls(config: ControlsConfig): void {
+  addControls(config: ControlsConfig, options: { attribution?: boolean } = {}): void {
     if (!config) return;
 
     if (config.navigation) {
@@ -134,20 +136,14 @@ export class ControlsManager {
       }
     }
 
-    if (config.attribution) {
-      const options =
-        typeof config.attribution === "object" ? config.attribution : {};
-      const position = (options as any).position || "bottom-right";
-      // MapLibre renders customAttribution through a sanitizer that can be
-      // bypassed (GHSA-jrc7-96c5-q579); ours runs first, whatever the trust
-      // context — see utils/attribution.ts.
-      const control = new AttributionControl({
-        compact: (options as any).compact,
-        customAttribution: sanitizeCustomAttribution((options as any).customAttribution).value,
-      });
+    // The configured attribution (renderer/attribution-control, in the
+    // entry): last, as always. `MapRenderer` adds it itself (`attribution:
+    // false` here), so a map's credit never waits for this module's chunk.
+    const attribution = options.attribution === false ? undefined : configuredAttributionControl(config.attribution);
+    if (attribution) {
       this.beforeAttribution?.();
-      this.map.addControl(control, position as any);
-      this.addedControls.push(control);
+      this.map.addControl(attribution.control, attribution.position as any);
+      this.addedControls.push(attribution.control);
     }
   }
 

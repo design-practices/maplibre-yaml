@@ -263,6 +263,15 @@ file (`/js/maplibre-yaml/chunks/story.js`, say), and copy the whole `dist/`
 folder: a page without `chunks/story.js` shows "Couldn't show the story"
 instead of the story.
 
+A story with a legend (its own `legend:`, or the automatic one a classified
+layer gets) also draws it with `chunks/extras.js`, the code for legends,
+markers, controls and the other map extras. The pinned legend shows its title
+until that file is in; preload it the same way to fetch it with the bundle:
+
+```html
+<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10.2/dist/chunks/extras.js" />
+```
+
 ### Check chapter positions with `debug`
 
 `debug` outlines each chapter (green while active) so you can see where it

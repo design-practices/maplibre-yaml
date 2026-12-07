@@ -54,7 +54,7 @@ import { normalizeDocumentBase } from "../utils/document-base.js";
 import { serializeDocument } from "../parser/serialize-document.js";
 import { displayPath } from "../parser/validation-utils.js";
 import { noteStoryImageRefs } from "../utils/image-refs.js";
-import { ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
+import { EXTRAS_NOTICE, ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
 import { defaultStrings } from "../i18n/strings.js";
 import { showAuthorHints } from "./author-hints.js";
 import {
@@ -698,7 +698,9 @@ export class StoryElement {
     // (an author's slot="legend" markup still shows).
     const config = storyLegendConfig(story);
     if (!config && !slot) return;
-    const legend = new StoryLegend(this.el, { ...story, legend: (config ?? {}) as never }, slot);
+    const legend = new StoryLegend(this.el, { ...story, legend: (config ?? {}) as never }, slot, (message) =>
+      this.el.mapElement?._reportNotice(message, "failure", EXTRAS_NOTICE)
+    );
     mapContainer.after(legend.layer);
     legend.layout();
     this.legend = legend;
@@ -1017,6 +1019,14 @@ export class StoryElement {
           // MapLibre's controls exist now: lay the legend out clear of them.
           this.layoutChrome();
           onScroll();
+          // The document's own controls (`controls:`) may come after the
+          // load, with chunks/extras.js (ml-7qa.5 U3): again once they are in.
+          void mapEl.extrasReady().then(
+            () => {
+              if (generation === this.generation && this.controller === controller) this.layoutChrome();
+            },
+            () => undefined
+          );
         }
       },
       (error: Error) => {

@@ -48,7 +48,8 @@ import {
   type ValidationWarning,
 } from "../parser/yaml-parser.js";
 import type { MapBlockV2 } from "../schemas/map-v2.schema.js";
-import { loadExtensions, withExtensions } from "../parser/extension-needs.js";
+import { loadExtensions, prefetchExtensions, withExtensions } from "../parser/extension-needs.js";
+import { extrasNeededBy } from "../renderer/extras-needs.js";
 import { requireExtension } from "../extension-slots.js";
 import { BaseElement } from "./base-element.js";
 import { MapRenderer } from "../renderer/map-renderer.js";
@@ -224,6 +225,9 @@ type NoticeOptions = Omit<NoticeEntry, "message" | "kind"> & { log?: boolean; ki
 
 /** A line to put on the notice, held until its map is the one showing (a swap's next map, KTD8). */
 type NoticeLine = [message: string, options: NoticeOptions];
+
+/** The notice line's `about` for the map's extras file that didn't download (ml-7qa.5 U3): one line per element. */
+export const EXTRAS_NOTICE = "chunk:extras";
 
 /** The author hints the renderer reports through `onError` — never map errors: the line for the notice, if the context is one. */
 function hintLine(error: Error, context: MapErrorContext | undefined): NoticeLine | undefined {
@@ -1552,6 +1556,12 @@ export class MLMap extends BaseElement {
       model = null; // constructRenderer reports a document it cannot model
     }
     const applied = model && { sources: denormalizeSources(model), layers: denormalizeLayers(model) };
+    // The map's extras (a legend, controls, markers, images, a params panel,
+    // 3D; ml-7qa.5 U3): a chunk the renderer waits for at `load`, so its
+    // download starts with the basemap's, before the DOM-ready wait below.
+    // (A slotted legend is the host's: no builder to fetch for it.)
+    const legendSlot = this.querySelector(':scope > [slot="legend"]') !== null;
+    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) }, { legendSlot })) prefetchExtensions(["extras"]);
     if (applied && hasStacSources(applied)) {
       const controller = new AbortController();
       this.cancelDeferredRender = () => {
@@ -1839,7 +1849,7 @@ export class MLMap extends BaseElement {
         // (ml-tfd.8 contract audit). Hosts still get the event.
         // A basemap notice was already logged by the renderer, as a warning
         // in plain words: once is enough (ml-aot.125).
-        if (context?.kind !== "basemap") console.error("[maplibre-yaml] map error:", error);
+        if (context?.kind !== "basemap" && context?.kind !== "extras") console.error("[maplibre-yaml] map error:", error);
         // MapLibre reports a worker that could not start as a runtime
         // error, but the map can never load without one: treat it as
         // terminal and put it on the page, not only on the console — a
@@ -1924,6 +1934,8 @@ export class MLMap extends BaseElement {
     }
     // The message is the whole notice (renderer/classify-runtime; a pmtiles: file that is not a Protomaps basemap, ml-cnv.7).
     if (context?.kind === "classify" || context?.kind === "basemap") return [error.message, {}];
+    // The map's extras that didn't download (ml-7qa.5 U3): once per element, whoever says it first (the story's legend too).
+    if (context?.kind === "extras") return [error.message, { about: EXTRAS_NOTICE }];
     if (context?.kind === "source" && context.sourceId) {
       return [
         describeSourceProblem(context.sourceId, error.message, error, {
@@ -1973,8 +1985,8 @@ export class MLMap extends BaseElement {
    *
    * @internal
    */
-  _reportNotice(message: string, kind: NoticeKind = "hint"): void {
-    this.reportProblem(message, { kind });
+  _reportNotice(message: string, kind: NoticeKind = "hint", about?: string): void {
+    this.reportProblem(message, { kind, ...(about ? { about } : {}) });
   }
 
   /**
@@ -2077,6 +2089,8 @@ export class MLMap extends BaseElement {
     if (options.log) console.error(`[maplibre-yaml] ${consoleText(message)}`);
     const kind = options.kind ?? "failure";
     const entry: NoticeEntry = { message, kind, ...(options.about ? { about: options.about } : {}) };
+    // One line per missing on-demand file, whatever asked for it (the map, a story's legend).
+    if (options.about?.startsWith("chunk:") && this.noticeEntries.some((e) => e.about === options.about)) return;
     // Reported again (an update's layer failing as before): a fresh entry,
     // newer than the lines the update settles (`settleNotices`).
     const at = this.noticeEntries.findIndex((e) => e.message === message);
@@ -2828,6 +2842,37 @@ export class MLMap extends BaseElement {
       this.addEventListener("ml-map:error", onError);
       this.addEventListener("ml-map:update-rejected", onRejected);
     });
+  }
+
+  /**
+   * Resolve once the map has loaded AND its chrome — the document's
+   * controls, legend, params panel and markers — is on it.
+   *
+   * @remarks
+   * On the CDN script and in bundler builds of `/register` and
+   * `/components`, that chrome is a file of its own (`chunks/extras.js`,
+   * ml-7qa.5 U3) which may arrive after `ml-map:load`: code that inspects
+   * the map's controls or legend at `ml-map:load` (or after
+   * {@link mapReady}) should await this first. Resolves as soon as the
+   * map has loaded when the document needs no such chrome, or when it was
+   * already here (the npm root entry loads it at import). Also resolves,
+   * without that chrome, when the file couldn't be downloaded (the map
+   * reports that as a non-fatal `ml-map:error`). Rejects as
+   * {@link mapReady} does when the document itself fails to load.
+   *
+   * An update ({@link MLMap.update}) that brings controls or a legend
+   * applies them before `ml-map:update-applied`: nothing to wait for there.
+   *
+   * @example
+   * ```javascript
+   * const el = document.querySelector("ml-map");
+   * await el.extrasReady();
+   * const hasZoom = el.querySelector(".maplibregl-ctrl-zoom-in") !== null;
+   * ```
+   */
+  async extrasReady(): Promise<void> {
+    await this.mapReady();
+    await this.renderer?.chromeReady();
   }
 
   /**

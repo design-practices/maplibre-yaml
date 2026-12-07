@@ -26,8 +26,12 @@
 
 import type { Chapter, ScrollytellingBlock } from "../schemas/scrollytelling.schema";
 import type { ControlPosition } from "../schemas/map.schema";
-import { LegendBuilder, legendHeadingText } from "../renderer/legend-builder";
 import { effectiveLegend, type ClassifyRecord } from "../classify/record";
+// The legend's builder is the map's extras (ml-7qa.5 U3), read through the
+// `extras` slot: the story chunk carries no copy of it.
+import { extensionSlot } from "../extension-slots";
+import { loadExtensions } from "../parser/extension-needs";
+import { extrasFailureMessage } from "../renderer/extras-needs";
 
 /**
  * The legend a story pins: its `legend:` block; else, when a layer is
@@ -42,7 +46,7 @@ export function storyLegendConfig(story: { legend?: unknown; layers?: unknown })
   );
 }
 import { escapeHtml } from "../utils/html";
-import { createStrings, elementLanguage, type Strings } from "../i18n/strings";
+import { createStrings, elementLanguage, legendHeadingText, type Strings } from "../i18n/strings";
 
 /** Phones held upright, and narrow windows: cards span the map's width. */
 export const STORY_NARROW_QUERY = "(max-width: 768px)";
@@ -130,10 +134,20 @@ export class StoryLegend {
   /** The story's UI strings (its `config.locale`). */
   private readonly strings: Strings;
 
+  /** The legend was taken off the page (a late `extras` chunk draws nothing). */
+  private destroyed = false;
+  /** The `extras` chunk is on its way (or failed: then nothing more is asked). */
+  private extrasAsked = false;
+
+  /**
+   * @param onProblem - Told, in a notice's words, when the legend's code
+   *   (the map's extras) couldn't be downloaded.
+   */
   constructor(
     private readonly host: HTMLElement,
     private readonly story: ScrollytellingBlock,
-    slotElement: HTMLElement | null
+    slotElement: HTMLElement | null,
+    private readonly onProblem?: (message: string) => void
   ) {
     const doc = host.ownerDocument;
     const id = `ml-story-legend-${++nextId}`;
@@ -196,10 +210,33 @@ export class StoryLegend {
     });
   }
 
-  /** Draw the generated entries (the story's `legend:` items or its layers'). */
+  /**
+   * Draw the generated entries (the story's `legend:` items or its layers'),
+   * once the legend's builder (the `extras` slot, ml-7qa.5 U3) is here: the
+   * panel shows its heading until then, and the entries — with every class
+   * the map reported meanwhile — when it lands.
+   */
   private renderItems(): void {
+    const extras = extensionSlot("extras");
+    if (!extras) {
+      if (this.extrasAsked) return;
+      this.extrasAsked = true;
+      this.panel.innerHTML = this.heading;
+      loadExtensions(["extras"], { extras: "legend:" }).then(
+        () => {
+          if (!this.destroyed) this.renderItems();
+        },
+        (error: unknown) => {
+          if (this.destroyed) return;
+          const message = extrasFailureMessage(error, "a legend");
+          console.warn(`[maplibre-yaml] ${message}`);
+          this.onProblem?.(message);
+        }
+      );
+      return;
+    }
     const locale = elementLanguage(this.host);
-    const builder = new LegendBuilder({ strings: this.strings, ...(locale ? { locale } : {}) });
+    const builder = new extras.LegendBuilder({ strings: this.strings, ...(locale ? { locale } : {}) });
     const items = builder.entries(
       (this.story.layers ?? []) as never[],
       (this.story.legend || undefined) as never,
@@ -331,6 +368,7 @@ export class StoryLegend {
    * back on the story element so a later render finds it.
    */
   destroy(): void {
+    this.destroyed = true;
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     const container = this.host.querySelector<HTMLElement>(":scope > .scrolly-map-container");
     for (const p of ["top", "left", "transform", "max-width"]) container?.style.removeProperty(`--ml-map-notice-${p}`);

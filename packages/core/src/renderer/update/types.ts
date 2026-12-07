@@ -287,7 +287,8 @@ export interface UpdateHost {
   readonly map: MapLibreMap;
   readonly layerManager: LayerManager;
   readonly eventHandler: EventHandler;
-  readonly controlsManager: ControlsManager;
+  /** The controls (ml-7qa.5 U3: the renderer's manager is created on first use, from the `extras` slot). */
+  readonly controlsManager: Pick<ControlsManager, "removeAllControls" | "addControls">;
   /** The renderer's non-fatal error path: every per-operation failure goes here too (KTD7). */
   onError(error: Error, context?: MapErrorContext): void;
   /** Detach and re-attach `@maplibre-yaml/effects` (KTD6b). */

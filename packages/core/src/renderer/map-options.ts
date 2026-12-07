@@ -32,7 +32,15 @@ import {
   meetsVersion,
 } from "../capabilities";
 import { toFlatBounds } from "../utils/bounds";
-import { stateDefault } from "./params-builder";
+
+/**
+ * A `state:` entry's default: `{ default }` per the spec, a bare value for
+ * programmatic callers, `undefined` when it declares nothing. One reading
+ * for the renderer (what it applies) and the panel (what it seeds from).
+ */
+export function stateDefault(entry: unknown): unknown {
+  return typeof entry === "object" && entry !== null ? (entry as { default?: unknown }).default : entry;
+}
 
 /** A value as the runtime takes it, and the notice to print when it was reshaped. */
 export interface RuntimeShaped<T> {

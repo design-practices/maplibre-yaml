@@ -51,6 +51,17 @@
  * chunk has arrived, and with either chunk blocked the format's notice
  * appears and the other layers draw, and `reload()` asks for the chunk
  * again and the source draws.
+ * The map's extras (ml-7qa.5 U3: the legend, the params panel, the
+ * `images:` loader, `markers:` and the controls but the attribution) are
+ * `dist/chunks/extras.js`: the last describe asserts a legend page (and one
+ * with controls, markers, a panel and globe) requests only that file, once;
+ * an `images:` map asks for it while its style is still on its way; a
+ * Protomaps basemap page still requests only its two chunks (the style code
+ * moved into `chunks/protomaps-basemap.js`); with the file blocked the map
+ * draws everything else, its attribution included, and one notice names what
+ * is missing; while the file is on its way the layers, the attribution and
+ * `mapReady()` don't wait for it; a story legend's failure is the same one
+ * notice line; and a live update that adds a legend fetches it then.
  * Requires `pnpm build` (core's dist/).
  */
 import { test, expect, type Page } from "@playwright/test";
@@ -969,7 +980,8 @@ test.describe("classify: and the source checks load on first use (ml-7qa.5 U2)",
     const paint = await page.evaluate(() => (document.getElementById("map") as any).getMap().getPaintProperty("pts", "circle-color"));
     expect(JSON.stringify(paint)).toContain('"step"');
     await expect(page.locator("#map .maplibre-legend")).toContainText("Population");
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/classify.js`]);
+    // Its automatic legend is the map's extras (ml-7qa.5 U3), asked for beside classify.
+    expect([...chunksOf(scripts)].sort()).toEqual([`${SELF}/chunks/classify.js`, `${SELF}/chunks/extras.js`]);
     expect(errors).toEqual([]);
   });
 
@@ -1037,6 +1049,266 @@ test.describe("classify: and the source checks load on first use (ml-7qa.5 U2)",
     await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
     expect(asked.length).toBeGreaterThan(failedAsks);
     expect(asked.at(-1)).toMatch(/^\?retry=\d+$/);
+    expect(errors).toEqual([]);
+  });
+});
+
+/** A plain map with `extra` YAML (a legend, controls, markers…) and one labelled circle layer. */
+function extrasDoc(id: string, extra = "", layerExtra = ""): string {
+  return `
+type: map
+id: ${id}
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+${extra}
+layers:
+  - id: marker
+    type: circle
+    source:
+      type: geojson
+      data: { type: FeatureCollection, features: [ { type: Feature, properties: {}, geometry: { type: Point, coordinates: [10.2, 42.15] } } ] }
+    paint: { circle-radius: 8, circle-color: "#d62828" }
+${layerExtra}
+`;
+}
+
+test.describe("the map's extras load on first use (ml-7qa.5 U3)", () => {
+  test("a legend page requests chunks/extras.js once, and no other chunk; the legend draws", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(`${SELF}/register.browser.js`, extrasDoc("legend", "legend:\n  title: Key\n  items: [{ label: Towns, color: \"#d62828\" }]"))
+    );
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    await expect(page.locator("#map .maplibre-legend")).toContainText("Towns");
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/extras.js`]);
+    expect(errors).toEqual([]);
+  });
+
+  test("controls, markers, a params panel and globe: one request for chunks/extras.js, and each one applied", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        extrasDoc(
+          "extras",
+          "controls: { navigation: true, scale: true }\nmarkers:\n  - { at: [10.3, 42.2] }\nprojection: { type: globe }",
+          "    label: Towns"
+        )
+      )
+    );
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    await expect(page.locator("#map .maplibregl-ctrl-zoom-in")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-ctrl-scale")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-marker")).toHaveCount(1);
+    await expect(page.locator("#map .ml-map-params")).toContainText("Towns");
+    // Globe from maplibre-gl 5 (below it, the setter's one warning, as before).
+    const projection = await page.evaluate(() => {
+      const map = (document.getElementById("map") as any).getMap();
+      return { settable: typeof map.setProjection === "function", type: map.getProjection?.()?.type };
+    });
+    if (projection.settable) expect(projection.type).toBe("globe");
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/extras.js`]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a Protomaps basemap page: its style code rides in chunks/protomaps-basemap.js, no extra request", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    const doc = `
+type: map
+id: protomaps
+config:
+  center: [-73.9935, 40.6985]
+  zoom: 14.6
+  mapStyle:
+    pmtiles: /gallery-assets/protomaps/brooklyn.pmtiles
+    glyphs: /my-repo/protomaps-assets/fonts/{fontstack}/{range}.pbf
+    sprite: /my-repo/protomaps-assets/sprites/v4/light
+layers:
+  - id: pier-dot
+    type: circle
+    source: { type: geojson, data: { type: Point, coordinates: [-73.9935, 40.6985] } }
+    paint: { circle-radius: 9, circle-color: "#e63946" }
+`;
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, doc));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "pier-dot");
+    await waitForFeatures(page, "map", "protomaps", "earth");
+    // The same two chunks as before the style code moved: the generator (now with the style) and the PMTiles reader.
+    expect([...new Set(chunksOf(scripts))].sort()).toEqual([`${SELF}/chunks/pmtiles.js`, `${SELF}/chunks/protomaps-basemap.js`]);
+    expect(chunksOf(scripts).filter((s) => s.endsWith("/protomaps-basemap.js"))).toHaveLength(1);
+    await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("an images: map asks for chunks/extras.js while its style is still on its way (the downloads overlap), then draws its icon", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        `
+type: map
+id: images
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+images:
+  pin: /gallery-assets/popup.png
+layers:
+  - id: icon
+    type: symbol
+    source:
+      type: geojson
+      data: { type: FeatureCollection, features: [ { type: Feature, properties: {}, geometry: { type: Point, coordinates: [10.2, 42.15] } } ] }
+    layout: { icon-image: pin, icon-allow-overlap: true }
+`
+      )
+    );
+    const order: string[] = [];
+    let extrasAsked!: () => void;
+    const asked = new Promise<void>((resolve) => (extrasAsked = resolve));
+    page.on("request", (r) => {
+      if (r.url().includes("/chunks/extras.js")) {
+        order.push("extras requested");
+        extrasAsked();
+      }
+    });
+    await page.route("**/examples/verification/configs/local-style.json", async (route) => {
+      order.push("style requested");
+      await Promise.race([asked, new Promise((done) => setTimeout(done, 10_000))]);
+      order.push("style served");
+      await route.fallback();
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "icon");
+    expect(await page.evaluate(() => (document.getElementById("map") as any).getMap().hasImage("pin"))).toBe(true);
+    expect(order.indexOf("extras requested"), order.join(" → ")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("extras requested"), order.join(" → ")).toBeLessThan(order.indexOf("style served"));
+    expect(errors).toEqual([]);
+  });
+
+  test("chunks/extras.js blocked: one notice names what needed it and the file, the layers draw, no card", async ({ page }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        extrasDoc(
+          "blocked-extras",
+          "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]\nmarkers:\n  - { at: [10.3, 42.2] }\ncontrols:\n  attribution: { compact: false, customAttribution: Ours }"
+        )
+      )
+    );
+    await page.route(`**${SELF}/chunks/extras.js*`, (route) => route.abort("blockedbyclient"));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    const notice = page.locator("#map .ml-map-notice");
+    await expect(notice).toContainText("This map has legend: and markers:", { timeout: 30_000 });
+    await expect(notice).toContainText("chunks/extras.js");
+    await expect(notice).toContainText("copy the whole dist/ folder");
+    await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
+    await expect(page.locator("#map .maplibre-legend")).toHaveCount(0);
+    await expect(page.locator("#map .maplibregl-marker")).toHaveCount(0);
+    // The credit never depends on the extras (review P1): `controls.attribution` turned MapLibre's own off, and ours is there.
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toContainText("Ours");
+    expect(errors).toEqual([]);
+  });
+
+  test("while chunks/extras.js is still on its way: the layers, the attribution and mapReady() don't wait; the legend and controls come with it (review P1, P2-a)", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      pageHtml(
+        `${SELF}/register.browser.js`,
+        extrasDoc(
+          "slow-extras",
+          "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]\ncontrols:\n  navigation: true\n  attribution: { compact: false, customAttribution: Ours }"
+        )
+      )
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**${SELF}/chunks/extras.js*`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toContainText("Ours");
+    await expect(page.locator("#map .maplibre-legend")).toHaveCount(0);
+    await expect(page.locator("#map .maplibregl-ctrl-zoom-in")).toHaveCount(0);
+    release();
+    await expect(page.locator("#map .maplibre-legend")).toContainText("Towns");
+    await expect(page.locator("#map .maplibregl-ctrl-zoom-in")).toHaveCount(1);
+    // Still one credit: re-added after the other controls, as a synchronous add orders them.
+    await expect(page.locator("#map .maplibregl-ctrl-attrib")).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a story with a legend, chunks/extras.js blocked: the story draws, its legend keeps its title, and one notice says so (review P3.6)", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await serveSite(
+      page,
+      site,
+      storyPageHtml(`${SELF}/register.browser.js`).replace(
+        "chapters:",
+        'legend:\n  title: Key\n  items: [{ label: Towns, color: "#d62828" }]\nchapters:'
+      )
+    );
+    await page.route(`**${SELF}/chunks/extras.js*`, (route) => route.abort("blockedbyclient"));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("story") as any).mapReady());
+    await waitForLayer(page, "story-map", "marker");
+    const notice = page.locator("#story .ml-map-notice");
+    await expect(notice).toContainText("chunks/extras.js", { timeout: 30_000 });
+    expect(((await notice.textContent()) ?? "").split("chunks/extras.js").length - 1).toBe(1);
+    await expect(page.locator("#story .scrolly-legend-panel")).toContainText("Key");
+    await expect(page.locator("#story .scrolly-legend-panel")).not.toContainText("Towns");
+    expect(errors).toEqual([]);
+  });
+
+  test("a running plain map given a legend (a live update) asks for chunks/extras.js then, and draws it", async ({ page }) => {
+    const errors = await guard(page);
+    const scripts = scriptsOf(page);
+    await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, extrasDoc("live")));
+    await page.goto("/my-site/index.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    await waitForLayer(page, "map", "marker");
+    expect(chunksOf(scripts)).toEqual([]);
+    const next = extrasDoc("live", "legend:\n  items: [{ label: Towns, color: \"#d62828\" }]");
+    const outcome = await page.evaluate(async (text) => (await (document.getElementById("map") as any).update(text)).outcome, next);
+    expect(outcome).toBe("applied");
+    await expect(page.locator("#map .maplibre-legend")).toContainText("Towns");
+    expect([...chunksOf(scripts)].sort()).toEqual([`${SELF}/chunks/extras.js`, `${SELF}/chunks/update.js`]);
     expect(errors).toEqual([]);
   });
 });

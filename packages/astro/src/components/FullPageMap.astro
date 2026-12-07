@@ -348,6 +348,19 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
   .ml-map-controls[data-document-zoom] .ml-zoom-out {
     display: none;
   }
+  /*
+   * The same, from the moment MapLibre's +/− is in the map, whenever that
+   * is: with core's lazy extras the control can come after `ml-map:load`
+   * (chunks/extras.js), and the script's attribute only follows once it
+   * has. Global as a whole: MapLibre's buttons carry no scope attribute,
+   * and Astro's compiler leaves a `:global()` nested inside `:has()` as
+   * written (invalid CSS, the rule dropped). Prefixed by the component's
+   * own classes, so it reaches no other map.
+   */
+  :global(.ml-fullpage-map ml-map:has(.maplibregl-ctrl-zoom-in) .ml-map-controls .ml-zoom-in),
+  :global(.ml-fullpage-map ml-map:has(.maplibregl-ctrl-zoom-in) .ml-map-controls .ml-zoom-out) {
+    display: none;
+  }
 
   .ml-control-btn {
     width: 40px;

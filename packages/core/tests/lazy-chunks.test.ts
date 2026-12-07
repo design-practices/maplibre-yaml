@@ -76,8 +76,18 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "give it a spatial index",
     "its spatial index is malformed",
   ],
-  // @protomaps/basemaps (ml-cnv.7): its error and one of its layer ids.
-  "protomaps-basemap": ["Flavor not found", "roads_tunnels_highway_casing"],
+  // @protomaps/basemaps (ml-cnv.7): its error and one of its layer ids; and
+  // (ml-7qa.5 U3) the style code that moved in with it: the file checks,
+  // the right-to-left plugin and the attribution — a map without a
+  // Protomaps basemap downloads none of it, one with it no more requests.
+  "protomaps-basemap": [
+    "Flavor not found",
+    "roads_tunnels_highway_casing",
+    "doesn't look like a Protomaps basemap",
+    "is a Protomaps basemap built with an older tile schema",
+    "right-to-left text plugin",
+    "https://openstreetmap.org/copyright",
+  ],
   // hyparquet, plus fzstd (zstd), and (bundle headroom U5) the adapter's and
   // its data provider's wording — the main bundle names none of these.
   geoparquet: [
@@ -139,6 +149,15 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
   // the live runtime's author hints. A map whose layers aren't classified
   // downloads none of it.
   classify: ["okabe-ito", "computes breaks from the whole dataset", "holds no numbers", "is not a property of any feature"],
+  // The map's extras (ml-7qa.5 U3): the legend's, the markers', the
+  // controls' and the images' own wording, and the params panel's class.
+  extras: [
+    "legend: has no entries",
+    "Dropping marker icon with unsafe URL scheme",
+    "`controls.terrain` toggles the document's",
+    "ml-map-params",
+    "the document stops waiting for it.",
+  ],
   // The source checks and the STAC resolver (ml-7qa.5 U2): the COG ramp,
   // grid, STAC and cloud-format checks' own wording.
   "source-checks": [
@@ -194,7 +213,7 @@ function staticClosure(files: string[]): string[] {
 describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
-      ["classify", "cog", "convert", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "source-checks", "stac", "story", "toml", "update"]
+      ["classify", "cog", "convert", "extras", "flatgeobuf", "geoparquet", "geoparquet-brotli", "grid", "live", "pmtiles", "proj", "protomaps-basemap", "source-checks", "stac", "story", "toml", "update"]
     );
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
@@ -423,7 +442,7 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks"]);
+    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "protomaps-basemap"]);
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
@@ -636,6 +655,42 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(main.includes("Couldn't read the document")).toBe(true);
   });
 
+  it("the extras chunk carries no core module code; the protomaps-basemap chunk no core code but its own (ml-7qa.5 U3)", () => {
+    for (const name of ["extras", "protomaps-basemap"]) {
+      const code = read(`chunks/${name}.js`);
+      expect(staticImports(code), name).toEqual([]);
+      expect(dynamicImports(code), name).toEqual([]);
+      // Wording of modules the entry owns (the parser, the messages, the renderer's own notices): in the entry, not here.
+      for (const marker of [
+        "The document is empty. Add a map or a story to it.",
+        "A wrong path often returns a web page instead",
+        "overrides `attributionControl: true`",
+        "setGlobalStateProperty (needs >= 5.6)",
+      ]) {
+        expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+        expect(code.includes(marker), `chunks/${name}.js has a copy of entry code: ${marker}`).toBe(false);
+      }
+    }
+    // What never waits for the extras stays in the entry (review P1, P2-a): the
+    // 3D setters: a globe applies at style load.
+    for (const marker of ["projection could not be applied"]) {
+      expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+      expect(read("chunks/extras.js").includes(marker), `chunks/extras.js has ${marker}`).toBe(false);
+    }
+    // What a failed download needs stays in the entry: the extras notice, the basemap's stand-in style.
+    expect(main.includes("and maplibre-yaml's code for that (")).toBe(true);
+    expect(main.includes("#eeeeee")).toBe(true);
+  });
+
+  it("no core-code chunk carries another chunk's code: the story legend reads the legend's builder through the extras slot (ml-7qa.5 U3)", () => {
+    for (const owner of CORE_NAMES) {
+      for (const other of SEAM_NAMES.filter((n) => n !== owner)) {
+        const code = read(`chunks/${other}.js`);
+        for (const marker of LIBRARY_MARKERS[owner]!) expect(code.includes(marker), `chunks/${other}.js has ${owner}'s ${marker}`).toBe(false);
+      }
+    }
+  });
+
   it("keeps index.browser.js one file (tooling pages), readers inlined", () => {
     const code = read("index.browser.js");
     expect(staticImports(code)).toEqual(["maplibre-gl"]);
@@ -708,7 +763,7 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
         if (name === "story" && storyOnly.has(file)) continue;
-        if ((name === "classify" || name === "source-checks") && eagerOnly.has(file)) continue;
+        if ((name === "classify" || name === "source-checks" || name === "extras") && eagerOnly.has(file)) continue;
         for (const marker of markers) expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
       }
       for (const marker of CODEC_MARKERS) expect(code.includes(marker), `${file} has a cog codec: ${marker}`).toBe(false);
@@ -731,6 +786,16 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
     for (const name of ["classify", "source-checks"]) {
       for (const marker of LIBRARY_MARKERS[name]!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks ${name}: ${marker}`).toBe(true);
     }
+  });
+
+  it("the map's extras reach register.js only through formats/extras.js; index.js carries them statically (ml-7qa.5 U3)", () => {
+    const register = staticClosure(["register.js", "components/index.js", "scrollytelling/index.js"]);
+    for (const file of register) {
+      for (const marker of LIBRARY_MARKERS.extras!) expect(read(file).includes(marker), `${file} has extras: ${marker}`).toBe(false);
+    }
+    // Not vacuous: the public index carries them (its exports, and they are registered at import).
+    const index = staticClosure(["index.js"]);
+    for (const marker of LIBRARY_MARKERS.extras!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks extras: ${marker}`).toBe(true);
   });
 
   it("the live managers reach index.js only, as the public API's exports (KTD6)", () => {

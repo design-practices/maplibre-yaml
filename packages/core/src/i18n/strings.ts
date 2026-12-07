@@ -176,6 +176,20 @@ export function createStrings(locale?: unknown): Strings {
 export const defaultStrings: Strings = createStrings();
 
 /**
+ * The author's `legend.title`, as a heading inside the legend's panel — or
+ * `""` when there is none, or it only repeats the toggle ("Legend", or the
+ * toggle's translation), which would read "Legend / Legend".
+ */
+export function legendHeadingText(title: unknown, strings: Strings = defaultStrings): string {
+  if (typeof title !== "string") return "";
+  const text = title.trim();
+  if (!text) return "";
+  const lower = text.toLowerCase();
+  if (lower === "legend" || lower === strings("maplibre-yaml.Legend.Title").trim().toLowerCase()) return "";
+  return text;
+}
+
+/**
  * A map or story document's `locale:` table: `config.locale` (v1 and
  * stories) or `runtime.map.locale` (v2). `undefined` when it has none.
  */

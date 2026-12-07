@@ -5,7 +5,7 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     include: ["tests/**/*.test.ts"],
-    // `classify:` and the source checks registered as `@maplibre-yaml/core` does at import (ml-7qa.5 U2).
+    // `classify:`, the source checks and the map's extras registered as `@maplibre-yaml/core` does at import (ml-7qa.5 U2, U3).
     setupFiles: ["tests/helpers/register-extensions.ts"],
     coverage: {
       provider: "v8",

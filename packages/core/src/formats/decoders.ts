@@ -26,9 +26,7 @@
  * becomes `chunks/<name>.js` in the CDN build and `formats/<name>.js` in the
  * npm build (`tests/lazy-chunks` asserts both). A chunk shares no code with
  * the main bundle, so esbuild emits no shared chunk and a page with no
- * cloud-native source makes zero extra requests. Some chunks hold only a
- * library (protomaps-basemap, reached by formats/protomaps-style.ts); the
- * cloud-format chunks hold the library *and* its adapter (bundle headroom
+ * cloud-native source makes zero extra requests. The cloud-format chunks hold the library *and* its adapter (bundle headroom
  * U5): FlatGeobuf and GeoParquet their data providers
  * (formats/lib/flatgeobuf.ts, formats/lib/geoparquet.ts), COG the `cog://`
  * preflight and handler (formats/lib/cog-reader.ts), PMTiles the failure
@@ -37,7 +35,7 @@
  * main bundle (formats/pmtiles.ts, formats/cog-protocol.ts) — so a page
  * still makes one request per format.
  *
- * ## Adding a format (geoparquet, cog, protomaps-basemap, …)
+ * ## Adding a format (geoparquet, cog, …)
  *
  * 1. Add **one line** to {@link LOADERS}: `geoparquet: () => import("hyparquet"),`
  *    — a literal specifier (bare package or a path), nothing computed. The
@@ -131,6 +129,16 @@ const CORE_LOADERS = {
   // resolver (ml-7qa.5 U2): loaded by the parser for the first document
   // whose sources need them, into the `source-checks` slot.
   "source-checks": () => import("../parser/source-checks"),
+  // The map's extras (ml-7qa.5 U3): the legend, the params panel, the
+  // `images:` loader, `markers:` and the controls but the attribution. The
+  // renderer starts it when a document uses one (renderer/extras-needs.ts)
+  // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts).
+  extras: () => import("../renderer/extras"),
+  // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
+  // @protomaps/basemaps generator with the style it builds, the file checks
+  // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter
+  // reach it through formats/protomaps-style.ts; `<ml-map>` starts it at parse.
+  "protomaps-basemap": () => import("./protomaps-basemap"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /**
@@ -142,7 +150,6 @@ const CORE_LOADERS = {
 const LOADERS = {
   pmtiles: () => import("./lib/pmtiles"),
   flatgeobuf: () => import("./lib/flatgeobuf"),
-  "protomaps-basemap": () => import("@protomaps/basemaps"),
   geoparquet: () => import("./lib/geoparquet"),
   // Brotli's decoder is mostly a dictionary (~68 KB gzip): its own chunk,
   // fetched only for a GeoParquet file whose footer says brotli.

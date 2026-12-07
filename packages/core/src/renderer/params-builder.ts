@@ -29,6 +29,7 @@
 
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
+import { stateDefault } from "./map-options";
 
 /** One `parameters:` entry's presentation metadata (schema-validated). */
 export interface ParameterMeta {
@@ -80,13 +81,10 @@ export interface ParamsPanelCallbacks {
   onToggleLayer?: (layerId: string, visible: boolean) => void;
 }
 
-/** True when the config yields any panel content at all. */
-export function hasPanelContent(config: ParamsPanelConfig): boolean {
-  return (
-    Object.keys(config.parameters ?? {}).length > 0 ||
-    (config.toggleableLayers ?? []).length > 0
-  );
-}
+// The predicate and the `state:` reading live in the entry (ml-7qa.5 U3):
+// the renderer decides from them whether a map needs this module's chunk.
+import { hasPanelContent } from "./extras-needs";
+export { hasPanelContent };
 
 /** Options for {@link ParamsBuilder}. */
 export interface ParamsBuilderOptions {
@@ -111,14 +109,6 @@ function sliderText(raw: string, language: string | undefined): string {
   );
 }
 
-/**
- * A `state:` entry's default: `{ default }` per the spec, a bare value for
- * programmatic callers, `undefined` when it declares nothing. One reading
- * for the renderer (what it applies) and the panel (what it seeds from).
- */
-export function stateDefault(entry: unknown): unknown {
-  return typeof entry === "object" && entry !== null ? (entry as { default?: unknown }).default : entry;
-}
 
 export class ParamsBuilder {
   private readonly strings: Strings;

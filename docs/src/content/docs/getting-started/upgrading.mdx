@@ -330,6 +330,22 @@ and what to do about each, if anything.
   map. Such a document now waits for that file (one small download, started
   as the document arrives) before it draws; the first cloud-native map of a
   page fetches its reader one round trip later.
+  So is the code for the legend, the params panel (`parameters:` and the
+  toggles of layers with a `label:`), the `images:` loader, `markers:` and
+  the controls other than the attribution (`chunks/extras.js`): with only the
+  script copied, such a map draws everything else (its layers, 3D and
+  `controls.attribution` included) and a notice says what is missing. The
+  file starts downloading as the document is read, beside the basemap
+  style; the map's layers and `ml-map:load` don't wait for it, so on a slow
+  connection the controls, legend, panel and markers can appear just after
+  the map loads (an `images:` document's layers wait for it and their
+  images, as they waited for the images before). Code that inspects the
+  map's controls or legend at `ml-map:load` (or right after `mapReady()`)
+  should `await el.extrasReady()` first: it resolves once they are on the
+  map, at once for a map without them, and also when the file couldn't be
+  downloaded. A page that uses them makes one more request. The Protomaps basemap's style code moved into the
+  file the basemap already loaded (`chunks/protomaps-basemap.js`): no new
+  request.
 - **`@maplibre-yaml/astro` 0.7 needs `@maplibre-yaml/core` 0.9.** Upgrade
   both together, as in the Astro tab above.
 - **The legend's header always reads "Legend".** On a plain map, a custom

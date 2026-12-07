@@ -1333,6 +1333,8 @@ function cdn(baseURL: string): Record<string, string | { js: string }> {
     "https://unpkg.com/@maplibre-yaml/core@0.10/dist/register.browser.js": `${baseURL}/packages/core/dist/register.browser.js`,
     // The story element's code (ml-7qa.5 U1), which a story page asks for next to the bundle.
     "https://unpkg.com/@maplibre-yaml/core@0.10/dist/chunks/story.js": `${baseURL}/packages/core/dist/chunks/story.js`,
+    // The map's extras (ml-7qa.5 U3: legend, controls, markers…), which a page using one asks for next to the bundle.
+    "https://unpkg.com/@maplibre-yaml/core@0.10/dist/chunks/extras.js": `${baseURL}/packages/core/dist/chunks/extras.js`,
     "https://demotiles.maplibre.org/style.json": `${baseURL}${LOCAL_STYLE}`,
     "https://tiles.openfreemap.org/styles/liberty": `${baseURL}${LOCAL_STYLE}`,
   };
