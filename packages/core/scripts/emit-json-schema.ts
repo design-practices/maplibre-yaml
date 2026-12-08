@@ -169,8 +169,27 @@ function rewriteRefs(node: unknown, from: string, to: string): void {
  * them — which is the point: the fields are accepted, so nothing else in the
  * schema signals that they do nothing.
  */
+/**
+ * How LayerReferenceSchema's description opens (src/schemas/layer.schema.ts).
+ * A rewording there fails the deprecation tests in
+ * tests/schemas/json-schema-snapshot.test.ts.
+ */
+const LAYER_REFERENCE_PREFIX = "Layer reference: never resolves.";
+
 function annotateDeprecated(node: any, parentKey?: string): void {
   if (!node || typeof node !== "object") return;
+
+  // `{ $ref: "#/layers/name" }` resolves nowhere since `pages:` documents went
+  // (ml-3ik): mark the branch and its one key. A source `$ref` carries its
+  // own description and stays current.
+  if (
+    typeof node.description === "string" &&
+    node.description.startsWith(LAYER_REFERENCE_PREFIX) &&
+    node.properties?.$ref
+  ) {
+    node.deprecated = true;
+    node.properties.$ref.deprecated = true;
+  }
 
   if (node.properties && typeof node.properties === "object") {
     const props = node.properties as Record<string, any>;

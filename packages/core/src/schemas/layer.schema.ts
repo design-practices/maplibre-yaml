@@ -1454,18 +1454,33 @@ export type Layer = z.infer<typeof LayerSchema>;
  * Layer reference by JSON pointer.
  *
  * @remarks
- * `{ $ref: "#/layers/name" }` names an entry of a top-level `layers:` record.
- * A map or story document's `layers:` is a list, so the reference resolves
- * nowhere and validation reports it at the `$ref` line: write the layer
- * inline, and reuse one with a YAML anchor (`&name` / `*name`).
+ * `{ $ref: "#/layers/name" }` names an entry of a top-level `layers:` record,
+ * which no document has since `pages:` documents were removed (ml-cxo): a map
+ * or story document's `layers:` is a list, so the reference resolves nowhere.
+ * The branch stays in the schema on purpose. It lets a `- $ref:` entry reach
+ * the source-refs check, which reports one worded error at the `$ref` line
+ * instead of a generic union error. The emitted JSON schema marks it
+ * `deprecated` (ml-3ik). A source `$ref` (`{ $ref: "#/sources/name" }`) still
+ * resolves against the document's own `sources:`.
  */
 export const LayerReferenceSchema = z
   .object({
     $ref: z
       .string()
-      .describe('Reference to global layer (e.g., "#/layers/bikeLayer")'),
+      .describe(
+        "Never resolves: no document has a layers: record. Write the layer " +
+          "inline; reuse one with a YAML anchor (&name / *name)."
+      ),
   })
-  .describe("Layer reference");
+  // The emitter marks this branch `deprecated` by these opening words
+  // (scripts/emit-json-schema.ts, LAYER_REFERENCE_PREFIX). The browser build
+  // strips schema descriptions (scripts/strip-describe.ts), so keep this a
+  // string literal.
+  .describe(
+    "Layer reference: never resolves. A map or story document's layers: is a " +
+      "list, so there is no #/layers/ record to point at. Write the layer " +
+      "inline, and reuse one with a YAML anchor (&name / *name)."
+  );
 
 /** Inferred type for layer reference. */
 export type LayerReference = z.infer<typeof LayerReferenceSchema>;
@@ -1474,7 +1489,8 @@ export type LayerReference = z.infer<typeof LayerReferenceSchema>;
  * Union of layer or layer reference.
  *
  * @remarks
- * Layers can be defined inline or referenced from global definitions.
+ * Layers are written inline. The reference branch never resolves (see
+ * {@link LayerReferenceSchema}); it is kept for its worded error.
  */
 export const LayerOrReferenceSchema: z.ZodUnion<
   [typeof LayerSchema, typeof LayerReferenceSchema]
