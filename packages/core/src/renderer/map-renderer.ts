@@ -10,11 +10,13 @@ import { installAttributionGuard, type AttributionGuard } from './attribution-gu
 import { sanitizeCustomAttribution, sanitizeSourcesAttribution } from '../utils/attribution';
 import { createImageRefs, noteImageValue, noteLayerImageRefs } from '../utils/image-refs';
 import { suggest } from '../utils/suggest';
+import { safeUrl } from '../utils/html';
 import type { z } from 'zod/v3';
 import { MapConfigSchema, LayerSchema, LayerSourceSchema, ControlsConfigSchema, LegendConfigSchema } from '../schemas';
 import {
   LayerManager,
   sourceUrls,
+  containerUrls,
   type LayerManagerCallbacks,
   type LayerManagerDataOptions,
 } from './layer-manager';
@@ -288,8 +290,10 @@ export interface MapErrorContext {
    * usable value for a classified layer's `field:` / `normalize:` (a
    * misspelt or wrong-case name, or text under numeric classes).
    * `basemap`: the basemap loaded, but something about it is wrong (a
-   * Protomaps basemap `pmtiles:` file that is some other kind of PMTiles).
-   * The error message is the whole notice.
+   * Protomaps basemap `pmtiles:` file that is some other kind of PMTiles),
+   * or it was replaced by a plain background: its generator didn't load, or
+   * it names a URL the page's `allowedOrigins` refuse (`name`
+   * `OriginRefused`). The error message is the whole notice.
    * `extras`: the map's extras code (`chunks/extras.js`, ml-7qa.5 U3)
    * couldn't be downloaded: the map draws without the legend, controls,
    * markers, images, params panel or 3D the document has. The error
@@ -577,20 +581,26 @@ function withDocumentOptions(options: MapRendererOptions, next: DocumentOptions)
 }
 
 /**
- * The URLs a basemap names (ml-k8l): a style URL; a Protomaps file and its
- * `glyphs` / `sprite`; an inline style's glyphs, sprite and source URLs.
- * Not what a fetched style itself names.
+ * The URLs a basemap names (ml-k8l), as `[leaves, containers]`: a Protomaps
+ * file; an inline style's source URLs — and, as containers (files that
+ * name further URLs, so a `data:` one is refused), a style URL, `glyphs`,
+ * `sprite` (one or a list) and a tile source's TileJSON `url`. Not what a
+ * fetched style itself names.
  */
-function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): unknown[] {
-  if (protomaps) return [protomaps.pmtiles, protomaps.glyphs, protomaps.sprite];
-  if (!style || typeof style !== 'object') return [style];
+function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] {
+  if (protomaps) return [[protomaps.pmtiles], [protomaps.glyphs, protomaps.sprite]];
+  if (!style || typeof style !== 'object') return [[], [style]];
   const { glyphs, sprite, sources } = style as Record<string, unknown>;
+  const specs = Object.values((sources ?? {}) as Record<string, unknown>).filter(
+    (source): source is Record<string, unknown> => Boolean(source) && typeof source === 'object'
+  );
   return [
-    glyphs,
-    ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
-    ...Object.values((sources ?? {}) as Record<string, unknown>).flatMap((source) =>
-      source && typeof source === 'object' ? sourceUrls(source as Record<string, unknown>) : []
-    ),
+    specs.flatMap(sourceUrls),
+    [
+      glyphs,
+      ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
+      ...specs.flatMap(containerUrls),
+    ],
   ];
 }
 
@@ -815,11 +825,30 @@ export class MapRenderer {
     // given it when ready (below). `load` waits for it as for any style.
     let protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
     // A basemap naming a URL the page's allowedOrigins refuse (ml-k8l): never
-    // requested. The document's layers draw on a plain background, and the
-    // basemap's notice says why once the map has loaded (below).
-    const basemapRefused = originRefusal(options.capabilities, basemapUrls(mapStyle, protomaps));
+    // requested. The document's layers draw on a plain background — with the
+    // basemap's glyphs when they are allowed, so text layers still draw — and
+    // the basemap's notice says why once the map has loaded (below).
+    const policy = options.capabilities;
+    const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !/^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry));
+    if (schemeless.length > 0) {
+      console.warn(
+        `[maplibre-yaml] allowedOrigins entries are origins with a scheme (https://tiles.example.com): ` +
+          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')} allow nothing beyond the page's own origin.`
+      );
+    }
+    const refusal = originRefusal(policy, ...basemapUrls(mapStyle, protomaps));
+    const basemapRefused = refusal
+      ? Object.assign(new Error(`The basemap didn't load: ${refusal.message}`), { name: refusal.name, url: refusal.url })
+      : undefined;
     if (basemapRefused) {
-      mapStyle = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] };
+      const declared = protomaps ? protomaps.glyphs : (mapStyle as { glyphs?: unknown } | null)?.glyphs;
+      const allowedGlyphs = (glyphs: unknown) => typeof glyphs === 'string' && !originRefusal(policy, [], [glyphs]);
+      const standIn = fallbackBasemapStyle(
+        allowedGlyphs(declared) ? { glyphs: declared as string } : {},
+        typeof document !== 'undefined' ? document.baseURI : undefined
+      );
+      if (!allowedGlyphs(standIn['glyphs'])) delete standIn['glyphs'];
+      mapStyle = standIn;
       protomaps = undefined;
     }
     if (mapStyle && typeof mapStyle === 'object' && 'sources' in mapStyle) {
@@ -961,8 +990,9 @@ export class MapRenderer {
       this.map.on('load', () => {
         if (reported || this.destroyed) return;
         reported = true;
-        console.warn(`[maplibre-yaml] the basemap: ${basemapRefused.message}`);
-        options.onError?.(basemapRefused, false, { kind: 'source', sourceId: 'basemap', basemap: true });
+        console.warn(`[maplibre-yaml] ${basemapRefused.message}`);
+        // The basemap kind, as a Protomaps basemap that can't be built: the message is the whole notice.
+        options.onError?.(basemapRefused, false, { kind: 'basemap' });
       });
     }
 
@@ -1641,7 +1671,8 @@ export class MapRenderer {
     const allowed: Record<string, ImageConfig> = {};
     for (const [name, config] of Object.entries(images)) {
       const url = typeof config === 'string' ? config : config.url;
-      const refused = originRefusal(this.options.capabilities, [url]);
+      // The URL the loader requests (control characters stripped), not the raw string.
+      const refused = originRefusal(this.options.capabilities, [safeUrl(url) ?? url]);
       if (!refused) allowed[name] = config;
       else {
         console.warn(`[maplibre-yaml] image "${name}": ${refused.message}`);

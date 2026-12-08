@@ -75,6 +75,16 @@ export function sourceUrls(spec: Record<string, unknown>): unknown[] {
   return [spec["url"], ...list(spec["tiles"]), ...list(spec["urls"]), spec["data"], (spec["stream"] as { url?: unknown } | undefined)?.url];
 }
 
+/**
+ * The URLs of a source spec that name a file which names further URLs —
+ * a tile source's `url:` (a TileJSON) — so a `data:` one is refused under a
+ * list (ml-k8l): its tiles would never be checked.
+ */
+export function containerUrls(spec: Record<string, unknown>): unknown[] {
+  const type = spec["type"];
+  return type === "vector" || type === "raster" || type === "raster-dem" ? [spec["url"]] : [];
+}
+
 /** The polling interval a GeoJSON source asks for (`refresh.refreshInterval`, or the legacy top-level key). */
 function intervalOf(config: GeoJSONSourceConfig | undefined): number | undefined {
   return config?.refresh?.refreshInterval || config?.refreshInterval || undefined;
@@ -442,6 +452,8 @@ export class LayerManager {
   private parkedAnchors = new Map<string, string | undefined>();
   /** The renderer's capability policy (see LayerManagerDataOptions). */
   private policy: CapabilityPolicy | undefined;
+  /** `source\0url` refusals already reported by `registerSources` (once each, until the source goes). */
+  private reportedRefusals = new Set<string>();
 
   constructor(
     map: MapLibreMap,
@@ -490,13 +502,16 @@ export class LayerManager {
       this.namedSources.set(id, spec as Record<string, unknown>);
       this.sourceSpecs.set(id, spec as Record<string, unknown>);
       // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
-      if (!this.map.getSource(id) && this.refused(id, spec as Record<string, unknown>)) {
-        this.standIn(id, spec as Record<string, unknown>);
+      // Checked even when the map has a source of this id already (a
+      // basemap's): a grid is never on the map, so it would still be read.
+      // Registered again (a re-render), it is not reported again.
+      if (this.refused(id, spec as Record<string, unknown>, true)) {
+        if (!this.map.getSource(id)) this.standIn(id, spec as Record<string, unknown>);
         continue;
       }
       // A grid is read by this library, never by MapLibre (grid source, U3).
       if (isGridSource(spec)) {
-        this.gridSources().update(id, spec);
+        if (this.allows((spec as { url?: string }).url)) this.gridSources().update(id, spec);
         continue;
       }
       // Its refresh starts once the first data is in: the chunk comes alongside.
@@ -532,12 +547,24 @@ export class LayerManager {
    * re-targeted source as it was — its previous data stays — and stands an
    * empty one in for a new source ({@link standIn}), so its layers still add.
    */
-  private refused(sourceId: string, spec: Record<string, unknown>): boolean {
-    const error = originRefusal(this.policy, sourceUrls(spec));
+  private refused(sourceId: string, spec: Record<string, unknown>, once = false): boolean {
+    const error = originRefusal(this.policy, sourceUrls(spec), containerUrls(spec));
     if (!error) return false;
     this.failed.add(sourceId);
-    this.callbacks.onSourceError?.(sourceId, error);
+    const key = `${sourceId}\0${error.url}`;
+    if (!once || !this.reportedRefusals.has(key)) this.callbacks.onSourceError?.(sourceId, error);
+    this.reportedRefusals.add(key);
     return true;
+  }
+
+  /**
+   * Refuse `spec` for `sourceId` as {@link refused} does — reported, the
+   * source left as it is — before a caller replaces the source and its
+   * layers (live documents' `sourceReplace`, inline or named), so a refused
+   * replacement keeps the old source and its data (ml-k8l).
+   */
+  refusesSource(sourceId: string, spec: Record<string, unknown>): boolean {
+    return this.refused(sourceId, spec);
   }
 
   /**
@@ -557,7 +584,10 @@ export class LayerManager {
       sourceId,
       type === "geojson"
         ? { type, data: emptyCollection() }
-        : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
+        : type === "vector"
+          ? // An empty tile (zero bytes is a valid MVT); MapLibre refuses a vector source with the raster placeholder's tileSize.
+            { type, tiles: ["data:application/x-protobuf;base64,"], maxzoom: 0 }
+          : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
     );
   }
 
@@ -881,6 +911,7 @@ export class LayerManager {
     this.failed.delete(sourceId);
     this.tileJsonFailed.delete(sourceId);
     this.keylessWarned.delete(sourceId);
+    for (const key of this.reportedRefusals) if (key.startsWith(`${sourceId}\0`)) this.reportedRefusals.delete(key);
     this.pendingData.delete(sourceId);
     this.sourceSpecs.delete(sourceId);
     this.liveUnavailable.delete(sourceId);
@@ -1011,7 +1042,7 @@ export class LayerManager {
     // in), `range:` / `units:` refit the field, a failed last load retries.
     if (isGridSource(next)) {
       this.rememberSpec(sourceId, next);
-      this.gridSources().update(sourceId, next);
+      if (this.allows((next as { url?: string }).url)) this.gridSources().update(sourceId, next);
       return true;
     }
     const source = this.map.getSource(sourceId) as
@@ -1513,7 +1544,7 @@ export class LayerManager {
     // The parser refuses a layer over a grid (U1); a hand-built document's
     // grid still goes to its manager rather than MapLibre.
     if (isGridSource(source)) {
-      this.gridSources().update(sourceId, source);
+      if (this.allows((source as { url?: string }).url)) this.gridSources().update(sourceId, source);
       return;
     }
     if (source.type === "geojson") {

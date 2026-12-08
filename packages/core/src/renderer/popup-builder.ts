@@ -12,7 +12,7 @@ import {
   POPUP_TAGS,
   LINK_TARGETS,
 } from "../utils/html";
-import { allowsHtml, DEFAULT_POLICY, type CapabilityPolicy } from "../capabilities";
+import { allowsHtml, DEFAULT_POLICY, originRefusal, type CapabilityPolicy } from "../capabilities";
 import { formatNumber, type NumberFormat } from "../i18n/number-format";
 import { numericValue } from "../classify/values";
 
@@ -163,6 +163,12 @@ export class PopupBuilder {
         console.warn(
           `[maplibre-yaml] Dropping popup image with unsafe URL scheme: ${item.src}`
         );
+        return "";
+      }
+      // On an origin the page's allowedOrigins refuse (ml-k8l): never requested.
+      const refused = originRefusal(this.policy, [src]);
+      if (refused) {
+        console.warn(`[maplibre-yaml] Dropping popup image: ${refused.message}`);
         return "";
       }
       return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" />`;

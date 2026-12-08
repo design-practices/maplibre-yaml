@@ -7,17 +7,20 @@
  * A host renders one document with `MapRenderer` and an `allowedOrigins`
  * policy. The same point file is named on three origins: the page's own
  * (always allowed), 127.0.0.1 (listed), and https://refused.example (not
- * listed). The first two draw; the third is never requested, and the host's
+ * listed). The first two draw; the third is never requested. A vector source
+ * whose `url:` is a data: TileJSON naming tiles on the refused origin is
+ * refused too (a data: URL whose contents name further URLs). The host's
  * notice — built from `onError`, as a host shows a 404 — has exactly one
- * line, for that source. Runs on every maplibre-gl leg (4/5/6; locally with
- * VERIFY_MAPLIBRE_DIR, see e2e/server.mjs).
+ * line per refused source, and no request reaches refused.example. Runs on
+ * every maplibre-gl leg (4/5/6; locally with VERIFY_MAPLIBRE_DIR, see
+ * e2e/server.mjs).
  */
 import { test, expect } from "@playwright/test";
 
 const PAGE = "/examples/verification/allowed-origins.html";
 
 test.describe("allowedOrigins: a refused URL is never requested and fails only its source", () => {
-  test("the allowed sources draw; the refused one is one notice line and no request", async ({ page }) => {
+  test("the allowed sources draw; each refused one (a GeoJSON file, a data: TileJSON) is one notice line and no request", async ({ page }) => {
     const errors: string[] = [];
     const refused: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -50,16 +53,22 @@ test.describe("allowedOrigins: a refused URL is never requested and fails only i
     expect(drawn.refused).toBe(0);
     expect(await page.evaluate(() => Boolean((window as any).__renderer.getMap().getLayer("refused")))).toBe(true);
 
+    // One line per refused source: the GeoJSON file, and the vector source
+    // whose `url:` is a data: TileJSON naming tiles on the refused origin.
     const lines = page.locator("#notice li");
-    await expect(lines).toHaveCount(1);
-    await expect(lines.first()).toHaveAttribute("data-source", "refused");
-    await expect(lines.first()).toHaveText(
+    await expect(lines).toHaveCount(2);
+    const refusedLine = page.locator('#notice li[data-source="refused"]');
+    await expect(refusedLine).toHaveText(
       "Source `refused` didn't load: `https://refused.example/quakes.geojson` wasn't requested: " +
         "its origin, https://refused.example, isn't in the page's allowedOrigins."
     );
-    // Settled: nothing more arrives, and the refused origin was never asked.
-    await page.waitForTimeout(500);
-    await expect(lines).toHaveCount(1);
+    await expect(page.locator('#notice li[data-source="tilejson"]')).toContainText(
+      "a data: URL here can name further URLs, which the page's allowedOrigins can't check."
+    );
+    expect(await page.evaluate(() => Boolean((window as any).__renderer.getMap().getLayer("tilejson")))).toBe(true);
+    // Settled (tiles would have been asked for by now), and the refused origin was never asked.
+    await page.waitForTimeout(1000);
+    await expect(lines).toHaveCount(2);
     expect(refused).toEqual([]);
     expect(errors).toEqual([]);
   });

@@ -66,6 +66,7 @@ vi.mock("maplibre-gl", () => {
 import { allowsOrigin, originRefusal, type CapabilityPolicy } from "../../src/capabilities";
 import { LayerManager } from "../../src/renderer/layer-manager";
 import { MapRenderer } from "../../src/renderer/map-renderer";
+import { PopupBuilder } from "../../src/renderer/popup-builder";
 import { PollingManager } from "../../src/data/polling-manager";
 import { StreamManager } from "../../src/data/streaming/stream-manager";
 
@@ -353,7 +354,9 @@ describe("LayerManager: a refused URL is never requested, and fails only its own
     expect(refusals().map(([id]: [string]) => id)).toEqual(["tj", "xyz", "pm", "dem", "img", "vid"]);
     for (const id of ["tj", "xyz", "pm", "dem", "img", "vid"]) {
       const spec = sources.get(id).spec;
-      expect(spec.tiles).toEqual([expect.stringMatching(/^data:image\/png/)]);
+      expect(spec.tiles).toEqual([expect.stringMatching(spec.type === "vector" ? /^data:application\/x-protobuf/ : /^data:image\/png/)]);
+      // MapLibre refuses a vector source whose tileSize isn't 512: the stand-in has none.
+      if (spec.type === "vector") expect(spec.tileSize).toBeUndefined();
       expect(spec.url).toBeUndefined();
     }
     expect(sources.get("tj").spec.type).toBe("vector");
@@ -384,6 +387,82 @@ describe("LayerManager: a refused URL is never requested, and fails only its own
     expect(manager.hasGrid("field")).toBe(false);
     expect(refusals()).toEqual([["field", "OriginRefused", `${EVIL}/field.tif`]]);
   });
+
+  it("review P1-c: a refused grid sharing its id with a source already on the map (a basemap's) is still checked and never read; reported once", async () => {
+    mockMap.addSource("openmaptiles", { type: "vector" });
+    manager.registerSources({ openmaptiles: { type: "grid", url: `${EVIL}/field.tif`, encoding: "geotiff" } });
+    manager.registerSources({ openmaptiles: { type: "grid", url: `${EVIL}/field.tif`, encoding: "geotiff" } });
+    await flush();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(manager.hasGrid("openmaptiles")).toBe(false);
+    expect(refusals()).toEqual([["openmaptiles", "OriginRefused", `${EVIL}/field.tif`]]);
+    // The basemap's own source is left alone.
+    expect(mockMap.removeSource).not.toHaveBeenCalled();
+  });
+
+  it("review P1-a: a data: TileJSON on a vector, raster or raster-dem source is refused (it names further URLs); data: GeoJSON and data: tiles stay allowed", async () => {
+    const TILEJSON = 'data:application/json,{"tiles":["https://evil.test/{z}/{x}/{y}.pbf"]}';
+    const GEOJSON = 'data:application/json,{"type":"FeatureCollection","features":[]}';
+    manager.registerSources({
+      t: { type: "vector", url: TILEJSON },
+      r: { type: "raster", url: TILEJSON, tileSize: 256 },
+      d: { type: "raster-dem", url: TILEJSON },
+      x: { type: "raster", tiles: ["data:image/png;base64,iVBORw0KGgo="], tileSize: 256 },
+      g: { type: "geojson", data: GEOJSON },
+    });
+    await manager.addLayer(layer({ type: "geojson", url: GEOJSON }, "u"));
+    expect(refusals().map(([id]: [string]) => id)).toEqual(["t", "r", "d"]);
+    expect(callbacks.onSourceError.mock.calls[0][1].message).toContain("data: URL");
+    expect(sources.get("t").spec.tiles).toEqual(["data:application/x-protobuf;base64,"]);
+    expect(sources.get("x").spec.tiles).toEqual(["data:image/png;base64,iVBORw0KGgo="]);
+    expect(sources.get("g").spec.data).toBe(GEOJSON);
+    expect(fetched()).toEqual([GEOJSON]);
+    // A re-target to one is refused as well.
+    manager.registerSources({ ok: { type: "vector", url: "https://data.test/tiles.json" } });
+    expect(await manager.setSourceUrl("ok", { type: "vector", url: TILEJSON })).toBe(true);
+    expect(sources.get("ok").setUrl).not.toHaveBeenCalled();
+  });
+
+  it("review P1-b: a URL with control characters fails closed", () => {
+    expect(allowsOrigin(POLICY, "ht\x01tps://evil.test/beacon.png")).toBe(false);
+    expect(allowsOrigin(POLICY, "https\x85://evil.test/beacon.png")).toBe(false);
+    expect(allowsOrigin(POLICY, "https://data.test/a\x7f.png")).toBe(false);
+    expect(allowsOrigin(POLICY, "  https://data.test/a.png\n")).toBe(true);
+  });
+
+  it("an image source's url re-target (updateImage) and a video's urls re-target are checked", async () => {
+    const at = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    manager.registerSources({
+      img: { type: "image", url: "https://data.test/a.png", coordinates: at },
+      vid: { type: "video", urls: ["https://data.test/a.mp4"], coordinates: at },
+    });
+    const img = sources.get("img");
+    img.setUrl = undefined;
+    img.updateImage = vi.fn();
+    expect(await manager.setSourceUrl("img", { type: "image", url: `${EVIL}/b.png`, coordinates: at })).toBe(true);
+    expect(img.updateImage).not.toHaveBeenCalled();
+    expect(await manager.setSourceUrl("img", { type: "image", url: "https://data.test/b.png", coordinates: at })).toBe(true);
+    expect(img.updateImage).toHaveBeenCalledWith({ url: "https://data.test/b.png" });
+    expect(await manager.setSourceUrl("vid", { type: "video", urls: ["https://data.test/a.mp4", `${EVIL}/a.webm`], coordinates: at })).toBe(true);
+    expect(refusals().map(([id, , url]: [string, string, string]) => [id, url])).toEqual([
+      ["img", `${EVIL}/b.png`],
+      ["vid", `${EVIL}/a.webm`],
+    ]);
+  });
+});
+
+describe("review P2-a: popup images", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a popup `src:` image on a refused origin is dropped with a warning; an allowed one renders", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const builder = new PopupBuilder(POLICY);
+    const refused = builder.build([{ p: [{ src: `${EVIL}/pixel.png` }] }] as never, {});
+    expect(refused).not.toContain("<img");
+    expect(warn.mock.calls[0]![0]).toContain("its origin, https://evil.test, isn't in the page's allowedOrigins");
+    expect(builder.build([{ p: [{ src: "https://data.test/photo.png" }] }] as never, {})).toContain('<img src="https://data.test/photo.png"');
+    expect(new PopupBuilder({ trust: "untrusted" }).build([{ p: [{ src: `${EVIL}/pixel.png` }] }] as never, {})).toContain("<img");
+  });
 });
 
 describe("MapRenderer: the basemap, images: and the document's sources", () => {
@@ -410,11 +489,81 @@ describe("MapRenderer: the basemap, images: and the document's sources", () => {
     expect(map.ctorOptions.transformRequest).toBeUndefined();
     expect(onError).not.toHaveBeenCalled();
     map.emit("load");
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused", url: `${EVIL}/style.json` }), false, {
-      kind: "source",
-      sourceId: "basemap",
-      basemap: true,
+    // The basemap kind, as a Protomaps basemap that can't be built reports: the message is the whole notice.
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused", url: `${EVIL}/style.json` }), false, { kind: "basemap" });
+    expect(onError.mock.calls[0][0].message).toBe(
+      "The basemap didn't load: `https://evil.test/style.json` wasn't requested: its origin, https://evil.test, isn't in the page's allowedOrigins."
+    );
+    renderer.destroy();
+  });
+
+  it("review P1-a: a data: style, or an inline style whose source url, sprite or glyphs is a data: URL, is refused (each can name further URLs)", () => {
+    const TILEJSON = 'data:application/json,{"tiles":["https://evil.test/{z}/{x}/{y}.pbf"]}';
+    const styles: unknown[] = [
+      `data:application/json,{"version":8,"sources":{"e":{"type":"vector","tiles":["https://evil.test/{z}/{x}/{y}.pbf"]}},"layers":[]}`,
+      { version: 8, sources: { e: { type: "vector", url: TILEJSON } }, layers: [] },
+      { version: 8, sprite: "data:application/json,{}", sources: {}, layers: [] },
+      { version: 8, sprite: [{ id: "a", url: "data:application/json,{}" }], sources: {}, layers: [] },
+      { version: 8, glyphs: "data:application/x-protobuf,{fontstack}{range}", sources: {}, layers: [] },
+    ];
+    for (const mapStyle of styles) {
+      const onError = vi.fn();
+      const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: mapStyle as never }, [], { capabilities: POLICY, onError });
+      const map = renderer.getMap() as any;
+      expect(map.ctorOptions.style).toEqual({ version: 8, sources: {}, layers: [expect.objectContaining({ type: "background" })] });
+      map.emit("load");
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused" }), false, { kind: "basemap" });
+      renderer.destroy();
+    }
+    // A data: GeoJSON source inside an inline style names nothing further: allowed.
+    const geojsonStyle = { version: 8, sources: { g: { type: "geojson", data: "data:application/json,{}" } }, layers: [] };
+    const ok = new MapRenderer(container, { ...CONFIG, mapStyle: geojsonStyle as never }, [], { capabilities: POLICY });
+    expect((ok.getMap() as any).ctorOptions.style).toEqual(geojsonStyle);
+    ok.destroy();
+  });
+
+  it("review P3-2: the refused basemap's stand-in keeps the style's glyphs when they are allowed, so text layers still draw", () => {
+    const glyphs = "https://data.test/fonts/{fontstack}/{range}.pbf";
+    const style = { version: 8, glyphs, sources: { e: { type: "vector", url: `${EVIL}/tiles.json` } }, layers: [] };
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: style as never }, [], { capabilities: POLICY });
+    expect((renderer.getMap() as any).ctorOptions.style).toMatchObject({ version: 8, glyphs, sources: {} });
+    renderer.destroy();
+    const pm = new MapRenderer(container, { ...CONFIG, mapStyle: { pmtiles: `${EVIL}/w.pmtiles`, glyphs } as never }, [], { capabilities: POLICY });
+    expect((pm.getMap() as any).ctorOptions.style).toMatchObject({ glyphs });
+    pm.destroy();
+  });
+
+  it("review P3-4: an allowedOrigins entry without a scheme warns once at construction", () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: "https://data.test/style.json" }, [], {
+      capabilities: { trust: "untrusted", allowedOrigins: ["tiles.example.com", "https://data.test", "cdn.example.com:8080"] },
     });
+    const lines = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("allowedOrigins"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('"tiles.example.com"');
+    expect(lines[0]).toContain('"cdn.example.com:8080"');
+    renderer.destroy();
+  });
+
+  it("review P1-b: an images: URL with control characters (stripped by the loader) is checked as requested — never reaches evil.test", async () => {
+    const created: HTMLImageElement[] = [];
+    const createElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+      const element = createElement(tag, options);
+      if (tag === "img") created.push(element as HTMLImageElement);
+      return element;
+    }) as typeof document.createElement);
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: "https://data.test/style.json" }, [], {
+      capabilities: POLICY,
+      images: { c0: "ht\x01tps://evil.test/beacon.png", c1: "https\x85://evil.test/beacon.png" } as never,
+    });
+    const errors: unknown[] = [];
+    renderer.on("image:error", (event) => errors.push(event));
+    (renderer.getMap() as any).emit("load");
+    await flush();
+    expect(created.map((img) => img.src)).toEqual([]);
+    expect(errors).toHaveLength(2);
     renderer.destroy();
   });
 

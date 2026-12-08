@@ -135,11 +135,17 @@ export interface CapabilityPolicy {
    * {@link allowsOrigin} decides. `MapRenderer` checks every URL the
    * document names before its request starts or is re-targeted (data files,
    * polls, streams, cloud-native readers, tile and image sources, the
-   * basemap style, `images:`, marker icons); a refused URL fails only its
-   * own source, through `onError` like a 404, and the rest of the map draws.
-   * URLs the document does not name itself (inside a fetched style or
-   * TileJSON) are not checked. `resolveStacSources` takes the same policy
-   * for the catalog documents it reads.
+   * basemap style, `images:`, marker icons, popup images); a refused URL
+   * fails only its own source, through `onError` like a 404, and the rest
+   * of the map draws. `resolveStacSources` takes the same policy for the
+   * catalog documents it reads.
+   *
+   * A document-level guard, not a network policy: redirects are followed
+   * to any origin, URLs inside a file fetched from an allowed origin (a
+   * style, a TileJSON) are not checked, and `<ml-map>`,
+   * `<ml-scrollytelling>` and the Astro components never pass a policy.
+   * Enforcement the browser applies to every request is a page's
+   * Content-Security-Policy (`connect-src`, `img-src`, `media-src`).
    */
   allowedOrigins?: string[];
   /**
@@ -219,6 +225,10 @@ export function allowsHostHook(policy: CapabilityPolicy): boolean {
  */
 function originOf(url: string): string {
   url = url.trim().replace(/^(pmtiles|cog):\/\//i, "");
+  // A control character the URL parser keeps but a sink strips before
+  // requesting (`ht\x01tps://…` reads as a relative path here): fail closed.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(url)) return "null";
   try {
     return new URL(url, typeof document === "undefined" ? undefined : document.baseURI).origin;
   } catch {
@@ -232,7 +242,11 @@ function originOf(url: string): string {
  *
  * @remarks
  * - No `allowedOrigins`: always.
- * - A `data:` URL: always (nothing is requested).
+ * - A `data:` URL: allowed where it is a leaf (nothing is requested), refused
+ *   where it is a `container` — a style, a TileJSON, a sprite or a glyphs
+ *   template — whose contents could name further URLs this check never sees.
+ * - A URL with a control character in it (a sink may strip it before
+ *   requesting, so it would not be the URL checked) is refused.
  * - A `pmtiles://` or `cog://` URL is checked as the file URL it wraps.
  * - A relative URL is resolved against the page (`document.baseURI`) and
  *   checked like any other; with no page to resolve against (Node) it is
@@ -244,9 +258,10 @@ function originOf(url: string): string {
  * - A URL with no origin to compare (unparseable, `file:`, an unknown
  *   scheme) is refused.
  */
-export function allowsOrigin(policy: CapabilityPolicy, url: string): boolean {
+export function allowsOrigin(policy: CapabilityPolicy, url: string, container = false): boolean {
   const list = policy.allowedOrigins;
-  if (!list || /^\s*data:/i.test(url)) return true;
+  if (!list) return true;
+  if (/^\s*data:/i.test(url)) return !container;
   const origin = originOf(url);
   if (origin === "") return true;
   if (origin === "null") return false;
@@ -255,27 +270,34 @@ export function allowsOrigin(policy: CapabilityPolicy, url: string): boolean {
 }
 
 /**
- * The first of `urls` (non-strings skipped) that {@link allowsOrigin}
- * refuses, as the error its source reports: `name` `OriginRefused`, `url`
- * the URL as the document gave it, and a message naming its origin.
- * Undefined when every one is allowed.
+ * The first of `urls`, then of `containers` (URLs of files that name
+ * further URLs: a `data:` one is refused), that {@link allowsOrigin}
+ * refuses — non-strings skipped — as the error its source reports: `name`
+ * `OriginRefused`, `url` the URL as the document gave it, and a message
+ * naming its origin. Undefined when every one is allowed.
  */
 export function originRefusal(
   policy: CapabilityPolicy | undefined,
-  urls: Iterable<unknown>
+  urls: Iterable<unknown>,
+  containers: Iterable<unknown> = []
 ): (Error & { url: string }) | undefined {
   if (!policy?.allowedOrigins) return undefined;
-  for (const url of urls) {
-    if (typeof url !== "string" || allowsOrigin(policy, url)) continue;
-    const origin = originOf(url);
-    return Object.assign(
-      new Error(
-        `\`${url}\` wasn't requested: ` +
-          (origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`) +
-          " the page's allowedOrigins."
-      ),
-      { name: "OriginRefused", url }
-    );
+  for (const [list, container] of [[urls, false], [containers, true]] as const) {
+    for (const url of list) {
+      if (typeof url !== "string" || allowsOrigin(policy, url, container)) continue;
+      const data = /^\s*data:/i.test(url);
+      const origin = originOf(url);
+      const shown = data && url.length > 60 ? `${url.slice(0, 60)}…` : url;
+      return Object.assign(
+        new Error(
+          `\`${shown}\` wasn't requested: ` +
+            (data
+              ? "a data: URL here can name further URLs, which the page's allowedOrigins can't check."
+              : (origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`) + " the page's allowedOrigins.")
+        ),
+        { name: "OriginRefused", url }
+      );
+    }
   }
   return undefined;
 }
