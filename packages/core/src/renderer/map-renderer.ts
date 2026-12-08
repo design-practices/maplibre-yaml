@@ -582,18 +582,51 @@ function withDocumentOptions(options: MapRendererOptions, next: DocumentOptions)
 
 /**
  * The style-spec root keys {@link basemapUrls} reads, or knows name no URL
- * MapLibre fetches. Any other root key is scanned for URLs (fail closed: a
- * key a later MapLibre fetches from is checked before it is understood).
+ * MapLibre fetches. Any other root key is scanned for URL-like strings
+ * ({@link urlLike}), each checked as a container: defence in depth, as
+ * MapLibre ignores root keys outside the style spec today.
  */
 const STYLE_ROOT_KEYS = new Set([
   'version', 'name', 'metadata', 'center', 'centerAltitude', 'zoom', 'bearing', 'pitch', 'roll',
   'light', 'sky', 'projection', 'terrain', 'transition', 'state', 'sources', 'layers', 'sprite', 'glyphs', 'font-faces',
 ]);
 
-/** Every string under `value` that reads as a URL: a `scheme://`, a protocol-relative `//`, `data:` or `blob:`. */
-function urlStrings(value: unknown): string[] {
-  if (typeof value === 'string') return /^\s*([a-z][a-z\d+\-.]*:\/\/|\/\/|data:|blob:)/i.test(value) ? [value] : [];
-  return value && typeof value === 'object' ? Object.values(value).flatMap(urlStrings) : [];
+/** How deep {@link urlStrings} reads an unknown root key before it gives up (fail closed). */
+const URL_SCAN_DEPTH = 64;
+
+/**
+ * Whether a string could be requested as a URL from another origin — a
+ * scheme followed by `/` or `\`, a fetchable scheme without one
+ * (`https:host/x`, `data:`), a leading `//`, `\\` or `/\` — or carries what
+ * the URL parser strips or rewrites (a backslash, a control character).
+ * Plain text, including a `word:` prefix (`Roads: main`), is not.
+ */
+function urlLike(value: string): boolean {
+  const s = value.trim();
+  // eslint-disable-next-line no-control-regex
+  return /^([a-z][a-z\d+\-.]*:[/\\]|(https?|wss?|data|blob|pmtiles|cog|ftp|file):|[/\\]{2})|\\|[\u0000-\u001F\u007F-\u009F]/i.test(s);
+}
+
+/**
+ * Every URL-like string ({@link urlLike}) under `value`, read iteratively:
+ * an object is read once (a cycle ends there), and `null` — refuse — when
+ * the nesting is deeper than {@link URL_SCAN_DEPTH}.
+ */
+function urlStrings(value: unknown): string[] | null {
+  const found: string[] = [];
+  const seen = new WeakSet<object>();
+  const stack: [unknown, number][] = [[value, 0]];
+  while (stack.length > 0) {
+    const [item, depth] = stack.pop()!;
+    if (typeof item === 'string') {
+      if (urlLike(item)) found.push(item);
+    } else if (item && typeof item === 'object' && !seen.has(item)) {
+      if (depth >= URL_SCAN_DEPTH) return null;
+      seen.add(item);
+      for (const child of Object.values(item)) stack.push([child, depth + 1]);
+    }
+  }
+  return found;
 }
 
 /**
@@ -601,10 +634,12 @@ function urlStrings(value: unknown): string[] {
  * file; an inline style's source URLs and `font-faces` files — and, as
  * containers (files that name further URLs, so a `data:` one is refused), a
  * style URL, `glyphs`, `sprite` (one or a list), a tile source's TileJSON
- * `url`, and any URL under a root key outside {@link STYLE_ROOT_KEYS}. Not
- * what a fetched style itself names.
+ * `url`, and every URL-like string ({@link urlLike}) under a root key
+ * outside {@link STYLE_ROOT_KEYS}. `null` when such a key nests deeper than
+ * {@link URL_SCAN_DEPTH}: the caller refuses the basemap. Not what a
+ * fetched style itself names.
  */
-function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] {
+function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] | null {
   if (protomaps) return [[protomaps.pmtiles], [protomaps.glyphs, protomaps.sprite]];
   if (!style || typeof style !== 'object') return [[], [style]];
   const root = style as Record<string, unknown>;
@@ -616,13 +651,16 @@ function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [
   const faces = Object.values((root['font-faces'] ?? {}) as Record<string, unknown>)
     .flatMap((face) => (Array.isArray(face) ? face : [face]))
     .map((face) => (typeof face === 'string' ? face : (face as { url?: unknown } | null)?.url));
+  // Root keys outside the style spec: every URL-like string in them, or null (too deep to read).
+  const unknown = urlStrings(Object.fromEntries(Object.entries(root).filter(([key]) => !STYLE_ROOT_KEYS.has(key))));
+  if (!unknown) return null;
   return [
     [...specs.flatMap(sourceUrls), ...faces],
     [
       glyphs,
       ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
       ...specs.flatMap(containerUrls),
-      ...Object.entries(root).flatMap(([key, value]) => (STYLE_ROOT_KEYS.has(key) ? [] : urlStrings(value))),
+      ...unknown,
     ],
   ];
 }
@@ -859,7 +897,15 @@ export class MapRenderer {
           `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin with its scheme, such as "https://tiles.example.com".`
       );
     }
-    const refusal = originRefusal(policy, ...basemapUrls(mapStyle, protomaps));
+    // Read only under a list: a host without one never pays for the scan.
+    const urls = policy?.allowedOrigins ? basemapUrls(mapStyle, protomaps) : undefined;
+    const refusal =
+      urls === null
+        ? Object.assign(new Error("a key of its inline style nests too deeply to check against the page's allowedOrigins."), {
+            name: 'OriginRefused',
+            url: '',
+          })
+        : urls && originRefusal(policy, ...urls);
     const basemapRefused = refusal
       ? Object.assign(new Error(`The basemap didn't load: ${refusal.message}`), { name: refusal.name, url: refusal.url })
       : undefined;

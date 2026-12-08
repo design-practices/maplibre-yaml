@@ -139,7 +139,11 @@ export interface CapabilityPolicy {
    * URL and `stream.url` (so its polls, stream and cloud-native reads); a
    * basemap style URL, a Protomaps basemap's `pmtiles` / `glyphs` /
    * `sprite`, and an inline style's `glyphs`, `sprite`, `font-faces`, source
-   * URLs and any URL under a root key outside the style spec; `images:`;
+   * URLs, and the URL-like strings under its root keys outside the style
+   * spec (a `scheme:/` or `scheme:\`, a fetchable scheme such as `https:`
+   * or `data:`, a leading `//`, `\\` or `/\`, or any backslash or control
+   * character; read 64 levels deep, the basemap refused past that) —
+   * defence in depth, as MapLibre ignores such keys today; `images:`;
    * marker icons; popup `src:` images. A refused URL fails only its own
    * source, through `onError` like a 404, and the rest of the map draws.
    * `resolveStacSources` takes the same policy for the catalog documents it

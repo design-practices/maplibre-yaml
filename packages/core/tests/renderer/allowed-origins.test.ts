@@ -594,6 +594,65 @@ describe("MapRenderer: the basemap, images: and the document's sources", () => {
     renderer.destroy();
   });
 
+  it("review 3 P3-a: every spelling the URL parser still sends cross-origin is scanned in an unknown root key; plain text is not", () => {
+    const standIn = { version: 8, sources: {}, layers: [expect.objectContaining({ type: "background" })] };
+    for (const spelling of [
+      "\\\\evil.test/x",
+      "/\\evil.test/x",
+      "https:\\\\evil.test/x",
+      "https:evil.test/x",
+      "\x01https://evil.test/x",
+      "h\ttps://evil.test/x",
+      "https:/\t/evil.test/x",
+      "  //evil.test/x",
+    ]) {
+      const style = { version: 8, sources: {}, layers: [], future: { at: spelling } };
+      const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: style as never }, [], { capabilities: POLICY });
+      expect((renderer.getMap() as any).ctorOptions.style, JSON.stringify(spelling)).toMatchObject(standIn);
+      renderer.destroy();
+    }
+    const plain = { version: 8, sources: {}, layers: [], future: { a: "Roads: main", b: "roads:main", c: "Rue de la Paix" } };
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: plain as never }, [], { capabilities: POLICY });
+    expect((renderer.getMap() as any).ctorOptions.style).toEqual(plain);
+    renderer.destroy();
+  });
+
+  it("review 3 P3-b: a cyclic or very deep unknown root key never throws; no policy scans nothing; a policy refuses what it can't scan", () => {
+    const standIn = { version: 8, sources: {}, layers: [expect.objectContaining({ type: "background" })] };
+    const cyclic: Record<string, unknown> = { name: "loop" };
+    cyclic["self"] = cyclic;
+    const cyclicWithUrl: Record<string, unknown> = { at: `${EVIL}/x.json` };
+    cyclicWithUrl["self"] = { back: cyclicWithUrl };
+    let deep: Record<string, unknown> = { leaf: "x" };
+    for (let i = 0; i < 20_000; i++) deep = { d: deep };
+    const build = (future: unknown, options: Record<string, unknown>) =>
+      new MapRenderer(container, { ...CONFIG, mapStyle: { version: 8, sources: {}, layers: [], future } as never }, [], options);
+
+    for (const future of [cyclic, cyclicWithUrl, deep]) {
+      let open: MapRenderer | undefined;
+      expect(() => (open = build(future, {}))).not.toThrow();
+      expect((open!.getMap() as any).ctorOptions.style.future).toBe(future);
+      open!.destroy();
+    }
+    // A cycle is scanned once: with no URL in it the style stands; with one, that URL is checked.
+    const loop = build(cyclic, { capabilities: POLICY });
+    expect((loop.getMap() as any).ctorOptions.style.future).toBe(cyclic);
+    loop.destroy();
+    const refusedLoop = build(cyclicWithUrl, { capabilities: POLICY });
+    expect((refusedLoop.getMap() as any).ctorOptions.style).toMatchObject(standIn);
+    refusedLoop.destroy();
+    // Too deep to scan: refused, reported as the basemap.
+    const onError = vi.fn();
+    let tooDeep: MapRenderer | undefined;
+    expect(() => (tooDeep = build(deep, { capabilities: POLICY, onError }))).not.toThrow();
+    const map = tooDeep!.getMap() as any;
+    expect(map.ctorOptions.style).toMatchObject(standIn);
+    map.emit("load");
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused" }), false, { kind: "basemap" });
+    expect(onError.mock.calls[0]![0].message).toContain("too deeply");
+    tooDeep!.destroy();
+  });
+
   it("review 2 P3-1: a MapLibre error on a refused source's stand-in (a CSP without data:) is not reported a second time", async () => {
     const onError = vi.fn();
     const renderer = new MapRenderer(

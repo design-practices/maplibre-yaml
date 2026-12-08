@@ -288,9 +288,13 @@ first request, and again whenever `update()` points a source somewhere new
   COG file) and `tiles:`, and an image or video source's URLs;
 - the basemap: a style URL, a Protomaps `pmtiles:` file with its `glyphs:`
   and `sprite:`, or an inline style's `glyphs`, `sprite`, `font-faces` and
-  source URLs. A root key of an inline style that isn't in the style spec
-  is scanned too, and any URL in it is checked, so a key a later MapLibre
-  starts fetching from can't slip past;
+  source URLs. Root keys of an inline style that aren't in the style spec
+  (MapLibre ignores them today) are scanned too, as a precaution. Any string
+  in them that looks like a URL is checked: one starting with a scheme and
+  a slash or backslash, a fetchable scheme such as `https:` or `data:`, or
+  `//`, `\\` or `/\`, and any string with a backslash or a control
+  character. Plain text such as `Roads: main` is left alone. A key nested
+  more than 64 levels deep refuses the basemap;
 - `images:`, marker `icon:` URLs and popup images (`src:`).
 
 How a URL is checked:
