@@ -57,7 +57,7 @@ import type { GridField } from "./grid-host";
 import { isGridSource } from "../schemas/source.schema";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
-import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, meetsVersion } from "../capabilities";
+import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
 
 type Layer = z.infer<typeof LayerSchema>;
 type GeoJSONSourceConfig = z.infer<typeof GeoJSONSourceSchema>;
@@ -65,6 +65,15 @@ type ImageSourceConfig = z.infer<typeof ImageSourceSchema>;
 type VideoSourceConfig = z.infer<typeof VideoSourceSchema>;
 
 const emptyCollection = (): FeatureCollection => ({ type: "FeatureCollection", features: [] });
+
+/**
+ * Every URL a source spec names for something to fetch: `url`, `tiles`, a
+ * video's `urls`, a GeoJSON `data` URL, a `stream.url` (ml-k8l).
+ */
+export function sourceUrls(spec: Record<string, unknown>): unknown[] {
+  const list = (value: unknown) => (Array.isArray(value) ? value : [value]);
+  return [spec["url"], ...list(spec["tiles"]), ...list(spec["urls"]), spec["data"], (spec["stream"] as { url?: unknown } | undefined)?.url];
+}
 
 /** The polling interval a GeoJSON source asks for (`refresh.refreshInterval`, or the legacy top-level key). */
 function intervalOf(config: GeoJSONSourceConfig | undefined): number | undefined {
@@ -307,6 +316,12 @@ export interface LayerManagerDataOptions {
    * an id strategy. Absent: none.
    */
   namedSourcesNeedingIds?: ReadonlySet<string>;
+  /**
+   * The renderer's capability policy (ml-k8l): a source naming a URL its
+   * `allowedOrigins` refuse is never fetched, and is reported through
+   * `onSourceError`. Absent: every URL is allowed.
+   */
+  capabilities?: CapabilityPolicy;
 }
 
 /**
@@ -425,6 +440,8 @@ export class LayerManager {
    * anchor) lands in the same slot.
    */
   private parkedAnchors = new Map<string, string | undefined>();
+  /** The renderer's capability policy (see LayerManagerDataOptions). */
+  private policy: CapabilityPolicy | undefined;
 
   constructor(
     map: MapLibreMap,
@@ -438,6 +455,7 @@ export class LayerManager {
     this.isProtocolRegistered = data.isProtocolRegistered ?? (() => false);
     this.columnsFor = data.columnsFor ?? (() => undefined);
     this.namedSourcesNeedingIds = data.namedSourcesNeedingIds ?? new Set();
+    this.policy = data.capabilities;
     this.sourceData = new Map();
     this.layerToSource = new Map();
     this.namedSources = new Map();
@@ -471,6 +489,11 @@ export class LayerManager {
       if (!spec || typeof spec !== "object") continue;
       this.namedSources.set(id, spec as Record<string, unknown>);
       this.sourceSpecs.set(id, spec as Record<string, unknown>);
+      // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
+      if (!this.map.getSource(id) && this.refused(id, spec as Record<string, unknown>)) {
+        this.standIn(id, spec as Record<string, unknown>);
+        continue;
+      }
       // A grid is read by this library, never by MapLibre (grid source, U3).
       if (isGridSource(spec)) {
         this.gridSources().update(id, spec);
@@ -499,6 +522,43 @@ export class LayerManager {
       if (geojson.type === "geojson") withFeatureIds(mapLibreSpec, geojson, needsIds);
       this.addMapSource(id, mapLibreSpec);
     }
+  }
+
+  /**
+   * Refuse a source that names a URL the policy's `allowedOrigins` don't
+   * allow (ml-k8l), before anything is fetched: reported through
+   * `onSourceError` as a source that didn't load is, and among
+   * {@link failedSources} so `reload()` checks it again. The caller leaves a
+   * re-targeted source as it was — its previous data stays — and stands an
+   * empty one in for a new source ({@link standIn}), so its layers still add.
+   */
+  private refused(sourceId: string, spec: Record<string, unknown>): boolean {
+    const error = originRefusal(this.policy, sourceUrls(spec));
+    if (!error) return false;
+    this.failed.add(sourceId);
+    this.callbacks.onSourceError?.(sourceId, error);
+    return true;
+  }
+
+  /**
+   * Whether a fetch about to start (a poll, a stream, a reader, a re-read)
+   * may: a second line behind {@link refused}, which every spec passes
+   * first and which already reported a refusal, so this one stays quiet.
+   */
+  private allows(url: string | undefined): boolean {
+    return !url || !originRefusal(this.policy, [url]);
+  }
+
+  /** An empty source of the refused one's kind, so the layers over it add and draw nothing (a grid is never on the map). */
+  private standIn(sourceId: string, spec: Record<string, unknown>): void {
+    if (isGridSource(spec)) return;
+    const type = spec["type"];
+    this.addMapSource(
+      sourceId,
+      type === "geojson"
+        ? { type, data: emptyCollection() }
+        : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
+    );
   }
 
   /**
@@ -944,6 +1004,8 @@ export class LayerManager {
    *   the source instead.
    */
   async setSourceUrl(sourceId: string, next: Record<string, unknown>): Promise<boolean> {
+    // A refused URL (ml-k8l) leaves the source as it was; a GeoJSON source's is checked by retargetPipeline.
+    if (next["type"] !== "geojson" && this.refused(sourceId, next)) return true;
     // A grid is not on the map (grid source, U3): a changed file or decode
     // key fetches again (the current field answers until the new one is
     // in), `range:` / `units:` refit the field, a failed last load retries.
@@ -990,6 +1052,7 @@ export class LayerManager {
     const source = this.map.getSource(sourceId) as { setTiles?: (tiles: string[]) => unknown } | undefined;
     if (!source) throw new Error(`Source "${sourceId}" is not on the map, so its tiles cannot be set.`);
     if (typeof source.setTiles !== "function") return false;
+    if (this.refused(sourceId, next)) return true; // left as it was (ml-k8l)
     const prev = this.sourceSpecs.get(sourceId);
     const tiles = this.resolvedTileSpec(next, sourceId)["tiles"];
     const before = prev ? this.resolvedTileSpec(prev)["tiles"] : undefined;
@@ -1012,6 +1075,8 @@ export class LayerManager {
    *   last load failed) and `setData` the response if it is still current.
    */
   async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean } = {}): Promise<void> {
+    // A refused URL (ml-k8l): the poll, stream or reader runs on as it was, and the data stays.
+    if (this.refused(sourceId, next)) return;
     const prev = this.sourceSpecs.get(sourceId);
     this.rememberSpec(sourceId, next);
     if (next["type"] !== "geojson") return;
@@ -1117,6 +1182,8 @@ export class LayerManager {
           `Remove that layer, or give the document's source another id.`
       );
     }
+    // A refused URL (ml-k8l): the source stays as it was, and its layers are added again over it.
+    if (this.refused(sourceId, next)) return;
     for (const { id } of users) {
       this.parkedAnchors.set(id, this.successorOf(id));
       this.map.removeLayer(id);
@@ -1134,6 +1201,7 @@ export class LayerManager {
    * first load and remembered for `hints.failedSources`.
    */
   private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig): Promise<void> {
+    if (!this.allows(config.url)) return;
     const generation = this.nextGeneration(sourceId);
     for (const target of this.layersForPipeline(sourceId, layerId)) this.callbacks.onDataLoading?.(target);
     try {
@@ -1436,6 +1504,11 @@ export class LayerManager {
     // layer.source is guaranteed to be an object (string refs handled in addLayer)
     const source = layer.source as { type: string };
     this.sourceSpecs.set(sourceId, source as unknown as Record<string, unknown>);
+    // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
+    if (this.refused(sourceId, source as unknown as Record<string, unknown>)) {
+      this.standIn(sourceId, source as unknown as Record<string, unknown>);
+      return;
+    }
 
     // The parser refuses a layer over a grid (U1); a hand-built document's
     // grid still goes to its manager rather than MapLibre.
@@ -1616,6 +1689,7 @@ export class LayerManager {
     initialData: FeatureCollection,
     generation: number
   ): Promise<void> {
+    if (!this.allows(config.url)) return;
     // Cloud-native vector data (ml-cnv): a FlatGeobuf or GeoParquet file is
     // decoded into this GeoJSON source by its own data provider instead of
     // the JSON fetch below.
@@ -1674,6 +1748,7 @@ export class LayerManager {
     config: GeoJSONSourceConfig,
     suspended = false
   ): Promise<void> {
+    if (!this.allows(config.url)) return;
     const load = loadModeOf(config as unknown as Record<string, unknown>);
     // A whole-file load the host already started (the `fitTo` prefetch,
     // ml-aot.75) is reused, not repeated; viewport reads ignore it.
@@ -1770,6 +1845,7 @@ export class LayerManager {
     config: GeoJSONSourceConfig,
     suspended = false
   ): Promise<void> {
+    if (!this.allows(config.url)) return;
     const load = loadModeOf(config as unknown as Record<string, unknown>);
     const pending = this.pendingData.get(sourceId);
     this.pendingData.delete(sourceId);
@@ -1989,6 +2065,7 @@ export class LayerManager {
 
   /** Connect a source's `stream:` under `layerId` (the pipeline key; see `pipelineOwner`). */
   private async startStream(layerId: string, sourceId: string, config: GeoJSONSourceConfig): Promise<void> {
+    if (!this.allows(config.stream?.url || config.url)) return;
     const live = this.live ?? (await this.loadLive(layerId, sourceId));
     if (!live) return;
     // `pause()` ran while the chunk downloaded: no new connection while the
@@ -2026,6 +2103,7 @@ export class LayerManager {
    * `pipelineOwner`). `immediate` fetches at once as well as on the schedule.
    */
   private async startPolling(layerId: string, sourceId: string, config: GeoJSONSourceConfig, immediate = false): Promise<void> {
+    if (!this.allows(config.url)) return;
     const live = this.live ?? (await this.loadLive(layerId, sourceId));
     if (!live) return;
     const url = config.url!;

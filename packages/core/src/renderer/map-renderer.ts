@@ -14,6 +14,7 @@ import type { z } from 'zod/v3';
 import { MapConfigSchema, LayerSchema, LayerSourceSchema, ControlsConfigSchema, LegendConfigSchema } from '../schemas';
 import {
   LayerManager,
+  sourceUrls,
   type LayerManagerCallbacks,
   type LayerManagerDataOptions,
 } from './layer-manager';
@@ -33,7 +34,7 @@ import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion, originRefusal } from '../capabilities';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
 import { ChromeLayout, type ChromeCorner } from './chrome-layout';
@@ -576,6 +577,24 @@ function withDocumentOptions(options: MapRendererOptions, next: DocumentOptions)
 }
 
 /**
+ * The URLs a basemap names (ml-k8l): a style URL; a Protomaps file and its
+ * `glyphs` / `sprite`; an inline style's glyphs, sprite and source URLs.
+ * Not what a fetched style itself names.
+ */
+function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): unknown[] {
+  if (protomaps) return [protomaps.pmtiles, protomaps.glyphs, protomaps.sprite];
+  if (!style || typeof style !== 'object') return [style];
+  const { glyphs, sprite, sources } = style as Record<string, unknown>;
+  return [
+    glyphs,
+    ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
+    ...Object.values((sources ?? {}) as Record<string, unknown>).flatMap((source) =>
+      source && typeof source === 'object' ? sourceUrls(source as Record<string, unknown>) : []
+    ),
+  ];
+}
+
+/**
  * The document's sources without what the host put in them: a `fitTo`
  * prefetch's data rides in as `prefetchedData` on the source the host is
  * loading (`sourceData.pending`), and is not the document's — the next
@@ -794,7 +813,15 @@ export class MapRenderer {
     // A Protomaps basemap from a `.pmtiles` file (ml-cnv.7): its style is
     // generated in the page, on demand, so the map is built without one and
     // given it when ready (below). `load` waits for it as for any style.
-    const protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
+    let protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
+    // A basemap naming a URL the page's allowedOrigins refuse (ml-k8l): never
+    // requested. The document's layers draw on a plain background, and the
+    // basemap's notice says why once the map has loaded (below).
+    const basemapRefused = originRefusal(options.capabilities, basemapUrls(mapStyle, protomaps));
+    if (basemapRefused) {
+      mapStyle = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] };
+      protomaps = undefined;
+    }
     if (mapStyle && typeof mapStyle === 'object' && 'sources' in mapStyle) {
       const styleObject = mapStyle as Record<string, unknown>;
       const sources = sanitizeSourcesAttribution(styleObject['sources']);
@@ -927,6 +954,15 @@ export class MapRenderer {
           sourceId: fitTo.source,
           ...(missing.suggestion ? { suggestion: missing.suggestion } : {}),
         });
+      });
+    }
+    if (basemapRefused) {
+      let reported = false;
+      this.map.on('load', () => {
+        if (reported || this.destroyed) return;
+        reported = true;
+        console.warn(`[maplibre-yaml] the basemap: ${basemapRefused.message}`);
+        options.onError?.(basemapRefused, false, { kind: 'source', sourceId: 'basemap', basemap: true });
       });
     }
 
@@ -1089,6 +1125,8 @@ export class MapRenderer {
       // Named sources are added before any layer: say up front which ones a
       // highlighted layer draws from, so they get feature ids (ml-aot.142).
       namedSourcesNeedingIds: namedSourcesNeedingIds(layers),
+      // `allowedOrigins` (ml-k8l): a source naming a refused URL is never fetched.
+      ...(options.capabilities ? { capabilities: options.capabilities } : {}),
     });
     this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
@@ -1281,7 +1319,7 @@ export class MapRenderer {
       // (it downloads beside the style). Without it they draw without them.
       const images = options.images && Object.keys(options.images).length > 0 ? options.images : undefined;
       const loadImages = (extras: ExtrasExtension) =>
-        extras.loadDocumentImages(this.map, images!, (name, url) => this.emit('image:error', { name, url }));
+        extras.loadDocumentImages(this.map, this.allowedImages(images!), (name, url) => this.emit('image:error', { name, url }));
       const imagesReady = !images
         ? Promise.resolve()
         : extensionSlot('extras')
@@ -1592,6 +1630,25 @@ export class MapRenderer {
     } catch (error) {
       console.warn(`[maplibre-yaml] the basemap source "${sourceId}" could not be removed:`, error);
     }
+  }
+
+  /**
+   * `images:` without the ones whose URL the page's allowedOrigins refuse
+   * (ml-k8l): each is never requested, and is reported as an image that
+   * failed to load is (a warning and `image:error`).
+   */
+  private allowedImages(images: Record<string, ImageConfig>): Record<string, ImageConfig> {
+    const allowed: Record<string, ImageConfig> = {};
+    for (const [name, config] of Object.entries(images)) {
+      const url = typeof config === 'string' ? config : config.url;
+      const refused = originRefusal(this.options.capabilities, [url]);
+      if (!refused) allowed[name] = config;
+      else {
+        console.warn(`[maplibre-yaml] image "${name}": ${refused.message}`);
+        this.emit('image:error', { name, url });
+      }
+    }
+    return allowed;
   }
 
   /**
@@ -2237,6 +2294,8 @@ export class MapRenderer {
         wholeColumn: (sourceId, fields) => this.layerManager.wholeColumns?.(sourceId, fields),
         // A live url: change gives the source a new reader: its breaks come from the new file.
         readerToken: (sourceId) => this.layerManager.readerToken?.(sourceId),
+        // A `data:` URL the page's allowedOrigins refuse is never fetched for breaks (ml-k8l).
+        allowsUrl: (url) => !originRefusal(this.options.capabilities, [url]),
         onRefused: (layerId, sourceId, error) => {
           console.warn(`[maplibre-yaml] ${consoleText(error.message)}`);
           this.options.onError?.(error, false, { kind: 'classify', layerId, sourceId });
@@ -2759,7 +2818,7 @@ export class MapRenderer {
       setTitle: (title, description) => this.setTitle(title, description),
       loadImages: (images) =>
         // The `extras` slot's (ml-7qa.5 U3), loaded before the update for a document with `images:`.
-        extensionSlot('extras')?.loadDocumentImages(this.map, images, (name, url) => this.emit('image:error', { name, url })) ??
+        extensionSlot('extras')?.loadDocumentImages(this.map, this.allowedImages(images), (name, url) => this.emit('image:error', { name, url })) ??
         Promise.resolve(),
       applyScene: (option, value) => this.applyScene(option, value),
       applyMapOption: (option, value) => this.applyMapOption(option, value),

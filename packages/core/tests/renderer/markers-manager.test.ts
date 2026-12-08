@@ -149,6 +149,24 @@ describe("MarkersManager", () => {
     warn.mockRestore();
   });
 
+  it("an icon on an origin the page's allowedOrigins refuse is never requested: default pin, warning, error callback (ml-k8l)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors: Array<[number, string]> = [];
+    const manager = new MarkersManager(MAP, { trust: "untrusted", allowedOrigins: ["https://icons.test"] }, {
+      onMarkerIconError: (index, icon) => errors.push([index, icon]),
+    });
+    manager.add([
+      { at: [0, 0], icon: "https://tracker.test/pin.png", color: "#333333" },
+      { at: [1, 1], icon: "https://icons.test/pin.png" },
+    ] as any);
+
+    expect(markerInstances[0].options).toEqual({ color: "#333333" });
+    expect(markerInstances[1].options.element.querySelector?.("img")?.src ?? markerInstances[1].options.element.src).toBe("https://icons.test/pin.png");
+    expect(warn.mock.calls[0]![0]).toContain("its origin, https://tracker.test, isn't in the page's allowedOrigins");
+    expect(errors).toEqual([[0, "https://tracker.test/pin.png"]]);
+    warn.mockRestore();
+  });
+
   it("surfaces markers:added and marker:click through the callbacks", () => {
     const added: number[] = [];
     const clicks: Array<[number, [number, number]]> = [];

@@ -250,6 +250,80 @@ renderer.on("layer:data-error", ({ layerId, error }) => {
 
 There is no method to pause polling or force a refresh.
 
+### Limit where a document's URLs point \{#allowed-origins}
+
+A page that renders documents someone else wrote can say which servers
+those documents may load from. Pass `allowedOrigins` in the renderer's
+`capabilities`:
+
+```javascript
+const renderer = MapRenderer.fromModel(container, model, {
+  capabilities: {
+    trust: "untrusted",
+    allowedOrigins: ["https://tiles.example.com", "wss://live.example.com"],
+  },
+  onError: (error, fatal, context) => {
+    // A refused URL arrives here like a file that 404'd:
+    // fatal false, context { kind: "source", sourceId }.
+    showNotice(context?.sourceId, error.message);
+  },
+});
+```
+
+Each entry is an origin: scheme, host and port, such as
+`https://tiles.example.com` or `http://localhost:8080`. A path on an entry
+is ignored, and there are no wildcards. Leave `allowedOrigins` out and
+nothing is checked.
+
+Under a list, the renderer checks every URL the document names before its
+first request, and again whenever `update()` points a source somewhere new
+(polls and stream reconnects reuse a URL already checked):
+
+- a GeoJSON `url:` or `data:` URL, its `refresh:` polls and its `stream:`
+  (SSE or WebSocket), and FlatGeobuf, GeoParquet and grid files, read whole
+  or by view;
+- a vector, raster or raster-dem source's `url:` (TileJSON or a PMTiles or
+  COG file) and `tiles:`, and an image or video source's URLs;
+- the basemap: a style URL, a Protomaps `pmtiles:` file with its `glyphs:`
+  and `sprite:`, or an inline style's `glyphs`, `sprite` and source URLs;
+- `images:` and marker `icon:` URLs.
+
+How a URL is checked:
+
+- A URL on the page's own origin is always allowed, so relative paths
+  work without listing anything. A relative URL is resolved against the page
+  (a `<base href>` on another server counts as that server).
+- `data:` URLs are allowed: nothing is requested. A `blob:` URL has the
+  origin of the page that made it.
+- `pmtiles://` and `cog://` URLs are checked as the file they wrap.
+- `https:` and `wss:` are different origins: list `wss://live.example.com`
+  for a WebSocket stream, even when `https://live.example.com` is listed.
+- A URL with no origin to compare (a `file:` path, an unknown scheme) is
+  refused.
+
+A refused URL is never requested. It fails only its own source, the way a
+file that 404'd does: `onError` is called with `fatal` false and
+`{ kind: "source", sourceId }`, the message names the URL and its origin,
+the source's layers are added over an empty source, and the rest of the map
+draws. A source that already had data (an update, a poll or a stream moved
+to a refused URL) keeps it, and its poll or stream goes on where it was. A
+refused basemap leaves a plain background under the document's layers and
+is reported with `sourceId: "basemap"`. A refused `images:` entry fires
+`image:error`, and a refused marker icon shows the default pin.
+
+What is not checked: URLs the document doesn't name itself. A style,
+TileJSON or STAC item fetched from an allowed origin names further files
+(tiles, fonts, sprites, a basemap's PMTiles archive), and those follow the
+file that names them; so do a Protomaps basemap's default fonts and icons.
+To restrict those as well, set a `Content-Security-Policy` `connect-src` and
+`img-src` on the page.
+
+`<ml-map>` never passes `capabilities`, so it checks nothing. For `stac:`
+sources, pass the same policy to `resolveStacSources()` (which you call
+before `fromModel`): every catalog, collection and item it reads, and the
+asset it picks, is checked the same way, and a refused one is listed in
+`failures` with the source.
+
 ### Sites under a subpath
 
 On a GitHub Pages project site, paths in the document that start with `/`

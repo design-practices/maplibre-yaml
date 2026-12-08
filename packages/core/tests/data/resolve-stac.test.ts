@@ -322,3 +322,49 @@ describe("the stac chunk doesn't load", () => {
     expect(r.failures[0]!.error.message).toContain("chunks/stac.js");
   });
 });
+
+describe("allowedOrigins (ml-k8l): every hop and the asset are checked before they are requested", () => {
+  const ALLOW = { capabilities: { trust: "untrusted" as const, allowedOrigins: ["http://fixtures.test"] } };
+  const ELSEWHERE = "http://elsewhere.test/";
+  const read = (path: string) => readFileSync(join(ASSETS_DIR, path), "utf8");
+
+  it("a catalog on an allowed origin resolves as before", async () => {
+    const r = await resolve(DOC, ALLOW).result;
+    expect(r.failures).toEqual([]);
+    expect((r.document.sources.districts as Obj)["url"]).toBe(`${CLOUD}districts.parquet`);
+  });
+
+  it("a refused root: never fetched, the source fails with the refusal and is left as it was", async () => {
+    const doc = { sources: { a: { type: "geojson", stac: DISTRICTS } }, layers: [] };
+    const { result, fetchJson } = resolve(doc, { capabilities: { trust: "untrusted", allowedOrigins: ["http://other.test"] } });
+    const r = await result;
+    expect(fetchJson).not.toHaveBeenCalled();
+    expect(r.document.sources.a).toBe(doc.sources.a);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0]!.error.name).toBe("OriginRefused");
+    expect(r.failures[0]!.error.message).toBe(
+      `\`${DISTRICTS}\` wasn't requested: its origin, http://fixtures.test, isn't in the page's allowedOrigins.`
+    );
+  });
+
+  it("a refused hop (a child catalog on another origin): the walk stops there, unfetched", async () => {
+    const catalog = JSON.parse(read("stac/catalog.json").replace("./raster/catalog.json", `${ELSEWHERE}raster/catalog.json`));
+    const doc = { layers: [{ id: "imagery", type: "raster", source: { type: "raster", stac: { href: CATALOG, collection: "raster/imagery", item: "r1" } } }] };
+    const { result, fetchJson } = resolve(doc, ALLOW, { [CATALOG]: catalog });
+    const r = await result;
+    expect(fetchJson.mock.calls.map(([url]) => url).filter((url) => url.startsWith(ELSEWHERE))).toEqual([]);
+    expect(r.failures.map((f) => [f.sourceId, f.error.name])).toEqual([["imagery-source", "OriginRefused"]]);
+    expect(r.failures[0]!.error.message).toContain("its origin, http://elsewhere.test, isn't in the page's allowedOrigins");
+  });
+
+  it("a refused asset href: the source fails with the refusal, its url never set", async () => {
+    const collection = JSON.parse(read("stac/boundaries/districts/collection.json").replaceAll("../../../cloud-native/", `${ELSEWHERE}cloud-native/`));
+    const doc = { sources: { districts: { type: "geojson", stac: DISTRICTS } }, layers: [] };
+    const r = await resolve(doc, ALLOW, { [DISTRICTS]: collection }).result;
+    expect(r.document.sources.districts).toBe(doc.sources.districts);
+    expect(r.failures.map((f) => f.error.name)).toEqual(["OriginRefused"]);
+    expect(r.failures[0]!.error.message).toBe(
+      `\`${ELSEWHERE}cloud-native/districts.parquet\` wasn't requested: its origin, http://elsewhere.test, isn't in the page's allowedOrigins.`
+    );
+  });
+});

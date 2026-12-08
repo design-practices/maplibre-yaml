@@ -123,7 +123,24 @@ export interface CapabilityPolicy {
    * Raw markup via the `!html` tag. Denied by default in untrusted contexts.
    */
   allowHtml?: boolean;
-  /** Origins live-data endpoints may point at. Undefined means unrestricted. */
+  /**
+   * The origins the document's URLs may point at. Undefined means
+   * unrestricted: no URL is checked.
+   *
+   * @remarks
+   * Each entry is an origin, `scheme://host[:port]`
+   * (`"https://tiles.example.com"`, `"wss://live.example.com"`); a path on
+   * an entry is ignored, and there are no wildcards. A URL is allowed when
+   * it is on one of them or on the page's own origin, as
+   * {@link allowsOrigin} decides. `MapRenderer` checks every URL the
+   * document names before its request starts or is re-targeted (data files,
+   * polls, streams, cloud-native readers, tile and image sources, the
+   * basemap style, `images:`, marker icons); a refused URL fails only its
+   * own source, through `onError` like a 404, and the rest of the map draws.
+   * URLs the document does not name itself (inside a fetched style or
+   * TileJSON) are not checked. `resolveStacSources` takes the same policy
+   * for the catalog documents it reads.
+   */
   allowedOrigins?: string[];
   /**
    * Force `state:` to compile away even when the target runtime supports it.
@@ -194,15 +211,71 @@ export function allowsHostHook(policy: CapabilityPolicy): boolean {
   return policy.trust === "trusted";
 }
 
-/** Whether a live-data endpoint may point at this URL. */
-export function allowsOrigin(policy: CapabilityPolicy, url: string): boolean {
-  if (!policy.allowedOrigins) return true;
+/**
+ * A URL's origin: resolved against the page (`document.baseURI`), with a
+ * `pmtiles://` / `cog://` wrapper read as the file URL inside it. `""` for a
+ * relative URL with no page to resolve against (Node); `"null"` when it has
+ * none (unparseable, `file:`, an unknown scheme).
+ */
+function originOf(url: string): string {
+  url = url.trim().replace(/^(pmtiles|cog):\/\//i, "");
   try {
-    const origin = new URL(url).origin;
-    return policy.allowedOrigins.includes(origin);
+    return new URL(url, typeof document === "undefined" ? undefined : document.baseURI).origin;
   } catch {
-    // A relative URL resolves against the host's own page, so it is same-origin
-    // by construction and needs no allowlist entry.
-    return !/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(url);
+    return /^[a-z][a-z\d+\-.]*:/i.test(url) ? "null" : "";
   }
+}
+
+/**
+ * Whether the document may point a request at this URL under
+ * `policy.allowedOrigins`.
+ *
+ * @remarks
+ * - No `allowedOrigins`: always.
+ * - A `data:` URL: always (nothing is requested).
+ * - A `pmtiles://` or `cog://` URL is checked as the file URL it wraps.
+ * - A relative URL is resolved against the page (`document.baseURI`) and
+ *   checked like any other; with no page to resolve against (Node) it is
+ *   the host's own and allowed.
+ * - The page's own origin is always allowed. Otherwise the URL's origin
+ *   (scheme, host and port, as `URL#origin` gives it, so `wss:` and
+ *   `https:` differ, and a `blob:` URL has the origin of the page that made
+ *   it) must equal one entry's.
+ * - A URL with no origin to compare (unparseable, `file:`, an unknown
+ *   scheme) is refused.
+ */
+export function allowsOrigin(policy: CapabilityPolicy, url: string): boolean {
+  const list = policy.allowedOrigins;
+  if (!list || /^\s*data:/i.test(url)) return true;
+  const origin = originOf(url);
+  if (origin === "") return true;
+  if (origin === "null") return false;
+  if (typeof location !== "undefined" && origin === location.origin) return true;
+  return list.some((entry) => originOf(entry) === origin);
+}
+
+/**
+ * The first of `urls` (non-strings skipped) that {@link allowsOrigin}
+ * refuses, as the error its source reports: `name` `OriginRefused`, `url`
+ * the URL as the document gave it, and a message naming its origin.
+ * Undefined when every one is allowed.
+ */
+export function originRefusal(
+  policy: CapabilityPolicy | undefined,
+  urls: Iterable<unknown>
+): (Error & { url: string }) | undefined {
+  if (!policy?.allowedOrigins) return undefined;
+  for (const url of urls) {
+    if (typeof url !== "string" || allowsOrigin(policy, url)) continue;
+    const origin = originOf(url);
+    return Object.assign(
+      new Error(
+        `\`${url}\` wasn't requested: ` +
+          (origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`) +
+          " the page's allowedOrigins."
+      ),
+      { name: "OriginRefused", url }
+    );
+  }
+  return undefined;
 }

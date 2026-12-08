@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": patch
+---
+
+`MapRenderer`'s `capabilities.allowedOrigins` is now enforced. Before, a host could set it and the document still loaded from anywhere. Under a list, every URL the document names (GeoJSON `url:`/`data:` files and their polls and streams, FlatGeobuf, GeoParquet, grid, PMTiles and COG files read whole or by view, tile, TileJSON, image and video sources, the basemap style or Protomaps file, `images:` and marker icons) is checked before its request starts or an update moves it. A refused URL is never requested and fails only its own source, like a 404: `onError` gets `fatal: false` and the source, with a message naming the URL's origin, and the rest of the map draws. A source that already had data keeps it. `resolveStacSources()` takes the same `capabilities` and checks every catalog hop and the asset it picks. The rules: origins are scheme, host and port, with no wildcards; the page's own origin (so any relative URL) and `data:` URLs are always allowed; `pmtiles://` and `cog://` URLs are checked as the file they wrap. With no `allowedOrigins`, nothing changes.
