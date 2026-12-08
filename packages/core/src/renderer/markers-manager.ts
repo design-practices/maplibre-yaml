@@ -30,7 +30,7 @@ import { liftPopup } from "./chrome-layout";
 import { PopupBuilder, mapLanguage } from "./popup-builder";
 import { safeUrl } from "../utils/html";
 import { DEFAULT_PIN_WIDTH } from "../emitter/assets";
-import type { CapabilityPolicy } from "../capabilities";
+import { originRefusal, type CapabilityPolicy } from "../capabilities";
 import type { MarkerConfig } from "../schemas/map.schema";
 
 /** Structured signals, wired into MapRenderer's event bus by the caller. */
@@ -48,7 +48,7 @@ export class MarkersManager {
 
   constructor(
     private readonly map: MapLibreMap,
-    policy?: CapabilityPolicy,
+    private readonly policy?: CapabilityPolicy,
     private readonly callbacks: MarkersManagerCallbacks = {}
   ) {
     this.popupBuilder = new PopupBuilder(policy, { language: mapLanguage(map) });
@@ -100,6 +100,13 @@ export class MarkersManager {
         `[maplibre-yaml] Dropping marker icon with unsafe URL scheme: ${config.icon}; ` +
           "using the default pin."
       );
+      this.callbacks.onMarkerIconError?.(index, config.icon);
+      return undefined;
+    }
+    // An icon on an origin the page's allowedOrigins refuse (ml-k8l): never requested.
+    const refused = originRefusal(this.policy, [gated]);
+    if (refused) {
+      console.warn(`[maplibre-yaml] marker icon: ${refused.message} Using the default pin.`);
       this.callbacks.onMarkerIconError?.(index, config.icon);
       return undefined;
     }

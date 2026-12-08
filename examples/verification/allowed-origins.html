@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>allowedOrigins: a refused URL is never requested</title>
+    <!--
+    CapabilityPolicy.allowedOrigins, enforced (ml-k8l). A host renders one
+    document with `MapRenderer` and `capabilities: { allowedOrigins }`. The
+    document has three point sources, the same file on three origins:
+
+      - red:  a relative path, the page's own origin (always allowed)
+      - blue: the same server as 127.0.0.1, an origin the policy lists
+      - none: https://refused.example, an origin the policy doesn't list
+
+    plus a vector source whose `url:` is a data: TileJSON naming tiles on
+    refused.example: a data: URL whose contents name further URLs is refused.
+
+    PASS = red and blue points draw; the host's notice has exactly two lines,
+    one per refused source; and no request ever goes to refused.example (the
+    network panel shows none).
+    -->
+    <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; }
+      #map { position: absolute; inset: 0; }
+      #notice { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 32px; margin: 0; padding: 6px 12px 6px 28px;
+        background: #fffbeb; color: #78350f; border: 1px solid #f59e0b; border-radius: 4px; font-size: 13px; }
+      #notice:empty { display: none; }
+    </style>
+    <script type="importmap">
+      { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="map"></div>
+    <ul id="notice" aria-live="polite"></ul>
+
+    <script type="module">
+      import { YAMLParser, MapRenderer, normalizeMapBlock } from "/packages/core/dist/index.browser.js";
+
+      const listed = `http://127.0.0.1:${location.port}`;
+      const DOC = `
+type: map
+id: allowed-origins
+config:
+  center: [-118.25, 34.05]
+  zoom: 9
+  mapStyle:
+    version: 8
+    sources: {}
+    layers: [{ id: bg, type: background, paint: { background-color: "#e5e7eb" } }]
+sources:
+  own:
+    type: geojson
+    url: data/quakes-sample.geojson
+  listed:
+    type: geojson
+    url: ${listed}/examples/verification/data/quakes-sample.geojson
+  refused:
+    type: geojson
+    url: https://refused.example/quakes.geojson
+  tilejson:
+    type: vector
+    url: 'data:application/json,{"tiles":["https://refused.example/{z}/{x}/{y}.pbf"]}'
+layers:
+  - { id: own, type: circle, source: own, paint: { circle-radius: 14, circle-color: "#dc2626" } }
+  - { id: listed, type: circle, source: listed, paint: { circle-radius: 7, circle-color: "#2563eb" } }
+  - { id: refused, type: circle, source: refused, paint: { circle-radius: 4, circle-color: "#111827" } }
+  - { id: tilejson, type: line, source: tilejson, source-layer: roads, paint: { line-color: "#111827" } }
+`;
+
+      const parsed = YAMLParser.safeParseMapBlock(DOC);
+      if (!parsed.success) throw new Error(JSON.stringify(parsed.errors));
+      const notice = document.getElementById("notice");
+      const renderer = MapRenderer.fromModel("map", normalizeMapBlock(parsed.data), {
+        capabilities: { trust: "untrusted", allowedOrigins: [listed] },
+        // The host's notice: one line per source that didn't load, as a 404 would be.
+        onError: (error, fatal, context) => {
+          const li = document.createElement("li");
+          li.dataset.source = context?.sourceId ?? "";
+          li.textContent = `Source \`${context?.sourceId}\` didn't load: ${error.message}`;
+          notice.append(li);
+        },
+      });
+      renderer.on("load", () => { window.__loaded = true; });
+      window.__renderer = renderer;
+    </script>
+  </body>
+</html>

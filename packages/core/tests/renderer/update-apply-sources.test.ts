@@ -50,6 +50,7 @@ import "../helpers/cloud-host";
 import { FlatGeobufLoader } from "../../src/formats/lib/flatgeobuf";
 import type { Layer } from "../../src/schemas/layer.schema";
 import type { LayerSource } from "../../src/schemas/source.schema";
+import type { CapabilityPolicy } from "../../src/capabilities";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_HINTS: DiffHints = { failedSources: new Set(), urlsRebased: false };
@@ -177,11 +178,11 @@ async function flush(): Promise<void> {
 }
 
 /** The host `MapRenderer.update` will build (U4), over real collaborators. */
-function createHost(map: MockMap) {
+function createHost(map: MockMap, capabilities?: CapabilityPolicy) {
   const onError = vi.fn();
   const fetcher = createFetcher();
-  const callbacks = { onDataLoading: vi.fn(), onDataLoaded: vi.fn(), onDataError: vi.fn(), onSourceHint: vi.fn() };
-  const layerManager = new LayerManager(map as any, callbacks, { fetcher: fetcher as never });
+  const callbacks = { onDataLoading: vi.fn(), onDataLoaded: vi.fn(), onDataError: vi.fn(), onSourceHint: vi.fn(), onSourceError: vi.fn() };
+  const layerManager = new LayerManager(map as any, callbacks, { fetcher: fetcher as never, ...(capabilities ? { capabilities } : {}) });
   const eventHandler = new EventHandler(map as any, {});
   const emit = vi.fn();
   const host: UpdateHost = {
@@ -699,6 +700,66 @@ describe("applyOps: the generateId rule follows the next document's layers (ml-a
     expect(summary.sourcesReplaced).toEqual(["pts"]);
     expect(h.map.addSource).toHaveBeenCalledTimes(1);
     expect(h.map.addSource).toHaveBeenCalledWith("pts", expect.objectContaining({ type: "geojson", generateId: true }));
+    h.layerManager.destroy();
+  });
+});
+
+describe("applyOps under allowedOrigins (ml-k8l): an update to a refused URL changes nothing", () => {
+  const POLICY: CapabilityPolicy = { trust: "untrusted", allowedOrigins: ["https://h.org"] };
+  const EVIL = "https://evil.test/q.geojson";
+  const refusals = (h: Host) => h.callbacks.onSourceError.mock.calls.map(([id, error]: [string, Error]) => [id, error.name]);
+
+  it("a named url: change (sourceSetUrl through applySourceChange): never fetched, the old data stays", async () => {
+    const h = createHost(createMockMap(), POLICY);
+    const applied = doc([layer("quakes", { source: "quakes" })], { quakes: geojson({ url: A }) });
+    const rendering = render(h, applied);
+    await flush();
+    await h.fetcher.respond(A, fc("a"));
+    await rendering;
+
+    const summary = await update(h, applied, doc(applied.layers, { quakes: geojson({ url: EVIL }) }));
+    expect(h.fetcher.requests(EVIL)).toBe(0);
+    expect(names(lastSetData(h, "quakes"))).toEqual(["a"]);
+    expect(h.layerManager.getSourceData("quakes")?.features).toHaveLength(1);
+    expect(refusals(h)).toEqual([["quakes", "OriginRefused"]]);
+    expect(summary.failures).toEqual([]);
+    h.layerManager.destroy();
+  });
+
+  it("an inline sourceReplace to a refused URL keeps the old source and its data (no empty stand-in)", async () => {
+    const h = createHost(createMockMap(), POLICY);
+    const applied = doc([layer("quakes", { source: { type: "geojson", url: A, cluster: false } })]);
+    const rendering = render(h, applied);
+    await flush();
+    await h.fetcher.respond(A, fc("a"));
+    await rendering;
+    const before = h.map.source("quakes-source");
+
+    const next = doc([layer("quakes", { source: { type: "geojson", url: EVIL, cluster: true } })]);
+    expect(diff(applied, next, NO_HINTS).ops).toContainEqual(expect.objectContaining({ op: "sourceReplace", inline: true }));
+    await update(h, applied, next);
+    expect(h.fetcher.requests(EVIL)).toBe(0);
+    expect(h.map.removeSource).not.toHaveBeenCalled();
+    expect(h.map.source("quakes-source")).toBe(before);
+    expect(names(lastSetData(h, "quakes-source"))).toEqual(["a"]);
+    expect(h.layerManager.getSourceData("quakes-source")?.features).toHaveLength(1);
+    expect(refusals(h)).toEqual([["quakes-source", "OriginRefused"]]);
+    h.layerManager.destroy();
+  });
+
+  it("a named sourceReplace to a refused URL keeps the source, reported once", async () => {
+    const h = createHost(createMockMap(), POLICY);
+    const applied = doc([layer("pins", { source: "pts" })], { pts: geojson({ url: A, cluster: false }) });
+    const rendering = render(h, applied);
+    await flush();
+    await h.fetcher.respond(A, fc("a"));
+    await rendering;
+
+    await update(h, applied, doc(applied.layers, { pts: geojson({ url: EVIL, cluster: true }) }));
+    expect(h.fetcher.requests(EVIL)).toBe(0);
+    expect(h.map.removeSource).not.toHaveBeenCalled();
+    expect(names(lastSetData(h, "pts"))).toEqual(["a"]);
+    expect(refusals(h)).toEqual([["pts", "OriginRefused"]]);
     h.layerManager.destroy();
   });
 });

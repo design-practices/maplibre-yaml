@@ -123,7 +123,40 @@ export interface CapabilityPolicy {
    * Raw markup via the `!html` tag. Denied by default in untrusted contexts.
    */
   allowHtml?: boolean;
-  /** Origins live-data endpoints may point at. Undefined means unrestricted. */
+  /**
+   * The origins the document's URLs may point at. Undefined means
+   * unrestricted: no URL is checked.
+   *
+   * @remarks
+   * Each entry is an origin, `scheme://host[:port]`
+   * (`"https://tiles.example.com"`, `"wss://live.example.com"`); a path on
+   * an entry is ignored, there are no wildcards, and an entry without a
+   * scheme is ignored. A URL is allowed when it is on one of them or on the
+   * page's own origin, as {@link allowsOrigin} decides.
+   *
+   * `MapRenderer` checks these URLs before their request starts or an
+   * update re-targets it: a source's `url`, `tiles`, `urls`, GeoJSON `data`
+   * URL and `stream.url` (so its polls, stream and cloud-native reads); a
+   * basemap style URL, a Protomaps basemap's `pmtiles` / `glyphs` /
+   * `sprite`, and an inline style's `glyphs`, `sprite`, `font-faces`, source
+   * URLs, and the URL-like strings under its root keys outside the style
+   * spec (a `scheme:/` or `scheme:\`, a fetchable scheme such as `https:`
+   * or `data:`, a leading `//`, `\\` or `/\`, or any backslash or control
+   * character; read 64 levels deep, the basemap refused past that) —
+   * defence in depth, as MapLibre ignores such keys today; `images:`;
+   * marker icons; popup `src:` images. A refused URL fails only its own
+   * source, through `onError` like a 404, and the rest of the map draws.
+   * `resolveStacSources` takes the same policy for the catalog documents it
+   * reads and the asset it picks.
+   *
+   * A document-level guard, not a network policy: redirects are followed
+   * to any origin, URLs inside a file fetched from an allowed origin (a
+   * style, a TileJSON) are not checked, nor is `!html` popup markup a
+   * policy allows or a Protomaps basemap's RTL text plugin, and `<ml-map>`,
+   * `<ml-scrollytelling>` and the Astro components never pass a policy.
+   * Enforcement the browser applies to every request is a page's
+   * Content-Security-Policy (`connect-src`, `img-src`, `media-src`).
+   */
   allowedOrigins?: string[];
   /**
    * Force `state:` to compile away even when the target runtime supports it.
@@ -194,15 +227,98 @@ export function allowsHostHook(policy: CapabilityPolicy): boolean {
   return policy.trust === "trusted";
 }
 
-/** Whether a live-data endpoint may point at this URL. */
-export function allowsOrigin(policy: CapabilityPolicy, url: string): boolean {
-  if (!policy.allowedOrigins) return true;
+/**
+ * A URL's origin: resolved against the page (`document.baseURI`), with a
+ * `pmtiles://` / `cog://` wrapper read as the file URL inside it. `""` for a
+ * relative URL with no page to resolve against (Node); `"null"` when it has
+ * none (unparseable, `file:`, an unknown scheme).
+ */
+function originOf(url: string): string {
+  url = url.trim().replace(/^(pmtiles|cog):\/\//i, "");
+  // A control character the URL parser keeps but a sink strips before
+  // requesting (`ht\x01tps://…` reads as a relative path here): fail closed.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(url)) return "null";
   try {
-    const origin = new URL(url).origin;
-    return policy.allowedOrigins.includes(origin);
+    return new URL(url, typeof document === "undefined" ? undefined : document.baseURI).origin;
   } catch {
-    // A relative URL resolves against the host's own page, so it is same-origin
-    // by construction and needs no allowlist entry.
-    return !/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(url);
+    return /^[a-z][a-z\d+\-.]*:/i.test(url) ? "null" : "";
   }
+}
+
+/**
+ * Whether the document may point a request at this URL under
+ * `policy.allowedOrigins`.
+ *
+ * @remarks
+ * - No `allowedOrigins`: always.
+ * - A `data:` URL: allowed where it is a leaf (nothing is requested), refused
+ *   where it is a `container` — a style, a TileJSON, a sprite or a glyphs
+ *   template — whose contents could name further URLs this check never sees.
+ * - A URL with a control character in it (a sink may strip it before
+ *   requesting, so it would not be the URL checked) is refused.
+ * - A `pmtiles://` or `cog://` URL is checked as the file URL it wraps.
+ * - A relative URL is resolved against the page (`document.baseURI`) and
+ *   checked like any other; with no page to resolve against (Node) it is
+ *   the host's own and allowed.
+ * - The page's own origin is always allowed. Otherwise the URL's origin
+ *   (scheme, host and port, as `URL#origin` gives it, so `wss:` and
+ *   `https:` differ, and a `blob:` URL has the origin of the page that made
+ *   it) must equal one entry's. An entry that doesn't start with a scheme
+ *   is ignored ({@link isOriginEntry}).
+ * - A URL with no origin to compare (unparseable, `file:`, an unknown
+ *   scheme) is refused.
+ */
+export function allowsOrigin(policy: CapabilityPolicy, url: string, container = false): boolean {
+  const list = policy.allowedOrigins;
+  if (!list) return true;
+  if (/^\s*data:/i.test(url)) return !container;
+  const origin = originOf(url);
+  if (origin === "") return true;
+  if (origin === "null") return false;
+  if (typeof location !== "undefined" && origin === location.origin) return true;
+  return list.some((entry) => isOriginEntry(entry) && originOf(entry) === origin);
+}
+
+/**
+ * Whether an `allowedOrigins` entry is usable: it starts with a scheme
+ * (`https://…`). Any other entry is ignored, never resolved — a
+ * protocol-relative `//host` or a bare `host` would resolve against the
+ * page or its `<base href>`, possibly to another origin.
+ */
+export function isOriginEntry(entry: unknown): boolean {
+  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry);
+}
+
+/**
+ * The first of `urls`, then of `containers` (URLs of files that name
+ * further URLs: a `data:` one is refused), that {@link allowsOrigin}
+ * refuses — non-strings skipped — as the error its source reports: `name`
+ * `OriginRefused`, `url` the URL as the document gave it, and a message
+ * naming its origin. Undefined when every one is allowed.
+ */
+export function originRefusal(
+  policy: CapabilityPolicy | undefined,
+  urls: Iterable<unknown>,
+  containers: Iterable<unknown> = []
+): (Error & { url: string }) | undefined {
+  if (!policy?.allowedOrigins) return undefined;
+  for (const [list, container] of [[urls, false], [containers, true]] as const) {
+    for (const url of list) {
+      if (typeof url !== "string" || allowsOrigin(policy, url, container)) continue;
+      const data = /^\s*data:/i.test(url);
+      const origin = originOf(url);
+      const shown = data && url.length > 60 ? `${url.slice(0, 60)}…` : url;
+      return Object.assign(
+        new Error(
+          `\`${shown}\` wasn't requested: ` +
+            (data
+              ? "a data: URL here can name further URLs, which the page's allowedOrigins can't check."
+              : (origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`) + " the page's allowedOrigins.")
+        ),
+        { name: "OriginRefused", url }
+      );
+    }
+  }
+  return undefined;
 }

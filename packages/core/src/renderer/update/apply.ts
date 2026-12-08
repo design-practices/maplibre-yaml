@@ -144,6 +144,9 @@ function reconcile(host: UpdateHost, next: AppliedDocument, phases: Phases, summ
  */
 function replaceSourceAndLayers(host: UpdateHost, request: ApplyRequest, phases: Phases, op: SourceChangeOp): void {
   const { next, summary } = request;
+  // A replacement naming a URL the page's allowedOrigins refuse (ml-k8l):
+  // reported, and the source — inline or named — stays with its data.
+  if (host.layerManager.refusesSource(op.sourceId, op.source as Record<string, unknown>)) return;
   if (!op.inline) host.layerManager.replaceSource(op.sourceId, op.source as Record<string, unknown>);
   // The differ listed its own `sourceReplace`; a setter fallback is news to the summary.
   if (op.op !== "sourceReplace") summary.sourcesReplaced.push(op.sourceId);
@@ -309,6 +312,15 @@ function hintContradictedAnchors(host: UpdateHost, next: AppliedDocument): void 
 export async function applyOps(host: UpdateHost, request: ApplyRequest): Promise<UpdateSummary> {
   const { next, summary } = request;
   const phases = partition(request.ops);
+  // An inline source replaced with a URL the page's allowedOrigins refuse
+  // (ml-k8l): reported, and its paired layer replacement dropped, so the
+  // layer keeps its source and data instead of an empty stand-in.
+  for (const op of request.ops) {
+    if (op.op !== "sourceReplace" || !op.inline) continue;
+    if (!host.layerManager.refusesSource(op.sourceId, op.source as Record<string, unknown>)) continue;
+    const kept = new Set(next.layers.filter((layer) => sourceIdOf(layer) === op.sourceId).map((layer) => layer.id));
+    phases.structural = phases.structural.filter((entry) => !(entry.op === "layerReplace" && kept.has(entry.layerId)));
+  }
   reconcile(host, next, phases, summary);
 
   host.layerManager.beginSourceSettlement();

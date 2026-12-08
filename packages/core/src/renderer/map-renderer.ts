@@ -10,10 +10,13 @@ import { installAttributionGuard, type AttributionGuard } from './attribution-gu
 import { sanitizeCustomAttribution, sanitizeSourcesAttribution } from '../utils/attribution';
 import { createImageRefs, noteImageValue, noteLayerImageRefs } from '../utils/image-refs';
 import { suggest } from '../utils/suggest';
+import { safeUrl } from '../utils/html';
 import type { z } from 'zod/v3';
 import { MapConfigSchema, LayerSchema, LayerSourceSchema, ControlsConfigSchema, LegendConfigSchema } from '../schemas';
 import {
   LayerManager,
+  sourceUrls,
+  containerUrls,
   type LayerManagerCallbacks,
   type LayerManagerDataOptions,
 } from './layer-manager';
@@ -33,7 +36,7 @@ import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
 import { ChromeLayout, type ChromeCorner } from './chrome-layout';
@@ -287,8 +290,10 @@ export interface MapErrorContext {
    * usable value for a classified layer's `field:` / `normalize:` (a
    * misspelt or wrong-case name, or text under numeric classes).
    * `basemap`: the basemap loaded, but something about it is wrong (a
-   * Protomaps basemap `pmtiles:` file that is some other kind of PMTiles).
-   * The error message is the whole notice.
+   * Protomaps basemap `pmtiles:` file that is some other kind of PMTiles),
+   * or it was replaced by a plain background: its generator didn't load, or
+   * it names a URL the page's `allowedOrigins` refuse (`name`
+   * `OriginRefused`). The error message is the whole notice.
    * `extras`: the map's extras code (`chunks/extras.js`, ml-7qa.5 U3)
    * couldn't be downloaded: the map draws without the legend, controls,
    * markers, images, params panel or 3D the document has. The error
@@ -576,6 +581,91 @@ function withDocumentOptions(options: MapRendererOptions, next: DocumentOptions)
 }
 
 /**
+ * The style-spec root keys {@link basemapUrls} reads, or knows name no URL
+ * MapLibre fetches. Any other root key is scanned for URL-like strings
+ * ({@link urlLike}), each checked as a container: defence in depth, as
+ * MapLibre ignores root keys outside the style spec today.
+ */
+const STYLE_ROOT_KEYS = new Set([
+  'version', 'name', 'metadata', 'center', 'centerAltitude', 'zoom', 'bearing', 'pitch', 'roll',
+  'light', 'sky', 'projection', 'terrain', 'transition', 'state', 'sources', 'layers', 'sprite', 'glyphs', 'font-faces',
+]);
+
+/** How deep {@link urlStrings} reads an unknown root key before it gives up (fail closed). */
+const URL_SCAN_DEPTH = 64;
+
+/**
+ * Whether a string could be requested as a URL from another origin — a
+ * scheme followed by `/` or `\`, a fetchable scheme without one
+ * (`https:host/x`, `data:`), a leading `//`, `\\` or `/\` — or carries what
+ * the URL parser strips or rewrites (a backslash, a control character).
+ * Plain text, including a `word:` prefix (`Roads: main`), is not.
+ */
+function urlLike(value: string): boolean {
+  const s = value.trim();
+  // eslint-disable-next-line no-control-regex
+  return /^([a-z][a-z\d+\-.]*:[/\\]|(https?|wss?|data|blob|pmtiles|cog|ftp|file):|[/\\]{2})|\\|[\u0000-\u001F\u007F-\u009F]/i.test(s);
+}
+
+/**
+ * Every URL-like string ({@link urlLike}) under `value`, read iteratively:
+ * an object is read once (a cycle ends there), and `null` — refuse — when
+ * the nesting is deeper than {@link URL_SCAN_DEPTH}.
+ */
+function urlStrings(value: unknown): string[] | null {
+  const found: string[] = [];
+  const seen = new WeakSet<object>();
+  const stack: [unknown, number][] = [[value, 0]];
+  while (stack.length > 0) {
+    const [item, depth] = stack.pop()!;
+    if (typeof item === 'string') {
+      if (urlLike(item)) found.push(item);
+    } else if (item && typeof item === 'object' && !seen.has(item)) {
+      if (depth >= URL_SCAN_DEPTH) return null;
+      seen.add(item);
+      for (const child of Object.values(item)) stack.push([child, depth + 1]);
+    }
+  }
+  return found;
+}
+
+/**
+ * The URLs a basemap names (ml-k8l), as `[leaves, containers]`: a Protomaps
+ * file; an inline style's source URLs and `font-faces` files — and, as
+ * containers (files that name further URLs, so a `data:` one is refused), a
+ * style URL, `glyphs`, `sprite` (one or a list), a tile source's TileJSON
+ * `url`, and every URL-like string ({@link urlLike}) under a root key
+ * outside {@link STYLE_ROOT_KEYS}. `null` when such a key nests deeper than
+ * {@link URL_SCAN_DEPTH}: the caller refuses the basemap. Not what a
+ * fetched style itself names.
+ */
+function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] | null {
+  if (protomaps) return [[protomaps.pmtiles], [protomaps.glyphs, protomaps.sprite]];
+  if (!style || typeof style !== 'object') return [[], [style]];
+  const root = style as Record<string, unknown>;
+  const { glyphs, sprite, sources } = root;
+  const specs = Object.values((sources ?? {}) as Record<string, unknown>).filter(
+    (source): source is Record<string, unknown> => Boolean(source) && typeof source === 'object'
+  );
+  // `font-faces`: { name: url | { url, unicode-range } | [either…] } (style spec 24+).
+  const faces = Object.values((root['font-faces'] ?? {}) as Record<string, unknown>)
+    .flatMap((face) => (Array.isArray(face) ? face : [face]))
+    .map((face) => (typeof face === 'string' ? face : (face as { url?: unknown } | null)?.url));
+  // Root keys outside the style spec: every URL-like string in them, or null (too deep to read).
+  const unknown = urlStrings(Object.fromEntries(Object.entries(root).filter(([key]) => !STYLE_ROOT_KEYS.has(key))));
+  if (!unknown) return null;
+  return [
+    [...specs.flatMap(sourceUrls), ...faces],
+    [
+      glyphs,
+      ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
+      ...specs.flatMap(containerUrls),
+      ...unknown,
+    ],
+  ];
+}
+
+/**
  * The document's sources without what the host put in them: a `fitTo`
  * prefetch's data rides in as `prefetchedData` on the source the host is
  * loading (`sourceData.pending`), and is not the document's — the next
@@ -794,7 +884,42 @@ export class MapRenderer {
     // A Protomaps basemap from a `.pmtiles` file (ml-cnv.7): its style is
     // generated in the page, on demand, so the map is built without one and
     // given it when ready (below). `load` waits for it as for any style.
-    const protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
+    let protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
+    // A basemap naming a URL the page's allowedOrigins refuse (ml-k8l): never
+    // requested. The document's layers draw on a plain background — with the
+    // basemap's glyphs when they are allowed, so text layers still draw — and
+    // the basemap's notice says why once the map has loaded (below).
+    const policy = options.capabilities;
+    const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !isOriginEntry(entry));
+    if (schemeless.length > 0) {
+      console.warn(
+        `[maplibre-yaml] allowedOrigins entries without a scheme are ignored: ` +
+          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin with its scheme, such as "https://tiles.example.com".`
+      );
+    }
+    // Read only under a list: a host without one never pays for the scan.
+    const urls = policy?.allowedOrigins ? basemapUrls(mapStyle, protomaps) : undefined;
+    const refusal =
+      urls === null
+        ? Object.assign(new Error("a key of its inline style nests too deeply to check against the page's allowedOrigins."), {
+            name: 'OriginRefused',
+            url: '',
+          })
+        : urls && originRefusal(policy, ...urls);
+    const basemapRefused = refusal
+      ? Object.assign(new Error(`The basemap didn't load: ${refusal.message}`), { name: refusal.name, url: refusal.url })
+      : undefined;
+    if (basemapRefused) {
+      const declared = protomaps ? protomaps.glyphs : (mapStyle as { glyphs?: unknown } | null)?.glyphs;
+      const allowedGlyphs = (glyphs: unknown) => typeof glyphs === 'string' && !originRefusal(policy, [], [glyphs]);
+      const standIn = fallbackBasemapStyle(
+        allowedGlyphs(declared) ? { glyphs: declared as string } : {},
+        typeof document !== 'undefined' ? document.baseURI : undefined
+      );
+      if (!allowedGlyphs(standIn['glyphs'])) delete standIn['glyphs'];
+      mapStyle = standIn;
+      protomaps = undefined;
+    }
     if (mapStyle && typeof mapStyle === 'object' && 'sources' in mapStyle) {
       const styleObject = mapStyle as Record<string, unknown>;
       const sources = sanitizeSourcesAttribution(styleObject['sources']);
@@ -927,6 +1052,16 @@ export class MapRenderer {
           sourceId: fitTo.source,
           ...(missing.suggestion ? { suggestion: missing.suggestion } : {}),
         });
+      });
+    }
+    if (basemapRefused) {
+      let reported = false;
+      this.map.on('load', () => {
+        if (reported || this.destroyed) return;
+        reported = true;
+        console.warn(`[maplibre-yaml] ${basemapRefused.message}`);
+        // The basemap kind, as a Protomaps basemap that can't be built: the message is the whole notice.
+        options.onError?.(basemapRefused, false, { kind: 'basemap' });
       });
     }
 
@@ -1089,6 +1224,8 @@ export class MapRenderer {
       // Named sources are added before any layer: say up front which ones a
       // highlighted layer draws from, so they get feature ids (ml-aot.142).
       namedSourcesNeedingIds: namedSourcesNeedingIds(layers),
+      // `allowedOrigins` (ml-k8l): a source naming a refused URL is never fetched.
+      ...(options.capabilities ? { capabilities: options.capabilities } : {}),
     });
     this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
@@ -1281,7 +1418,7 @@ export class MapRenderer {
       // (it downloads beside the style). Without it they draw without them.
       const images = options.images && Object.keys(options.images).length > 0 ? options.images : undefined;
       const loadImages = (extras: ExtrasExtension) =>
-        extras.loadDocumentImages(this.map, images!, (name, url) => this.emit('image:error', { name, url }));
+        extras.loadDocumentImages(this.map, this.allowedImages(images!), (name, url) => this.emit('image:error', { name, url }));
       const imagesReady = !images
         ? Promise.resolve()
         : extensionSlot('extras')
@@ -1525,6 +1662,9 @@ export class MapRenderer {
       // KTD10): every tile fails alike. One notice for the source, with the
       // fix; the rest dropped.
       const failed = (e as { sourceId?: unknown }).sourceId;
+      // The empty stand-in of a refused source (ml-k8l) — its data: tile
+      // blocked by a page CSP, say: the refusal was its source's one notice.
+      if (typeof failed === 'string' && this.layerManager?.isStandIn(failed)) return;
       const archive = BIGINT_FAILURE.test(error.message) ? pmtilesArchive(failed) : undefined;
       if (archive && typeof failed === 'string') {
         const told = `${failed}\0${archive}`;
@@ -1592,6 +1732,26 @@ export class MapRenderer {
     } catch (error) {
       console.warn(`[maplibre-yaml] the basemap source "${sourceId}" could not be removed:`, error);
     }
+  }
+
+  /**
+   * `images:` without the ones whose URL the page's allowedOrigins refuse
+   * (ml-k8l): each is never requested, and is reported as an image that
+   * failed to load is (a warning and `image:error`).
+   */
+  private allowedImages(images: Record<string, ImageConfig>): Record<string, ImageConfig> {
+    const allowed: Record<string, ImageConfig> = {};
+    for (const [name, config] of Object.entries(images)) {
+      const url = typeof config === 'string' ? config : config.url;
+      // The URL the loader requests (control characters stripped), not the raw string.
+      const refused = originRefusal(this.options.capabilities, [safeUrl(url) ?? url]);
+      if (!refused) allowed[name] = config;
+      else {
+        console.warn(`[maplibre-yaml] image "${name}": ${refused.message}`);
+        this.emit('image:error', { name, url });
+      }
+    }
+    return allowed;
   }
 
   /**
@@ -2237,6 +2397,8 @@ export class MapRenderer {
         wholeColumn: (sourceId, fields) => this.layerManager.wholeColumns?.(sourceId, fields),
         // A live url: change gives the source a new reader: its breaks come from the new file.
         readerToken: (sourceId) => this.layerManager.readerToken?.(sourceId),
+        // A `data:` URL the page's allowedOrigins refuse is never fetched for breaks (ml-k8l).
+        allowsUrl: (url) => !originRefusal(this.options.capabilities, [url]),
         onRefused: (layerId, sourceId, error) => {
           console.warn(`[maplibre-yaml] ${consoleText(error.message)}`);
           this.options.onError?.(error, false, { kind: 'classify', layerId, sourceId });
@@ -2759,7 +2921,7 @@ export class MapRenderer {
       setTitle: (title, description) => this.setTitle(title, description),
       loadImages: (images) =>
         // The `extras` slot's (ml-7qa.5 U3), loaded before the update for a document with `images:`.
-        extensionSlot('extras')?.loadDocumentImages(this.map, images, (name, url) => this.emit('image:error', { name, url })) ??
+        extensionSlot('extras')?.loadDocumentImages(this.map, this.allowedImages(images), (name, url) => this.emit('image:error', { name, url })) ??
         Promise.resolve(),
       applyScene: (option, value) => this.applyScene(option, value),
       applyMapOption: (option, value) => this.applyMapOption(option, value),
