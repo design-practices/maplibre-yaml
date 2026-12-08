@@ -181,7 +181,7 @@ describe("deprecated fields are annotated in the published contract", () => {
     return out;
   };
 
-  it("marks the interaction actions, legacy refresh fields and fetchStrategy", () => {
+  it("marks the interaction actions, legacy refresh fields, fetchStrategy and the layer $ref", () => {
     const schemas = buildSchemas();
     const found = [...new Set(deprecatedPaths(schemas.map))].sort();
 
@@ -189,6 +189,7 @@ describe("deprecated fields are annotated in the published contract", () => {
     // annotation nothing in the published contract distinguishes a field that
     // works from one that is accepted and does nothing.
     expect(found).toEqual([
+      "layers.$ref",
       "layers.interactive.click.action",
       "layers.interactive.mouseenter.action",
       "layers.interactive.mouseleave.action",
@@ -199,11 +200,26 @@ describe("deprecated fields are annotated in the published contract", () => {
     ]);
   });
 
+  it("marks a story chapter's layer $ref too (ml-3ik)", () => {
+    // `{ $ref: "#/layers/name" }` resolves nowhere since `pages:` documents
+    // went (ml-cxo): a map or story `layers:` is a list.
+    const found = new Set(deprecatedPaths(buildSchemas().scrollytelling));
+    expect([...found].some((path) => path.endsWith("layers.$ref"))).toBe(true);
+  });
+
+  it("describes the layer $ref as never resolving", () => {
+    const text = JSON.stringify(buildSchemas().map);
+    expect(text).not.toContain("Reference to global layer");
+    expect(text).toContain("never resolves");
+  });
+
   it("does not mark fields that still work", () => {
     const schemas = buildSchemas();
     const found = new Set(deprecatedPaths(schemas.map));
 
     for (const live of [
+      // A source `$ref` still resolves against the document's own `sources:`.
+      "layers.source.$ref",
       "layers.interactive.click.popup",
       "layers.interactive.click.flyTo",
       "layers.interactive.hover.highlight",
