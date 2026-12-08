@@ -36,7 +36,7 @@ import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion, originRefusal } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
 import { ChromeLayout, type ChromeCorner } from './chrome-layout';
@@ -581,25 +581,48 @@ function withDocumentOptions(options: MapRendererOptions, next: DocumentOptions)
 }
 
 /**
+ * The style-spec root keys {@link basemapUrls} reads, or knows name no URL
+ * MapLibre fetches. Any other root key is scanned for URLs (fail closed: a
+ * key a later MapLibre fetches from is checked before it is understood).
+ */
+const STYLE_ROOT_KEYS = new Set([
+  'version', 'name', 'metadata', 'center', 'centerAltitude', 'zoom', 'bearing', 'pitch', 'roll',
+  'light', 'sky', 'projection', 'terrain', 'transition', 'state', 'sources', 'layers', 'sprite', 'glyphs', 'font-faces',
+]);
+
+/** Every string under `value` that reads as a URL: a `scheme://`, a protocol-relative `//`, `data:` or `blob:`. */
+function urlStrings(value: unknown): string[] {
+  if (typeof value === 'string') return /^\s*([a-z][a-z\d+\-.]*:\/\/|\/\/|data:|blob:)/i.test(value) ? [value] : [];
+  return value && typeof value === 'object' ? Object.values(value).flatMap(urlStrings) : [];
+}
+
+/**
  * The URLs a basemap names (ml-k8l), as `[leaves, containers]`: a Protomaps
- * file; an inline style's source URLs — and, as containers (files that
- * name further URLs, so a `data:` one is refused), a style URL, `glyphs`,
- * `sprite` (one or a list) and a tile source's TileJSON `url`. Not what a
- * fetched style itself names.
+ * file; an inline style's source URLs and `font-faces` files — and, as
+ * containers (files that name further URLs, so a `data:` one is refused), a
+ * style URL, `glyphs`, `sprite` (one or a list), a tile source's TileJSON
+ * `url`, and any URL under a root key outside {@link STYLE_ROOT_KEYS}. Not
+ * what a fetched style itself names.
  */
 function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] {
   if (protomaps) return [[protomaps.pmtiles], [protomaps.glyphs, protomaps.sprite]];
   if (!style || typeof style !== 'object') return [[], [style]];
-  const { glyphs, sprite, sources } = style as Record<string, unknown>;
+  const root = style as Record<string, unknown>;
+  const { glyphs, sprite, sources } = root;
   const specs = Object.values((sources ?? {}) as Record<string, unknown>).filter(
     (source): source is Record<string, unknown> => Boolean(source) && typeof source === 'object'
   );
+  // `font-faces`: { name: url | { url, unicode-range } | [either…] } (style spec 24+).
+  const faces = Object.values((root['font-faces'] ?? {}) as Record<string, unknown>)
+    .flatMap((face) => (Array.isArray(face) ? face : [face]))
+    .map((face) => (typeof face === 'string' ? face : (face as { url?: unknown } | null)?.url));
   return [
-    specs.flatMap(sourceUrls),
+    [...specs.flatMap(sourceUrls), ...faces],
     [
       glyphs,
       ...(Array.isArray(sprite) ? sprite.map((entry) => (entry as { url?: unknown } | null)?.url) : [sprite]),
       ...specs.flatMap(containerUrls),
+      ...Object.entries(root).flatMap(([key, value]) => (STYLE_ROOT_KEYS.has(key) ? [] : urlStrings(value))),
     ],
   ];
 }
@@ -829,11 +852,11 @@ export class MapRenderer {
     // basemap's glyphs when they are allowed, so text layers still draw — and
     // the basemap's notice says why once the map has loaded (below).
     const policy = options.capabilities;
-    const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !/^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry));
+    const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !isOriginEntry(entry));
     if (schemeless.length > 0) {
       console.warn(
-        `[maplibre-yaml] allowedOrigins entries are origins with a scheme (https://tiles.example.com): ` +
-          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')} allow nothing beyond the page's own origin.`
+        `[maplibre-yaml] allowedOrigins entries without a scheme are ignored: ` +
+          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin with its scheme, such as "https://tiles.example.com".`
       );
     }
     const refusal = originRefusal(policy, ...basemapUrls(mapStyle, protomaps));
@@ -1593,6 +1616,9 @@ export class MapRenderer {
       // KTD10): every tile fails alike. One notice for the source, with the
       // fix; the rest dropped.
       const failed = (e as { sourceId?: unknown }).sourceId;
+      // The empty stand-in of a refused source (ml-k8l) — its data: tile
+      // blocked by a page CSP, say: the refusal was its source's one notice.
+      if (typeof failed === 'string' && this.layerManager?.isStandIn(failed)) return;
       const archive = BIGINT_FAILURE.test(error.message) ? pmtilesArchive(failed) : undefined;
       if (archive && typeof failed === 'string') {
         const told = `${failed}\0${archive}`;

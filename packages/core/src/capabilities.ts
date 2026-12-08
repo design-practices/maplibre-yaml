@@ -130,19 +130,25 @@ export interface CapabilityPolicy {
    * @remarks
    * Each entry is an origin, `scheme://host[:port]`
    * (`"https://tiles.example.com"`, `"wss://live.example.com"`); a path on
-   * an entry is ignored, and there are no wildcards. A URL is allowed when
-   * it is on one of them or on the page's own origin, as
-   * {@link allowsOrigin} decides. `MapRenderer` checks every URL the
-   * document names before its request starts or is re-targeted (data files,
-   * polls, streams, cloud-native readers, tile and image sources, the
-   * basemap style, `images:`, marker icons, popup images); a refused URL
-   * fails only its own source, through `onError` like a 404, and the rest
-   * of the map draws. `resolveStacSources` takes the same policy for the
-   * catalog documents it reads.
+   * an entry is ignored, there are no wildcards, and an entry without a
+   * scheme is ignored. A URL is allowed when it is on one of them or on the
+   * page's own origin, as {@link allowsOrigin} decides.
+   *
+   * `MapRenderer` checks these URLs before their request starts or an
+   * update re-targets it: a source's `url`, `tiles`, `urls`, GeoJSON `data`
+   * URL and `stream.url` (so its polls, stream and cloud-native reads); a
+   * basemap style URL, a Protomaps basemap's `pmtiles` / `glyphs` /
+   * `sprite`, and an inline style's `glyphs`, `sprite`, `font-faces`, source
+   * URLs and any URL under a root key outside the style spec; `images:`;
+   * marker icons; popup `src:` images. A refused URL fails only its own
+   * source, through `onError` like a 404, and the rest of the map draws.
+   * `resolveStacSources` takes the same policy for the catalog documents it
+   * reads and the asset it picks.
    *
    * A document-level guard, not a network policy: redirects are followed
    * to any origin, URLs inside a file fetched from an allowed origin (a
-   * style, a TileJSON) are not checked, and `<ml-map>`,
+   * style, a TileJSON) are not checked, nor is `!html` popup markup a
+   * policy allows or a Protomaps basemap's RTL text plugin, and `<ml-map>`,
    * `<ml-scrollytelling>` and the Astro components never pass a policy.
    * Enforcement the browser applies to every request is a page's
    * Content-Security-Policy (`connect-src`, `img-src`, `media-src`).
@@ -254,7 +260,8 @@ function originOf(url: string): string {
  * - The page's own origin is always allowed. Otherwise the URL's origin
  *   (scheme, host and port, as `URL#origin` gives it, so `wss:` and
  *   `https:` differ, and a `blob:` URL has the origin of the page that made
- *   it) must equal one entry's.
+ *   it) must equal one entry's. An entry that doesn't start with a scheme
+ *   is ignored ({@link isOriginEntry}).
  * - A URL with no origin to compare (unparseable, `file:`, an unknown
  *   scheme) is refused.
  */
@@ -266,7 +273,17 @@ export function allowsOrigin(policy: CapabilityPolicy, url: string, container = 
   if (origin === "") return true;
   if (origin === "null") return false;
   if (typeof location !== "undefined" && origin === location.origin) return true;
-  return list.some((entry) => originOf(entry) === origin);
+  return list.some((entry) => isOriginEntry(entry) && originOf(entry) === origin);
+}
+
+/**
+ * Whether an `allowedOrigins` entry is usable: it starts with a scheme
+ * (`https://…`). Any other entry is ignored, never resolved — a
+ * protocol-relative `//host` or a bare `host` would resolve against the
+ * page or its `<base href>`, possibly to another origin.
+ */
+export function isOriginEntry(entry: unknown): boolean {
+  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry);
 }
 
 /**

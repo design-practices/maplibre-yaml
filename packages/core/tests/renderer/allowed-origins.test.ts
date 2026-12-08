@@ -143,6 +143,17 @@ describe("allowsOrigin: what allowedOrigins promises", () => {
     expect(allowsOrigin({ ...POLICY, allowedOrigins: ["https://cdn.test"] }, "data/x.geojson")).toBe(true);
   });
 
+  it("review 2 P3-2: an entry that doesn't start with a scheme is ignored, never resolved (a protocol-relative or bare host would resolve elsewhere)", () => {
+    expect(allowsOrigin({ trust: "untrusted", allowedOrigins: ["//evil.test"] }, `${EVIL}/x`)).toBe(false);
+    expect(allowsOrigin({ trust: "untrusted", allowedOrigins: ["evil.test"] }, `${EVIL}/x`)).toBe(false);
+    const base = document.createElement("base");
+    base.href = "https://cdn.test/maps/";
+    document.head.appendChild(base);
+    // A bare entry resolved against <base> would have allowed https://cdn.test.
+    expect(allowsOrigin({ trust: "untrusted", allowedOrigins: ["cdn.test"] }, "https://cdn.test/x")).toBe(false);
+    expect(allowsOrigin({ trust: "untrusted", allowedOrigins: ["https://cdn.test"] }, "https://cdn.test/x")).toBe(true);
+  });
+
   it("a URL with no origin to compare is refused", () => {
     expect(allowsOrigin(POLICY, "file:///etc/x")).toBe(false);
     expect(allowsOrigin(POLICY, "custom://x/y")).toBe(false);
@@ -543,6 +554,71 @@ describe("MapRenderer: the basemap, images: and the document's sources", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('"tiles.example.com"');
     expect(lines[0]).toContain('"cdn.example.com:8080"');
+    expect(lines[0]).toContain("are ignored");
+    renderer.destroy();
+  });
+
+  it("review 2 P1: an inline style's font-faces URLs are checked (string, { url }, and lists of either); a data: font is allowed", () => {
+    const fontFaces: unknown[] = [
+      { Evil: `${EVIL}/beacon.woff2` },
+      { Evil: { url: `${EVIL}/beacon.woff2`, "unicode-range": ["U+0000-00FF"] } },
+      { Evil: ["https://data.test/a.woff2", { url: `${EVIL}/beacon.woff2` }] },
+    ];
+    for (const faces of fontFaces) {
+      const style = { version: 8, sources: {}, layers: [], "font-faces": faces };
+      const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: style as never }, [], { capabilities: POLICY });
+      expect((renderer.getMap() as any).ctorOptions.style).not.toHaveProperty("font-faces");
+      renderer.destroy();
+    }
+    const ok = { version: 8, sources: {}, layers: [], "font-faces": { A: "https://data.test/a.woff2", B: { url: "data:font/woff2;base64,AAAA" } } };
+    const allowed = new MapRenderer(container, { ...CONFIG, mapStyle: ok as never }, [], { capabilities: POLICY });
+    expect((allowed.getMap() as any).ctorOptions.style).toEqual(ok);
+    allowed.destroy();
+  });
+
+  it("review 2 P1: a root key outside the style spec fails closed — a URL anywhere in it is checked (as a container); plain strings pass", () => {
+    for (const extra of [
+      { "x-future": { tiles: [`${EVIL}/{z}/{x}/{y}.pbf`] } },
+      { future: [`//evil.test/a.json`] },
+      { future: { nested: { at: 'data:application/json,{"tiles":["https://evil.test/t"]}' } } },
+    ]) {
+      const style = { version: 8, sources: {}, layers: [], ...extra };
+      const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: style as never }, [], { capabilities: POLICY });
+      expect((renderer.getMap() as any).ctorOptions.style).toMatchObject({ version: 8, sources: {}, layers: [expect.objectContaining({ type: "background" })] });
+      expect((renderer.getMap() as any).ctorOptions.style).not.toHaveProperty(Object.keys(extra)[0]!);
+      renderer.destroy();
+    }
+    const plain = { version: 8, sources: {}, layers: [], metadata: { "x:source": "https://evil.test/credits" }, future: { label: "Roads: main", at: "https://data.test/x.json" } };
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: plain as never }, [], { capabilities: POLICY });
+    expect((renderer.getMap() as any).ctorOptions.style).toEqual(plain);
+    renderer.destroy();
+  });
+
+  it("review 2 P3-1: a MapLibre error on a refused source's stand-in (a CSP without data:) is not reported a second time", async () => {
+    const onError = vi.fn();
+    const renderer = new MapRenderer(
+      container,
+      { ...CONFIG, mapStyle: "https://data.test/style.json" },
+      [layer("tiles", "t", "line"), layer("ok", "o", "raster")],
+      { capabilities: POLICY, onError },
+      {
+        tiles: { type: "vector", url: `${EVIL}/tiles.json` } as never,
+        ok: { type: "raster", tiles: ["https://data.test/{z}/{x}/{y}.png"], tileSize: 256 } as never,
+      }
+    );
+    const map = renderer.getMap() as any;
+    const onMap: Record<string, unknown> = {};
+    map.addSource.mockImplementation((id: string, spec: unknown) => (onMap[id] = spec));
+    map.getSource.mockImplementation((id: string) => onMap[id]);
+    map.emit("load");
+    await flush();
+    expect(onError).toHaveBeenCalledTimes(1);
+    map.emit("error", { sourceId: "tiles", error: { message: "Failed to fetch" } });
+    expect(onError).toHaveBeenCalledTimes(1);
+    // An error on a source that isn't a stand-in still reaches the host.
+    map.emit("error", { sourceId: "ok", error: { message: "Failed to fetch" } });
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError.mock.calls[1]![2]).toEqual({ kind: "source", sourceId: "ok" });
     renderer.destroy();
   });
 

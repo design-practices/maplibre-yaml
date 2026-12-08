@@ -454,6 +454,17 @@ export class LayerManager {
   private policy: CapabilityPolicy | undefined;
   /** `source\0url` refusals already reported by `registerSources` (once each, until the source goes). */
   private reportedRefusals = new Set<string>();
+  /** Sources that are now the empty stand-in of a refusal (see {@link standIn}). */
+  private standIns = new Set<string>();
+
+  /**
+   * Whether a source is the empty stand-in of a refused one (ml-k8l): a
+   * MapLibre error on it (a page CSP without `data:`, say) is not the
+   * document's news — the refusal was reported already.
+   */
+  isStandIn(sourceId: string): boolean {
+    return this.standIns.has(sourceId);
+  }
 
   constructor(
     map: MapLibreMap,
@@ -579,6 +590,7 @@ export class LayerManager {
   /** An empty source of the refused one's kind, so the layers over it add and draw nothing (a grid is never on the map). */
   private standIn(sourceId: string, spec: Record<string, unknown>): void {
     if (isGridSource(spec)) return;
+    this.standIns.add(sourceId);
     const type = spec["type"];
     this.addMapSource(
       sourceId,
@@ -912,6 +924,7 @@ export class LayerManager {
     this.tileJsonFailed.delete(sourceId);
     this.keylessWarned.delete(sourceId);
     for (const key of this.reportedRefusals) if (key.startsWith(`${sourceId}\0`)) this.reportedRefusals.delete(key);
+    this.standIns.delete(sourceId);
     this.pendingData.delete(sourceId);
     this.sourceSpecs.delete(sourceId);
     this.liveUnavailable.delete(sourceId);
@@ -1001,6 +1014,8 @@ export class LayerManager {
   /** Record the next document's spec for a source as the one on the map. */
   private rememberSpec(sourceId: string, spec: Record<string, unknown>): void {
     this.sourceSpecs.set(sourceId, spec);
+    // Re-targeted to an allowed spec: no longer the empty stand-in of a refusal.
+    this.standIns.delete(sourceId);
     if (this.namedSources.has(sourceId)) this.namedSources.set(sourceId, spec);
   }
 

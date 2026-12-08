@@ -272,8 +272,10 @@ const renderer = MapRenderer.fromModel(container, model, {
 
 Each entry is an origin: scheme, host and port, such as
 `https://tiles.example.com` or `http://localhost:8080`. A path on an entry
-is ignored, and there are no wildcards. Leave `allowedOrigins` out and
-nothing is checked.
+is ignored, and there are no wildcards. An entry that doesn't start with a
+scheme (`tiles.example.com`, `//tiles.example.com`) is ignored, and the
+renderer warns about it once. Leave `allowedOrigins` out and nothing is
+checked.
 
 Under a list, the renderer checks every URL the document names before its
 first request, and again whenever `update()` points a source somewhere new
@@ -285,7 +287,10 @@ first request, and again whenever `update()` points a source somewhere new
 - a vector, raster or raster-dem source's `url:` (TileJSON or a PMTiles or
   COG file) and `tiles:`, and an image or video source's URLs;
 - the basemap: a style URL, a Protomaps `pmtiles:` file with its `glyphs:`
-  and `sprite:`, or an inline style's `glyphs`, `sprite` and source URLs;
+  and `sprite:`, or an inline style's `glyphs`, `sprite`, `font-faces` and
+  source URLs. A root key of an inline style that isn't in the style spec
+  is scanned too, and any URL in it is checked, so a key a later MapLibre
+  starts fetching from can't slip past;
 - `images:`, marker `icon:` URLs and popup images (`src:`).
 
 How a URL is checked:
@@ -295,16 +300,15 @@ How a URL is checked:
   (a `<base href>` on another server counts as that server).
 - A `data:` URL is allowed where its contents can't name another URL: a
   GeoJSON `url:` or `data:`, a `tiles:` entry, an image, a video, a marker
-  icon. Where they can — a style, a TileJSON `url:` on a tile source, a
-  `sprite`, `glyphs` — it is refused, since the files it names would go
-  unchecked. A `blob:` URL has the origin of the page that made it.
+  icon, a font face. Where they can (a style, a TileJSON `url:` on a tile
+  source, a `sprite`, `glyphs`) it is refused, since the files it names
+  would go unchecked. A `blob:` URL has the origin of the page that made it.
 - `pmtiles://` and `cog://` URLs are checked as the file they wrap.
-- `https:` and `wss:` are different origins: list `wss://live.example.com`
-  for a WebSocket stream, even when `https://live.example.com` is listed.
+- A URL is checked as written. A stream at `wss://live.example.com/feed`
+  needs the entry `wss://live.example.com`; one at
+  `https://live.example.com/feed` needs `https://live.example.com`.
 - A URL with no origin to compare (a `file:` path, an unknown scheme, or
-  one with a control character in it) is refused. An entry without a
-  scheme (`tiles.example.com`) allows nothing, and the renderer warns about
-  it once.
+  one with a control character in it) is refused.
 
 A refused URL is never requested. It fails only its own source, the way a
 file that 404'd does: `onError` is called with `fatal` false and
@@ -331,6 +335,12 @@ they are requested. It is not a network policy:
   sprites, a basemap's PMTiles archive) are not checked, nor are a Protomaps
   basemap's default fonts and icons. A style or TileJSON a user uploaded to
   your own origin can name any server.
+- **Raw HTML popups.** A policy that allows `!html` (`allowHtml: true`, or
+  `trust: "trusted"`) lets that markup carry an `<img src>` or any other
+  URL, unchecked.
+- **The right-to-left text plugin.** A Protomaps basemap labelled in a
+  right-to-left language, on maplibre-gl older than 6.9, loads MapLibre's
+  plugin from unpkg.com.
 - **Only `MapRenderer` checks.** `<ml-map>`, `<ml-scrollytelling>` and the
   Astro components (`Map`, `FullPageMap`, `Scrollytelling`) never pass
   `capabilities`, so a document they render is not checked at all.
@@ -338,12 +348,15 @@ they are requested. It is not a network policy:
 For enforcement the browser applies to every request, set a
 `Content-Security-Policy` on the page. `connect-src` covers fetches,
 streams and MapLibre's tile requests, `img-src` covers images, and
-`media-src` covers video sources:
+`media-src` covers video sources. Keep `data:` in `connect-src` and
+`img-src`: MapLibre fetches `data:` URLs too, including the empty tiles the
+renderer stands in for a refused source and any `data:` GeoJSON the policy
+allows.
 
 ```html
 <meta
   http-equiv="Content-Security-Policy"
-  content="connect-src 'self' https://tiles.example.com wss://live.example.com;
+  content="connect-src 'self' data: https://tiles.example.com wss://live.example.com;
            img-src 'self' data: blob: https://tiles.example.com;
            media-src 'self' https://tiles.example.com"
 />
