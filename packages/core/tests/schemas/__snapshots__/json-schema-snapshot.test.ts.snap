@@ -3550,17 +3550,19 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                     "properties": {
                       "$ref": {
                         "type": "string",
-                        "description": "Reference to global layer (e.g., \\"#/layers/bikeLayer\\")"
+                        "description": "Never resolves: no document has a layers: record. Write the layer inline; reuse one with a YAML anchor (&name / *name).",
+                        "deprecated": true
                       }
                     },
                     "required": [
                       "$ref"
                     ],
                     "additionalProperties": false,
-                    "description": "Layer reference",
+                    "description": "Layer reference: never resolves. A map or story document's layers: is a list, so there is no #/layers/ record to point at. Write the layer inline, and reuse one with a YAML anchor (&name / *name).",
                     "patternProperties": {
                       "^x-": {}
-                    }
+                    },
+                    "deprecated": true
                   }
                 ]
               },
@@ -8080,17 +8082,19 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                 "properties": {
                   "$ref": {
                     "type": "string",
-                    "description": "Reference to global layer (e.g., \\"#/layers/bikeLayer\\")"
+                    "description": "Never resolves: no document has a layers: record. Write the layer inline; reuse one with a YAML anchor (&name / *name).",
+                    "deprecated": true
                   }
                 },
                 "required": [
                   "$ref"
                 ],
                 "additionalProperties": false,
-                "description": "Layer reference",
+                "description": "Layer reference: never resolves. A map or story document's layers: is a list, so there is no #/layers/ record to point at. Write the layer inline, and reuse one with a YAML anchor (&name / *name).",
                 "patternProperties": {
                   "^x-": {}
-                }
+                },
+                "deprecated": true
               }
             ]
           },
@@ -12180,17 +12184,19 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                 "properties": {
                   "$ref": {
                     "type": "string",
-                    "description": "Reference to global layer (e.g., \\"#/layers/bikeLayer\\")"
+                    "description": "Never resolves: no document has a layers: record. Write the layer inline; reuse one with a YAML anchor (&name / *name).",
+                    "deprecated": true
                   }
                 },
                 "required": [
                   "$ref"
                 ],
                 "additionalProperties": false,
-                "description": "Layer reference",
+                "description": "Layer reference: never resolves. A map or story document's layers: is a list, so there is no #/layers/ record to point at. Write the layer inline, and reuse one with a YAML anchor (&name / *name).",
                 "patternProperties": {
                   "^x-": {}
-                }
+                },
+                "deprecated": true
               }
             ]
           },

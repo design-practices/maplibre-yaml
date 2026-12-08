@@ -31,6 +31,7 @@ import { fetchWhole } from "../formats/http";
 import { formatError } from "../formats/errors";
 import { COG_TILE_SIZE } from "../formats/cog-spec";
 import { isObj, isV2, sitesOf, type Site } from "./stac-sites";
+import { originRefusal, type CapabilityPolicy } from "../capabilities";
 
 export { hasStacSources } from "./stac-sites";
 
@@ -54,6 +55,13 @@ export interface StacResolveOptions {
   concurrency?: number;
   /** Set `attribution` from the catalog when the source has none (default true). */
   attribution?: boolean;
+  /**
+   * The policy the map will be rendered under (ml-k8l): a catalog, collection
+   * or item document, or the asset it resolves to, on an origin its
+   * `allowedOrigins` refuse is never requested, and the source fails with
+   * that (`name` `OriginRefused`). Absent: every URL is allowed.
+   */
+  capabilities?: CapabilityPolicy;
 }
 
 /** One source resolved: by its id (an inline source's is `<layerId>-source`, as the renderer names it). */
@@ -122,10 +130,16 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
     return result;
   }
   const base = options.baseUrl ?? (typeof document === "undefined" ? undefined : document.baseURI);
+  const policy = options.capabilities;
+  const fetchJson: StacHost["fetchJson"] =
+    options.fetchJson ??
+    (async (url, o) => JSON.parse(new TextDecoder().decode((await fetchWhole(url, { signal: o.signal, maxWholeBytes: o.maxBytes })).bytes)));
   const host: StacHost = {
-    fetchJson:
-      options.fetchJson ??
-      (async (url, o) => JSON.parse(new TextDecoder().decode((await fetchWhole(url, { signal: o.signal, maxWholeBytes: o.maxBytes })).bytes))),
+    // Every hop the walk takes (ml-k8l): the chunk passes a refusal through as it is.
+    fetchJson: (url, o) => {
+      const refused = originRefusal(policy, [url]);
+      return refused ? Promise.reject(refused) : fetchJson(url, o);
+    },
     absoluteUrl: (href, b) => {
       try {
         return new URL(href, b ?? base).href;
@@ -146,6 +160,9 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
     const at = layerId ? { sourceId, layerId } : { sourceId };
     try {
       const resolution = await resolveStac(spec, type, host, signal);
+      // The asset itself (ml-k8l): the source is left as it was, as for any failure.
+      const refused = originRefusal(policy, [resolution.url]);
+      if (refused) throw refused;
       write(root, resolvedSource(source, resolution, options.attribution !== false));
       result.resolved.push({ ...at, sourceType: type, resolution });
       if (resolution.bbox) result.extents[sourceId] = resolution.bbox;

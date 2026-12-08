@@ -142,6 +142,23 @@ describe("ClassifyRuntime", () => {
     expect(classifyRecordOf(l)!.breaks).toEqual([2]);
   });
 
+  it("never fetches a data: URL the page's allowedOrigins refuse (allowsUrl false, ml-k8l)", async () => {
+    const l = layer("u", "named");
+    const fetcher = { fetch: vi.fn(async () => ({ data: fc([0, 4]) })) };
+    const allowsUrl = vi.fn((url: string) => !url.startsWith("https://evil.test/"));
+    const runtime = new ClassifyRuntime(
+      fakeMap(new Set(["u"])) as never,
+      [l],
+      { named: { type: "geojson", data: "https://evil.test/u.geojson" } },
+      () => undefined,
+      () => {},
+      { readsByView: () => false, onRefused: vi.fn(), allowsUrl }
+    );
+    await runtime.layersReady(fetcher as never);
+    expect(allowsUrl).toHaveBeenCalledWith("https://evil.test/u.geojson");
+    expect(fetcher.fetch).not.toHaveBeenCalled();
+  });
+
   describe("a source read by view (FlatGeobuf over the whole-file limit, or load: viewport)", () => {
     it("never computes breaks from the features in view, and reports once", async () => {
       const data = new Map<string, unknown>([["parcels", fc([0, 10, 20, 30])]]);

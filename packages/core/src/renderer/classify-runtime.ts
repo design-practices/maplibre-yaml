@@ -134,6 +134,11 @@ export interface ClassifyByView {
    */
   readerToken?: (sourceId: string) => unknown;
   /**
+   * Whether the page's allowedOrigins allow a `data:` URL (ml-k8l): one
+   * they refuse is never fetched for its breaks (its source reported it).
+   */
+  allowsUrl?: (url: string) => boolean;
+  /**
    * The loaded data has no usable value for a layer's `field:` (or
    * `normalize:`): a misspelt or wrong-case name, or text under numeric
    * classes (ml-aot.95). Called once per layer, with an author hint.
@@ -382,7 +387,7 @@ export class ClassifyRuntime {
       const current = classifyRecordOf(layer);
       if (!current || !isPending(current)) continue;
       const url = this.dataUrlOf(layer);
-      if (!url) continue;
+      if (!url || this.byView?.allowsUrl?.(url) === false) continue;
       jobs.push(
         fetcher
           .fetch(url)

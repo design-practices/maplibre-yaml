@@ -363,7 +363,8 @@ function fetchDocument(url: string, host: StacHost, limits: StacLimits, signal: 
 
 /** What the host's fetch threw, as the catalogue's failure (aborts pass through). */
 function classify(error: unknown, url: string, host: StacHost, limits: StacLimits): unknown {
-  if (isAbort(error)) return error;
+  // An abort, or a URL the page's allowedOrigins refused (ml-k8l, worded by core).
+  if (isAbort(error) || (error as { name?: unknown } | null)?.name === "OriginRefused") return error;
   const e = error as { name?: unknown; status?: unknown; statusText?: unknown; size?: unknown; message?: unknown } | null;
   const base = { format: "stac" as const, url };
   if (typeof e?.status === "number") {

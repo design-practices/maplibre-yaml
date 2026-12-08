@@ -250,6 +250,131 @@ renderer.on("layer:data-error", ({ layerId, error }) => {
 
 There is no method to pause polling or force a refresh.
 
+### Limit where a document's URLs point \{#allowed-origins}
+
+A page that renders documents someone else wrote can say which servers the
+URLs *in those documents* may point at. Pass `allowedOrigins` in the
+renderer's `capabilities`:
+
+```javascript
+const renderer = MapRenderer.fromModel(container, model, {
+  capabilities: {
+    trust: "untrusted",
+    allowedOrigins: ["https://tiles.example.com", "wss://live.example.com"],
+  },
+  onError: (error, fatal, context) => {
+    // A refused URL arrives here like a file that 404'd:
+    // fatal false, context { kind: "source", sourceId }.
+    showNotice(context?.sourceId, error.message);
+  },
+});
+```
+
+Each entry is an origin: scheme, host and port, such as
+`https://tiles.example.com` or `http://localhost:8080`. A path on an entry
+is ignored, and there are no wildcards. An entry that doesn't start with a
+scheme (`tiles.example.com`, `//tiles.example.com`) is ignored, and the
+renderer warns about it once. Leave `allowedOrigins` out and nothing is
+checked.
+
+Under a list, the renderer checks every URL the document names before its
+first request, and again whenever `update()` points a source somewhere new
+(polls and stream reconnects reuse a URL already checked):
+
+- a GeoJSON `url:` or `data:` URL, its `refresh:` polls and its `stream:`
+  (SSE or WebSocket), and FlatGeobuf, GeoParquet and grid files, read whole
+  or by view;
+- a vector, raster or raster-dem source's `url:` (TileJSON or a PMTiles or
+  COG file) and `tiles:`, and an image or video source's URLs;
+- the basemap: a style URL, a Protomaps `pmtiles:` file with its `glyphs:`
+  and `sprite:`, or an inline style's `glyphs`, `sprite`, `font-faces` and
+  source URLs. Root keys of an inline style that aren't in the style spec
+  (MapLibre ignores them today) are scanned too, as a precaution. Any string
+  in them that looks like a URL is checked: one starting with a scheme and
+  a slash or backslash, a fetchable scheme such as `https:` or `data:`, or
+  `//`, `\\` or `/\`, and any string with a backslash or a control
+  character. Plain text such as `Roads: main` is left alone. A key nested
+  more than 64 levels deep refuses the basemap;
+- `images:`, marker `icon:` URLs and popup images (`src:`).
+
+How a URL is checked:
+
+- A URL on the page's own origin is always allowed, so relative paths
+  work without listing anything. A relative URL is resolved against the page
+  (a `<base href>` on another server counts as that server).
+- A `data:` URL is allowed where its contents can't name another URL: a
+  GeoJSON `url:` or `data:`, a `tiles:` entry, an image, a video, a marker
+  icon, a font face. Where they can (a style, a TileJSON `url:` on a tile
+  source, a `sprite`, `glyphs`) it is refused, since the files it names
+  would go unchecked. A `blob:` URL has the origin of the page that made it.
+- `pmtiles://` and `cog://` URLs are checked as the file they wrap.
+- A URL is checked as written. A stream at `wss://live.example.com/feed`
+  needs the entry `wss://live.example.com`; one at
+  `https://live.example.com/feed` needs `https://live.example.com`.
+- A URL with no origin to compare (a `file:` path, an unknown scheme, or
+  one with a control character in it) is refused.
+
+A refused URL is never requested. It fails only its own source, the way a
+file that 404'd does: `onError` is called with `fatal` false and
+`{ kind: "source", sourceId }`, the message names the URL and its origin,
+the source's layers are added over an empty source, and the rest of the map
+draws. A source that already had data (an update, a poll or a stream moved
+to a refused URL) keeps it, and its poll or stream goes on where it was. A
+refused basemap leaves a plain background under the document's layers
+(with the basemap's `glyphs` when they are allowed, so text still draws)
+and is reported with `{ kind: "basemap" }`, the message being the whole
+notice. A refused `images:` entry fires `image:error`, a refused marker
+icon shows the default pin, and a refused popup image is left out.
+
+#### What this does not protect
+
+`allowedOrigins` is a guard on the URLs a document names, checked before
+they are requested. It is not a network policy:
+
+- **Redirects are followed.** The browser's fetch, MapLibre, `<img>` and
+  `EventSource` follow a 3xx to any origin, so an open redirect on an
+  allowed origin sends the request anywhere.
+- **Files from an allowed origin are trusted.** The URLs inside a style,
+  TileJSON or STAC item fetched from an allowed origin (tiles, fonts,
+  sprites, a basemap's PMTiles archive) are not checked, nor are a Protomaps
+  basemap's default fonts and icons. A style or TileJSON a user uploaded to
+  your own origin can name any server.
+- **Raw HTML popups.** A policy that allows `!html` (`allowHtml: true`, or
+  `trust: "trusted"`) lets that markup carry an `<img src>` or any other
+  URL, unchecked.
+- **The right-to-left text plugin.** A Protomaps basemap labelled in a
+  right-to-left language, on maplibre-gl older than 6.9, loads MapLibre's
+  plugin from unpkg.com.
+- **Only `MapRenderer` checks.** `<ml-map>`, `<ml-scrollytelling>` and the
+  Astro components (`Map`, `FullPageMap`, `Scrollytelling`) never pass
+  `capabilities`, so a document they render is not checked at all.
+
+For enforcement the browser applies to every request, set a
+`Content-Security-Policy` on the page. `connect-src` covers fetches,
+streams and MapLibre's tile requests, `img-src` covers images, and
+`media-src` covers video sources. Keep `data:` in `connect-src` and
+`img-src`: MapLibre fetches `data:` URLs too, including the empty tiles the
+renderer stands in for a refused source and any `data:` GeoJSON the policy
+allows.
+
+```html
+<meta
+  http-equiv="Content-Security-Policy"
+  content="connect-src 'self' data: https://tiles.example.com wss://live.example.com;
+           img-src 'self' data: blob: https://tiles.example.com;
+           media-src 'self' https://tiles.example.com"
+/>
+```
+
+A policy like this also has to allow what MapLibre itself loads (its web
+workers, the library files); MapLibre's documentation lists what it needs
+under a Content-Security-Policy.
+
+For `stac:` sources, pass the same policy to `resolveStacSources()` (which
+you call before `fromModel`): every catalog, collection and item it reads,
+and the asset it picks, is checked the same way, and a refused one is
+listed in `failures` with the source.
+
 ### Sites under a subpath
 
 On a GitHub Pages project site, paths in the document that start with `/`

@@ -1,15 +1,15 @@
 {
   "file": "dist/register.browser.js",
-  "baselineGzip": 138960,
+  "baselineGzip": 139595,
   "allowanceGzip": 3072,
-  "recordedAt": "2a8f1d9",
+  "recordedAt": "39b2ff5",
   "measuredWith": "gzip -9 -c | wc -c",
   "storyPage": {
     "files": [
       "dist/register.browser.js",
       "dist/chunks/story.js"
     ],
-    "budgetGzip": 155175,
-    "note": "a story page's entry + chunks/story.js (ml-7qa.5 U1), re-recorded at the recursive-alias guard's review fixes (ml-e4i: +926 in the entry over 0.11's 138034, the parser's own words and checks, the too-deep answer and the throwing path's fan-out guard): 138960 + 15191 = 154151, plus 1024 (a story with a legend adds chunks/extras.js, 5297: 159448). Two files gzip apart; at U1 it was 188021, ~2 KB over the one-file entry's 186066 before U1"
+    "budgetGzip": 155809,
+    "note": "a story page's entry + chunks/story.js (ml-7qa.5 U1), re-recorded at ml-k8l's second review fixes (allowedOrigins: font-faces, unknown style root keys, scheme-less entries): 139595 + 15190 = 154785, plus 1024 (a story with a legend adds chunks/extras.js, 5340: 160125). Two files gzip apart; at U1 it was 188021, ~2 KB over the one-file entry's 186066 before U1"
   }
 }
