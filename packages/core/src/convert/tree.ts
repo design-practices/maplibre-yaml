@@ -85,6 +85,9 @@ function fromValue(value: unknown, at?: SourceAt): AuthoredNode {
 /**
  * Read YAML or JSON text. `undefined` when the text does not parse or holds
  * nothing (the caller already has the syntax error from validation).
+ * It expands aliases with no guard of its own: `convertDocument` calls it
+ * only after validation, whose `UNREADABLE_CODES` errors (a recursive
+ * alias, a merge fan-out, the alias budget, a document too deep) stop it.
  */
 export function yamlTree(text: string, from: "yaml" | "json"): AuthoredDocument | undefined {
   const lineCounter = new LineCounter();

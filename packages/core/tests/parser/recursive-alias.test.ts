@@ -56,10 +56,19 @@ describe("a recursive alias (ml-e4i)", () => {
 
       it("the block's throwing parse throws the same words, with the line", async () => {
         const run = () => (isStory(c) ? YAMLParser.parseScrollytellingBlock(c.text) : YAMLParser.parseMapBlock(c.text));
-        await timed(() => {
-          expect(run).toThrow(`\`*${c.alias}\` points back into the value it's part of`);
-          expect(run).toThrow(`(line ${c.line}, column ${c.column})`);
+        // Not "YAML syntax error: …": the YAML reads; it can't be expanded (review P3-d).
+        const message = await timed(() => {
+          try {
+            run();
+          } catch (error) {
+            return (error as Error).message;
+          }
+          return "(did not throw)";
         });
+        expect(message).toBe(
+          `\`*${c.alias}\` points back into the value it's part of; YAML aliases can't repeat a value ` +
+            `inside itself. Write the repeated part out, or anchor a smaller piece. (line ${c.line}, column ${c.column})`
+        );
       });
 
       it("parseDocumentText refuses it at the alias", async () => {
@@ -200,6 +209,52 @@ describe("a value that contains itself (ml-e4i)", () => {
     });
     expect(result.errors).toEqual([]);
     expect(result.success).toBe(true);
+  });
+
+  it("a Map or a Set that holds itself gets the value's wording, not an anchor the author never wrote (review P3-b)", () => {
+    const map = new Map<string, unknown>([["zoom", 3]]);
+    map.set("self", map);
+    const set = new Set<unknown>(["a"]);
+    set.add(set);
+    for (const [metadata, path] of [
+      [map, "metadata.self"],
+      [set, "metadata.1"],
+    ] as const) {
+      const result = YAMLParser.safeParseMapBlockValue({ type: "map", id: "m", config: CONFIG, layers: [], metadata });
+      expect(result.success).toBe(false);
+      expect(result.errors).toEqual([
+        {
+          path,
+          message:
+            "Config could not be validated: this is `metadata` again, a value it is inside, so it never ends. " +
+            "Give it a copy instead of the same object.",
+        },
+      ]);
+    }
+  });
+
+  it("an object that writes itself out as text (toJSON) may refer to itself: it is that text (review P3-c)", () => {
+    const titled: Record<string, unknown> = { toJSON: () => "A title" };
+    titled.self = titled;
+    const result = YAMLParser.safeParseMapBlockValue({ type: "map", id: "m", title: titled, config: CONFIG, layers: [] });
+    expect(result.errors).toEqual([]);
+    expect(result.success).toBe(true);
+    expect((result.data as { title?: unknown }).title).toBe("A title");
+  });
+
+  it("a valid value is read no more than validation needs: the cycle check runs only to word an error (review P3-a)", () => {
+    // Each read of `config` is one walk over the value: dates (normalizeDates),
+    // then the YAML document built from it. An up-front cycle check was a third.
+    let reads = 0;
+    const value = { type: "map", id: "m", layers: [] } as Record<string, unknown>;
+    Object.defineProperty(value, "config", { enumerable: true, get: () => (reads++, CONFIG) });
+    expect(YAMLParser.safeParseMapBlockValue(value).success).toBe(true);
+    expect(reads).toBe(2);
+    reads = 0;
+    const story = { type: "scrollytelling", id: "s", chapters: [{ id: "c", title: "C", center: [0, 0], zoom: 2 }] } as Record<string, unknown>;
+    Object.defineProperty(story, "config", { enumerable: true, get: () => (reads++, CONFIG) });
+    expect(YAMLParser.safeParseScrollytellingBlockValue(story).success).toBe(true);
+    expect(reads).toBe(2);
   });
 
   it("classifyNeededBy ends on a value that contains itself (a layer built by a program)", async () => {
