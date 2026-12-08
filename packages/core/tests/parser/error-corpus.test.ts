@@ -96,6 +96,25 @@ const CORPUS: Expectation[] = [
     messageContains:
       "Multi-page documents (pages:) are not supported: write one document per page (type: map or type: scrollytelling); Astro and the web component compose pages.",
   },
+  {
+    // An alias inside its own anchor (ml-e4i): refused at the alias, not
+    // walked for ~13 s into a RangeError.
+    file: "recursive-alias.yaml",
+    blockType: "unknown",
+    path: "config.mapStyle.extra",
+    line: 7,
+    column: 12,
+    messageContains: "`*s` points back into the value it's part of; YAML aliases can't repeat a value inside itself.",
+  },
+  {
+    // The list form never ended at all.
+    file: "recursive-alias-list.yaml",
+    blockType: "unknown",
+    path: "layers.0",
+    line: 4,
+    column: 14,
+    messageContains: "`*l` points back into the value it's part of",
+  },
 ];
 
 describe("error-corpus (regression suite for error quality)", () => {

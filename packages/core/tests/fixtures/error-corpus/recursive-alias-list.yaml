@@ -1,0 +1,4 @@
+type: map
+id: m
+config: { center: [0, 0], zoom: 2, mapStyle: "https://example.com/style.json" }
+layers: &l [ *l ]

@@ -1270,6 +1270,43 @@ data = { type = "FeatureCollection", features = [] }
     quiet.mockRestore();
   });
 
+  it("a recursive alias in the config attribute shows its card at the alias, quickly (ml-e4i)", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const el = document.createElement("ml-map") as MLMap;
+    const errors: any[] = [];
+    el.addEventListener("ml-map:error", (e) => errors.push(...((e as CustomEvent).detail.errors ?? [])));
+    el.setAttribute(
+      "config",
+      "type: map\nid: m\nconfig:\n  center: [0, 0]\n  zoom: 2\n  mapStyle: &s\n    version: 8\n    sources: {}\n    layers: []\n    extra: *s\nlayers: []\n"
+    );
+    const started = Date.now();
+    document.body.appendChild(el);
+    await settled(el);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(el.getRenderer()).toBeNull();
+    expect(errors[0]).toMatchObject({ code: "yaml-expansion", path: "config.mapStyle.extra", line: 10 });
+    expect(el.querySelector(".ml-map-error")!.textContent).toContain("points back into the value it's part of");
+    quiet.mockRestore();
+  });
+
+  it("a config object that contains itself shows a card, not a hang (ml-e4i)", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const style: Record<string, unknown> = { version: 8, sources: {}, layers: [] };
+    style.extra = style;
+    const el = document.createElement("ml-map") as MLMap;
+    const errors: any[] = [];
+    el.addEventListener("ml-map:error", (e) => errors.push(...((e as CustomEvent).detail.errors ?? [])));
+    el.config = { type: "map", id: "m", config: { center: [0, 0], zoom: 2, mapStyle: style }, layers: [] } as any;
+    const started = Date.now();
+    document.body.appendChild(el);
+    await settled(el);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(el.getRenderer()).toBeNull();
+    expect(errors[0]).toMatchObject({ path: "config.mapStyle.extra" });
+    expect(el.querySelector(".ml-map-error")!.textContent).toContain("a value it is inside");
+    quiet.mockRestore();
+  });
+
   it("the config property given TOML text, before connect, renders when the element connects (getter null until read)", async () => {
     const el = document.createElement("ml-map") as MLMap;
     el.config = TOML_DOC;

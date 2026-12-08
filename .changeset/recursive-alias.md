@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": patch
+---
+
+A YAML alias that points back into the value it is part of (`mapStyle: &s { …, extra: *s }`, `layers: &l [*l]`, a `<<: *b` inside `&b`) is now refused at once with one error at the alias: "`*s` points back into the value it's part of; YAML aliases can't repeat a value inside itself. Write the repeated part out, or anchor a smaller piece.", with the alias's path, line and column and the `yaml-expansion` code. Before, such a document ran for ~13 seconds and then threw `RangeError: Invalid array length` (or, for a list, never finished) from `safeParseAny`, `safeParseMapBlock`, `parseDocumentText` and `<ml-map>`, and `readDocumentValue` and the throwing `parseMapBlock`/`parseScrollytellingBlock` could hand back a value that contains itself — so one untrusted document could stall a page or `mlym validate`. A config object built by a program that contains itself (`style.extra = style`), given to `<ml-map>`'s `config` or the value entry points, is likewise refused with an error naming where, instead of a stack overflow.

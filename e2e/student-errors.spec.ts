@@ -434,6 +434,12 @@ test.describe("validation messages name the fix (ml-okw)", () => {
     ["units", 'layers.0.paint.circle-radius: Expected number or array, got string. Write a plain number, without quotes or units: 10'],
     // ml-aot.133: a source that doesn't exist fails validation, at the source: line.
     ["nosource", `layers.0.source: Layer "dots" uses source "citeis", which this document doesn't define. Did you mean "cities"?`],
+    // ml-e4i: before, the page stalled ~13 s and the parse threw RangeError.
+    [
+      "recursive",
+      "config.mapStyle.extra: `*s` points back into the value it's part of; YAML aliases can't repeat a value inside itself. " +
+        "Write the repeated part out, or anchor a smaller piece.",
+    ],
   ];
   test("each mistake's card says what to write instead, with the line", async ({ page }) => {
     await guard(page);
