@@ -63,6 +63,32 @@ describe('validate command (integration)', () => {
     }
   });
 
+  it('exits with 1 at once for a recursive alias, naming the alias and its line (ml-e4i)', async () => {
+    // Before the fix this ran ~13 s and crashed with RangeError (a list form never ended).
+    const dir = mkdtempSync(join(tmpdir(), 'mlym-recursive-alias-'));
+    try {
+      const file = join(dir, 'recursive.yaml');
+      writeFileSync(
+        file,
+        'type: map\nconfig:\n  mapStyle: &s\n    version: 8\n    sources: {}\n    layers: []\n    extra: *s\nlayers: []\n'
+      );
+      const started = Date.now();
+      const error: any = await execAsync(`node "${CLI}" validate "${file}"`).then(
+        () => expect.unreachable('should have exited non-zero'),
+        (e) => e
+      );
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(error.code).toBe(1);
+      const output = error.stdout + error.stderr;
+      expect(output).toContain("`*s` points back into the value it's part of");
+      expect(output).toContain('config.mapStyle.extra');
+      expect(output).toContain('line 7, column 12');
+      expect(output).not.toContain('RangeError');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('exits with 1 and lists valid types for unknown block type', async () => {
     try {
       await execAsync(`node "${CLI}" validate "test/fixtures/invalid-unknown-type.yaml"`);

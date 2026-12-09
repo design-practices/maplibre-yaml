@@ -1,0 +1,8 @@
+type: map
+config:
+  mapStyle: &s
+    version: 8
+    sources: {}
+    layers: []
+    extra: *s
+layers: []

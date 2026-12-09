@@ -58,8 +58,13 @@ const SOURCE_CHECK_KEYS = ["format", "load", "columns", "stream", "stac", "color
 /** What in a document needs the `classify` slot (`classify:`, `categories:` …), or undefined. */
 export function classifyNeededBy(value: unknown): string | undefined {
   const stack: unknown[] = [value];
+  // Each object once: a value that holds the same object twice, or holds
+  // itself (a layer built by a program), is walked to its end (ml-e4i).
+  const seen = new Set<unknown>();
   while (stack.length > 0) {
     const node = stack.pop();
+    if (seen.has(node)) continue;
+    seen.add(node);
     if (Array.isArray(node)) {
       for (const item of node) if (item !== null && typeof item === "object") stack.push(item);
       continue;

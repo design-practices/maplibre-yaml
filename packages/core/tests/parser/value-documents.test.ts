@@ -14,9 +14,11 @@
  * - every one of them converted to TOML and read with the TOML reader,
  *   through the dispatcher with the reader's positions;
  * - values only a program builds: NaN and the infinities, `BigInt`, -0,
- *   `undefined`, shared and circular objects, a `Map`, a `Set`, dates, a
- *   `URL`, boxed primitives, a `<<` or `__proto__` key, strings YAML would
- *   misread unquoted, a symbol and a function.
+ *   `undefined`, shared objects, a `Map`, a `Set`, dates, a `URL`, boxed
+ *   primitives, a `<<` or `__proto__` key, strings YAML would misread
+ *   unquoted, a symbol and a function. A circular object is the one
+ *   departure: refused at the inner reference (ml-e4i), where writing it
+ *   out overflowed the stack.
  *
  * The corpora also run under the CDN build's stubs (vitest.config.cdn-yaml.ts).
  */
@@ -128,7 +130,6 @@ describe("values only a program builds validate as they did written out as YAML"
         { id: "b", type: "circle", source: "a", paint: shared },
       ],
     },
-    "a circular object": { ...base(), sources: { a: circular } },
     "a Map": { ...base(), config: new Map<unknown, unknown>([["center", [1, 2]], ["zoom", 3], ["mapStyle", "https://x.org/s.json"]]) },
     "a Set": { ...base(), config: { ...base().config, center: new Set([1, 2]) } },
     "a Date": { ...base(), title: new Date(0), config: { ...base().config, zoom: new Date(0) } },
@@ -154,6 +155,27 @@ describe("values only a program builds validate as they did written out as YAML"
   it.each(Object.entries(cases))("%s", (_name, value) => {
     for (const kind of ["map", "story"] as const) {
       expect(now(kind, value), kind).toEqual(before(kind, value));
+    }
+  });
+
+  it("a circular object is refused at the inner reference (ml-e4i; written out, it overflowed the stack)", () => {
+    const value = { ...base(), sources: { a: circular } };
+    expect(before("map", value).errors).toEqual([
+      { path: "", message: "Config could not be validated: Maximum call stack size exceeded" },
+    ]);
+    for (const [kind, what] of [["map", "Config"], ["story", "Story"]] as const) {
+      expect(now(kind, value)).toEqual({
+        success: false,
+        errors: [
+          {
+            path: "sources.a.self",
+            message:
+              `${what} could not be validated: this is \`sources.a\` again, a value it is inside, so it never ends. ` +
+              "Give it a copy instead of the same object.",
+          },
+        ],
+        warnings: [],
+      });
     }
   });
 

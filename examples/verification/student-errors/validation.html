@@ -162,6 +162,22 @@
             source: citeis
       </script>
     </ml-map>
+    <h2>an alias inside its own anchor (ml-e4i)</h2>
+    <ml-map id="recursive" style="height: 200px">
+      <script type="text/yaml">
+        type: map
+        id: v
+        config:
+          center: [-98, 39]
+          zoom: 3
+          mapStyle: &s
+            version: 8
+            sources: {}
+            layers: []
+            extra: *s
+        layers: []
+      </script>
+    </ml-map>
   </main>
   <script type="module" src="../../../packages/core/register.js"></script>
 </body>

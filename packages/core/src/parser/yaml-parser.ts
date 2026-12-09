@@ -64,7 +64,7 @@
  * ```
  */
 
-import { parseDocument, visit, isAlias, isCollection, isPair, isSeq, isScalar, Document, LineCounter, Scalar, type Node } from "yaml";
+import { parseDocument, visit, isAlias, isCollection, isPair, isSeq, isScalar, Document, LineCounter, Scalar, type Node, type Pair } from "yaml";
 import type { ScalarTag, ParseOptions, DocumentOptions, SchemaOptions } from "yaml";
 import type { HtmlMarker } from "../utils/html.js";
 
@@ -206,6 +206,70 @@ function rejectMergeFanOut(doc: Document): string | null {
 }
 
 /**
+ * What a document says when one of its aliases points back into the value
+ * it is part of (ml-e4i): `*name`, as written.
+ */
+function recursiveAliasMessage(name: string): string {
+  return (
+    `\`*${name}\` points back into the value it's part of; YAML aliases can't repeat a value ` +
+    "inside itself. Write the repeated part out, or anchor a smaller piece."
+  );
+}
+
+/**
+ * The first alias that points back into the value it is part of —
+ * `style: &s { extra: *s }`, `layers: &l [*l]`, `<<: *b` inside `&b` — as
+ * an error at the alias, or null (ml-e4i).
+ *
+ * @remarks
+ * `yaml` materializes such an alias as a cyclic object, which it allows; the
+ * library's walkers do not (one ran 13 s, then threw `RangeError`; one over a
+ * list never ended), and nothing a map document describes is cyclic. Runs
+ * on the parsed document, before it becomes a value.
+ *
+ * Anchors are kept as `Alias.resolve()` finds them — the last one of the
+ * name before the alias, in document order — in one pass, rather than a pass
+ * per alias. An anchor's node starts before any alias to it, so every cycle
+ * has an alias inside its own anchor's node: checking each alias's ancestors
+ * finds them all. An alias that is a key is left to {@link keysAsWritten},
+ * which gives it its text (`*a`) rather than its value.
+ */
+function recursiveAlias(doc: Document, lineCounter?: LineCounter): ParseError | null {
+  const anchors = new Map<string, unknown>();
+  let found: ParseError | null = null;
+  visit(doc, (key, node, ancestors) => {
+    const anchor = (node as { anchor?: unknown } | null)?.anchor;
+    if (typeof anchor === "string") anchors.set(anchor, node);
+    if (!isAlias(node) || key === "key") return undefined;
+    const target = anchors.get(node.source);
+    if (target === undefined || !ancestors.includes(target as Node)) return undefined;
+    const chain: unknown[] = [...ancestors, node];
+    const path: string[] = [];
+    for (let i = 1; i < chain.length; i++) {
+      const parent = chain[i - 1];
+      const child = chain[i];
+      if (isPair(child)) {
+        const k = (child as Pair).key;
+        const v: unknown = isScalar(k) ? k.value : isAlias(k) ? `*${k.source}` : "?";
+        path.push(typeof v === "symbol" ? (v.description ?? "") : String(v));
+      } else if (isSeq(parent)) {
+        path.push(String(parent.items.indexOf(child as never)));
+      }
+    }
+    const offset = node.range?.[0];
+    const at = lineCounter && offset !== undefined ? lineCounter.linePos(offset) : undefined;
+    found = {
+      path: path.join("."),
+      code: "yaml-expansion",
+      message: recursiveAliasMessage(node.source),
+      ...(at ? { line: at.line, column: at.col } : {}),
+    };
+    return visit.BREAK;
+  });
+  return found;
+}
+
+/**
  * Give every key whose value is not a string or a number — a list or a
  * mapping (`[a, b]: x`, `? {a: 1}`), a `!html` key (`!html foo: x`, which
  * reads as `{ $html }`), or an alias of one — one line of text before the
@@ -287,20 +351,145 @@ function valueDocument(value: unknown, merge: boolean): Document {
 }
 
 /**
+ * A value that contains itself — an object, list, `Map` or `Set` reached
+ * again inside itself (`style.extra = style`) — as an error at the inner
+ * reference, or undefined (ml-e4i). `what` names the value in the message
+ * ("Config").
+ *
+ * @remarks
+ * The value entry points' counterpart of {@link recursiveAlias}, run only
+ * to word a failure that has already happened (a walk over a plain cycle
+ * overflows; a `Map` or `Set` cycle becomes an alias the author never
+ * wrote), so a valid value is never walked for it. An object with
+ * `toJSON()` is a leaf: it is read as what that returns. The same object
+ * reached twice without a cycle is fine, and is walked once.
+ */
+function cyclicValueError(value: unknown, what: string): ParseError | undefined {
+  const open = new Map<object, string[]>();
+  const done = new WeakSet<object>();
+  const walk = (v: unknown, path: string[]): ParseError | undefined => {
+    if (v === null || typeof v !== "object" || done.has(v)) return undefined;
+    const target = open.get(v);
+    if (target) {
+      const name = target.length > 0 ? `\`${target.join(".")}\`` : "the whole value";
+      return {
+        path: path.join("."),
+        message:
+          `${what} could not be validated: this is ${name} again, a value it is inside, ` +
+          "so it never ends. Give it a copy instead of the same object.",
+      };
+    }
+    if (typeof (v as { toJSON?: unknown }).toJSON === "function") return undefined;
+    open.set(v, path);
+    const entries: Array<[string, unknown]> =
+      v instanceof Map
+        ? [...v].flatMap(([k, x]): Array<[string, unknown]> => {
+            const name = k !== null && typeof k === "object" ? "?" : String(k);
+            return [[name, k], [name, x]];
+          })
+        : Array.isArray(v) || v instanceof Set
+          ? [...v].map((x, i): [string, unknown] => [String(i), x])
+          : Object.entries(v);
+    for (const [k, x] of entries) {
+      const found = walk(x, [...path, k]);
+      if (found) return found;
+    }
+    open.delete(v);
+    done.add(v);
+    return undefined;
+  };
+  try {
+    return walk(value, []);
+  } catch {
+    // Too deep to walk here, or a getter threw: the error already found stands.
+    return undefined;
+  }
+}
+
+/**
+ * A value entry point's failed `result`, with an expansion error (the alias
+ * a `Map` or `Set` that holds itself became) worded as the value's cycle
+ * when it is one.
+ */
+function withValueCycle<T>(value: unknown, what: string, result: ParseResult<T>): ParseResult<T> {
+  if (result.success || !result.errors.some((e) => e.code === "yaml-expansion")) return result;
+  const cycle = cyclicValueError(value, what);
+  return cycle ? { success: false, errors: [cycle], warnings: [] } : result;
+}
+
+/**
+ * What can't be expanded, found on the parsed document before it is: an
+ * alias inside its own anchor ({@link recursiveAlias}), then a merge
+ * fan-out ({@link rejectMergeFanOut}). Every path that materializes text
+ * runs it, the throwing ones too.
+ */
+function unexpandable(doc: Document, lineCounter?: LineCounter): ParseError | null {
+  const recursive = recursiveAlias(doc, lineCounter);
+  if (recursive) return recursive;
+  const fanOut = rejectMergeFanOut(doc);
+  if (!fanOut) return null;
+  return {
+    path: "",
+    code: "yaml-expansion",
+    message: `Unsupported YAML: ${fanOut}. Merge one map at a time (\`<<: *base\`); chain merges to combine several.`,
+  };
+}
+
+/**
+ * A document nested a few thousand levels deep (`[[[…]]]`, or indentation
+ * that keeps growing) overflows the stack — in `yaml`'s composer, or in a
+ * walk after it. The safe entry points answer it with this error rather
+ * than throwing; anything else is thrown on. Chrome and Safari say "call
+ * stack", Firefox "too much recursion".
+ */
+function tooDeep(error: unknown): ParseError {
+  if (!(error instanceof Error) || !/call stack|too much recursion/i.test(error.message)) throw error;
+  return {
+    path: "",
+    code: "yaml-syntax",
+    message:
+      "The document nests lists or mappings too deeply to read. A map document needs only a few levels: " +
+      "look for a [ or { that never closes, or indentation that keeps growing.",
+    line: 1,
+    column: 1,
+  };
+}
+
+/**
  * `yaml`'s `parse` with the library's options, for the throwing entry
  * points: the first error throws and warnings are reported as `parse`
  * reports them, but keys are given their text by {@link keysAsWritten}.
  */
 function parseYAML(text: string): unknown {
-  const doc = parseDocument(text, YAML_PARSE_OPTIONS);
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { ...YAML_PARSE_OPTIONS, lineCounter });
   const host = (globalThis as { process?: { emitWarning?: (warning: Error) => void } }).process;
   for (const warning of doc.warnings) {
     if (typeof host?.emitWarning === "function") host.emitWarning(warning);
     else console.warn(warning);
   }
   if (doc.errors.length > 0) throw doc.errors[0];
+  const refused = unexpandable(doc, lineCounter);
+  if (refused) {
+    const at = refused.line !== undefined ? ` (line ${refused.line}, column ${refused.column})` : "";
+    throw Object.assign(new Error(`${refused.message}${at}`), { code: refused.code });
+  }
   keysAsWritten(doc, text);
   return doc.toJS();
+}
+
+/**
+ * {@link parseYAML} for the throwing entry points: a syntax error reads
+ * "YAML syntax error: …"; what reads but can't be expanded (an alias inside
+ * its own anchor, a merge fan-out) is thrown in its own words.
+ */
+function parseYAMLOrThrow(text: string): unknown {
+  try {
+    return parseYAML(text);
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "yaml-expansion") throw new Error((error as Error).message);
+    throw new Error(`YAML syntax error: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /**
@@ -320,19 +509,9 @@ function parseYAML(text: string): unknown {
  * reporting a typo in the wording reserved for a resource-exhaustion attack
  * helps nobody reading logs or a caret-less CLI error.
  */
-function toJSSafe(doc: Document, text?: string): { value: unknown } | { error: ParseError } {
-  const fanOut = rejectMergeFanOut(doc);
-  if (fanOut) {
-    return {
-      error: {
-        path: "",
-        code: "yaml-expansion",
-        message:
-          `Unsupported YAML: ${fanOut}. Merge one map at a time ` +
-          "(`<<: *base`); chain merges to combine several.",
-      },
-    };
-  }
+function toJSSafe(doc: Document, text?: string, lineCounter?: LineCounter): { value: unknown } | { error: ParseError } {
+  const refused = unexpandable(doc, lineCounter);
+  if (refused) return { error: refused };
   try {
     keysAsWritten(doc, text);
     return { value: doc.toJS() as unknown };
@@ -673,7 +852,7 @@ export class YAMLParser {
       return { error: syntaxError };
     }
 
-    const materialized = toJSSafe(doc, typeof yaml === "string" ? yaml : undefined);
+    const materialized = toJSSafe(doc, typeof yaml === "string" ? yaml : undefined, lineCounter);
     if ("error" in materialized) {
       return { error: materialized.error };
     }
@@ -918,16 +1097,7 @@ export class YAMLParser {
    */
   static parseMapBlock(yaml: string): MapBlock {
     // Parse YAML string to JavaScript object
-    let parsed: unknown;
-    try {
-      parsed = parseYAML(yaml);
-    } catch (error) {
-      throw new Error(
-        `YAML syntax error: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
+    const parsed = parseYAMLOrThrow(yaml);
 
     normalizeOrThrow(parsed);
     // Expand geo-sugar (v1 positions) before validation, mirroring the
@@ -980,6 +1150,18 @@ export class YAMLParser {
    * @internal
    */
   private static parseMapBlockText(
+    yaml: string | Document,
+    positioned: boolean
+  ): ParseResult<MapBlock | MapBlockV2> {
+    try {
+      return this.readMapBlock(yaml, positioned);
+    } catch (error) {
+      return { success: false, errors: [tooDeep(error)], warnings: [] };
+    }
+  }
+
+  /** {@link parseMapBlockText}, which answers a document too deep to read rather than throwing. */
+  private static readMapBlock(
     yaml: string | Document,
     positioned: boolean
   ): ParseResult<MapBlock | MapBlockV2> {
@@ -1126,10 +1308,12 @@ export class YAMLParser {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
       asDocument = valueDocument(source ? value : normalizeDates(value), !source);
     } catch (error) {
+      // A value that contains itself overflows the walk over dates: say where (ml-e4i).
+      const cycle = source ? undefined : cyclicValueError(value, "Config");
       return {
         success: false,
         errors: [
-          {
+          cycle ?? {
             path: "",
             message: `Config could not be validated: ${
               error instanceof Error ? error.message : String(error)
@@ -1149,11 +1333,11 @@ export class YAMLParser {
       return rest as T;
     };
 
-    return {
+    return withValueCycle(value, "Config", {
       ...result,
       errors: result.errors.map(stripPosition),
       warnings: result.warnings.map(stripPosition),
-    };
+    });
   }
 
   /**
@@ -1196,16 +1380,7 @@ export class YAMLParser {
    */
   static parseScrollytellingBlock(yaml: string): ScrollytellingBlock {
     // Parse YAML string to JavaScript object
-    let parsed: unknown;
-    try {
-      parsed = parseYAML(yaml);
-    } catch (error) {
-      throw new Error(
-        `YAML syntax error: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
+    const parsed = parseYAMLOrThrow(yaml);
 
     normalizeOrThrow(parsed);
     // Geo-sugar on the story's layer sources (ml-ddg), as parseMapBlock does.
@@ -1254,6 +1429,18 @@ export class YAMLParser {
    * @internal
    */
   private static parseScrollytellingText(
+    yaml: string | Document,
+    positioned: boolean
+  ): ParseResult<ScrollytellingBlock> {
+    try {
+      return this.readScrollytelling(yaml, positioned);
+    } catch (error) {
+      return { success: false, errors: [tooDeep(error)], warnings: [] };
+    }
+  }
+
+  /** {@link parseScrollytellingText}, which answers a document too deep to read rather than throwing. */
+  private static readScrollytelling(
     yaml: string | Document,
     positioned: boolean
   ): ParseResult<ScrollytellingBlock> {
@@ -1307,10 +1494,12 @@ export class YAMLParser {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
       asDocument = valueDocument(source ? value : normalizeDates(value), !source);
     } catch (error) {
+      // A value that contains itself overflows the walk over dates: say where (ml-e4i).
+      const cycle = source ? undefined : cyclicValueError(value, "Story");
       return {
         success: false,
         errors: [
-          {
+          cycle ?? {
             path: "",
             message: `Story could not be validated: ${
               error instanceof Error ? error.message : String(error)
@@ -1330,11 +1519,11 @@ export class YAMLParser {
       return rest as T;
     };
 
-    return {
+    return withValueCycle(value, "Story", {
       ...result,
       errors: result.errors.map(stripPosition),
       warnings: result.warnings.map(stripPosition),
-    };
+    });
   }
 
   /**
@@ -1393,6 +1582,15 @@ export class YAMLParser {
 
   /** {@link safeParseAny} on YAML text or a document built from a value. */
   private static parseAny(yaml: string | Document): SafeParseAnyResult {
+    try {
+      return this.readAny(yaml);
+    } catch (error) {
+      return { blockType: "unknown", result: { success: false, errors: [tooDeep(error)], warnings: [] } };
+    }
+  }
+
+  /** {@link parseAny}, which answers a document too deep to read rather than throwing. */
+  private static readAny(yaml: string | Document): SafeParseAnyResult {
     // Parse once (with a LineCounter) to inspect the top-level `type:`
     // discriminator and surface positioned syntax errors.
     const { doc: yamlDoc, lineCounter, syntaxError } = this.parseToDocument(yaml);
@@ -1406,7 +1604,7 @@ export class YAMLParser {
     // Same guarded materialization as every other entry point. This is the
     // dispatcher `mlym validate` and the preview server call, and its own
     // contract says it never throws — an earlier version left it bare.
-    const materialized = toJSSafe(yamlDoc, typeof yaml === "string" ? yaml : undefined);
+    const materialized = toJSSafe(yamlDoc, typeof yaml === "string" ? yaml : undefined, lineCounter);
     if ("error" in materialized) {
       return {
         blockType: "unknown",
@@ -2243,10 +2441,14 @@ function enumHint(received: string, options: string[]): string | undefined {
  * @internal For `readDocumentValue` (parser/document-value.ts).
  */
 export function materializeYamlValue(yaml: string): { value: unknown } | { error: ParseError } {
-  // parseToDocument is private to the class's API, not to this module.
-  const { doc, syntaxError } = YAMLParser["parseToDocument"](yaml);
-  if (syntaxError) return { error: syntaxError };
-  return toJSSafe(doc, yaml);
+  try {
+    // parseToDocument is private to the class's API, not to this module.
+    const { doc, lineCounter, syntaxError } = YAMLParser["parseToDocument"](yaml);
+    if (syntaxError) return { error: syntaxError };
+    return toJSSafe(doc, yaml, lineCounter);
+  } catch (error) {
+    return { error: tooDeep(error) };
+  }
 }
 
 /**

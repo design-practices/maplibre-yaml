@@ -77,6 +77,7 @@ const CORPUS: ParityDocument[] = [
 type Target = "json" | "toml";
 
 const SYNTAX = "a YAML syntax error: there is no document to convert";
+const RECURSIVE = "a YAML alias inside its own anchor (ml-e4i): there is no finite document to convert";
 const TOML_NULL =
   "TOML has no null: YAML reads the unquoted # as a comment, so the value is null, and leaving the key out would change the document";
 
@@ -84,6 +85,8 @@ const TOML_NULL =
 const NOT_CONVERTIBLE: Record<string, Partial<Record<Target, string>>> = {
   "student-mistakes/hex-in-flow-map": { json: SYNTAX, toml: SYNTAX },
   "error-corpus/syntax-unterminated-string.yaml": { json: SYNTAX, toml: SYNTAX },
+  "error-corpus/recursive-alias.yaml": { json: RECURSIVE, toml: RECURSIVE },
+  "error-corpus/recursive-alias-list.yaml": { json: RECURSIVE, toml: RECURSIVE },
   "student-mistakes/unquoted-hex": { toml: TOML_NULL },
   "student-mistakes/empty-key-comment": { toml: TOML_NULL },
 };
@@ -294,6 +297,7 @@ describe.each(CORPUS.map((doc) => [doc.id, doc] as const))("%s", (id, doc) => {
       if (converted.success) return;
       const [first] = converted.errors;
       if (expectedFailure === SYNTAX) expect((first as Finding).code).toBe("yaml-syntax");
+      else if (expectedFailure === RECURSIVE) expect((first as Finding).code).toBe("yaml-expansion");
       else expect(first!.message).toContain("TOML has no null");
       tally.notConvertible.push(`${id} → ${target}: ${expectedFailure}`);
       return;
