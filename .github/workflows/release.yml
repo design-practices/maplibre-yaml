@@ -39,9 +39,24 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22" # Node 22 includes npm 11.x
+          node-version: "22"
           cache: "pnpm"
-          registry-url: "https://registry.npmjs.org"
+          # No registry-url: it writes an .npmrc whose _authToken line takes
+          # a placeholder token when no NODE_AUTH_TOKEN is set, and pnpm would
+          # send that on its registry reads. npm's default registry is
+          # registry.npmjs.org, and OIDC is the only credential (below).
+
+      # npm trusted publishing (ml-101). `pnpm publish` (pnpm 9) packs each
+      # package and then runs the npm CLI on PATH (`npm publish <tarball>`),
+      # so npm's version decides how the upload authenticates. npm >= 11.5.1
+      # exchanges this job's OIDC identity (`id-token: write` above) for a
+      # short-lived publish token, for packages whose npmjs.com settings name
+      # this repository and release.yml as a trusted publisher, and attaches
+      # provenance. Node 22 ships npm 10, which cannot, so upgrade it here.
+      - name: Upgrade npm for trusted publishing
+        run: |
+          npm install -g npm@11
+          npm --version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -88,9 +103,8 @@ jobs:
           title: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Granular npm automation token (packages: @maplibre-yaml/*).
-          # The pinned pnpm 9 cannot mint npm OIDC trusted-publishing tokens
-          # (support landed in pnpm 10.13) -- without this, the publish PUT
-          # goes out unauthenticated and npm masks it as E404. See todo 038
-          # for the migration to true OIDC.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # No npm token: publishing authenticates through OIDC trusted
+          # publishing (the "Upgrade npm" step above, ml-101). A stored
+          # token that bypasses 2FA was refused for 0.11.0 (npm masks that
+          # as E404); every publishable package (core, astro, cli, effects,
+          # maplibre-yaml) has release.yml as its trusted publisher instead.
