@@ -41,7 +41,7 @@ renders, so a story file works unchanged in both.
        <!-- Registers <ml-scrollytelling> (and <ml-map>) -->
        <script
          type="module"
-         src="https://unpkg.com/@maplibre-yaml/core@0.10/register.js"
+         src="https://unpkg.com/@maplibre-yaml/core@0.11/register.js"
        ></script>
        <style>
          body {
@@ -247,8 +247,8 @@ instead, load the bundle from an exact version and add one line to the
 `<head>`, under the import map, naming the same version:
 
 ```html
-<script type="module" src="https://unpkg.com/@maplibre-yaml/core@0.10.2/register.js"></script>
-<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10.2/dist/chunks/story.js" />
+<script type="module" src="https://unpkg.com/@maplibre-yaml/core@0.11.0/register.js"></script>
+<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.11.0/dist/chunks/story.js" />
 ```
 
 Both addresses must name the same exact version (all three numbers): the
@@ -269,7 +269,7 @@ markers, controls and the other map extras. The pinned legend shows its title
 until that file is in; preload it the same way to fetch it with the bundle:
 
 ```html
-<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.10.2/dist/chunks/extras.js" />
+<link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@0.11.0/dist/chunks/extras.js" />
 ```
 
 ### Check chapter positions with `debug`
