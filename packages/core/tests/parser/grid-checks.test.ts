@@ -384,3 +384,305 @@ describe("a layer over a grid (AE3)", () => {
     expect(two.errors.map((e) => e.path)).toContain("style.layers.0.source");
   });
 });
+
+describe("flow and field layers over a grid (ml-nb1.3, U1)", () => {
+  const SOURCES = `  wind:
+    type: grid
+    url: data/wind.png
+    encoding: rg-uv
+    bounds: [-180, -90, 180, 90]
+    range: [-40, 40]
+  temperature:
+    type: grid
+    url: data/t.png
+    encoding: scalar-r
+    bounds: [-180, -90, 180, 90]
+    range: [193, 328]
+  nullschool:
+    type: grid
+    url: data/wind.json
+    encoding: nullschool-json
+  tiff:
+    type: grid
+    url: data/f.tif
+    encoding: geotiff
+  tiff1:
+    type: grid
+    url: data/f.tif
+    encoding: geotiff
+    bands: [0]
+  tiff2:
+    type: grid
+    url: data/f.tif
+    encoding: geotiff
+    bands: [0, 1]
+  points:
+    type: geojson
+    data: { type: FeatureCollection, features: [] }`;
+
+  /** A v1 document with the sources above and one layer of `type` over `source`. */
+  const over = (type: string, source: string, extra = "") =>
+    v1(
+      SOURCES,
+      `layers:
+  - id: l
+    type: ${type}
+    source: ${source}${extra}`
+    );
+
+  it("field over scalar-r and flow over rg-uv: no errors or warnings", () => {
+    for (const doc of [over("field", "temperature"), over("flow", "wind")]) {
+      const result = parse(doc);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    }
+  });
+
+  it("flow over a scalar grid errors at the layer's source: line, naming the encoding", () => {
+    const result = parse(over("flow", "temperature"));
+    expect(result.success).toBe(false);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({
+        path: "layers.0.source",
+        message:
+          'A flow layer draws a vector grid (encoding: rg-uv); "temperature" is encoding: scalar-r, ' +
+          "a scalar. Use a field layer to colour it.",
+        line: 44,
+        column: 13,
+      })
+    );
+  });
+
+  it("field over a vector grid errors, naming the encoding", () => {
+    const error = errorAt(over("field", "wind"), "layers.0.source");
+    expect(error?.message).toBe(
+      'A field layer draws a scalar grid (encoding: scalar-r); "wind" is encoding: rg-uv, ' +
+        "a vector. Use a flow layer to animate it."
+    );
+  });
+
+  it("nullschool-json and geotiff without bands: are only known after decode, so no parse error", () => {
+    for (const doc of [
+      over("flow", "nullschool"),
+      over("field", "nullschool"),
+      over("flow", "tiff"),
+      over("field", "tiff"),
+      over("field", "tiff1"),
+      over("flow", "tiff2"),
+    ]) {
+      const result = parse(doc);
+      expect(result.errors).toEqual([]);
+    }
+  });
+
+  it("geotiff bands: says the kind: one band is a scalar, two a vector", () => {
+    expect(errorAt(over("flow", "tiff1"), "layers.0.source")?.message).toBe(
+      'A flow layer draws a vector grid (encoding: rg-uv); "tiff1" is encoding: geotiff with one band, ' +
+        "a scalar. Use a field layer to colour it."
+    );
+    expect(errorAt(over("field", "tiff2"), "layers.0.source")?.message).toBe(
+      'A field layer draws a scalar grid (encoding: scalar-r); "tiff2" is encoding: geotiff with two bands, ' +
+        "a vector. Use a flow layer to animate it."
+    );
+  });
+
+  it("a flow or field layer over a source that is not a grid errors at source:", () => {
+    expect(errorAt(over("flow", "points"), "layers.0.source")?.message).toBe(
+      'A flow layer draws a grid source; "points" is type: geojson.'
+    );
+    // No grid in the document at all: the check still runs.
+    const noGrid = parse(
+      v1(
+        `  points:
+    type: geojson
+    data: { type: FeatureCollection, features: [] }`,
+        `layers:
+  - id: l
+    type: field
+    source: points`
+      )
+    );
+    expect(noGrid.success).toBe(false);
+    expect(noGrid.errors.find((e) => e.path === "layers.0.source")?.message).toBe(
+      'A field layer draws a grid source; "points" is type: geojson.'
+    );
+  });
+
+  it("an inline grid source on a flow layer is drawn; a scalar one is refused", () => {
+    const inline = (encoding: string, range: string) =>
+      v1(
+        "  {}",
+        `layers:
+  - id: winds
+    type: flow
+    source:
+      type: grid
+      url: data/w.png
+      encoding: ${encoding}
+      bounds: [-180, -90, 180, 90]
+      range: ${range}`
+      );
+    const ok = parse(inline("rg-uv", "[-40, 40]"));
+    expect(ok.errors).toEqual([]);
+    expect(ok.warnings).toEqual([]);
+    expect(errorAt(inline("scalar-r", "[0, 1]"), "layers.0.source")?.message).toBe(
+      'A flow layer draws a vector grid (encoding: rg-uv); its inline source is encoding: scalar-r, ' +
+        "a scalar. Use a field layer to colour it."
+    );
+  });
+
+  it("every other layer type over a grid keeps the existing error", () => {
+    for (const type of ["fill", "line", "circle", "raster", "heatmap", "hillshade", "color-relief"]) {
+      const error = errorAt(over(type, "wind"), "layers.0.source");
+      expect(error?.message, type).toContain('"wind" is a grid source;');
+    }
+  });
+
+  it("v2: flow over a scalar grid errors at style.layers.N.source", () => {
+    const doc = v2(
+      `    temperature:
+      type: grid
+      url: data/t.png
+      encoding: scalar-r
+      bounds: [-180, -90, 180, 90]
+      range: [193, 328]`,
+      `  layers:
+    - id: winds
+      type: flow
+      source: temperature`
+    );
+    const error = errorAt(doc, "style.layers.0.source");
+    expect(error?.message).toContain('A flow layer draws a vector grid (encoding: rg-uv); "temperature"');
+  });
+});
+
+describe("flow-color and field-color ramps (ml-nb1.3, U1, KTD13)", () => {
+  const SOURCES = `  wind:
+    type: grid
+    url: data/wind.png
+    encoding: rg-uv
+    bounds: [-180, -90, 180, 90]
+    range: [-40, 40]
+  temperature:
+    type: grid
+    url: data/t.png
+    encoding: scalar-r
+    bounds: [-180, -90, 180, 90]
+    range: [193, 328]`;
+
+  /** A layer of `type` whose `key` ramp is the flow-style YAML list `ramp`. */
+  const ramp = (type: "flow" | "field", ramp: string) =>
+    v1(
+      SOURCES,
+      `layers:
+  - id: l
+    type: ${type}
+    source: ${type === "flow" ? "wind" : "temperature"}
+    paint:
+      ${type}-color: ${ramp}`
+    );
+
+  it("linear and exponential ramps over the right input pass", () => {
+    for (const doc of [
+      ramp("flow", '["interpolate", ["linear"], ["flow-speed"], 0, "#fff", 30, "red"]'),
+      ramp("flow", '["interpolate", ["exponential", 2], ["flow-speed"], 0, "#fff", 10, "#f00", 30, "rgb(0,0,0)"]'),
+      ramp("field", '["interpolate", ["linear"], ["field-value"], 193, "#313695", 328, "#a50026"]'),
+      ramp("field", '"#808080"'),
+    ]) {
+      const result = parse(doc);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    }
+  });
+
+  it('flow-color reading ["get", "speed"] errors and names ["flow-speed"]', () => {
+    const doc = ramp("flow", '["interpolate", ["linear"], ["get", "speed"], 0, "#fff", 30, "red"]');
+    const error = errorAt(doc, "layers.0.paint.flow-color");
+    expect(error?.message).toBe(
+      'flow-color is a ramp over ["flow-speed"], the particle\'s speed; it cannot read ["get", "speed"].'
+    );
+    expect(error?.suggestion).toBe('["flow-speed"]');
+    expect(error?.line).toBe(25);
+  });
+
+  it('field-color reading ["flow-speed"] errors and names ["field-value"]', () => {
+    const doc = ramp("field", '["interpolate", ["linear"], ["flow-speed"], 0, "#fff", 30, "red"]');
+    expect(errorAt(doc, "layers.0.paint.field-color")?.message).toBe(
+      'field-color is a ramp over ["field-value"], the grid\'s value; it cannot read ["flow-speed"].'
+    );
+  });
+
+  it("interpolate-hcl and interpolate-lab error and name the supported forms", () => {
+    const hcl = errorAt(
+      ramp("field", '["interpolate-hcl", ["linear"], ["field-value"], 193, "#313695", 328, "#a50026"]'),
+      "layers.0.paint.field-color"
+    );
+    expect(hcl?.message).toBe(
+      'field-color supports ["interpolate", ["linear"] or ["exponential", base], …]; ' +
+        "interpolate-hcl is not supported."
+    );
+    const lab = errorAt(
+      ramp("flow", '["interpolate-lab", ["linear"], ["flow-speed"], 0, "#fff", 30, "red"]'),
+      "layers.0.paint.flow-color"
+    );
+    expect(lab?.message).toContain("interpolate-lab is not supported.");
+  });
+
+  it("cubic-bezier interpolation errors and names linear and exponential", () => {
+    const error = errorAt(
+      ramp("flow", '["interpolate", ["cubic-bezier", 0.4, 0, 0.6, 1], ["flow-speed"], 0, "#fff", 30, "red"]'),
+      "layers.0.paint.flow-color"
+    );
+    expect(error?.message).toBe(
+      'flow-color supports ["interpolate", ["linear"] or ["exponential", base], …]; ' +
+        "cubic-bezier is not supported."
+    );
+  });
+
+  it("a step, a match or a feature expression is not a ramp", () => {
+    for (const expr of [
+      '["step", ["flow-speed"], "#fff", 10, "red"]',
+      '["get", "color"]',
+    ]) {
+      const error = errorAt(ramp("flow", expr), "layers.0.paint.flow-color");
+      expect(error?.message, expr).toContain('flow-color supports ["interpolate", ["linear"] or ["exponential", base], …];');
+    }
+  });
+
+  it("stops must be ascending number/colour pairs", () => {
+    expect(
+      errorAt(
+        ramp("field", '["interpolate", ["linear"], ["field-value"], 300, "#fff", 200, "red"]'),
+        "layers.0.paint.field-color"
+      )?.message
+    ).toBe("field-color: stop inputs must be numbers in ascending order (200 follows 300).");
+    expect(
+      errorAt(ramp("field", '["interpolate", ["linear"], ["field-value"], 200, "#fff", 300]'), "layers.0.paint.field-color")
+        ?.message
+    ).toBe("field-color: write each stop as an input number followed by a colour.");
+    expect(
+      errorAt(
+        ramp("field", '["interpolate", ["linear"], ["field-value"], 200, "#fff", 300, "bleu"]'),
+        "layers.0.paint.field-color"
+      )?.message
+    ).toContain('field-color: stop colour "bleu"');
+  });
+
+  it("v2: the ramp error is at style.layers.N.paint", () => {
+    const doc = v2(
+      `    wind:
+      type: grid
+      url: data/wind.png
+      encoding: rg-uv
+      bounds: [-180, -90, 180, 90]
+      range: [-40, 40]`,
+      `  layers:
+    - id: winds
+      type: flow
+      source: wind
+      paint:
+        flow-color: ["interpolate", ["linear"], ["zoom"], 0, "#fff", 30, "red"]`
+    );
+    expect(errorAt(doc, "style.layers.0.paint.flow-color")?.message).toContain('cannot read ["zoom"]');
+  });
+});

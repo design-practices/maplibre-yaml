@@ -57,6 +57,15 @@ export const GLOBE_RUNTIME_FLOOR = "5.0.0";
 export const COLOR_RELIEF_RUNTIME_FLOOR = "5.6.0";
 
 /**
+ * The earliest maplibre-gl that draws the `flow` and `field` layer types
+ * (ml-nb1.3): the custom-layer contract with `projectTile()` and the globe.
+ * Below it, or without WebGL2, the renderer skips such layers with one
+ * warning. On 5.x the globe/mercator transition pops instead of easing
+ * (MapLibre #8169, fixed in 6.4.1); that is documented, not gated.
+ */
+export const FLOW_RUNTIME_FLOOR = "5.0.0";
+
+/**
  * The earliest maplibre-gl that knows the `fill-layer-blend`,
  * `line-layer-blend` and `raster-layer-blend` paint properties (style-spec
  * 26.8). Below it the renderer drops the key with one notice per layer —

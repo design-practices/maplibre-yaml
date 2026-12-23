@@ -22,7 +22,7 @@ const MAP_BLOCK_KEYS = new Set([
 ]);
 const LAYER_TYPES = new Set([
   "circle", "line", "fill", "fill-extrusion", "symbol", "heatmap", "hillshade",
-  "raster", "background", "color-relief",
+  "raster", "background", "color-relief", "flow", "field",
 ]);
 
 function sourceFiles(dir: string): string[] {

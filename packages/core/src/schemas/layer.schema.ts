@@ -706,6 +706,19 @@ markOpenSchema(EffectConfigSchema);
 /** Inferred type for an `effect:` block. */
 export type EffectConfig = z.infer<typeof EffectConfigSchema>;
 
+// A layer's `source:` field, typed by an interface so every layer's
+// declaration names it instead of expanding the whole source union in
+// place: twelve inline copies ran the declaration build out of memory
+// (ml-nb1.3). The interface adds nothing; `Layer` is unchanged.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an interface is what declarations print by name
+interface LayerSourceField
+  extends z.ZodUnion<[typeof LayerSourceSchema, typeof SourceReferenceSchema, z.ZodString]> {}
+const LayerSourceFieldSchema: LayerSourceField = z
+  .union([LayerSourceSchema, SourceReferenceSchema, z.string()])
+  .describe(
+    "Layer source: inline definition, { $ref: '#/sources/name' } reference, or named-source string"
+  );
+
 /**
  * Base properties shared by all layer types.
  *
@@ -715,11 +728,7 @@ export type EffectConfig = z.infer<typeof EffectConfigSchema>;
 export const BaseLayerPropertiesSchema = z.object({
   id: z.string().describe("Unique layer identifier"),
   label: z.string().optional().describe("Human-readable layer label"),
-  source: z
-    .union([LayerSourceSchema, SourceReferenceSchema, z.string()])
-    .describe(
-      "Layer source: inline definition, { $ref: '#/sources/name' } reference, or named-source string"
-    ),
+  source: LayerSourceFieldSchema,
   "source-layer": z
     .string()
     .optional()
@@ -1360,6 +1369,167 @@ export const ColorReliefLayerSchema = BaseLayerPropertiesSchema.extend({
 export type ColorReliefLayer = z.infer<typeof ColorReliefLayerSchema>;
 
 /**
+ * A `flow-color` / `field-color` value: one colour, or an `interpolate` ramp
+ * over `["flow-speed"]` / `["field-value"]`.
+ *
+ * @remarks
+ * The array branch is deliberately not {@link ExpressionSchema}: the inputs
+ * are maplibre-yaml's own (KTD13), so the MapLibre operator walk would call
+ * them unknown. The ramp's shape — input, interpolation, stops — is checked
+ * in `parser/grid-checks.ts`, which words each mistake at the paint key.
+ */
+const GridRampSchema = z.union([ColorSchema, z.array(z.unknown())]);
+
+/** A number from 0 to 1. */
+const UnitIntervalSchema = z.number().min(0).max(1);
+
+/**
+ * The shared keys of a layer drawn by maplibre-yaml over a grid source
+ * (`flow`, `field`): ordering, zoom range and visibility, but no
+ * `source-layer`, `filter`, `classify`, `effect`, `interactive` or `legend`
+ * — those describe features, and a grid has none. Written, they warn as
+ * unknown keys.
+ */
+const GridLayerBaseSchema = BaseLayerPropertiesSchema.omit({
+  "source-layer": true,
+  filter: true,
+  interactive: true,
+  legend: true,
+  effect: true,
+  classify: true,
+});
+
+/**
+ * Field layer: colours a scalar `grid` source (ml-nb1.3).
+ *
+ * @remarks
+ * `field-color` is a colour ramp over `["field-value"]` — the grid's value
+ * at each point — in the shape of `heatmap-color` over `["heatmap-density"]`.
+ * Only `["linear"]` and `["exponential", base]` interpolation are supported.
+ * maplibre-yaml draws the layer itself (a MapLibre custom layer), so the
+ * paint object is closed: a MapLibre paint key warns as unknown.
+ *
+ * **Runtime floor:** maplibre-gl {@link FLOW_RUNTIME_FLOOR | 5.0.0} and
+ * WebGL2; otherwise the layer is skipped with one warning.
+ *
+ * @example
+ * ```yaml
+ * - id: temperature
+ *   type: field
+ *   source:
+ *     type: grid
+ *     url: data/temperature.png
+ *     encoding: scalar-r
+ *     bounds: [-180, -90, 180, 90]
+ *     range: [193, 328]
+ *   paint:
+ *     field-color:
+ *       - interpolate
+ *       - ["linear"]
+ *       - ["field-value"]
+ *       - 193
+ *       - "#313695"
+ *       - 328
+ *       - "#a50026"
+ *     field-opacity: 0.8
+ * ```
+ */
+export const FieldLayerSchema = GridLayerBaseSchema.extend({
+  type: z.literal("field").describe("Layer type: colours a scalar grid source"),
+  paint: z
+    .object({
+      "field-color": GridRampSchema.optional().describe(
+        'Colour ramp over ["field-value"]: ["interpolate", ["linear"] or ["exponential", base], ["field-value"], value, colour, ...], or one colour. Default: grey across the values'
+      ),
+      "field-opacity": UnitIntervalSchema.optional().describe("Layer opacity, 0 to 1. Default 1"),
+    })
+    .optional()
+    .describe("Field paint properties"),
+}).passthrough();
+
+/** Inferred type for field layer. */
+export type FieldLayer = z.infer<typeof FieldLayerSchema>;
+
+/**
+ * Flow layer: animates particles with fading trails over a vector `grid`
+ * source (ml-nb1.3).
+ *
+ * @remarks
+ * Particles move with the grid's two components (u east, v north). Every
+ * knob is a value; `flow-color` is a colour, or a ramp over `["flow-speed"]`
+ * (the particle's speed in the grid's units) with `["linear"]` or
+ * `["exponential", base]` interpolation. maplibre-yaml draws the layer itself
+ * (a MapLibre custom layer), so the paint object is closed.
+ *
+ * **Runtime floor:** maplibre-gl {@link FLOW_RUNTIME_FLOOR | 5.0.0} and
+ * WebGL2; otherwise the layer is skipped with one warning.
+ *
+ * @example
+ * ```yaml
+ * - id: wind
+ *   type: flow
+ *   source:
+ *     type: grid
+ *     url: data/wind.png
+ *     encoding: rg-uv
+ *     bounds: [-180, -90, 180, 90]
+ *     range: [-40, 40]
+ *   paint:
+ *     flow-count: 5000
+ *     flow-trail: 0.9
+ *     flow-color:
+ *       - interpolate
+ *       - ["linear"]
+ *       - ["flow-speed"]
+ *       - 0
+ *       - "#ffffff"
+ *       - 30
+ *       - "#ff4000"
+ * ```
+ */
+export const FlowLayerSchema = GridLayerBaseSchema.extend({
+  type: z.literal("flow").describe("Layer type: animates particles over a vector grid source"),
+  paint: z
+    .object({
+      "flow-count": z
+        .number()
+        .int()
+        .min(1)
+        .max(1_000_000)
+        .optional()
+        .describe("Number of particles, 1 to 1,000,000. Default 5000"),
+      "flow-speed": z
+        .number()
+        .min(0)
+        .optional()
+        .describe("Multiplier on how fast particles move on screen; 0 holds them still. Default 1"),
+      "flow-max-age": z
+        .number()
+        .positive()
+        .optional()
+        .describe("Seconds a particle lives before it respawns somewhere new. Default 3"),
+      "flow-trail": UnitIntervalSchema.optional().describe(
+        "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+      ),
+      "flow-color": GridRampSchema.optional().describe(
+        'Particle colour, or a ramp over ["flow-speed"]: ["interpolate", ["linear"] or ["exponential", base], ["flow-speed"], speed, colour, ...]. Default "#ffffff"'
+      ),
+      "flow-size": z
+        .number()
+        .positive()
+        .max(64)
+        .optional()
+        .describe("Particle width in pixels, up to 64. Default 1.5"),
+      "flow-opacity": UnitIntervalSchema.optional().describe("Particle opacity, 0 to 1. Default 1"),
+    })
+    .optional()
+    .describe("Flow paint properties"),
+}).passthrough();
+
+/** Inferred type for flow layer. */
+export type FlowLayer = z.infer<typeof FlowLayerSchema>;
+
+/**
  * Background layer for solid color backgrounds.
  *
  * @remarks
@@ -1432,6 +1602,8 @@ type LayerUnionMembers = [
   typeof HillshadeLayerSchema,
   typeof ColorReliefLayerSchema,
   typeof BackgroundLayerSchema,
+  typeof FlowLayerSchema,
+  typeof FieldLayerSchema,
 ];
 export const LayerSchema: z.ZodDiscriminatedUnion<"type", LayerUnionMembers> =
   z.discriminatedUnion("type", [
@@ -1445,6 +1617,8 @@ export const LayerSchema: z.ZodDiscriminatedUnion<"type", LayerUnionMembers> =
     HillshadeLayerSchema,
     ColorReliefLayerSchema,
     BackgroundLayerSchema,
+    FlowLayerSchema,
+    FieldLayerSchema,
   ]);
 
 /** Inferred type for any layer. */

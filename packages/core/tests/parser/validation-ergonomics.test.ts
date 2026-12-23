@@ -96,7 +96,7 @@ describe("discriminated-union messages (product surface — snapshot)", () => {
     );
     expect(result.success).toBe(false);
     expect(result.errors[0].message).toBe(
-      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background. Did you mean "circle"?'
+      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background, flow, field. Did you mean "circle"?'
     );
   });
 

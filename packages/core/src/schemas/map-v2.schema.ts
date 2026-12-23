@@ -87,6 +87,8 @@ import {
   HillshadeLayerSchema,
   ColorReliefLayerSchema,
   BackgroundLayerSchema,
+  FlowLayerSchema,
+  FieldLayerSchema,
   InteractiveConfigSchema,
   LayerLegendSchema,
   EffectConfigSchema,
@@ -381,6 +383,18 @@ const layerV2Extension = {
 } as const;
 
 /**
+ * The extension on a v2 `flow` / `field` layer: {@link layerV2Extension}
+ * with a `runtime:` that has no `interactive`, `legend` or `effect` — a grid
+ * has no features to hover or list, as the v1 bodies say.
+ */
+const gridLayerV2Extension = {
+  ...layerV2Extension,
+  runtime: LayerRuntimeSchema.omit({ interactive: true, legend: true, effect: true })
+    .optional()
+    .describe("Per-layer experience configuration"),
+} as const;
+
+/**
  * A v2 layer: the v1 spec body plus the {@link layerV2Extension} keys.
  *
  * @remarks
@@ -400,6 +414,8 @@ export const LayerV2Schema: z.ZodTypeAny = z.discriminatedUnion("type", [
   HillshadeLayerSchema.extend(layerV2Extension),
   ColorReliefLayerSchema.extend(layerV2Extension),
   BackgroundLayerSchema.extend(layerV2Extension),
+  FlowLayerSchema.extend(gridLayerV2Extension),
+  FieldLayerSchema.extend(gridLayerV2Extension),
 ]);
 
 /**

@@ -130,6 +130,8 @@ export {
   HillshadeLayerSchema,
   ColorReliefLayerSchema,
   BackgroundLayerSchema,
+  FlowLayerSchema,
+  FieldLayerSchema,
   LayerSchema,
   LayerReferenceSchema,
   LayerOrReferenceSchema,
