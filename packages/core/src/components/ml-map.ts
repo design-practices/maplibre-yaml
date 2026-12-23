@@ -1814,24 +1814,21 @@ export class MLMap extends BaseElement {
   /**
    * The page's Protomaps key changed (ml-wvt): `mapBlock`, the newest
    * document, is rebuilt with it (KTD8). A swap in flight was built with
-   * the old key: it is dropped and the old map runs until the next one
-   * loads; a document queued behind it is the one rebuilt.
+   * the old key: it is dropped (superseded) and the old map runs until the
+   * next one loads; a document queued behind it is the one rebuilt.
    */
   private rekey(mapBlock: MapBlock): void {
     const { swap, queuedDocument: queued, renderer } = this;
-    this.swap = this.queuedDocument = null;
+    // The queued document's outcome is the rebuild's; the swap's is superseded.
+    this.queuedDocument = null;
+    this.abandonSwap();
     if (swap) {
-      swap.failed = true;
-      swap.renderer.destroy();
       this.documentLoaded = swap.wasLoaded;
       renderer?.resume();
     }
     if (!renderer) return this.renderMap(mapBlock);
     const outcome = (this.lastUpdate = this.updateDocument(renderer, mapBlock, NO_HINTS, true));
-    if (queued) {
-      swap?.resolve({ outcome: "superseded" });
-      queued.resolve(outcome);
-    } else if (swap) void outcome.then(swap.resolve);
+    queued?.resolve(outcome);
   }
 
   /** The document that waited for the swap, if any, goes next. */
