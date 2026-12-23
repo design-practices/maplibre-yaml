@@ -20,7 +20,8 @@
  * - **particles** (projected): an instanced quad per particle per world
  *   copy, `flow-size` CSS pixels across, a round dot whose alpha is
  *   `MAX`-blended into the trail. It grows in over its first moments and
- *   shrinks out over its last 0.1 s, as the fork's do.
+ *   shrinks out over its last 0.1 s (half its life, when that is shorter),
+ *   as the fork's do; a still frame (`u_growth` ≤ 0) draws it full size.
  * - **fade** (screen space): subtracts the frame's fade from the trail's
  *   alpha (reverse-subtract blending, the fork's `FadeRenderer`).
  * - **composite** (projected, the field layer's mesh): the trail's alpha
@@ -180,7 +181,8 @@ uniform float u_max_age;
 uniform float u_growth;
 out vec2 v_corner;
 float flow_size(float age) {
-  const float shrink = 0.1;
+  if (u_growth <= 0.0) return u_size; // still mode: full size, no grow-in or shrink-out
+  float shrink = min(0.1, 0.5 * u_max_age);
   float start = u_max_age - shrink;
   if (age > start) return min(max(start, 0.0) * u_growth, 1.0) * max(1.0 - (age - start) / shrink, 0.0) * u_size;
   return min(age * u_growth, 1.0) * u_size;

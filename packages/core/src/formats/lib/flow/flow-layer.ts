@@ -24,14 +24,18 @@
  * transition changed since the last frame) and when the canvas resizes;
  * the spawn table and the metres per pixel are rebuilt then too (the table
  * at most every other frame while the camera keeps moving, as the fork
- * does).
+ * does — never keeping one that accepts nowhere, and asking for a frame
+ * while a skipped one is pending, so the last frame of a pan can't strand
+ * a stale table).
  *
  * **The loop (R7).** `render` asks for the next frame only when the frame's
  * `prerender` animated. It doesn't while the field is off screen (the spawn
- * table accepts nowhere), while the tab is hidden, or under
- * `prefers-reduced-motion: reduce` — there it draws one static frame of
- * particles, redrawn only after the camera moves, the field changes or the
- * paint does. A layer MapLibre doesn't draw (`visibility: none`, outside its
+ * table accepts nowhere) or all calm (max speed 0), while the tab is hidden,
+ * or under `prefers-reduced-motion: reduce` — there it draws one static frame
+ * of particles, cleared and redrawn only after the camera moves, the field
+ * changes or the paint does; a change to the preference takes effect on the
+ * next frame. The propagate program and its frame-invariant uniforms are
+ * set once a frame; each sub-step sets only its seed and `dt`. A layer MapLibre doesn't draw (`visibility: none`, outside its
  * zoom range) gets no `prerender`/`render` calls, so it schedules nothing.
  * The clock resets on add, on `visibilitychange`, and on the first frame
  * after the loop was idle.
@@ -47,7 +51,7 @@ import { FIELD_VERTEX, visibleWorldCopies } from "./field-layer";
 import type { FlowHost, FlowPaint, GridLayerSpec, RenderArgs } from "./host";
 import { buildFieldMesh, meshKey, MESH_STRIDE, type FieldMesh } from "./mesh";
 import { flowPrograms, particleCount, PIXELS_PER_SECOND } from "./particles";
-import { setProjectionUniforms } from "./programs";
+import { setProjectionUniforms, type LinkedProgram } from "./programs";
 import { buildSpawnTable, worldCopiesAt, SPAWN_TABLE_SIZE, type SpawnMap, type SpawnTable } from "./spawn";
 import { FrameClock, fadeAmount, fadeRate, planFrame, runFrame } from "./step-policy";
 import type { PackedField } from "./textures";
@@ -117,7 +121,7 @@ export class FlowLayer extends GridGlLayer {
   private animated = false;
   /** Under reduced motion, the static frame is in the trail. */
   private staticDrawn = false;
-  private motion: { matches: boolean } | null = null;
+  private motion: MediaQueryList | null = null;
 
   constructor(host: FlowHost, spec: GridLayerSpec<FlowPaint>) {
     super(host, {
@@ -139,10 +143,13 @@ export class FlowLayer extends GridGlLayer {
     this.clock.reset();
     this.looping = false;
     this.motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    this.motion?.addEventListener?.("change", this.onMotion);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibility);
   }
 
   override onRemove(): void {
+    this.motion?.removeEventListener?.("change", this.onMotion);
+    this.motion = null;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
     super.onRemove();
   }
@@ -275,8 +282,10 @@ export class FlowLayer extends GridGlLayer {
       this.updateScale(cssWidth, cssHeight, args);
       this.spawnStale = true;
     }
-    // While the camera keeps moving, rebuild the table at most every other frame (the fork's rule).
-    if (this.spawnStale && (!this.spawn || !moved || !this.spawnRebuilt)) {
+    // While the camera keeps moving, rebuild the table at most every other frame (the fork's rule) —
+    // but never keep one that accepts nowhere: this may be the camera's last frame, and an
+    // off-screen layer asks for no other.
+    if (this.spawnStale && (!this.spawn || this.spawn.accepting === 0 || !moved || !this.spawnRebuilt)) {
       this.rebuildSpawn(gl, cssWidth, cssHeight, args);
       this.spawnStale = false;
       this.spawnRebuilt = true;
@@ -284,17 +293,26 @@ export class FlowLayer extends GridGlLayer {
       this.spawnRebuilt = false;
     }
 
-    if (!this.spawn || this.spawn.accepting === 0 || this.copies.length === 0) {
-      // Off screen: nothing to animate; whatever was drawn goes.
+    if (!this.spawn || this.spawn.accepting === 0 || this.copies.length === 0 || !(this.packed!.range[1] > 0)) {
+      // Off screen, or an all-calm field: nothing to animate; whatever was drawn goes.
       this.clearTrail(gl);
       this.clock.reset();
+      // A table skipped while the camera moved is rebuilt on a frame that must come.
+      if (this.spawnStale) this.host.map.triggerRepaint();
       return;
     }
     if (this.motion?.matches === true) {
-      if (this.staticDrawn) return;
-      this.propagate(gl, args, 0);
-      this.drawParticles(gl, args, width, height, ratio, true);
-      this.staticDrawn = true;
+      if (!this.staticDrawn) {
+        // A redraw (camera, field, paint, count) replaces the still frame; MAX blending would keep the old one.
+        this.clearTrail(gl);
+        this.propagate(gl, this.preparePropagate(gl, args), 0);
+        this.drawParticles(gl, args, width, height, ratio, true);
+        this.staticDrawn = true;
+      }
+      if (this.spawnStale) {
+        this.staticDrawn = false;
+        this.host.map.triggerRepaint();
+      }
       return;
     }
     if (typeof document !== "undefined" && document.hidden) {
@@ -304,19 +322,18 @@ export class FlowLayer extends GridGlLayer {
     if (!this.looping) this.clock.reset();
     const dt = this.clock.tick(performance.now());
     this.fade(gl, args, fadeAmount(fadeRate(this.trailFade()), dt));
+    let propagate: LinkedProgram | null = null;
     runFrame(
       planFrame(dt, this.speed() * PIXELS_PER_SECOND),
-      (step) => this.propagate(gl, args, step),
+      (step) => this.propagate(gl, (propagate ??= this.preparePropagate(gl, args)), step),
       () => this.drawParticles(gl, args, width, height, ratio, false)
     );
     this.animated = true;
   }
 
-  /** Step every particle by `dt` seconds (transform feedback, into the other buffer). */
-  private propagate(gl: WebGL2RenderingContext, args: RenderArgs, dt: number): void {
+  /** Bind the propagate program, its textures and its frame-invariant uniforms, once a frame. */
+  private preparePropagate(gl: WebGL2RenderingContext, args: RenderArgs): LinkedProgram {
     const program = this.program("propagate", args.shaderData)!;
-    const from = this.current;
-    const to = 1 - from;
     gl.useProgram(program.program);
     setProjectionUniforms(gl, program, args.defaultProjectionData);
     this.bindFieldTextures(gl, program);
@@ -327,21 +344,27 @@ export class FlowLayer extends GridGlLayer {
     if (loc !== null) gl.uniform1i(loc, 2);
     loc = u("u_spawn_size");
     if (loc !== null) gl.uniform2i(loc, SPAWN_TABLE_SIZE, SPAWN_TABLE_SIZE);
-    loc = u("u_seed");
-    if (loc !== null) gl.uniform1ui(loc, Math.floor(Math.random() * 4294967296));
     loc = u("u_speed_max");
     if (loc !== null) gl.uniform1f(loc, this.packed!.range[1]);
     loc = u("u_metres_per_second");
     if (loc !== null) gl.uniform1f(loc, this.speed() * PIXELS_PER_SECOND * this.metresPerPixel);
-    loc = u("u_dt");
-    if (loc !== null) gl.uniform1f(loc, dt);
     loc = u("u_max_age");
     if (loc !== null) gl.uniform1f(loc, this.maxAge());
     loc = u("u_copy_min");
     if (loc !== null) gl.uniform1i(loc, Math.min(...this.copies));
     loc = u("u_copy_max");
     if (loc !== null) gl.uniform1i(loc, Math.max(...this.copies));
+    return program;
+  }
 
+  /** Step every particle by `dt` seconds (transform feedback, into the other buffer), with {@link preparePropagate}'s program bound. */
+  private propagate(gl: WebGL2RenderingContext, program: LinkedProgram, dt: number): void {
+    const from = this.current;
+    const to = 1 - from;
+    let loc = program.uniform("u_seed");
+    if (loc !== null) gl.uniform1ui(loc, Math.floor(Math.random() * 4294967296));
+    loc = program.uniform("u_dt");
+    if (loc !== null) gl.uniform1f(loc, dt);
     gl.bindVertexArray(this.stepVao);
     this.pointAt(gl, from, 0);
     gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
@@ -371,9 +394,9 @@ export class FlowLayer extends GridGlLayer {
     if (loc !== null) gl.uniform1f(loc, 0.5 * this.size() * ratio);
     loc = u("u_max_age");
     if (loc !== null) gl.uniform1f(loc, this.maxAge());
-    // A static frame shows every particle at full size, however young.
+    // A still frame (u_growth 0) shows every particle at full size, however young or old.
     loc = u("u_growth");
-    if (loc !== null) gl.uniform1f(loc, still ? 1e6 : GROWTH_RATE);
+    if (loc !== null) gl.uniform1f(loc, still ? 0 : GROWTH_RATE);
     gl.enable(gl.BLEND);
     gl.blendEquationSeparate(gl.FUNC_ADD, gl.MAX);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -555,6 +578,14 @@ export class FlowLayer extends GridGlLayer {
     this.staticDrawn = false;
     this.looping = false;
   }
+
+  /** `prefers-reduced-motion` changed: draw the still frame, or resume the animation, from the next frame. */
+  private readonly onMotion = (): void => {
+    this.staticDrawn = false;
+    this.looping = false;
+    this.clock.reset();
+    if (this.status === "active") this.host.map.triggerRepaint();
+  };
 
   private readonly onVisibility = (): void => {
     this.clock.reset();

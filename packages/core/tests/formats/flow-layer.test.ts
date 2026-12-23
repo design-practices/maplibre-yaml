@@ -68,7 +68,7 @@ function fakeGl() {
     },
   }) as unknown as WebGL2RenderingContext;
   const named = (name: string) => calls.filter((c) => c.name === name);
-  return { gl, calls, constant, named, mark: () => calls.length };
+  return { gl, calls, constant, named, answers, mark: () => calls.length };
 }
 
 const MERCATOR: ShaderData = {
@@ -108,18 +108,22 @@ function windField(u = 5): GridField {
   } as unknown as GridField;
 }
 
-function fakeHost(field: GridField | undefined, options: { onScreen?: boolean } = {}) {
-  const onScreen = options.onScreen ?? true;
-  const map = {
+interface HostOptions {
+  /** Read on every unproject, so a test can pan the field on and off screen. */
+  onScreen?: boolean;
+}
+
+function fakeHost(field: GridField | undefined, options: HostOptions = {}) {
+  const map: Record<string, unknown> & { triggerRepaint: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn>; off: ReturnType<typeof vi.fn> } = {
     triggerRepaint: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
     getCanvas: () => ({ clientWidth: W, clientHeight: H }),
     // Equirectangular over the canvas; off screen, every pixel is sky (it never round-trips).
-    unproject: ([x, y]: [number, number]) => (onScreen ? { lng: (x / W) * 360 - 180, lat: 90 - (y / H) * 180 } : { lng: 0, lat: 0 }),
+    unproject: ([x, y]: [number, number]) => ((options.onScreen ?? true) ? { lng: (x / W) * 360 - 180, lat: 90 - (y / H) * 180 } : { lng: 0, lat: 0 }),
     project: (p: { lng: number; lat: number }) => ({ x: ((p.lng + 180) / 360) * W, y: ((90 - p.lat) / 180) * H }),
   };
-  const host: FlowHost = { map, warn: vi.fn(), getField: () => field };
+  const host: FlowHost = { map: map as unknown as FlowHost["map"], warn: vi.fn(), getField: () => field };
   return { host, map };
 }
 
@@ -133,7 +137,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(paint: Record<string, unknown> = {}, field: GridField | undefined = windField(), options: { onScreen?: boolean } = {}) {
+function setup(paint: Record<string, unknown> = {}, field: GridField | undefined = windField(), options: HostOptions = {}) {
   const h = fakeHost(field, options);
   const f = fakeGl();
   const layer = createFlowLayer(h.host, { id: "wind", paint });
@@ -316,5 +320,246 @@ describe("the flow layer's field", () => {
     expect(f.named("deleteTransformFeedback")).toHaveLength(1);
     expect(f.named("deleteBuffer").length).toBeGreaterThanOrEqual(4);
     expect(remove).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+  });
+});
+
+// ---------------------------------------------------------------- review fixes
+
+/** The spawn-table uploads among `calls`: the RGBA32F texImage2D. */
+const spawnUploads = (f: ReturnType<typeof fakeGl>, calls: Call[]) => calls.filter((c) => c.name === "texImage2D" && c.args[2] === f.constant("RGBA32F"));
+/** The value last given to uniform `name` by `method` among `calls`. */
+const uniformValues = (calls: Call[], method: string, name: string) =>
+  calls.filter((c) => c.name === method && (c.args[0] as { uniform?: string } | null)?.uniform === name).map((c) => c.args[1]);
+
+/** A fake `MediaQueryList` whose `matches` a test flips, firing `change`. */
+function fakeMotionQuery(matches: boolean) {
+  const listeners = new Set<(e: unknown) => void>();
+  const mql = {
+    matches,
+    media: "(prefers-reduced-motion: reduce)",
+    addEventListener: vi.fn((type: string, fn: (e: unknown) => void) => type === "change" && listeners.add(fn)),
+    removeEventListener: vi.fn((type: string, fn: (e: unknown) => void) => type === "change" && listeners.delete(fn)),
+    flip(next: boolean) {
+      mql.matches = next;
+      for (const fn of [...listeners]) fn({ matches: next });
+    },
+    listeners,
+  };
+  vi.stubGlobal("matchMedia", () => mql);
+  return mql;
+}
+
+describe("the flow layer's spawn table while the camera moves", () => {
+  it("rebuilds at most every other moving frame: two uploads over three moving frames", () => {
+    const { f, frame } = setup();
+    frame();
+    frame(); // still: the camera starts moving from rest
+    const mark = f.mark();
+    frame(frameArgs(MERCATOR, threeWorlds(0.01)));
+    frame(frameArgs(MERCATOR, threeWorlds(0.02)));
+    frame(frameArgs(MERCATOR, threeWorlds(0.03)));
+    expect(spawnUploads(f, f.calls.slice(mark))).toHaveLength(2);
+  });
+
+  it("a table skipped on the last moving frame is rebuilt on the next still frame, and drawing resumes", () => {
+    const { f, frame } = setup();
+    frame();
+    frame();
+    frame(frameArgs(MERCATOR, threeWorlds(0.01))); // rebuilt
+    frame(frameArgs(MERCATOR, threeWorlds(0.02))); // skipped
+    const mark = f.mark();
+    frame(frameArgs(MERCATOR, threeWorlds(0.02))); // still
+    const after = f.calls.slice(mark);
+    expect(spawnUploads(f, after)).toHaveLength(1);
+    expect(after.filter((c) => c.name === "drawArraysInstanced").length).toBeGreaterThan(0);
+  });
+
+  it("panning from off screen onto the field never leaves an empty stale table behind (no stall)", () => {
+    const options: HostOptions = { onScreen: false };
+    const { h, f, frame } = setup({}, windField(), options);
+    frame(); // off screen: the table accepts nowhere
+    options.onScreen = true;
+    h.map.triggerRepaint.mockClear();
+    const mark = f.mark();
+    // The camera pans onto the field; MapLibre may send no frame after this one.
+    frame(frameArgs(MERCATOR, threeWorlds(0.01)));
+    const drew = f.calls.slice(mark).some((c) => c.name === "drawArraysInstanced");
+    // Either this frame draws, or it asks for the frame that will.
+    expect(drew || h.map.triggerRepaint.mock.calls.length > 0).toBe(true);
+    expect(drew).toBe(true);
+  });
+});
+
+describe("the flow layer under reduced motion", () => {
+  it("a paint change clears the still frame before drawing the new one", () => {
+    fakeMotionQuery(true);
+    const { f, layer, frame } = setup();
+    frame();
+    layer.setPaint({ "flow-size": 3 });
+    const mark = f.mark();
+    frame();
+    const after = f.calls.slice(mark);
+    const clear = after.findIndex((c) => isTrailClear(f, c));
+    const draw = after.findIndex((c) => c.name === "drawArraysInstanced");
+    expect(draw).toBeGreaterThanOrEqual(0);
+    expect(clear).toBeGreaterThanOrEqual(0);
+    expect(clear).toBeLessThan(draw);
+  });
+
+  it("the still frame draws every particle at full size, however young (u_growth ≤ 0 is the still mode)", () => {
+    fakeMotionQuery(true);
+    const { f, frame } = setup();
+    frame();
+    const growth = uniformValues(f.calls, "uniform1f", "u_growth") as number[];
+    expect(growth.length).toBeGreaterThan(0);
+    expect(growth[growth.length - 1]).toBeLessThanOrEqual(0);
+  });
+
+  it("turning reduced motion off resumes the animation", () => {
+    const mql = fakeMotionQuery(true);
+    const { h, f, frame, layer } = setup();
+    frame();
+    frame();
+    h.map.triggerRepaint.mockClear();
+    mql.flip(false);
+    expect(h.map.triggerRepaint).toHaveBeenCalledTimes(1);
+    const mark = f.mark();
+    frame();
+    expect(f.calls.slice(mark).some((c) => c.name === "beginTransformFeedback")).toBe(true);
+    expect(h.map.triggerRepaint).toHaveBeenCalledTimes(2);
+    layer.onRemove({}, f.gl);
+    expect(mql.listeners.size).toBe(0);
+  });
+});
+
+describe("the flow layer's particle program", () => {
+  it("has a still mode and a shrink window no longer than half the particle's life", async () => {
+    const { flowPrograms } = await import("../../src/formats/lib/flow/particles");
+    const vertex = flowPrograms("void main() {}").particles!.vertex;
+    expect(vertex).toMatch(/u_growth\s*<=\s*0\.0/);
+    expect(vertex).toMatch(/min\(\s*0\.1\s*,\s*0\.5\s*\*\s*u_max_age\s*\)/);
+  });
+});
+
+describe("the flow layer over a calm field", () => {
+  it("an all-calm field (max speed 0) asks for no frames", () => {
+    const { h, frame } = setup({}, windField(0));
+    frame();
+    h.map.triggerRepaint.mockClear();
+    frame();
+    frame();
+    expect(h.map.triggerRepaint).not.toHaveBeenCalled();
+  });
+});
+
+describe("the flow layer's per-frame setup", () => {
+  it("binds the propagate program and the spawn table once per frame, however many sub-steps", () => {
+    const { f, layer, frame } = setup({ "flow-speed": 50 });
+    frame();
+    const propagate = f.named("getUniformLocation").find((c) => c.args[1] === "u_spawn_table")!.args[0];
+    const upload = f.calls.findIndex((c) => c.name === "texImage2D" && c.args[2] === f.constant("RGBA32F"));
+    const spawnTexture = f.calls
+      .slice(0, upload)
+      .reverse()
+      .find((c) => c.name === "bindTexture")!.args[1];
+    const mark = f.mark();
+    now += 300;
+    layer.prerender!(f.gl, frameArgs());
+    const after = f.calls.slice(mark);
+    expect(after.filter((c) => c.name === "beginTransformFeedback")).toHaveLength(MAX_SUB_STEPS);
+    expect(after.filter((c) => c.name === "useProgram" && c.args[0] === propagate)).toHaveLength(1);
+    expect(after.filter((c) => c.name === "bindTexture" && c.args[1] === spawnTexture)).toHaveLength(1);
+    // Each sub-step still gets its own seed and dt.
+    expect(uniformValues(after, "uniform1ui", "u_seed")).toHaveLength(MAX_SUB_STEPS);
+    expect(uniformValues(after, "uniform1f", "u_dt")).toHaveLength(MAX_SUB_STEPS);
+  });
+});
+
+describe("the flow layer's speed in metres", () => {
+  it("u_metres_per_second is flow-speed × PIXELS_PER_SECOND × the metres per CSS pixel at the centre", async () => {
+    const { PIXELS_PER_SECOND } = await import("../../src/formats/lib/flow/particles");
+    const h = fakeHost(windField());
+    // At the centre, one CSS pixel spans 0.001° of longitude on the equator.
+    h.map.unproject = ([x, y]: [number, number]) => ({ lng: (x - W / 2) * 0.001, lat: (H / 2 - y) * 0.001 });
+    h.map.project = (p: { lng: number; lat: number }) => ({ x: p.lng / 0.001 + W / 2, y: H / 2 - p.lat / 0.001 });
+    const f = fakeGl();
+    const layer = createFlowLayer(h.host, { id: "wind", paint: { "flow-speed": 2 } });
+    layer.onAdd({}, f.gl);
+    now += 16;
+    layer.prerender!(f.gl, frameArgs());
+    // Independently: on the equator a great-circle arc is R·Δλ (mean radius, as MapLibre's).
+    const metresPerPixel = 6371008.8 * (0.001 * Math.PI) / 180;
+    expect(metresPerPixel).toBeCloseTo(111.195, 3);
+    const values = uniformValues(f.calls, "uniform1f", "u_metres_per_second") as number[];
+    expect(values.length).toBeGreaterThan(0);
+    expect(values[values.length - 1]).toBeCloseTo(2 * PIXELS_PER_SECOND * metresPerPixel, 6);
+  });
+});
+
+describe("the flow layer's failure paths", () => {
+  it("prerender puts back the framebuffer, viewport and blend equation when a GL call throws", () => {
+    const { f, layer, frame } = setup();
+    frame();
+    let thrown = false;
+    f.answers.beginTransformFeedback = () => {
+      if (thrown) return undefined;
+      thrown = true;
+      throw new Error("boom");
+    };
+    const mark = f.mark();
+    now += 16;
+    expect(() => layer.prerender!(f.gl, frameArgs())).toThrow("boom");
+    const after = f.calls.slice(mark);
+    const binds = after.filter((c) => c.name === "bindFramebuffer");
+    expect(binds[binds.length - 1]!.args[1]).toEqual({ mapFramebuffer: true });
+    const viewports = after.filter((c) => c.name === "viewport");
+    expect(viewports[viewports.length - 1]!.args).toEqual([0, 0, W, H]);
+    const equations = after.filter((c) => c.name === "blendEquation");
+    expect(equations[equations.length - 1]!.args).toEqual([f.constant("FUNC_ADD")]);
+    // The next frame draws as usual.
+    const next = f.mark();
+    frame();
+    expect(f.calls.slice(next).some((c) => c.name === "drawArraysInstanced")).toBe(true);
+  });
+
+  it("is absent, once, on a map that can't project points", () => {
+    const h = fakeHost(windField());
+    delete h.map.project;
+    delete h.map.unproject;
+    const f = fakeGl();
+    const layer = createFlowLayer(h.host, { id: "wind", paint: {} });
+    layer.onAdd({}, f.gl);
+    for (let i = 0; i < 3; i++) {
+      now += 16;
+      layer.prerender!(f.gl, frameArgs());
+      layer.render(f.gl, frameArgs());
+    }
+    expect(h.host.warn).toHaveBeenCalledTimes(1);
+    expect(String((h.host.warn as ReturnType<typeof vi.fn>).mock.calls[0]![0])).toMatch(/can't project/);
+    expect(f.named("drawArraysInstanced")).toHaveLength(0);
+    expect(f.named("drawElements")).toHaveLength(0);
+  });
+
+  it("survives a lost and restored context: resources made again, particles re-seeded", () => {
+    const { h, f, frame } = setup();
+    frame();
+    const handler = (name: string) => h.map.on.mock.calls.find((c) => c[0] === name)![1] as () => void;
+    f.answers.isContextLost = () => true;
+    handler("webglcontextlost")();
+    // While lost, frames draw nothing and don't throw.
+    let mark = f.mark();
+    expect(() => frame()).not.toThrow();
+    expect(f.calls.slice(mark).some((c) => c.name === "drawArraysInstanced")).toBe(false);
+    f.answers.isContextLost = () => false;
+    h.map.triggerRepaint.mockClear();
+    handler("webglcontextrestored")();
+    expect(h.map.triggerRepaint).toHaveBeenCalled();
+    mark = f.mark();
+    expect(() => frame()).not.toThrow();
+    const after = f.calls.slice(mark);
+    expect(after.some((c) => c.name === "createTransformFeedback")).toBe(true);
+    expect(after.some((c) => c.name === "createFramebuffer")).toBe(true);
+    expect(after.filter((c) => c.name === "bufferData").length).toBeGreaterThanOrEqual(4); // two particle pairs
+    expect(after.filter((c) => c.name === "drawArraysInstanced")).toHaveLength(3);
   });
 });
