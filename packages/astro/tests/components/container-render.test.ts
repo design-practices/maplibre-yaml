@@ -549,3 +549,36 @@ describe("id and camera reach the element (live documents, U10)", () => {
     expect(openTag(html, "ml-map").camera).toBe("document");
   });
 });
+
+describe("trust and allowedOrigins reach the element (ml-1lz, ml-wzd)", () => {
+  it("Map: trust sets <ml-map trust>; without it, no attribute (untrusted)", async () => {
+    const on = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, trust: true } });
+    expect(openTag(on, "ml-map")).toHaveProperty("trust");
+    const off = await container.renderToString(Map as any, { props: { config: MAP_CONFIG } });
+    expect(openTag(off, "ml-map")).not.toHaveProperty("trust");
+    expect(openTag(off, "ml-map")).not.toHaveProperty("allowed-origins");
+  });
+
+  it("Map: allowedOrigins renders space-separated as allowed-origins; the rest stays untrusted", async () => {
+    const html = await container.renderToString(Map as any, {
+      props: { config: MAP_CONFIG, allowedOrigins: ["https://a.org", "https://b.org"] },
+    });
+    const tag = openTag(html, "ml-map");
+    expect(tag["allowed-origins"]).toBe("https://a.org https://b.org");
+    expect(tag).not.toHaveProperty("trust");
+  });
+
+  it("Map: an empty allowedOrigins is still a limit (the page's own origin only)", async () => {
+    const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, allowedOrigins: [] } });
+    expect(openTag(html, "ml-map")).toHaveProperty("allowed-origins");
+  });
+
+  it("FullPageMap: renders trust and allowed-origins", async () => {
+    const html = await container.renderToString(FullPageMap as any, {
+      props: { src: "/configs/x.yaml", trust: true, allowedOrigins: ["https://tiles.example.com"] },
+    });
+    const tag = openTag(html, "ml-map");
+    expect(tag).toHaveProperty("trust");
+    expect(tag["allowed-origins"]).toBe("https://tiles.example.com");
+  });
+});

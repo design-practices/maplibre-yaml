@@ -99,6 +99,25 @@ export interface MapProps {
    * check a deployed site. `quiet` still hides everything.
    */
   debug?: boolean;
+  /**
+   * The page trusts the document (`<ml-map trust>`, core 0.12): its
+   * `click.emit` / `hover.emit` fire as `ml-map:emit` events on the element,
+   * and its `!html` popup values render as markup. Set it only for documents
+   * your own site authors -- never for a document someone else wrote (a
+   * collection users submit to, an editor's room). Default `false`: emit
+   * does nothing and `!html` is escaped.
+   */
+  trust?: boolean;
+  /**
+   * The origins the document's URLs may point at (`<ml-map allowed-origins>`,
+   * core 0.12): sources, the basemap, images, marker icons and popup images
+   * elsewhere are refused before they are requested, and the map's notice
+   * names them. The site's own origin is always allowed; `[]` allows only
+   * it. Each entry is an origin with its scheme (`https://tiles.example.com`).
+   * Feeds only the origin limit: without `trust` the document stays
+   * untrusted, and with it the map is trusted but origin-limited.
+   */
+  allowedOrigins?: readonly string[] | string;
 }
 
 /**

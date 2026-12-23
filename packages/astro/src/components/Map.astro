@@ -63,6 +63,7 @@
 
 import type { MapProps } from "../types";
 import { withBase } from "../utils/base-url";
+import { allowedOriginsAttribute } from "../utils/allowed-origins";
 import { serializeDocument } from "@maplibre-yaml/core";
 // MapLibre's stylesheet as PAGE css, imported here rather than in the
 // client script: Astro then links it in the page head in dev and build alike.
@@ -84,6 +85,8 @@ const {
   base,
   quiet = false,
   debug = false,
+  trust = false,
+  allowedOrigins,
 } = Astro.props;
 
 // Validate that either src or config is provided
@@ -138,6 +141,8 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
     camera={camera}
     quiet={quiet ? "" : undefined}
     debug={debug ? "" : undefined}
+    trust={trust ? "" : undefined}
+    allowed-origins={allowedOriginsAttribute(allowedOrigins)}
   >
     {/*
       Corner slots (ml-l4y.3). Astro reads a child's `slot="top-left"` as a
