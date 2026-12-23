@@ -33,6 +33,7 @@ import type { ExportClassDefinition } from "../export";
 import { LAYER_RUNTIME_KEYS, SOURCE_RUNTIME_KEYS } from "../model/normalize";
 import { sanitizeSourcesAttribution } from "../utils/attribution";
 import { lowerEffectLayer } from "./lower-effects";
+import { fillTimeTemplates } from "./modes";
 import { lowerSourceFormat, PMTILES_ON_EMIT, type EmitDataRef } from "./lower-formats";
 import {
   GRID_SOURCES_METADATA_KEY,
@@ -535,7 +536,10 @@ export function projectStyle(
   model: MapModel,
   mode: EmitMode = "with-fallbacks"
 ): EmitResult {
-  const warnings: EmitWarning[] = [];
+  // A time parameter's `{key}` in a source URL exports as its default frame (ml-nb1.4 U6).
+  const timed = fillTimeTemplates(model);
+  model = timed.model;
+  const warnings: EmitWarning[] = [...timed.warnings];
   const sources: Record<string, unknown> = {};
   // FlatGeobuf / GeoParquet sources the caller reads and inlines (ml-cnv; core describes).
   const dataRefs: EmitDataRef[] = [];

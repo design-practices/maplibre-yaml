@@ -34,6 +34,9 @@ import {
   supportsState,
 } from "../capabilities";
 import type { EmitResult, EmitWarning } from "./project";
+import type { MapModel } from "../model/types";
+import { fillTemplates, templateKeys, timeParameters } from "../renderer/time-sources";
+import { stateDefault } from "../renderer/map-options";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -290,4 +293,53 @@ function gateState(result: EmitResult, policy: CapabilityPolicy): EmitResult {
   }
 
   return { ...result, style, warnings };
+}
+
+/**
+ * Fill a `type: time` parameter's `{key}` in source URLs with its default
+ * frame (ml-nb1.4 U6, KTD12). A style.json has no time parameter, so a
+ * source whose `url` or `tiles` names one exports with the frame the map
+ * opens on — the `state:` default when it is one of the values, else the
+ * first value — and one `contract` warning per source: like the panel that
+ * steps it, the stepping is runtime behaviour, and the frame shown is the
+ * one the live map shows first. Other `{word}`s (MapLibre's tile tokens
+ * among them) stay as written.
+ */
+export function fillTimeTemplates(model: MapModel): { model: MapModel; warnings: EmitWarning[] } {
+  const params = timeParameters(model.runtime.parameters);
+  const warnings: EmitWarning[] = [];
+  if (params.size === 0) return { model, warnings };
+  const frames = new Map<string, string>();
+  for (const [key, values] of params) {
+    const fallback = stateDefault(model.style.state?.[key]);
+    frames.set(key, String(values.includes(fallback) ? fallback : values[0]));
+  }
+  const value = (key: string) => frames.get(key);
+  const fill = (spec: Record<string, unknown>, path: string, owner: string) => {
+    const keys = [...templateKeys(spec)].filter((key) => frames.has(key));
+    if (keys.length === 0) return spec;
+    warnings.push({
+      path,
+      kind: "contract",
+      message:
+        `${owner} steps through time parameter${keys.length === 1 ? "" : "s"} ` +
+        `${keys.map((key) => `\`${key}\` (exported at ${JSON.stringify(frames.get(key))})`).join(", ")}; ` +
+        "the emitted style holds that one frame and cannot step to the others.",
+    });
+    return fillTemplates(spec, value);
+  };
+  const sources: MapModel["style"]["sources"] = {};
+  for (const [name, source] of Object.entries(model.style.sources)) {
+    sources[name] = isPlainObject(source.spec)
+      ? { ...source, spec: fill(source.spec, `sources.${name}`, `Source \`${name}\``) }
+      : source;
+  }
+  const layers = model.style.layers.map((layer) => {
+    const inline = layer.spec["source"];
+    if (!isPlainObject(inline)) return layer;
+    const id = String(layer.spec["id"]);
+    const filled = fill(inline, `layers.${id}.source`, `Layer \`${id}\`'s inline source`);
+    return filled === inline ? layer : { ...layer, spec: { ...layer.spec, source: filled } };
+  });
+  return { model: { ...model, style: { ...model.style, sources, layers } }, warnings };
 }

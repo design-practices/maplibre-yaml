@@ -1,0 +1,377 @@
+/**
+ * @file A time parameter fills `{key}` in source URLs, renderer-side (ml-nb1.4, U6, KTD9)
+ * @module @maplibre-yaml/core/tests/renderer
+ *
+ * @description
+ * A `type: time` parameter's key is a `state:` key whose value fills
+ * `{key}` in a source's `url` or `tiles`. The fill happens wherever a source
+ * spec enters the layer manager (first add, an update's source ops), so the
+ * first render fetches the filled URL and an update that changes only a
+ * grid's `range:` keeps it; a key change re-targets every source using it
+ * through the existing setters, once per burst (last write wins), with one
+ * `state:change` per write; MapLibre's own tile tokens pass through; a
+ * filled URL `allowedOrigins` refuses is reported and the old data stays;
+ * and all of it works without MapLibre's global-state setter (below 5.6).
+ * `getDocument()` keeps the template.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("maplibre-gl", () => {
+  type StyleLayer = { id: string; type: string; source?: string; paint: Record<string, unknown>; layout: Record<string, unknown> };
+  class MockMap {
+    private events = new Map<string, Set<Function>>();
+    private layers: StyleLayer[] = [];
+    private sources: Record<string, any> = {};
+    public container: HTMLElement;
+    public canvas: HTMLCanvasElement | null = null;
+    public addControl = vi.fn();
+    public removeControl = vi.fn();
+    public easeTo = vi.fn();
+    public fitBounds = vi.fn();
+    public setFilter = vi.fn();
+    public setLayerZoomRange = vi.fn();
+    public setFeatureState = vi.fn();
+    public removeFeatureState = vi.fn();
+    public setLight = vi.fn();
+    public triggerRepaint = vi.fn();
+    public hasImage = vi.fn(() => false);
+    public addImage = vi.fn();
+    public setGlobalStateProperty = vi.fn();
+    public setStyle = vi.fn();
+    public _locale: Record<string, unknown> = {};
+    constructor(options?: any) {
+      this.container = options.container;
+    }
+    private find = (id: string) => this.layers.findIndex((l) => l.id === id);
+    getContainer = () => this.container;
+    getCanvasContainer = () => this.container;
+    getCanvas() {
+      if (!this.canvas) {
+        this.canvas = document.createElement("canvas");
+        this.container.appendChild(this.canvas);
+      }
+      return this.canvas;
+    }
+    getStyle = () => ({ layers: this.layers.map((l) => ({ ...l })), sources: { ...this.sources } });
+    getLayer = (id: string) => this.layers[this.find(id)];
+    addLayer = vi.fn((spec: any) => {
+      this.layers.push({ paint: {}, layout: {}, ...spec });
+    });
+    removeLayer = vi.fn((id: string) => {
+      this.layers.splice(this.find(id), 1);
+    });
+    moveLayer = vi.fn();
+    addSource = vi.fn((id: string, spec: any) => {
+      // As MapLibre: an image source has updateImage and no setUrl.
+      const setters = spec.type === "image" ? { updateImage: vi.fn() } : { setTiles: vi.fn(), setUrl: vi.fn() };
+      this.sources[id] = { ...spec, setData: vi.fn(), ...setters };
+    });
+    removeSource = vi.fn((id: string) => {
+      delete this.sources[id];
+    });
+    getSource = (id: string) => this.sources[id];
+    setPaintProperty = vi.fn();
+    setLayoutProperty = vi.fn();
+    getLayoutProperty = () => undefined;
+    on(event: string, cb: Function) {
+      if (!this.events.has(event)) this.events.set(event, new Set());
+      this.events.get(event)!.add(cb);
+    }
+    off(event: string, cb: Function) {
+      this.events.get(event)?.delete(cb);
+    }
+    emit(event: string, data?: unknown) {
+      this.events.get(event)?.forEach((cb) => cb(data));
+    }
+    remove() {}
+  }
+  const AttributionControl = vi.fn(() => ({ type: "attribution" }));
+  const NavigationControl = vi.fn(() => ({ type: "navigation" }));
+  return {
+    default: { Map: MockMap, AttributionControl, NavigationControl, Popup: vi.fn(), Marker: vi.fn() },
+    Map: MockMap,
+    AttributionControl,
+    NavigationControl,
+    Popup: vi.fn(),
+    Marker: vi.fn(),
+  };
+});
+
+import { MapRenderer, type MapRendererOptions } from "../../src/renderer/map-renderer";
+import { GridSourceManager } from "../../src/renderer/grid-sources";
+import { fillTemplates, templateKeys } from "../../src/renderer/time-sources";
+import type { AppliedDocument } from "../../src/renderer/update/types";
+import type { Layer } from "../../src/schemas/layer.schema";
+
+const config = { center: [0, 0] as [number, number], zoom: 2, mapStyle: "https://example.com/style.json" };
+
+const TIME = {
+  state: { time: { default: "t0" } },
+  parameters: { time: { type: "time", values: ["t0", "t1", "t2", "t3"], labels: ["Zero", "One", "Two", "Three"] } },
+};
+
+const grid = (url: string, extra: Record<string, unknown> = {}) => ({
+  type: "grid",
+  url,
+  encoding: "rg-uv",
+  bounds: [-180, -90, 180, 90],
+  range: [-30, 30],
+  ...extra,
+});
+
+const raster = (id: string, source: string): Layer => ({ id, type: "raster", source } as Layer);
+
+function doc(sources: Record<string, unknown>, layers: Layer[] = [], options: AppliedDocument["options"] = TIME): AppliedDocument {
+  return { config, layers, sources, options };
+}
+
+let container: HTMLElement;
+let gridUpdates: ReturnType<typeof vi.spyOn>;
+
+/** The URLs the grid manager was handed, per source, in order. */
+const gridUrls = (id: string) =>
+  gridUpdates.mock.calls.filter(([sourceId]) => sourceId === id).map(([, spec]) => (spec as { url: string }).url);
+
+async function loaded(document: AppliedDocument, hostOptions: MapRendererOptions = {}, before?: (map: any) => void) {
+  const renderer = new MapRenderer(container, document.config, document.layers, { ...document.options, ...hostOptions }, document.sources);
+  const map = renderer.getMap() as any;
+  before?.(map);
+  const state: Array<{ values: Record<string, unknown>; changed: string[] }> = [];
+  renderer.on("state:change", (e) => state.push(e));
+  const ready = new Promise<void>((resolve) => renderer.on("load", resolve));
+  map.emit("load");
+  await ready;
+  await flush();
+  state.length = 0;
+  return { renderer, map, state };
+}
+
+/** Let the coalesced re-target (a microtask) and any awaited setter run. */
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  // The grid manager is the grid's setter: record what it is handed, fetch nothing.
+  gridUpdates = vi.spyOn(GridSourceManager.prototype, "update").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+describe("the template engine", () => {
+  it("fills only the keys it is given and leaves MapLibre's tokens alone", () => {
+    const value = (key: string) => (key === "time" ? "2024" : undefined);
+    expect(fillTemplates({ type: "raster", tiles: ["https://t/{time}/{z}/{x}/{y}{ratio}.png"] }, value)).toEqual({
+      type: "raster",
+      tiles: ["https://t/2024/{z}/{x}/{y}{ratio}.png"],
+    });
+    expect(fillTemplates({ type: "image", url: "a/{time}/{foo}.png" }, value)).toEqual({ type: "image", url: "a/2024/{foo}.png" });
+  });
+
+  it("returns the very spec when nothing fills, and never adds a key the spec lacks", () => {
+    const spec = { type: "raster", tiles: ["https://t/{z}/{x}/{y}.png"] };
+    expect(fillTemplates(spec, () => "x")).not.toBe(spec); // {z} is a key too, to the engine: the caller decides which fill
+    const plain = { type: "geojson", data: {} };
+    expect(fillTemplates(plain, () => "x")).toBe(plain);
+    expect("url" in fillTemplates({ type: "raster", tiles: ["{a}"] }, () => "x")).toBe(false);
+  });
+
+  it("templateKeys lists the {word}s of a url and its tiles", () => {
+    expect([...templateKeys({ url: "a/{time}/{z}", tiles: ["{run}/{time}"] })].sort()).toEqual(["run", "time", "z"]);
+  });
+});
+
+describe("first render", () => {
+  it("fetches the filled URL: a grid gets its default frame, a tile source its filled tiles with {z}/{x}/{y} kept", async () => {
+    const { map } = await loaded(
+      doc({ wind: grid("data/wind-{time}.png"), sat: { type: "raster", tiles: ["https://tiles.test/{time}/{z}/{x}/{y}.png"] } }, [raster("sat-layer", "sat")])
+    );
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png"]);
+    const added = map.addSource.mock.calls.find(([id]: [string]) => id === "sat")![1];
+    expect(added.tiles).toEqual(["https://tiles.test/t0/{z}/{x}/{y}.png"]);
+  });
+
+  it("a key without a state default starts at the first value", async () => {
+    await loaded(doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { time: {} } }));
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png"]);
+  });
+
+  it("an initialState value (a rebuild's carried write) is the first frame fetched", async () => {
+    await loaded(doc({ wind: grid("data/wind-{time}.png") }), { initialState: { time: "t2" } });
+    expect(gridUrls("wind")).toEqual(["data/wind-t2.png"]);
+  });
+});
+
+describe("a key change", () => {
+  it("AE4: two grid sources using {time} both re-target on one write, and one state:change fires", async () => {
+    const { renderer, state } = await loaded(doc({ wind: grid("data/wind-{time}.png"), temp: grid("data/temp-{time}.png", { encoding: "scalar-r" }) }));
+    renderer.setState({ time: "t1" });
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t1.png"]);
+    expect(gridUrls("temp")).toEqual(["data/temp-t0.png", "data/temp-t1.png"]);
+    expect(state).toEqual([{ values: { time: "t1" }, changed: ["time"] }]);
+  });
+
+  it("a tile source gets setTiles with {time} filled and {z}/{x}/{y} kept; a TileJSON url gets setUrl; an image updateImage", async () => {
+    const { renderer, map } = await loaded(
+      doc(
+        {
+          sat: { type: "raster", tiles: ["https://tiles.test/{time}/{z}/{x}/{y}.png"] },
+          tj: { type: "raster", url: "https://tiles.test/{time}.json" },
+          img: { type: "image", url: "https://img.test/{time}.png", coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] },
+        },
+        [raster("a", "sat"), raster("b", "tj"), raster("c", "img")]
+      )
+    );
+    renderer.setState({ time: "t3" });
+    await flush();
+    expect(map.getSource("sat").setTiles).toHaveBeenCalledWith(["https://tiles.test/t3/{z}/{x}/{y}.png"]);
+    expect(map.getSource("tj").setUrl).toHaveBeenCalledWith("https://tiles.test/t3.json");
+    expect(map.getSource("img").updateImage).toHaveBeenCalledWith({ url: "https://img.test/t3.png" });
+  });
+
+  it("a source without the key is left alone, and a write of the current value re-targets nothing", async () => {
+    const { renderer, map } = await loaded(
+      doc({ wind: grid("data/wind-{time}.png"), plain: { type: "raster", tiles: ["https://tiles.test/{z}/{x}/{y}.png"] } }, [raster("a", "plain")])
+    );
+    renderer.setState({ time: "t0" });
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png"]);
+    expect(map.getSource("plain").setTiles).not.toHaveBeenCalled();
+  });
+
+  it("three rapid writes coalesce: only the last frame is applied", async () => {
+    const { renderer, state } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    renderer.setState({ time: "t1" });
+    renderer.setState({ time: "t2" });
+    renderer.setState({ time: "t3" });
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t3.png"]);
+    expect(state.map((e) => e.values["time"])).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("a filled URL allowedOrigins refuses is reported, per frame, and the old data stays", async () => {
+    const onError = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { renderer, map } = await loaded(
+      doc({ sat: { type: "raster", tiles: ["https://{time}.test/{z}/{x}/{y}.png"] } }, [raster("a", "sat")], {
+        ...TIME,
+        parameters: { time: { type: "time", values: ["ok", "evil", "bad"] } },
+        state: { time: { default: "ok" } },
+      }),
+      { onError, capabilities: { trust: "untrusted", allowedOrigins: ["https://ok.test"] } }
+    );
+    expect(map.addSource.mock.calls.find(([id]: [string]) => id === "sat")![1].tiles).toEqual(["https://ok.test/{z}/{x}/{y}.png"]);
+    renderer.setState({ time: "evil" });
+    await flush();
+    renderer.setState({ time: "bad" });
+    await flush();
+    expect(map.getSource("sat").setTiles).not.toHaveBeenCalled();
+    const refusals = onError.mock.calls.filter(([, , context]) => context?.sourceId === "sat").map(([error]) => (error as { url?: string }).url);
+    expect(refusals).toEqual(["https://evil.test/{z}/{x}/{y}.png", "https://bad.test/{z}/{x}/{y}.png"]);
+    // Back to an allowed frame: the source was never moved off it, so nothing to set.
+    renderer.setState({ time: "ok" });
+    await flush();
+    expect(map.getSource("sat").setTiles).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("a refused first frame is reported and never fetched", async () => {
+    const onError = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await loaded(doc({ wind: grid("https://{time}.test/w.png") }, [], {
+      ...TIME,
+      parameters: { time: { type: "time", values: ["evil", "ok"] } },
+      state: { time: { default: "evil" } },
+    }), { onError, capabilities: { trust: "untrusted", allowedOrigins: ["https://ok.test"] } });
+    expect(gridUrls("wind")).toEqual([]);
+    const refusals = onError.mock.calls.filter(([, , context]) => context?.sourceId === "wind").map(([error]) => (error as { url?: string }).url);
+    expect(refusals).toEqual(["https://evil.test/w.png"]);
+  });
+});
+
+describe("below maplibre-gl 5.6 (no setGlobalStateProperty)", () => {
+  it("a time write records the value, fires state:change and re-targets; a non-time key still throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { renderer, state } = await loaded(
+      doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { ...TIME.state, year: { default: 2010 } } }),
+      {},
+      (map) => delete map.setGlobalStateProperty
+    );
+    expect(renderer.getState()).toEqual({ time: "t0" });
+    renderer.setState({ time: "t2" });
+    await flush();
+    expect(renderer.getState()).toEqual({ time: "t2" });
+    expect(state).toEqual([{ values: { time: "t2" }, changed: ["time"] }]);
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t2.png"]);
+    expect(() => renderer.setState({ year: 2020 })).toThrow(/setGlobalStateProperty/);
+    expect(() => renderer.setState({ time: "t1", year: 2020 })).toThrow(/setGlobalStateProperty/);
+    expect(renderer.getState()).toEqual({ time: "t2" });
+    warn.mockRestore();
+  });
+
+  it("the panel shows the time dropdown (not the notice) and seeds without a setter", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { renderer } = await loaded(
+      doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { time: {} } }),
+      {},
+      (map) => delete map.setGlobalStateProperty
+    );
+    expect(renderer.getState()).toEqual({ time: "t0" });
+    expect(container.querySelector(".ml-map-params select")).not.toBeNull();
+    expect(container.querySelector(".ml-map-params-notice")).toBeNull();
+  });
+});
+
+describe("the params panel", () => {
+  it("renders a time parameter as a dropdown over its values, showing labels", async () => {
+    await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    const select = container.querySelector(".ml-map-params select") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Zero", "One", "Two", "Three"]);
+    expect(select.options[select.selectedIndex]!.textContent).toBe("Zero");
+  });
+
+  it("a panel change re-targets the templated sources and fires one state:change", async () => {
+    const { state } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    const select = container.querySelector(".ml-map-params select") as HTMLSelectElement;
+    select.value = "2";
+    select.dispatchEvent(new Event("change"));
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t2.png"]);
+    expect(state).toEqual([{ values: { time: "t2" }, changed: ["time"] }]);
+  });
+});
+
+describe("updates and the document", () => {
+  it("an update changing only a templated grid's range: keeps the filled URL", async () => {
+    const first = doc({ wind: grid("data/wind-{time}.png") });
+    const { renderer } = await loaded(first);
+    renderer.setState({ time: "t1" });
+    await flush();
+    const result = await renderer.update(doc({ wind: grid("data/wind-{time}.png", { range: [-40, 40] }) }));
+    expect(result.outcome).toBe("applied");
+    const last = gridUpdates.mock.calls.filter(([id]) => id === "wind").at(-1)![1] as { url: string; range: number[] };
+    expect(last.url).toBe("data/wind-t1.png");
+    expect(last.range).toEqual([-40, 40]);
+  });
+
+  it("an update that drops the template stops the source following the key", async () => {
+    const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    await renderer.update(doc({ wind: grid("data/wind-fixed.png") }));
+    renderer.setState({ time: "t2" });
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-fixed.png"]);
+  });
+
+  it("getDocument() returns the template, never the filled URL", async () => {
+    const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    renderer.setState({ time: "t2" });
+    await flush();
+    expect((renderer.getDocument().sources["wind"] as { url: string }).url).toBe("data/wind-{time}.png");
+  });
+});

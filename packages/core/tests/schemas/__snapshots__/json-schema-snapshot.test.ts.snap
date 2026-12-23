@@ -3925,11 +3925,18 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                   },
                   "type": {
                     "type": "string",
-                    "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                    "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
                   },
                   "values": {
                     "type": "array",
-                    "description": "Allowed values, for enum parameters"
+                    "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "A time parameter's display text, one per value"
                   },
                   "min": {
                     "type": "number",
@@ -8615,11 +8622,18 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
               },
               "type": {
                 "type": "string",
-                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
               },
               "values": {
                 "type": "array",
-                "description": "Allowed values, for enum parameters"
+                "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A time parameter's display text, one per value"
               },
               "min": {
                 "type": "number",
@@ -13176,11 +13190,18 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
               },
               "type": {
                 "type": "string",
-                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
               },
               "values": {
                 "type": "array",
-                "description": "Allowed values, for enum parameters"
+                "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A time parameter's display text, one per value"
               },
               "min": {
                 "type": "number",

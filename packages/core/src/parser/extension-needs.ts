@@ -19,7 +19,8 @@
  * - **`source-checks`**: a source (named, or inline on a layer, the walk
  *   the checks share) of `type: grid`, with a cloud-native URL, or with
  *   `format`, `load`, `columns`, `stream`, `stac` or `colorRamp` on it or
- *   its `runtime:`; or a `flow` / `field` layer (its source must be a grid).
+ *   its `runtime:`; or a `flow` / `field` layer (its source must be a grid);
+ *   or a `type: time` parameter (its `{key}` templates, ml-nb1.4 U6).
  *
  * {@link extensionsNamedIn} is only a prefetch: a scan of the text that
  * starts the downloads while the text is still being parsed. Correctness
@@ -112,6 +113,12 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
       const key = holder && SOURCE_CHECK_KEYS.find((k) => holder[k] !== undefined);
       if (key) return `${label()} (${key}:)`;
     }
+  }
+  // A time parameter (ml-nb1.4 U6), wherever the model reads it from.
+  const runtime = value["runtime"];
+  const parameters = (version === 2 && isObject(runtime) && runtime["parameters"]) || value["parameters"];
+  for (const [key, meta] of Object.entries(isObject(parameters) ? parameters : {})) {
+    if (isObject(meta) && meta["type"] === "time") return `parameter "${key}" (type: time)`;
   }
   // A flow or field layer, whatever its source: the grid checks say what it needs.
   const root = version === 2 ? value["style"] : value;
@@ -229,7 +236,7 @@ export function extensionsNamedIn(text: string): ExtensionName[] {
   if (typeof text !== "string") return names;
   if (/\b(?:classify|colorRamp)["']?\s*[:=.\]]/.test(text)) names.push("classify");
   if (
-    /\btype["']?\s*[:=]\s*["']?grid\b/.test(text) ||
+    /\btype["']?\s*[:=]\s*["']?(?:grid|time)\b/.test(text) ||
     /\bstac["']?\s*[:=.\]]/.test(text) ||
     /\bformat["']?\s*[:=]\s*["']?(?:pmtiles|flatgeobuf|geoparquet|cog)\b/.test(text) ||
     /\b(?:url|data)["']?\s*[:=]\s*["']?(?:pmtiles:\/\/|cog:\/\/|[^\s"',}\]]*\.(?:pmtiles|fgb|(?:geo)?parquet|tiff?)\b)/i.test(text)

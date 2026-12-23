@@ -36,6 +36,8 @@ export interface ParameterMeta {
   label?: string;
   type?: string;
   values?: unknown[];
+  /** A `type: time` parameter's display text per value (ml-nb1.4 U6). */
+  labels?: string[];
   min?: number;
   max?: number;
   step?: number;
@@ -134,18 +136,21 @@ export class ParamsBuilder {
       "box-shadow:0 1px 4px rgba(0,0,0,0.3);padding:10px 12px;" +
       "font:12px/1.5 system-ui,sans-serif;color:#333;min-width:min(160px, 100%);box-sizing:border-box;";
 
-    const parameters = Object.entries(config.parameters ?? {});
-    if (parameters.length > 0 && !config.stateSupported) {
-      // Declared absence, not dead controls: the document asked for
-      // parameter controls the runtime cannot drive.
-      const notice = document.createElement("div");
-      notice.className = "ml-map-params-notice";
-      notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported");
-      notice.style.cssText = "max-width:200px;color:#666;";
-      panel.appendChild(notice);
-    } else {
-      for (const [key, meta] of parameters) {
+    let noticed = false;
+    for (const [key, meta] of Object.entries(config.parameters ?? {})) {
+      // A time parameter drives source URLs, not `global-state`: its control
+      // works on any runtime (ml-nb1.4 U6).
+      if (config.stateSupported || meta?.type === "time") {
         panel.appendChild(this.controlRow(key, meta ?? {}, config, callbacks));
+      } else if (!noticed) {
+        // Declared absence, not dead controls: the document asked for
+        // parameter controls the runtime cannot drive.
+        noticed = true;
+        const notice = document.createElement("div");
+        notice.className = "ml-map-params-notice";
+        notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported");
+        notice.style.cssText = "max-width:200px;color:#666;";
+        panel.appendChild(notice);
       }
     }
 
@@ -170,7 +175,7 @@ export class ParamsBuilder {
   /** Resolve the control kind: explicit type wins, then shape inference. */
   private controlKind(meta: ParameterMeta, current: unknown): string {
     const declared = meta.type?.toLowerCase();
-    if (declared === "enum" || declared === "select") return "select";
+    if (declared === "enum" || declared === "select" || declared === "time") return "select";
     if (declared === "range") return "range";
     if (declared === "toggle") return "toggle";
     if (declared !== undefined) return "unknown";
@@ -232,7 +237,8 @@ export class ParamsBuilder {
         values.forEach((v, i) => {
           const option = document.createElement("option");
           option.value = String(i);
-          option.textContent = String(v);
+          // A time parameter's `labels:` name its values (ml-nb1.4 U6).
+          option.textContent = String(meta.labels?.[i] ?? v);
           if (v === current) {
             option.selected = true;
             matched = true;

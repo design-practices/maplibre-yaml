@@ -837,11 +837,20 @@ export const ParametersSchema = z
           .optional()
           .describe(
             "Params-panel control kind: `enum`/`select` (dropdown over `values`), " +
-              "`range` (slider over `min`/`max`/`step`), or `toggle` (checkbox). " +
+              "`range` (slider over `min`/`max`/`step`), `toggle` (checkbox), or `time` " +
+              "(a dropdown over `values`, the frames whose value fills `{key}` in source " +
+              "`url`/`tiles`; works below maplibre-gl 5.6 too). " +
               "When omitted it is inferred: `values` gives a dropdown, a boolean " +
               "default gives a toggle. Any other value shows a read-only row with the parameter's current value"
           ),
-        values: z.array(z.any()).optional().describe("Allowed values, for enum parameters"),
+        values: z
+          .array(z.any())
+          .optional()
+          .describe("Allowed values, for enum parameters; a time parameter's frames, in order, as strings"),
+        labels: z
+          .array(z.string())
+          .optional()
+          .describe("A time parameter's display text, one per value"),
         min: z.number().optional().describe("Lower bound, for range parameters"),
         max: z.number().optional().describe("Upper bound, for range parameters"),
         step: z.number().optional().describe("Increment, for range parameters"),
