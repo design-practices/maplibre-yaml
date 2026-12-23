@@ -98,6 +98,20 @@ vi.mock("maplibre-gl", () => {
   };
 });
 
+/** The update engine, real unless a test makes it answer with a rebuild (ml-91wu). */
+const engine = vi.hoisted(() => ({ forceRebuild: false }));
+vi.mock("../../src/renderer/update/index", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/renderer/update/index")>();
+  const { emptySummary } = await import("../../src/renderer/update/rebuild");
+  return {
+    ...real,
+    // Read by the chunk loader; the real module has none.
+    describeFailure: undefined,
+    runUpdate: (host: Parameters<typeof real.runUpdate>[0], request: Parameters<typeof real.runUpdate>[1]) =>
+      engine.forceRebuild ? Promise.resolve({ changed: true, summary: emptySummary(true) }) : real.runUpdate(host, request),
+  };
+});
+
 import { MapRenderer, type MapRendererOptions } from "../../src/renderer/map-renderer";
 import { GridSourceManager } from "../../src/renderer/grid-sources";
 import { fillTemplates, templateKeys } from "../../src/renderer/time-sources";
@@ -159,6 +173,7 @@ beforeEach(() => {
   gridUpdates = vi.spyOn(GridSourceManager.prototype, "update").mockImplementation(() => undefined);
 });
 afterEach(() => {
+  engine.forceRebuild = false;
   document.body.innerHTML = "";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -492,6 +507,22 @@ describe("review fixes (ml-nb1.4)", () => {
     await flush();
     expect(state.map((e) => e.changed)).toEqual([["time"]]);
     expect(renderer.getState()).toEqual({ time: "t2" });
+  });
+
+  it("an update the engine answers with a rebuild leaves the applied document's time parameters in force (ml-91wu)", async () => {
+    const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+    engine.forceRebuild = true;
+    const next = {
+      state: { time: { default: "u0" } },
+      parameters: { time: { type: "time", values: ["u0", "u1"] } },
+    } as AppliedDocument["options"];
+    const result = await renderer.update(doc({ wind: grid("data/wind-{time}.png") }, [], next));
+    expect(result.outcome).toBe("fallback");
+    // The map still shows the applied document: its values, not the next's.
+    expect(() => renderer.setState({ time: "t2" })).not.toThrow();
+    await flush();
+    expect(gridUrls("wind").at(-1)).toBe("data/wind-t2.png");
+    expect(() => renderer.setState({ time: "u1" })).toThrow(/"time" is not one of its values/);
   });
 
   it("setState refuses a time value its parameter does not declare, writing nothing", async () => {

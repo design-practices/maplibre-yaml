@@ -3064,9 +3064,22 @@ export class MapRenderer {
     this.layerManager.setNamedSourcesNeedingIds(namedSourcesNeedingIds(next.layers));
     // The next document's time parameters fill the source specs its operations hand the layer manager (ml-nb1.4 U6).
     this.useTime(next.options);
-    const result = await engine.runUpdate(this.updateHost(), { applied: this.applied, next, hints });
-    if (stale()) return { outcome: 'superseded' };
-    if (result.summary.rebuild) return { outcome: 'fallback', summary: result.summary };
+    let result: Awaited<ReturnType<typeof engine.runUpdate>>;
+    try {
+      result = await engine.runUpdate(this.updateHost(), { applied: this.applied, next, hints });
+    } catch (error) {
+      this.useTime(this.applied.options);
+      throw error;
+    }
+    // Not applied: the map still shows the applied document, and its time parameters fill again (ml-91wu).
+    if (stale()) {
+      this.useTime(this.applied.options);
+      return { outcome: 'superseded' };
+    }
+    if (result.summary.rebuild) {
+      this.useTime(this.applied.options);
+      return { outcome: 'fallback', summary: result.summary };
+    }
     this.applied = next;
     this.options = withDocumentOptions(this.options, next.options);
     // An equal document is a no-op with no event (R8) — except on a reload,
