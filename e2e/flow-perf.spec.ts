@@ -17,8 +17,11 @@
  * than `tolerance` below e2e/perf-baselines/flow-swiftshader.json — on CI
  * (CI=true) or with FLOW_PERF_ENFORCE=1, and only against a baseline that
  * is not `provisional` (one recorded on a developer box, until CI's own
- * numbers replace it). GPU and phone measurements are recorded in bead
- * ml-nb1.3, not here.
+ * numbers replace it). While the baseline is provisional, a CI run says so
+ * loudly — a `::warning::` annotation and a test annotation — rather than
+ * passing quietly. GPU and phone measurements are recorded in bead
+ * ml-nb1.3, not here. A sample that hits a page error, a console error or
+ * an off-origin request fails the spec (guard()).
  *
  *   FLOW_PERF_RECORD=1        re-record the baseline (no assertion)
  *   FLOW_PERF_ROUNDS=n        paired samples (default 5)
@@ -28,7 +31,7 @@
 import { test, expect, type Browser } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ORIGIN, PAGE, VENDOR_MAJOR, VENDOR_VERSION, editDocument, waitReady } from "./null-earth-page";
+import { ORIGIN, PAGE, VENDOR_MAJOR, VENDOR_VERSION, editDocument, guard, waitReady } from "./null-earth-page";
 
 const RECORD = !!process.env.FLOW_PERF_RECORD;
 const ROUNDS = Number(process.env.FLOW_PERF_ROUNDS ?? 5);
@@ -38,14 +41,10 @@ const VIEWPORT = { width: 640, height: 400 };
 const BASELINE = join(process.cwd(), "e2e/perf-baselines/flow-swiftshader.json");
 
 /** One panning-camera sample of the page, the flow layer drawn or hidden, in a fresh context. */
-async function sample(browser: Browser, flow: boolean): Promise<{ fps: number; renderer: string }> {
+async function sample(browser: Browser, flow: boolean, errors: string[]): Promise<{ fps: number; renderer: string }> {
   const ctx = await browser.newContext({ viewport: VIEWPORT });
   const page = await ctx.newPage();
-  await page.route("**/*", (route) =>
-    /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(route.request().url()) || /^(data|blob):/.test(route.request().url())
-      ? route.continue()
-      : route.abort()
-  );
+  const sampleErrors = await guard(page);
   try {
     if (!flow) await editDocument(page, [[/(    source: wind\n)/, "$1    visible: false\n"]]);
     await page.goto(`${ORIGIN}${PAGE}`);
@@ -86,6 +85,7 @@ async function sample(browser: Browser, flow: boolean): Promise<{ fps: number; r
     );
   } finally {
     await ctx.close();
+    errors.push(...sampleErrors.map((e) => `${flow ? "flow" : "hidden"} sample: ${e}`));
   }
 }
 
@@ -100,15 +100,17 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
   test.setTimeout(15 * 60_000);
 
   let renderer = "unknown";
+  const errors: string[] = [];
   const staticFps: number[] = [];
   const flowFps: number[] = [];
   for (let i = 0; i < ROUNDS; i++) {
-    const s = await sample(browser, false);
-    const f = await sample(browser, true);
+    const s = await sample(browser, false, errors);
+    const f = await sample(browser, true, errors);
     renderer = f.renderer;
     staticFps.push(+s.fps.toFixed(2));
     flowFps.push(+f.fps.toFixed(2));
   }
+  expect(errors, "page errors, console errors or off-origin requests while sampling").toEqual([]);
   const ratios = flowFps.map((f, i) => +(f / staticFps[i]!).toFixed(3));
   const ratio = +median(ratios).toFixed(3);
   const result = { renderer, maplibre: VENDOR_VERSION, viewport: VIEWPORT, rounds: ROUNDS, sampleMs: SAMPLE_MS, recorded: new Date().toISOString().slice(0, 10), ratio, ratios, staticFps, flowFps };
@@ -120,10 +122,13 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
     const baseline = {
       $comment:
         "SwiftShader regression tripwire for the flow layer (e2e/flow-perf.spec.ts). The spec fails on CI when the " +
-        "flow/static frame-rate ratio of the null.earth page drops more than `tolerance` below `ratio`. Re-record with " +
-        "FLOW_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/flow-perf.spec.ts after an intended " +
-        "performance change, and say why in the PR. A `provisional` baseline (recorded on a developer box) is reported, " +
-        "not enforced, until CI's numbers replace it.",
+        "flow/static frame-rate ratio of the null.earth page drops more than `tolerance` below `ratio`. One ratio is " +
+        "compared across the CI matrix's maplibre-gl legs (5.24, 6.12, 6.19); the flow layer needs >= 5, so 4.x skips. " +
+        "Re-record with FLOW_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/flow-perf.spec.ts after an " +
+        "intended performance change, and say why in the PR. A `provisional` baseline (recorded on a developer box) is " +
+        "reported, not enforced: CI emits a ::warning:: and a test annotation while it stands. The first baseline is " +
+        "recorded from the flow-layers PR's first CI run against main (copy its [flow-perf] / FLOW_PERF_RECORD log line " +
+        "into this file with provisional: false) before the 0.12 release.",
       tolerance: 0.15,
       provisional: !process.env.CI,
       source: process.env.CI ? "CI" : "local",
@@ -138,6 +143,13 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as { tolerance: number; ratio: number; provisional?: boolean };
   test.skip(!/swiftshader/i.test(renderer), `the tripwire baseline is SwiftShader's; this run rendered on ${renderer}`);
   const floor = baseline.ratio * (1 - baseline.tolerance);
+  if (baseline.provisional) {
+    const note =
+      `flow-perf baseline is provisional (recorded locally): ratio ${ratio} vs ${baseline.ratio}, floor ${floor.toFixed(3)} ` +
+      "— not enforced; record it from CI (FLOW_PERF_RECORD=1, provisional: false) before release";
+    test.info().annotations.push({ type: "warning", description: note });
+    if (process.env.CI) console.log(`::warning title=flow-perf baseline provisional::${note}`);
+  }
   if (!ENFORCE || baseline.provisional) {
     if (ratio < floor) {
       console.warn(

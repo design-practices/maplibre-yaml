@@ -55,6 +55,8 @@ import {
   diffPixels,
   setVisible,
   keep,
+  waitIdle,
+  waitFrame,
 } from "./null-earth-page";
 
 test.use({ viewport: { width: 1000, height: 700 } });
@@ -76,10 +78,10 @@ async function open(page: Page, edits: Array<[string | RegExp, string]> = []): P
   return errors;
 }
 
-/** Freeze the camera at `center`/`zoom` and wait for the map to settle a frame. */
-async function jump(page: Page, center: [number, number], zoom: number, settle = 600): Promise<void> {
+/** Freeze the camera at `center`/`zoom` and wait until a frame at it is drawn. */
+async function jump(page: Page, center: [number, number], zoom: number): Promise<void> {
   await page.evaluate(([c, z]) => (window as any).__nullEarth.map.jumpTo({ center: c, zoom: z, bearing: 0, pitch: 0 }), [center, zoom] as const);
-  await page.waitForTimeout(settle);
+  await waitFrame(page);
 }
 
 test("1 the page is the document: globe, field and flow layers in order, playback and panel, no page layer code", async ({ page }, info) => {
@@ -106,11 +108,32 @@ test("1 the page is the document: globe, field and flow layers in order, playbac
   await expect(page.locator(".ml-map-playback")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Wind" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Temperature" })).toBeChecked();
-  // R19: nothing in the page draws, steps or decodes — no custom layer, no
-  // document update, no state write, no particle engine in the import map.
+  // R19: nothing in the page draws, steps or decodes — the import map is
+  // maplibre-gl alone, the only script loaded is core's register script, and
+  // the one inline module (readout, colour bar) adds no layer or source,
+  // writes no document, state or tiles, and runs no frame loop or WebGL.
   const html = readFileSync(join(process.cwd(), "examples/verification/null-earth/index.html"), "utf8");
   const script = html.replace(/<!--[\s\S]*?-->/g, "");
-  for (const forbidden of [/addLayer\(/, /\.update\(/, /setState\(/, /setUrl\(/, /render\(gl/, /deltares|exif|\/vendor\/dsv/i]) {
+  const importMaps = [...script.matchAll(/<script\s+type="importmap">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]!));
+  expect(importMaps).toEqual([{ imports: { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }]);
+  const tags = [...script.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]!.trim());
+  expect(tags.filter((a) => /\bsrc=/.test(a))).toEqual(['type="module" src="/packages/core/register.js"']);
+  expect(tags.filter((a) => !/\bsrc=/.test(a) && a !== 'type="importmap"')).toEqual(['type="module"']);
+  for (const forbidden of [
+    /addLayer\(/,
+    /addSource\(/,
+    /\.update\(/,
+    /setState\(/,
+    /setUrl\(/,
+    /setTiles\(/,
+    /updateImage\(/,
+    /setGlobalStateProperty/,
+    /triggerRepaint/,
+    /requestAnimationFrame/,
+    /getContext\(\s*["']webgl/,
+    /render\(gl/,
+    /deltares|exif|\/vendor\/dsv/i,
+  ]) {
     expect(script, `index.html must not contain ${forbidden}`).not.toMatch(forbidden);
   }
   await keep(info, "null-earth-globe.png", await shot(page));
@@ -121,7 +144,7 @@ test("2 the particles move and the overlay paints", async ({ page }) => {
   const errors = await open(page);
   // Particles alone: the overlay hidden, two captures a moment apart.
   await setVisible(page, "temp-field", false);
-  await page.waitForTimeout(400);
+  await waitFrame(page);
   const a = await shot(page);
   await page.waitForTimeout(700);
   const b = await shot(page);
@@ -132,10 +155,10 @@ test("2 the particles move and the overlay paints", async ({ page }) => {
   // overlay on and off.
   await setVisible(page, "wind-flow", false);
   await setVisible(page, "temp-field", true);
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const on = await shot(page);
   await page.getByRole("checkbox", { name: "Temperature" }).uncheck();
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const off = await shot(page);
   const painted = diffPixels(on, off);
   console.log(`[null-earth] overlay pixels: ${painted}`);
@@ -147,10 +170,10 @@ test("2 the particles move and the overlay paints", async ({ page }) => {
 async function fieldPaints(page: Page, points: Array<[number, number]>): Promise<{ coloured: number; of: number; total: number }> {
   await setVisible(page, "wind-flow", false);
   await setVisible(page, "temp-field", true);
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const on = await shot(page);
   await setVisible(page, "temp-field", false);
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const off = await shot(page);
   await setVisible(page, "temp-field", true);
   const px = await page.evaluate((pts) => {
@@ -251,8 +274,11 @@ test("6 AE4: one time write retargets both sources, one state:change, the old fi
   });
   const errors = await open(page);
   await setVisible(page, "wind-flow", false);
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const overlayBefore = await shot(page);
+  // The f003 frame may already be in: the next frame is fetched ahead once
+  // f000 shows. Requests from here on are the step's own.
+  const beforeStep = requested.length;
   const point = { lng: -30, lat: 25 }; // mid-Atlantic, where the wind changes between the hours
   // Everything that must be read BEFORE the swap lands is read in the same
   // task that starts it: nothing can land in between.
@@ -321,11 +347,17 @@ test("6 AE4: one time write retargets both sources, one state:change, the old fi
   expect(r.after.speed).not.toBe(r.speedBefore);
   expect(r.after.hud).not.toBe(r.hudBefore);
   expect(r.after.oldStillAnswers).toBe(r.speedBefore);
-  // The document keeps its template; the filled URLs were fetched.
+  // The document keeps its template; the filled URLs were fetched — f003's
+  // by the step or, already, by the prefetch (the step then shares the
+  // decoded frame) — and the step fetches the frame after it ahead.
   expect(r.templates.every((u) => u.includes("{time}"))).toBe(true);
   expect(requested).toEqual(expect.arrayContaining(["2026111400-f003-wind-10m.png", "2026111400-f003-temp-2m.png"]));
+  await expect
+    .poll(() => requested.slice(beforeStep))
+    .toEqual(expect.arrayContaining(["2026111400-f006-wind-10m.png", "2026111400-f006-temp-2m.png"]));
+  console.log(`[null-earth] AE4 frames requested by the step: ${JSON.stringify(requested.slice(beforeStep))}`);
   // The overlay draws the new frame.
-  await page.waitForTimeout(600);
+  await waitIdle(page);
   const overlayAfter = await shot(page);
   const swapped = diffPixels(overlayBefore, overlayAfter, 8);
   console.log(`[null-earth] overlay pixels changed by the step: ${swapped}`);
@@ -338,6 +370,10 @@ test("7 AE2: a step that lands while the previous frame loads keeps the old fiel
   // prefetches of each wait too), so the order they arrive in is the
   // spec's: the intermediate frame first, the newest last.
   const held = { f003: [] as Array<() => Promise<void>>, f006: [] as Array<() => Promise<void>> };
+  const finished = { f003: 0 };
+  page.on("requestfinished", (r) => {
+    if (/-f003-.*\.png$/.test(r.url())) finished.f003++;
+  });
   const errors = await guard(page);
   await editDocument(page, [flowCount(SPEC_COUNT)]);
   await page.route(/-f00[36]-.*\.png$/, (route) => {
@@ -363,15 +399,28 @@ test("7 AE2: a step that lands while the previous frame loads keeps the old fiel
   const fp = () =>
     page.evaluate(() => ({ wind: (window as any).__fp("wind") as string, temp: (window as any).__fp("temp") as string, seen: (window as any).__seen as Array<[string, string]> }));
   const f000 = await fp();
+  // f003 is already held before any step: the next frame is fetched ahead
+  // once f000 shows, and the step to it shares that download rather than
+  // asking again. So the step's own request may never come; what's polled
+  // for is that f003's files are held (by the prefetch or by the step).
+  const prefetched = { f003: held.f003.length, f006: held.f006.length };
   // Step to f003: its frames are stuck, the old fields keep answering.
   await page.evaluate(() => (window as any).__nullEarth.el.setState({ time: "f003" }));
-  await expect.poll(() => held.f003.length).toBeGreaterThan(0);
-  // The next step lands while f003 is still loading.
+  await expect.poll(() => held.f003.length).toBeGreaterThanOrEqual(2);
+  // The next step lands while f003 is still loading (the f003 step's
+  // prefetch of f006 may already hold f006's files, as above).
   await page.evaluate(() => (window as any).__nullEarth.el.setState({ time: "f006" }));
-  await expect.poll(() => held.f006.length).toBeGreaterThan(0);
-  // The intermediate frame arrives first: it must not show.
+  await expect.poll(() => held.f006.length).toBeGreaterThanOrEqual(2);
+  console.log(`[null-earth] AE2 held before the steps: ${JSON.stringify(prefetched)}; after: ${JSON.stringify({ f003: held.f003.length, f006: held.f006.length })}`);
+  // The intermediate frame arrives first: it must not show. Waited for:
+  // every released f003 download finished. Its decode (a few ms after) has
+  // no signal a page can see — the superseded load is dropped silently, which
+  // is the point — so a short settle covers it; a decode slower than that
+  // would let this pass without proving the discard.
+  const released = held.f003.length;
   for (const release of held.f003.splice(0)) await release();
-  await page.waitForTimeout(1000);
+  await expect.poll(() => finished.f003).toBeGreaterThanOrEqual(released);
+  await page.waitForTimeout(300);
   const between = await fp();
   expect(between).toEqual({ ...f000, seen: [] });
   // The newest frame arrives: both fields swap to it, once each.

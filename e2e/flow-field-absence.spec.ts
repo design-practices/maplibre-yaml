@@ -16,7 +16,7 @@
  * floor warning: the spec runs (and passes) on every leg.
  */
 import { test, expect } from "@playwright/test";
-import { ORIGIN, PAGE, VENDOR_MAJOR, VENDOR_VERSION, guard, editDocument, flowCount, waitReady, shot, diffPixels, setVisible } from "./null-earth-page";
+import { ORIGIN, PAGE, VENDOR_MAJOR, VENDOR_VERSION, guard, editDocument, flowCount, waitReady, waitIdle, shot, diffPixels, setVisible } from "./null-earth-page";
 
 test.use({ viewport: { width: 900, height: 600 } });
 
@@ -80,11 +80,10 @@ test(`flow and field layers on maplibre-gl ${VENDOR_VERSION}: ${VENDOR_MAJOR < 5
   expect(s.order).toEqual(expect.arrayContaining(["ocean", "coastline", "lakes"]));
 
   // The coastlines draw: hiding them changes the picture.
-  await page.waitForFunction(() => (window as any).__nullEarth.map.loaded());
-  await page.waitForTimeout(300);
+  await waitIdle(page);
   const on = await shot(page);
   await setVisible(page, "coastline", false);
-  await page.waitForTimeout(400);
+  await waitIdle(page);
   const off = await shot(page);
   const coast = diffPixels(on, off);
   console.log(`[flow-absence] coastline pixels on ${VENDOR_VERSION}: ${coast}`);

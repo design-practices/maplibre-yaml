@@ -14,8 +14,9 @@ and page code with `setState`. No JavaScript is needed in the page.
 ## Quick start
 
 Three forecast hours of wind and temperature, each frame one PNG per field
-named by its hour. This is the pattern of the YAML-only null.earth replica
-in the repository,
+named by its hour. This is the pattern of the null.earth replica in the
+repository, whose map is all YAML (its readout and colour bar are page
+JavaScript),
 [`examples/verification/null-earth/`](https://github.com/design-practices/maplibre-yaml/tree/main/examples/verification/null-earth):
 
 ```yaml
@@ -28,22 +29,22 @@ config:
 projection:
   type: globe
 state:
-  hour:
-    default: "000"
+  time:
+    default: f000
 parameters:
-  hour:
+  time:
     label: Forecast hour
     type: time
-    values: ["000", "003", "006"]
-    labels: ["14 Nov 00:00 UTC", "14 Nov 03:00 UTC", "14 Nov 06:00 UTC"]
+    values: [f000, f003, f006]
+    labels: ["14 Nov 00:00Z (+0 h)", "14 Nov 03:00Z (+3 h)", "14 Nov 06:00Z (+6 h)"]
 controls:
   playback:
-    parameter: hour
+    parameter: time
     loop: true
 sources:
   wind:
     type: grid
-    url: data/2026111400-f{hour}-wind-10m.png
+    url: data/2026111400-{time}-wind-10m.png
     encoding: rg-uv
     grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
     range: [-40, 40]
@@ -51,7 +52,7 @@ sources:
     nodata: { channel: b, below: 128 }
   temp:
     type: grid
-    url: data/2026111400-f{hour}-temp-2m.png
+    url: data/2026111400-{time}-temp-2m.png
     encoding: scalar-r
     grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
     range: [193, 328]
@@ -71,9 +72,9 @@ layers:
       flow-color: "#ffffff"
 ```
 
-The map opens on `"000"`, the `state:` default, so it fetches
+The map opens on `f000`, the `state:` default, so it fetches
 `data/2026111400-f000-wind-10m.png` and the matching temperature. Pressing
-Play steps both sources to `"003"`, then `"006"`, then back to the start.
+Play steps both sources to `f003`, then `f006`, then back to the start.
 The [flow and field layers](/guides/flow-and-field/) draw each new frame in
 place.
 
@@ -85,7 +86,7 @@ frames:
 | Key | What it is |
 |---|---|
 | `type: time` | Marks the parameter as a series of frames |
-| `values:` | The frames, in order, as strings. Each is written into URLs exactly as it is (not URL-encoded), so write it the way the files are named: `"000"`, `"2024-06-01"`, `"1990"` |
+| `values:` | The frames, in order, as strings. Each is written into URLs exactly as it is (not URL-encoded), so write it the way the files are named: `f000`, `"2024-06-01"`, `"1990"` |
 | `labels:` | Optional: what readers see for each value, one per value in the same order. Without it they see the values |
 | `label:` | Optional: the control's name, as for any parameter |
 
@@ -149,7 +150,7 @@ layers:
   `vector` (`url:` or `tiles:`). Several sources can name the same key, and
   one URL can name several keys; every source that uses a key moves when it
   changes.
-- The document keeps its template: `getDocument()` returns `{hour}`, not the
+- The document keeps its template: `getDocument()` returns `{time}`, not the
   filled URL, and a document update that changes only a templated grid's
   `range:` stays on the current frame.
 
@@ -161,9 +162,9 @@ dropdown in the params panel follows:
 
 ```js
 const el = document.querySelector("ml-map");
-el.setState({ hour: "006" });
+el.setState({ time: "f006" });
 el.addEventListener("ml-map:state-change", (e) => {
-  if (e.detail.changed.includes("hour")) console.log("now at", e.detail.values.hour);
+  if (e.detail.changed.includes("time")) console.log("now at", e.detail.values.time);
 });
 ```
 
@@ -174,7 +175,9 @@ el.addEventListener("ml-map:state-change", (e) => {
   doesn't list.
 - Each write fires one `ml-map:state-change`; a dropdown choice also fires
   `ml-map:parameter-change` ([`<ml-map>` events](/reference/elements/#ml-map-events)).
-- Writes in quick succession coalesce: only the newest frame is fetched.
+- Writes in one script turn (one task) coalesce: only the last value's
+  frame is fetched. A frame that arrives after a newer one was asked for is
+  discarded, so the map always ends on the newest write.
 - Time keys work below maplibre-gl 5.6 too. Other state keys need 5.6 for
   MapLibre's `global-state`; a time key is filled by maplibre-yaml, so it is
   recorded, fires its events and drives the panel on any supported version.
@@ -187,7 +190,7 @@ buttons, a speed menu and the current frame's label in a corner of the map:
 ```yaml no-validate
 controls:
   playback:
-    parameter: hour
+    parameter: time
     position: bottom-left
     interval: 1000
     speeds: [0.5, 1, 2, 4]
@@ -207,10 +210,12 @@ controls:
 How it behaves:
 
 - **It never outruns the data.** Each step is one state write, and the next
-  step waits until every source it moved has its new frame. On a slow
-  connection playback slows down rather than skipping frames. Play (and
-  `autoplay`) waits until the first frame of every templated source has
-  loaded.
+  step waits until every grid and image source it moved has its new frame.
+  On a slow connection playback slows down rather than skipping frames. Play
+  (and `autoplay`) waits until the first frame of every templated grid and
+  image source has loaded. Tile sources (`tiles:`, or a TileJSON `url:`)
+  count as settled once their new URLs are set: MapLibre loads their tiles
+  as it draws, and playback doesn't wait for them.
 - **A frame that fails** to load, or that `allowedOrigins` refuses, is
   reported in the map's notice, and playback goes on.
 - **It follows the value**: a choice in the params panel or a `setState`
@@ -218,13 +223,18 @@ How it behaves:
   updates the panel's dropdown in place, so a reader using the panel keeps
   their focus there.
 - At a non-looping end, the step buttons that lead past it are disabled.
+- **The step buttons pause playback**: a step while playing stops it, then
+  moves one frame.
 - **Reduced motion.** Under `prefers-reduced-motion: reduce`, `autoplay`
   doesn't start (one console warning says so); the Play button still plays
   when the reader presses it.
 - **Keyboard and screen readers.** The buttons and the speed menu are
   ordinary buttons and a select, reachable with Tab, each with an accessible
   name (Play, Pause, Step back, Step forward, Speed) that `config.locale`
-  translates ([Accessibility & languages](/guides/accessibility-languages/#show-the-map-in-another-language)).
+  translates under the keys `maplibre-yaml.Playback.Play`,
+  `maplibre-yaml.Playback.Pause`, `maplibre-yaml.Playback.StepBack`,
+  `maplibre-yaml.Playback.StepForward` and `maplibre-yaml.Playback.Speed`
+  ([Accessibility & languages](/guides/accessibility-languages/#show-the-map-in-another-language)).
   The group is named by the parameter's `label:`, and the current frame's
   label is a polite live region, so each step is announced.
 

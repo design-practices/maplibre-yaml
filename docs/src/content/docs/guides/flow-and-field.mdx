@@ -124,7 +124,8 @@ units (here m/s). A plain colour (`flow-color: "#ffffff"`) draws every
 trail alike.
 
 Both layers can share one map: put the `field` first so the particles draw
-over it. The YAML-only null.earth replica in the repository,
+over it. The null.earth replica in the repository, whose map is all YAML
+(its readout and colour bar are page JavaScript),
 [`examples/verification/null-earth/`](https://github.com/design-practices/maplibre-yaml/tree/main/examples/verification/null-earth),
 draws both over a coastline basemap and steps them through forecast hours
 ([Time & playback](/guides/time/)).
@@ -169,7 +170,7 @@ take a ramp ([below](#colour-ramps)).
 | `flow-count` | How many particles, 1 to 1,000,000, for a 1280 × 800 map. A map of another size runs this many scaled by its area, so the density on screen stays the same; never more than 200,000 | `5000` |
 | `flow-speed` | How fast particles cross the screen: at `1`, the grid's fastest cross 100 CSS pixels a second. `0` holds them still | `1` |
 | `flow-max-age` | Seconds a particle lives before it starts again somewhere new; above 0 | `3` |
-| `flow-trail` | How much of a trail fades each second, 0 to 1: `0` never fades, `1` leaves no trail | `0.9` |
+| `flow-trail` | The fraction of a trail's brightness that fades each second, 0 to 1: `0` never fades, `1` leaves no trail, `0.9` keeps 10% after one second | `0.9` |
 | `flow-color` | A colour, or a ramp over `["flow-speed"]` | `"#ffffff"` |
 | `flow-size` | Particle width in pixels, above 0, at most 64 | `1.5` |
 | `flow-opacity` | 0 to 1 | `1` |
@@ -229,8 +230,8 @@ planned, not part of 0.12. Until then, page code reads values with
 - **Globe and Mercator.** Both draw on the globe, in Mercator and during
   the transition between them. Below maplibre-gl 6.4.1 the switch between
   globe and Mercator pops instead of easing (MapLibre issue #8169, fixed in
-  6.4.1); the layers are drawn correctly on either side of it. A `field`
-  layer honours `renderWorldCopies: false`.
+  6.4.1); the layers are drawn correctly on either side of it. Both
+  layers honour `renderWorldCopies: false`.
 - **Trails clear while the camera moves** and grow back once it stops, as
   on null.earth. Trails that persist through a pan are not supported yet.
 - **Particles stop at about 85° north and south**, where Web Mercator ends.

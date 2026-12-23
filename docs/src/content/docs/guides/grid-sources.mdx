@@ -424,7 +424,7 @@ same numbers in `range:`), and `gdalwarp -t_srs EPSG:4326 in.tif out.tif`
 reprojects a GeoTIFF for `encoding: geotiff`. In Python, NumPy plus
 Pillow or rasterio does the same in a few lines: clip the values to the
 range, scale to 0–255, write the array as an 8-bit image, set alpha 0 where
-data is missing. One worked example is the spike's converter,
+data is missing. One worked example is the null.earth replica's converter,
 [`gfs-to-grid.py`](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/null-earth/tools/gfs-to-grid.py),
 which bakes a model's GRIB2 records into `rg-uv` and `scalar-r` frames,
 one pair per forecast hour, named so a [time parameter](/guides/time/) can

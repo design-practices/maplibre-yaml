@@ -74,7 +74,7 @@ then what doesn't export.
 | `layer.flow` / `layer.field` | `no-export` | Drawn by maplibre-yaml itself, as custom WebGL layers over a grid source: the layer is absent from the exported style (`lossy`, so `--strict` refuses). A named grid source's declaration stays under `metadata["maplibre-yaml:grid-sources"]`. |
 | `source.load` / `source.columns` | `no-export` | How the browser reads a FlatGeobuf or GeoParquet file; the exported source already holds its features. |
 | `map.options` | `no-export` | MapLibre `Map` options are the page's choice; the exported style uses MapLibre's defaults. |
-| `controls` | `no-export` | The exported map gets MapLibre's default controls only (`controls.playback` included). |
+| `controls` | `no-export` | The exported map gets MapLibre's default controls only; `controls.playback` is dropped too. |
 | `legend` / `popups` / `container` | `no-export` | Page furniture around the map. |
 | `parameters` | `no-export` | Labels for `state` keys; the values export through `state`. A `type: time` parameter's `{key}` in a source's `url:` or `tiles:` exports filled with its default frame, with one `contract` warning per source that the style holds that one frame (`--strict` passes). See [Time & playback](/guides/time/#export-to-stylejson). |
 | `x-*` | `no-export` | Extension blocks, read by the page, not the map. |

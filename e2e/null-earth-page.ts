@@ -80,6 +80,35 @@ export async function waitLayers(page: Page, settleMs = 1500): Promise<void> {
   await page.waitForTimeout(settleMs);
 }
 
+/**
+ * Wait until the map has drawn everything it was asked to and stopped:
+ * MapLibre's `idle` after a repaint. Only while nothing animates — the flow
+ * layer hidden or absent (a drawing flow layer asks for every frame, so the
+ * map is never idle); otherwise {@link waitFrame}.
+ */
+export async function waitIdle(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const { map } = (window as any).__nullEarth;
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
+      })
+  );
+}
+
+/** Wait until the map has drawn a frame after this call (the camera or a layer change is on screen). */
+export async function waitFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const { map } = (window as any).__nullEarth;
+        map.once("render", () => resolve());
+        map.triggerRepaint();
+      })
+  );
+}
+
 /** The map canvas, as a PNG. */
 export const shot = (page: Page): Promise<Buffer> => page.locator("ml-map canvas.maplibregl-canvas").first().screenshot();
 
