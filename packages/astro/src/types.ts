@@ -229,7 +229,8 @@ export interface ScrollytellingProps {
   quiet?: boolean;
   /**
    * The page's Protomaps API key, for a Protomaps basemap on Protomaps'
-   * hosted tiles (`<ml-scrollytelling protomaps-key>`, which its map reads; ml-wvt). It keeps the key out of
+   * hosted tiles (`<ml-scrollytelling protomaps-key>`, which hands it to the
+   * story's map; ml-wvt). It keeps the key out of
    * the document: a `mapStyle: { flavor: dark }` with neither `key:` nor
    * `pmtiles:` draws with it, and it wins over the document's own `key:`.
    * The key reaches the browser either way — restrict it to your site's

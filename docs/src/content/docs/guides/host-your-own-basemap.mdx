@@ -179,9 +179,11 @@ config:
 
 - **The page's key wins** over a `key:` in the document. A `pmtiles:`
   basemap keeps its file and ignores it.
-- **Set it once for many maps**: `<ml-map>` reads `protomaps-key` from itself
-  or its nearest ancestor, so it can go on `<ml-scrollytelling>` (its map
-  uses it) or on `<body>`.
+- **Set it on each map or story**: `<ml-map>` reads only its own
+  `protomaps-key`, never an ancestor's, so a key on `<body>` or a wrapper
+  does nothing. `<ml-scrollytelling protomaps-key>` passes it on to the
+  story's map. For many maps, set it where you write each one (a layout
+  component, or the Astro prop below).
 - **Astro**: the `Map`, `FullPageMap` and `Scrollytelling` components take
   `protomapsKey`. Read it from an environment variable rather than writing it
   in the page:

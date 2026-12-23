@@ -306,7 +306,8 @@ interface ScrollytellingProps {
   base?: string | false;        // Where the story's paths start. Default: your site's base
                                 // (import.meta.env.BASE_URL); false = relative to the page
   quiet?: boolean;              // Hide the on-map notices (default false)
-  protomapsKey?: string;        // Protomaps API key for a hosted Protomaps basemap
+  protomapsKey?: string;        // Protomaps API key for a hosted Protomaps basemap (protomaps-key,
+                                // passed on to the story's map)
 }
 ```
 

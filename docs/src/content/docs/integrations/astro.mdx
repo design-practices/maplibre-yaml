@@ -798,7 +798,8 @@ and no `trust` stays untrusted. Both need `@maplibre-yaml/astro` 0.9 and
 ```
 
 **`protomapsKey`** gives a [Protomaps basemap on the hosted tiles](/guides/host-your-own-basemap/#page-key)
-its API key from the page, as `protomaps-key` on the element, so the YAML can
+its API key from the page, as `protomaps-key` on the element (each element's
+own: a key on a wrapper or `<body>` doesn't apply), so the YAML can
 say only `mapStyle: { flavor: dark }` and be shared without the key. It wins
 over a `key:` in the document. Read it from an environment variable, and
 restrict the key to your site's domains on the Protomaps dashboard: it reaches

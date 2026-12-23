@@ -856,8 +856,12 @@ export class MLMap extends BaseElement {
    * without this key draws on a plain background, with the map's notice
    * saying what to add. The key is never logged. A key in
    * a page is visible to its visitors, as every browser key is: restrict it
-   * to your site's domains in your Protomaps account. The Astro components
-   * set it from their `protomapsKey` prop. Changing it builds the map again.
+   * to your site's domains in your Protomaps account. Only this element's
+   * own key applies, never an ancestor's: `<ml-scrollytelling
+   * protomaps-key>` hands its own to its map, and the Astro components set
+   * it from their `protomapsKey` prop. Changing it builds the map again
+   * (camera and state kept), when the basemap is on the hosted tiles and
+   * the key it draws with changes.
    */
   get protomapsKey(): string | null {
     return this.getAttribute("protomaps-key");
@@ -1126,7 +1130,7 @@ export class MLMap extends BaseElement {
     // element class was registered) is an own data property that shadows the
     // accessor and would be silently ignored. Re-route it through the setter
     // (the standard custom-element `_upgradeProperty` pattern).
-    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "config"] as const) this.upgradeProperty(name);
+    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "config"] as const) this.upgradeProperty(name);
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
@@ -1148,7 +1152,7 @@ export class MLMap extends BaseElement {
    * Re-apply an own property set on the element before it was upgraded, so
    * it reaches the class accessor instead of shadowing it.
    */
-  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins"): void {
+  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins" | "protomapsKey"): void {
     if (Object.prototype.hasOwnProperty.call(this, name)) {
       const self = this as unknown as Record<string, unknown>;
       const value = self[name];
@@ -2157,9 +2161,9 @@ export class MLMap extends BaseElement {
             );
           })
         : undefined;
-    // The page's Protomaps key (ml-wvt): this element's `protomaps-key`, else
-    // the nearest ancestor's — a story's, or one set once for a whole page.
-    const pageKey = this.closest("[protomaps-key]")?.getAttribute("protomaps-key");
+    // The page's Protomaps key (ml-wvt): this element's own `protomaps-key`
+    // (a story hands its own to its map).
+    const pageKey = this.protomapsKey;
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),

@@ -104,21 +104,40 @@ describe("<ml-map protomaps-key>", () => {
     expect(logged()).not.toMatch(/neither key: nor pmtiles:/);
   });
 
-  it("an ancestor's protomaps-key applies (a story's, or one set once for the page); the element's own wins", async () => {
-    const page = document.createElement("div");
-    page.setAttribute("protomaps-key", PAGE_KEY);
-    document.body.appendChild(page);
-    const el = document.createElement("ml-map") as MLMap;
+  it("only the element's own key applies: one on <body> or another ancestor does not (a page sets it per map or per story)", async () => {
+    document.body.setAttribute("protomaps-key", PAGE_KEY);
+    try {
+      const page = document.createElement("div");
+      page.setAttribute("protomaps-key", PAGE_KEY);
+      document.body.appendChild(page);
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", doc({ flavor: "dark" }));
+      page.appendChild(el);
+      await tick();
+      expect(latest()?.options.protomapsKey).toBeUndefined();
+      const own = document.createElement("ml-map") as MLMap;
+      own.setAttribute("protomaps-key", "pk_own_2222");
+      own.setAttribute("config", doc({ flavor: "dark" }));
+      page.appendChild(own);
+      await tick();
+      expect(latest()?.options.protomapsKey).toBe("pk_own_2222");
+    } finally {
+      document.body.removeAttribute("protomaps-key");
+    }
+  });
+
+  it("a protomapsKey set before the element is defined is not shadowed (upgrade)", async () => {
+    const tag = "ml-map-protomaps-key-upgrade";
+    const el = document.createElement(tag) as MLMap;
+    // The tag is not defined yet: this lands as a plain own property.
+    (el as { protomapsKey: string }).protomapsKey = PAGE_KEY;
     el.setAttribute("config", doc({ flavor: "dark" }));
-    page.appendChild(el);
+    document.body.appendChild(el);
+    customElements.define(tag, class extends MLMap {});
     await tick();
+    expect(Object.prototype.hasOwnProperty.call(el, "protomapsKey")).toBe(false);
+    expect(el.getAttribute("protomaps-key")).toBe(PAGE_KEY);
     expect(latest()?.options.protomapsKey).toBe(PAGE_KEY);
-    const own = document.createElement("ml-map") as MLMap;
-    own.setAttribute("protomaps-key", "pk_own_2222");
-    own.setAttribute("config", doc({ flavor: "dark" }));
-    page.appendChild(own);
-    await tick();
-    expect(latest()?.options.protomapsKey).toBe("pk_own_2222");
   });
 
   // Changing the attribute is a fallback rebuild: tests/components/ml-map-update.test.ts.

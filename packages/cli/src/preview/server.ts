@@ -238,8 +238,8 @@ export interface PreviewPageInput {
   debug?: boolean;
   /**
    * The page's Protomaps key (`--protomaps-key`, ml-wvt): set as
-   * `protomaps-key` on the map's (or story's) container, which `<ml-map>`
-   * reads from its nearest ancestor — for a document whose Protomaps
+   * `protomaps-key` on the `<ml-map>` (or `<ml-scrollytelling>`, which hands
+   * it to its map) before it connects — for a document whose Protomaps
    * basemap leaves the key to the page.
    */
   protomapsKey?: string;
@@ -273,10 +273,9 @@ export function createPreviewHTML(input: PreviewPageInput): string {
   // A map fills #map; a story is a page that scrolls, so it goes in the body
   // flow (with room for the status bar) and #map is not used.
   const render = story
-    ? 'const el = document.createElement(\'ml-scrollytelling\');el.config = config;document.getElementById(\'story\').appendChild(el);el.addEventListener(\'ml-scrollytelling:error\', (e) => console.error(\'[preview] Story error:\', e.detail));el.mapReady().then(() => console.log(\'[preview] Story loaded\'), () => {});'
-    : 'const mapEl = document.createElement(\'ml-map\');mapEl.style.cssText = \'width: 100%; height: 100%;\';mapEl.config = config;document.getElementById(\'map\').appendChild(mapEl);mapEl.addEventListener(\'ml-map:load\', () => console.log(\'[preview] Map loaded\'));mapEl.addEventListener(\'ml-map:error\', (e) => console.error(\'[preview] Map error:\', e.detail));';
-  const keyAttr = input.protomapsKey ? ' protomaps-key="' + escapeHtml(input.protomapsKey) + '"' : '';
-  const container = story ? '<div id="story"' + keyAttr + '></div>' : '<div id="map"' + keyAttr + '></div>';
+    ? 'const el = document.createElement(\'ml-scrollytelling\');if (protomapsKey) el.setAttribute(\'protomaps-key\', protomapsKey);el.config = config;document.getElementById(\'story\').appendChild(el);el.addEventListener(\'ml-scrollytelling:error\', (e) => console.error(\'[preview] Story error:\', e.detail));el.mapReady().then(() => console.log(\'[preview] Story loaded\'), () => {});'
+    : 'const mapEl = document.createElement(\'ml-map\');if (protomapsKey) mapEl.setAttribute(\'protomaps-key\', protomapsKey);mapEl.style.cssText = \'width: 100%; height: 100%;\';mapEl.config = config;document.getElementById(\'map\').appendChild(mapEl);mapEl.addEventListener(\'ml-map:load\', () => console.log(\'[preview] Map loaded\'));mapEl.addEventListener(\'ml-map:error\', (e) => console.error(\'[preview] Map error:\', e.detail));';
+  const container = story ? '<div id="story"></div>' : '<div id="map"></div>';
   // The status bar (32px, fixed at the bottom) sits BELOW the map rather
   // than over it, so MapLibre's attribution and bottom controls stay visible
   // (ml-aot.54): #map is the viewport minus the bar, and so is a story's
@@ -293,7 +292,7 @@ export function createPreviewHTML(input: PreviewPageInput): string {
     + '<style>* { margin: 0; padding: 0; box-sizing: border-box; }body { font-family: system-ui, -apple-system, sans-serif; }#map { width: 100vw; height: calc(100vh - 32px); }.error-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.8); display: flex; align-items: center; justify-content: center; z-index: 1000; }.error-box { background: #fef2f2; border: 2px solid #dc2626; border-radius: 8px; padding: 24px; max-width: 600px; max-height: 80vh; overflow: auto; }.error-title { color: #dc2626; font-weight: 600; font-size: 18px; margin-bottom: 12px; }.error-message { color: #991b1b; font-family: monospace; font-size: 14px; white-space: pre-wrap; }.status-bar { position: fixed; bottom: 0; left: 0; right: 0; height: 32px; background: #1f2937; color: white; padding: 0 16px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; z-index: 999; }.status-bar { gap: 12px; }.status-indicator { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }.status-path { min-width: 0; overflow: hidden; text-align: right; }.status-path span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }.status-dot.error { background: #ef4444; }' + storyCSS + debugCSS + '</style></head>'
     + '<body>' + container + errorOverlay + debugPanel
     + '<div class="status-bar"><div class="status-indicator"><div class="status-dot ' + statusDotClass + '"></div><span>' + statusText + '</span></div><div class="status-path"><span title="' + escapeHtml(fullPath) + '">' + escapeHtml(configPath) + '</span></div></div>'
-    + '<script type="module">import \'@maplibre-yaml/core/register\';const config = ' + inlineJson(config ?? null) + ';if (config) {' + render + '}</script>'
+    + '<script type="module">import \'@maplibre-yaml/core/register\';const config = ' + inlineJson(config ?? null) + ';const protomapsKey = ' + inlineJson(input.protomapsKey ?? null) + ';if (config) {' + render + '}</script>'
     + '<script type="module">import { createHotContext } from \'/@vite/client\';const hot = createHotContext(\'/__maplibre-yaml/preview\');hot.on(\'yaml-update\', () => {console.log(\'[preview] Config updated, reloading...\');window.location.reload();});</script>'
     + '<script>' + debugJS + '</script></body></html>';
 }

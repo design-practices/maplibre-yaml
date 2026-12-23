@@ -97,7 +97,7 @@ describe('Protomaps hosted basemap (key:) at the command line', () => {
     expect(r.stderr).not.toContain(KEY);
   });
 
-  it('preview --protomaps-key gives the page the key: the map (or story) container carries protomaps-key', async () => {
+  it('preview --protomaps-key gives the page the key: the <ml-map> (or <ml-scrollytelling>) itself carries protomaps-key', async () => {
     const { createPreviewHTML } = await import('../../src/preview/server.js');
     const base = {
       config: { type: 'map' },
@@ -106,11 +106,15 @@ describe('Protomaps hosted basemap (key:) at the command line', () => {
       coreUrl: '/core.js',
       maplibre: { moduleUrl: '/m.js', cssUrl: '/m.css' },
     };
+    // The element reads only its own key (no ancestor's): set on it before it connects.
     const map = createPreviewHTML({ ...base, protomapsKey: 'pk_"x' });
-    expect(map).toContain('<div id="map" protomaps-key="pk_&quot;x"></div>');
+    expect(map).toContain('<div id="map"></div>');
+    expect(map).toContain('const protomapsKey = "pk_\\"x";');
+    expect(map).toMatch(/if \(protomapsKey\) mapEl\.setAttribute\('protomaps-key', protomapsKey\);[^]*appendChild\(mapEl\)/);
     const story = createPreviewHTML({ ...base, kind: 'scrollytelling', protomapsKey: KEY });
-    expect(story).toContain(`<div id="story" protomaps-key="${KEY}"></div>`);
-    expect(createPreviewHTML(base)).toContain('<div id="map"></div>');
+    expect(story).toContain('<div id="story"></div>');
+    expect(story).toMatch(/if \(protomapsKey\) el\.setAttribute\('protomaps-key', protomapsKey\);[^]*appendChild\(el\)/);
+    expect(createPreviewHTML(base)).toContain('const protomapsKey = null;');
     // citty prints help through consola, silent under a test runner: run it as a user would.
     const env = { ...process.env };
     for (const name of ['VITEST', 'VITEST_POOL_ID', 'VITEST_WORKER_ID', 'TEST', 'NODE_ENV']) delete env[name];
