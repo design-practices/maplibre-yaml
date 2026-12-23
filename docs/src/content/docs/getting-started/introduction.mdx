@@ -97,6 +97,7 @@ layers:
 | Data that updates by polling, server-sent events or WebSockets | [Live data & streaming](/guides/live-data/) |
 | Choropleths and graduated symbols with a legend made for you | [Thematic maps & legends](/guides/thematic-maps/) |
 | PMTiles, FlatGeobuf, GeoParquet and COG files from a static host | [Large data](/guides/cloud-native-data/) |
+| Gridded fields (weather, ocean, elevation) as colour or animated particles, stepped through time with a play button | [Grid sources](/guides/grid-sources/), [Flow & field layers](/guides/flow-and-field/), [Time & playback](/guides/time/) |
 | Story maps (scrollytelling) | [Story maps in plain HTML](/integrations/scrollytelling-html/) |
 | A map title and description for screen readers, and translations | [Accessibility & languages](/guides/accessibility-languages/) |
 | Checking a document in your editor or on the command line | [Editor setup](/guides/editor-setup/), [The CLI](/cli/getting-started/) |
@@ -118,7 +119,9 @@ camera moves. Use MapLibre GL JS directly when:
 - the map's behaviour is your application's logic: custom interactions
   beyond popups and hover, animation driven by code, or drawing and editing
   tools;
-- you need custom WebGL layers;
+- you need custom WebGL layers (two are built in and declared like any
+  layer: [flow and field](/guides/flow-and-field/), for particles and colour
+  over a gridded field);
 - your code builds the whole map at run time anyway, so a document adds a
   step without saving one.
 

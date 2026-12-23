@@ -513,6 +513,15 @@ ${htmlPage(version)}
   ${SITE}/guides/accessibility-languages/
 - Live data: \`refresh:\` polls a URL, \`stream:\` listens to server-sent events
   or a WebSocket. ${SITE}/guides/live-data/
+- Gridded fields: a \`type: grid\` source (a PNG or GeoTIFF of values on a
+  latitude/longitude grid) is read by page code with \`getGrid(id).sample()\`,
+  and drawn by two experimental layer types: \`field\` colours a scalar grid
+  (\`field-color\` ramp over \`["field-value"]\`) and \`flow\` animates
+  particles over a vector one (wind, currents). Documents never carry shader
+  code. ${SITE}/guides/grid-sources/, ${SITE}/guides/flow-and-field/
+- Time series: a \`type: time\` parameter lists frames, a source's \`url:\` or
+  \`tiles:\` names it as \`{key}\`, and \`controls.playback\` plays it.
+  ${SITE}/guides/time/
 - Sources, layers, named sources and \`$ref\`: ${SITE}/schema/sources-and-layers/
 - Popups, hover and controls: ${SITE}/guides/popups/
 - Export to a MapLibre style.json with \`mlym emit\`: ${SITE}/guides/export/

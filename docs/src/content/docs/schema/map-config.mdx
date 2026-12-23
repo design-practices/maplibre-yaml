@@ -482,10 +482,16 @@ Choosing "flat" in the panel lowers every building to 3 metres.
   Without `type`, a parameter with `values` is a select and a `true`/`false`
   default is a toggle. A parameter the panel can't draw as a control, such as
   a `range` without `min` and `max`, shows as a read-only row.
+- **`type: time` steps sources through a series.** Its `values` are frames
+  (strings, with optional `labels`), and a source's `url:` or `tiles:` that
+  names the key as `{key}` is fetched with the current frame filled in.
+  `controls.playback` plays it. See [Time & playback](/guides/time/).
 - **Layers with a `label:` get a checkbox** in the same panel, to show and
   hide them; `toggleable: false` leaves one out.
 - **It needs maplibre-gl 5.6 or later.** On an older version the controls
-  are replaced by one notice, while the layer checkboxes still work.
+  are replaced by one notice, while the layer checkboxes still work. A
+  `type: time` parameter is the exception: maplibre-yaml fills it into URLs
+  itself, so it works on any supported version.
 - The panel's changes fire `ml-map:parameter-change` and
   `ml-map:layer-visibility` ([`<ml-map>` events](/reference/elements/#ml-map-events)).
 - **A page script reads and writes the same values** with the element's
@@ -511,7 +517,8 @@ Choosing "flat" in the panel lowers every building to 3 metres.
 
 `controls:` adds MapLibre's buttons: navigation, scale, fullscreen,
 geolocate, globe, terrain and attribution, each in its usual corner unless
-you give a `position`. Which controls there are, and where each goes, is in
+you give a `position`. `playback` adds play, pause, step and speed buttons
+for a `type: time` parameter ([Time & playback](/guides/time/#playback)). Which controls there are, and where each goes, is in
 [Popups, hover & controls › Add map controls](/guides/popups/#add-map-controls).
 Every option is in the [map reference](/reference/yaml/map/#controls).
 

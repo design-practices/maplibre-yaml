@@ -24,6 +24,7 @@ New `getting-started/why.mdx`, linked second in the sidebar. Structure:
 - **Lead with the runtime data layer**, not syntax: declaring `source: {type: geojson, url, refresh: {...}}` buys fetch, caching, conditional requests, retry/backoff, visibility-aware polling, merge strategies, and SSE/WebSocket reconnection — a comparison snippet showing the ~80 lines of hand-rolled JS it replaces (this is the honest version of the existing JS-vs-YAML comparison).
 - **Feature matrix** vs raw MapLibre GL JS and vs static style JSON: validation with positions, declarative popups/hover, live data, content-collection integration, web component, CLI/CI validation.
 - **"Use MapLibre directly when…"** — custom interaction logic beyond popup/flyTo, imperative animation, custom layers/WebGL, apps where the map config is built dynamically in code anyway. Honesty here is what makes the rest credible.
+  - *Exception (0.12, ml-nb1.3):* the `flow` and `field` layer types are a deliberate, bounded exception to "custom WebGL means ejecting to JS". They are two fixed layer types over a `type: grid` source, configured by plain paint values and `interpolate` ramps, drawn by code that ships with the library (an on-demand chunk). A document never carries shader code or GLSL; any other custom WebGL still belongs in page code on top of MapLibre. The introduction's "When to use something else" list says so.
 - **What it is not:** not a hosted studio (vs Felt/Mapbox Studio), not an analysis tool (vs kepler.gl), not a style editor.
 
 ### 2. Truthful performance claims

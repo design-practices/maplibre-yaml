@@ -227,6 +227,8 @@ export default defineConfig({
               ],
             },
             { label: "Grid sources", link: "/guides/grid-sources/" },
+            { label: "Flow & field layers (experimental)", link: "/guides/flow-and-field/" },
+            { label: "Time & playback", link: "/guides/time/" },
             { label: "Host your own basemap", link: "/guides/host-your-own-basemap/" },
             { label: "Live data & streaming", link: "/guides/live-data/" },
             { label: "Layers & styling", link: "/guides/layers/" },

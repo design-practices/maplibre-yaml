@@ -1,6 +1,6 @@
 ---
 title: Grid sources
-description: Declare a regular raster field (elevation, temperature, density, a current, any scalar or vector field on a latitude/longitude grid) as a grid source, and read its values from page code by position.
+description: Declare a regular raster field (elevation, temperature, density, a current, any scalar or vector field on a latitude/longitude grid) as a grid source, draw it with a flow or field layer, and read its values from page code by position.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -9,18 +9,20 @@ A grid source is a regular raster field: values on a latitude/longitude
 grid, one per cell, that your page reads as numbers. Elevation, sea surface
 temperature, population density, air quality, rainfall, a wind or ocean
 current: anything gridded fits. Unlike every other source type, a grid is
-not handed to MapLibre to draw. maplibre-yaml downloads the file once,
-decodes it, and gives page code a field object with `sample(lngLat)`: a
-value under the pointer, a readout for a chosen place, a number to feed a
-chart or a control of your own. The declaration carries what the file
+not handed to MapLibre. maplibre-yaml downloads the file once, decodes it,
+and both draws it, with a [`field` or `flow` layer](/guides/flow-and-field/),
+and gives page code a field object with `sample(lngLat)`: a value under the
+pointer, a readout for a chosen place, a number to feed a chart or a
+control of your own. The declaration carries what the file
 cannot say for itself (its extent, what its bytes mean, its unit), so
 readers of the document see the data's shape without opening the file.
 
 <Aside type="caution" title="Only flow and field layers draw a grid">
 A grid is drawn by two layer types only: `flow` animates particles over a
-vector grid, and `field` colours a scalar one. Any other layer whose
-`source:` names a grid is a validation error, and the notice says so. To
-colour a field with MapLibre's own layers instead, see
+vector grid, and `field` colours a scalar one ([Flow & field
+layers](/guides/flow-and-field/), experimental in 0.12). Any other layer
+whose `source:` names a grid is a validation error, and the notice says so.
+To colour a field with MapLibre's own layers instead, see
 [Alternatives](#alternatives) at the end of this page.
 </Aside>
 
@@ -48,6 +50,7 @@ sources:
 ```
 
 A document with a grid and no layers is valid: the grid is for your code.
+(To draw it, add a `field` layer: [Flow & field layers](/guides/flow-and-field/).)
 In the page, wait for the field and sample it as the pointer moves:
 
 ```html
@@ -83,8 +86,9 @@ not an out-of-range position.
 
 ## What the map does with a grid
 
-- Nothing is drawn. The basemap and the other layers render as if the grid
-  were not there.
+- The grid itself draws nothing. A [`flow` or `field`
+  layer](/guides/flow-and-field/) that names it draws it; without one, the
+  basemap and the other layers render as if the grid were not there.
 - The file is fetched whole and decoded once, on demand: a page without a
   grid never downloads the decoder.
 - `el.getGrid("elevation")` returns the field once it is decoded and
@@ -351,7 +355,9 @@ like every other source:
   once it is decoded. `getGrid()` keeps answering with the old field until
   then, and `ml-map:source-loaded` fires again when the new one is in
   place. A page stepping through a series (hourly frames, yearly rasters)
-  changes only the URL.
+  changes only the URL; a [`type: time` parameter](/guides/time/) does that
+  from the document, with `{key}` in the `url:`, a play button and the next
+  frame fetched ahead.
 - A changed `range:` or `units:` produces a new field from the bytes
   already downloaded, with no fetch. (A field you hold also has
   `rescale([lo, hi])`, for the same thing in code, on the byte encodings.)
@@ -420,8 +426,9 @@ Pillow or rasterio does the same in a few lines: clip the values to the
 range, scale to 0–255, write the array as an 8-bit image, set alpha 0 where
 data is missing. One worked example is the spike's converter,
 [`gfs-to-grid.py`](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/null-earth/tools/gfs-to-grid.py),
-which bakes a model's GRIB2 records into `rg-uv` and `scalar-r` frames;
-the same steps apply to any gridded dataset.
+which bakes a model's GRIB2 records into `rg-uv` and `scalar-r` frames,
+one pair per forecast hour, named so a [time parameter](/guides/time/) can
+step through them; the same steps apply to any gridded dataset.
 
 ## Troubleshooting
 
