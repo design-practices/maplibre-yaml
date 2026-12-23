@@ -104,6 +104,14 @@ function waiters(): Waiters {
 export class GridSourceManager {
   private readonly entries = new Map<string, Entry>();
   private destroyed = false;
+  /**
+   * Loads whose result was dropped because the source had moved on, counted
+   * as each settles: the browser specs' signal that a superseded frame's
+   * decode finished without showing (ml-v308).
+   *
+   * @internal
+   */
+  dropped = 0;
   /** The chunk once it has loaded: what refits a field without a round trip through the seam. */
   private chunk: Decoders["grid"] | undefined;
 
@@ -163,7 +171,7 @@ export class GridSourceManager {
       })
       .then(
         (field) => {
-          if (!live()) return;
+          if (!live()) return void this.dropped++;
           current.pending = undefined;
           current.failure = undefined;
           current.field = field;
@@ -171,7 +179,7 @@ export class GridSourceManager {
           this.callbacks.onLoaded(sourceId);
         },
         (error: unknown) => {
-          if (!live()) return;
+          if (!live()) return void this.dropped++;
           const failure = error instanceof Error ? error : new Error(String(error));
           current.pending = undefined;
           current.failure = failure;
