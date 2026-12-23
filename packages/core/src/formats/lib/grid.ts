@@ -239,7 +239,7 @@ function makeField(d: Decoded, units: string | undefined, range: readonly [numbe
         return { u, v, speed: Math.hypot(u, v) };
       },
       // The mask is copied: page code may write to what values() hands out, and the field's own must stay as decoded.
-      values: () => (cached ??= { u: materialize(0), v: materialize(1), missing: missing.slice() }),
+      values: () => (cached ??= retain(d, { u: materialize(0), v: materialize(1), missing: missing.slice() })),
     };
     DECODED.set(field, d);
     return Object.freeze(field);
@@ -249,7 +249,7 @@ function makeField(d: Decoded, units: string | undefined, range: readonly [numbe
     ...base,
     kind: "scalar",
     sample: (position: GridPosition): number | null => (locate(position) ? blend(0) : null),
-    values: () => (cached ??= { value: materialize(0), missing: missing.slice() }),
+    values: () => (cached ??= retain(d, { value: materialize(0), missing: missing.slice() })),
   };
   DECODED.set(field, d);
   return Object.freeze(field);
@@ -550,12 +550,14 @@ const CACHE_ENTRIES = 16;
  * least recently used fields are dropped, whatever their count: the
  * counterpart of the cloud readers' decoded-bytes cap. Sixteen 1° RGBA
  * frames are 5 MB; sixteen quarter-degree two-component GeoTIFFs 150 MB.
- * (`values()` materializations are not counted: they are retained with the
- * field that built them, for as long as page code holds it.)
+ * A field's `values()` arrays count too, against the entry it was decoded
+ * for (ml-3cp item 1): they are retained with the field, and playback over
+ * many frames would otherwise multiply them past the budget.
  */
 export const GRID_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 
 interface CacheEntry {
+  key: string;
   field: Promise<GridField>;
   expires: number;
   /** The bytes the field retains, once it has resolved (0 while it loads). */
@@ -571,6 +573,30 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>();
 /** The sum of the entries' `bytes`. */
 let cacheBytes = 0;
+/** The cache entry a decode came from, so a field's `values()` arrays count against it. */
+const OWNERS = new WeakMap<Decoded, CacheEntry>();
+/** The decodes whose `values()` arrays are counted already: a refit field's (a `range:` edit) are the same size again, once. */
+const COUNTED = new WeakSet<Decoded>();
+
+/**
+ * Count `made` — a field's `values()` arrays — against the cache entry `d`
+ * came from, if it is still held and no field over `d` was counted yet:
+ * the entry becomes the most recently used, and older ones go while the
+ * cache is over budget.
+ */
+function retain<T extends Record<string, ArrayBufferView>>(d: Decoded, made: T): T {
+  const entry = OWNERS.get(d);
+  if (entry && cache.get(entry.key) === entry && !COUNTED.has(d)) {
+    COUNTED.add(d);
+    const bytes = Object.values(made).reduce((n, a) => n + a.byteLength, 0);
+    entry.bytes += bytes;
+    cacheBytes += bytes;
+    cache.delete(entry.key);
+    cache.set(entry.key, entry);
+    evictCached();
+  }
+  return made;
+}
 let cacheLimits = { entries: CACHE_ENTRIES, bytes: GRID_CACHE_MAX_BYTES };
 
 /** `value` as JSON with every object's keys in sorted order, so two spellings of one `grid:` or `nodata:` compare equal. */
@@ -692,13 +718,15 @@ export function loadGrid(spec: GridSource, host: GridLoadHost, signal?: AbortSig
   }
   const field = fetchAndDecode(url, spec, host, cached ? undefined : signal);
   if (cached) {
-    const entry: CacheEntry = { field, expires: spec.cache?.ttl ? now + spec.cache.ttl : Infinity, bytes: 0 };
+    const entry: CacheEntry = { key, field, expires: spec.cache?.ttl ? now + spec.cache.ttl : Infinity, bytes: 0 };
     // An expired entry under this key goes, with its place in the order.
     dropCached(key);
     cache.set(key, entry);
     field.then(
       (resolved) => {
         if (cache.get(key) !== entry) return;
+        const d = DECODED.get(resolved);
+        if (d) OWNERS.set(d, entry);
         entry.bytes = retainedBytes(resolved);
         cacheBytes += entry.bytes;
         evictCached();

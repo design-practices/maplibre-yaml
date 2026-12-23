@@ -2273,6 +2273,10 @@ function withFormatChecks<T>(
   // STAC references (ml-37r.10): `stac:` on a source type that cannot use it.
   const stac = ext.checkStacSources(value, version, positions);
   checks.errors.push(...stac.errors);
+  // Time parameters and `{key}` URL templates (ml-nb1.4 U6).
+  const time = ext.checkTimeParameters(value, version, positions);
+  checks.errors.push(...time.errors);
+  checks.warnings.push(...time.warnings);
   // A specific colorRamp warning, or a grid error (`format:` on a grid), or a
   // stac error, replaces the generic "Unknown key" one at the same key.
   const specific = new Set([...cog.warnings, ...grid.errors, ...stac.errors].map((w) => w.path));

@@ -84,6 +84,13 @@ export const DEFAULT_STRINGS = {
     "Parameter controls need maplibre-gl ≥ 5.6 (global state); this map renders " +
     "with the document's defaults.",
 
+  // `controls.playback`: its buttons' and speed menu's accessible names.
+  "maplibre-yaml.Playback.Play": "Play",
+  "maplibre-yaml.Playback.Pause": "Pause",
+  "maplibre-yaml.Playback.StepBack": "Step back",
+  "maplibre-yaml.Playback.StepForward": "Step forward",
+  "maplibre-yaml.Playback.Speed": "Speed",
+
   // Stories.
   "maplibre-yaml.Story.Chapters": "Story chapters",
   "maplibre-yaml.Story.GoToChapter": "Go to chapter {number}: {title}",

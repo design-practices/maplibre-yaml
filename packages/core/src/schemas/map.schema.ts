@@ -163,6 +163,18 @@ export const ControlsConfigSchema = z
     terrain: ControlConfigSchema.optional().describe(
       "3D terrain on/off toggle — toggles the document's `terrain:`",
     ),
+    // Plays a `type: time` parameter (ml-nb1.4 U8): renderer/playback-control.ts.
+    playback: z
+      .object({
+        parameter: z.string().describe("The type: time parameter it plays"),
+        position: ControlPositionSchema.optional().describe("Control position"),
+        interval: z.number().positive().optional().describe("Milliseconds per step at 1× (1000)"),
+        speeds: z.array(z.number().positive()).nonempty().optional().describe("Speed menu ([0.5, 1, 2, 4])"),
+        loop: z.boolean().optional().describe("Wrap at the end (false)"),
+        autoplay: z.boolean().optional().describe("Play on load (false)"),
+      })
+      .optional()
+      .describe("Play, pause, step and speed for a type: time parameter"),
   })
   .describe("Map controls configuration");
 
@@ -837,11 +849,20 @@ export const ParametersSchema = z
           .optional()
           .describe(
             "Params-panel control kind: `enum`/`select` (dropdown over `values`), " +
-              "`range` (slider over `min`/`max`/`step`), or `toggle` (checkbox). " +
+              "`range` (slider over `min`/`max`/`step`), `toggle` (checkbox), or `time` " +
+              "(a dropdown over `values`, the frames whose value fills `{key}` in source " +
+              "`url`/`tiles`; works below maplibre-gl 5.6 too). " +
               "When omitted it is inferred: `values` gives a dropdown, a boolean " +
               "default gives a toggle. Any other value shows a read-only row with the parameter's current value"
           ),
-        values: z.array(z.any()).optional().describe("Allowed values, for enum parameters"),
+        values: z
+          .array(z.any())
+          .optional()
+          .describe("Allowed values, for enum parameters; a time parameter's frames, in order, as strings"),
+        labels: z
+          .array(z.string())
+          .optional()
+          .describe("A time parameter's display text, one per value"),
         min: z.number().optional().describe("Lower bound, for range parameters"),
         max: z.number().optional().describe("Upper bound, for range parameters"),
         step: z.number().optional().describe("Increment, for range parameters"),

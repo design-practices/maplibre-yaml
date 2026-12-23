@@ -58,6 +58,7 @@ import { isGridSource } from "../schemas/source.schema";
 // The `flow` and `field` layers are the `flow` chunk's (flow and field layers
 // U5, KTD1), kept by their own manager.
 import { FlowLayerManager } from "./flow-layers";
+import { timeSources, fillTemplates, type TimeSources } from "./time-sources";
 import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
@@ -343,6 +344,32 @@ export interface LayerManagerDataOptions {
    * `onSourceError`. Absent: every URL is allowed.
    */
   capabilities?: CapabilityPolicy;
+  /**
+   * A `type: time` parameter's current value by key (ml-nb1.4 U6), which
+   * fills `{key}` in a source's `url` / `tiles` as the spec enters this
+   * manager; `undefined` for any other word. Absent: nothing is filled.
+   */
+  timeValue?: (key: string) => string | undefined;
+  /** The value after a time key's current one, wrapping (U7): its frame is fetched ahead. Absent: nothing is. */
+  timeNext?: (key: string) => string | undefined;
+}
+
+/** A promise's outcome as a boolean: `.then(yes, no)`. */
+const yes = () => true;
+const no = () => false;
+
+/**
+ * Load `url` through a detached image, so the browser holds it before
+ * MapLibre asks for it (ml-nb1.4 U7, R15); resolves whether it loaded.
+ */
+function preloadImage(url: string): Promise<boolean> {
+  return new Promise<unknown>((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = resolve;
+    image.onerror = reject;
+    image.src = url;
+  }).then(yes, no);
 }
 
 /**
@@ -417,6 +444,8 @@ export class LayerManager {
   private formatLoaders = new Map<string, FormatLoader>();
   /** The document's `type: grid` sources (grid source, U3), null until the first one: they never reach MapLibre. */
   private grids: GridSourceManager | null = null;
+  /** The latest time frame re-targeting each source (U7): an older image preload landing late is not applied. */
+  private imageFrames = new Map<string, object>();
   /**
    * The `flow` and `field` layers (flow and field layers U5), and the grid
    * sources one couldn't draw for want of the `flow` chunk (among
@@ -476,6 +505,9 @@ export class LayerManager {
   private reportedRefusals = new Set<string>();
   /** Sources that are now the empty stand-in of a refusal (see {@link standIn}). */
   private standIns = new Set<string>();
+  /** The sources whose URLs name a time key (ml-nb1.4 U6). */
+  private time: TimeSources;
+  private timeValue: (key: string) => string | undefined;
 
   /**
    * Whether a source is the empty stand-in of a refused one (ml-k8l): a
@@ -499,6 +531,24 @@ export class LayerManager {
     this.columnsFor = data.columnsFor ?? (() => undefined);
     this.namedSourcesNeedingIds = data.namedSourcesNeedingIds ?? new Set();
     this.policy = data.capabilities;
+    this.timeValue = data.timeValue ?? (() => undefined);
+    this.time = timeSources(
+      this.timeValue,
+      (sourceId, template) => this.retime(sourceId, template),
+      data.timeNext,
+      // The next frame of a grid, into the decode cache — unless allowedOrigins refuse it: then nothing is requested.
+      (_sourceId, spec) => {
+        if (isGridSource(spec) && !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec))) this.gridSources().prefetch(spec);
+      },
+      // A templated source's first frame (playback's first step waits for it): a grid's field; an image
+      // through the browser's cache, as a step preloads one (retime); the rest at once.
+      (sourceId, spec) =>
+        this.grids?.has(sourceId)
+          ? this.grids.ready(sourceId)
+          : // On the map as an image: not a refused frame's stand-in.
+            (this.map.getSource(sourceId) as { type?: string } | undefined)?.type === "image" &&
+            preloadImage(String(this.resolvedTileSpec(spec)["url"]))
+    );
     this.sourceData = new Map();
     this.layerToSource = new Map();
     this.namedSources = new Map();
@@ -533,8 +583,10 @@ export class LayerManager {
    * re-render does not duplicate sources.
    */
   registerSources(sources: Record<string, unknown>): void {
-    for (const [id, spec] of Object.entries(sources)) {
-      if (!spec || typeof spec !== "object") continue;
+    for (const [id, authored] of Object.entries(sources)) {
+      if (!authored || typeof authored !== "object") continue;
+      // A time parameter's `{key}` filled with its current value (ml-nb1.4 U6).
+      const spec = this.time.fill(id, authored);
       this.namedSources.set(id, spec as Record<string, unknown>);
       this.sourceSpecs.set(id, spec as Record<string, unknown>);
       // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
@@ -600,7 +652,67 @@ export class LayerManager {
    * replacement keeps the old source and its data (ml-k8l).
    */
   refusesSource(sourceId: string, spec: Record<string, unknown>): boolean {
-    return this.refused(sourceId, spec);
+    return this.refused(sourceId, fillTemplates(spec, this.timeValue));
+  }
+
+  /** A time key's value changed (ml-nb1.4 U6): the sources naming it follow, once the burst of writes is over. */
+  timeChanged(key: string): void {
+    this.time.changed(key);
+  }
+
+  /**
+   * Resolves once every source the latest time write re-targeted has
+   * settled (ml-nb1.4 U7), with the ids whose frame failed or was refused
+   * (each reported as a source error): what playback awaits before a step.
+   */
+  timeSettled(): Promise<string[]> {
+    return this.time.whenSettled();
+  }
+
+  /**
+   * Point a templated source at its URLs for the time keys' current values,
+   * through the setters an update uses; resolves once the frame has settled,
+   * false when it failed or was refused. A grid settles on its load or
+   * error (the field in place draws until the newest frame is in). An image
+   * is preloaded through a detached `Image` before `updateImage`, so the old
+   * one draws until the new one is in, and settles then; a newer frame's
+   * preload that lands first wins. A tile template settles at once: `setTiles`
+   * drops the tiles MapLibre holds and fetches the new ones, so the layer may
+   * flash empty while they load (a tile set has no single URL to warm).
+   */
+  private async retime(sourceId: string, template: Record<string, unknown>): Promise<boolean> {
+    if (this.destroyed) return true;
+    const spec = fillTemplates(template, this.timeValue);
+    // A refused frame is reported by the setter and leaves the source as it was: settled at once.
+    const ok = !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec));
+    const frame = {};
+    this.imageFrames.set(sourceId, frame);
+    const tiles = Array.isArray(template["tiles"]);
+    try {
+      if (!tiles && ok && spec["type"] === "image") {
+        const url = String(this.resolvedTileSpec(spec)["url"]);
+        const loaded = await preloadImage(url);
+        // A newer frame owns the source now, or the value moved back to the one it shows (A→B→A): that settles, and reports, for itself.
+        if (this.imageFrames.get(sourceId) !== frame || this.destroyed || fillTemplates(template, this.timeValue)["url"] !== spec["url"]) return true;
+        if (!loaded) throw new Error(`"${url}" could not be loaded.`);
+      }
+      // No setter on this source (a raster's `setUrl` before maplibre-gl 4.0, `setTiles` before 3.5, a
+      // refused source's stand-in): it stays on the frame it shows, said once (the key no refusal URL makes).
+      if (!(tiles ? this.setSourceTiles(sourceId, template) : await this.setSourceUrl(sourceId, template))) {
+        if (this.reportedRefusals.has(`${sourceId}\0`)) return false;
+        this.reportedRefusals.add(`${sourceId}\0`);
+        throw new Error(`Source "${sourceId}": this maplibre-gl has no setter to step it.`);
+      }
+      if (tiles) return ok;
+    } catch (error) {
+      this.callbacks.onSourceError?.(sourceId, error as Error);
+      return false;
+    }
+    return ok && isGridSource(spec)
+      ? this.gridSources()
+          .ready(sourceId)
+          .then(yes, no)
+      : ok;
   }
 
   /**
@@ -942,6 +1054,8 @@ export class LayerManager {
    */
   private forgetSource(sourceId: string, keepGrid = false): void {
     this.nextGeneration(sourceId);
+    this.time.forget(sourceId);
+    this.imageFrames.delete(sourceId);
     if (!keepGrid) this.grids?.remove(sourceId);
     this.formatLoaders.get(sourceId)?.destroy();
     this.formatLoaders.delete(sourceId);
@@ -1080,6 +1194,7 @@ export class LayerManager {
    *   the source instead.
    */
   async setSourceUrl(sourceId: string, next: Record<string, unknown>): Promise<boolean> {
+    next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l) leaves the source as it was; a GeoJSON source's is checked by retargetPipeline.
     if (next["type"] !== "geojson" && this.refused(sourceId, next)) return true;
     // A grid is not on the map (grid source, U3): a changed file or decode
@@ -1125,6 +1240,7 @@ export class LayerManager {
    *   source instead.
    */
   setSourceTiles(sourceId: string, next: Record<string, unknown>): boolean {
+    next = this.time.fill(sourceId, next);
     const source = this.map.getSource(sourceId) as { setTiles?: (tiles: string[]) => unknown } | undefined;
     if (!source) throw new Error(`Source "${sourceId}" is not on the map, so its tiles cannot be set.`);
     if (typeof source.setTiles !== "function") return false;
@@ -1151,6 +1267,7 @@ export class LayerManager {
    *   last load failed) and `setData` the response if it is still current.
    */
   async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean } = {}): Promise<void> {
+    next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l): the poll, stream or reader runs on as it was, and the data stays.
     if (this.refused(sourceId, next)) return;
     const prev = this.sourceSpecs.get(sourceId);
@@ -1259,7 +1376,7 @@ export class LayerManager {
       );
     }
     // A refused URL (ml-k8l): the source stays as it was, and its layers are added again over it.
-    if (this.refused(sourceId, next)) return;
+    if (this.refusesSource(sourceId, next)) return;
     for (const { id } of users) {
       this.parkedAnchors.set(id, this.successorOf(id));
       this.map.removeLayer(id);
@@ -1637,7 +1754,7 @@ export class LayerManager {
 
   private async addSource(sourceId: string, layer: Layer, awaitData: boolean): Promise<void> {
     // layer.source is guaranteed to be an object (string refs handled in addLayer)
-    const source = layer.source as { type: string };
+    const source = this.time.fill(sourceId, layer.source as { type: string });
     this.sourceSpecs.set(sourceId, source as unknown as Record<string, unknown>);
     // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
     if (this.refused(sourceId, source as unknown as Record<string, unknown>)) {

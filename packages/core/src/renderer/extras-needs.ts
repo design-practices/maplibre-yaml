@@ -130,13 +130,15 @@ function decimalsOf(n: number): number {
  * value (the params panel's seed): a `type: range` slider's default — the
  * midpoint of `min`..`max`, on its `step` (1 when not given) counted from
  * `min`, the greater one on a tie, as a browser places an `<input
- * type=range>` — and a `type: toggle`'s `false`. `undefined` for any other
+ * type=range>` — a `type: toggle`'s `false`, and a `type: time`'s first value. `undefined` for any other
  * control, or a range without both ends. In the entry (ml-7qa.5 U3), so a
  * filter reading the key never sees null while the panel's code loads.
  */
 export function parameterSeed(meta: ParameterMeta): unknown {
   const type = typeof meta.type === "string" ? meta.type.toLowerCase() : undefined;
   if (type === "toggle") return false;
+  // A time parameter (ml-nb1.4 U6) starts at its first value.
+  if (meta.type === "time") return meta.values?.[0];
   if (type !== "range" || typeof meta.min !== "number" || typeof meta.max !== "number") return undefined;
   const { min, max } = meta;
   if (max < min) return min;

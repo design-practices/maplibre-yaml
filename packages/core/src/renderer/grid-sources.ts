@@ -182,6 +182,20 @@ export class GridSourceManager {
   }
 
   /**
+   * Warm the chunk's decode cache with `spec`'s file (a time parameter's
+   * next frame, ml-nb1.4 U7): no generation, no callback, no signal, so a
+   * later {@link set} never aborts it, and the {@link set} that asks for the
+   * file shares its download. A source whose cache is off is skipped (it
+   * would fetch the frame twice); a failure is left to that set to report.
+   */
+  prefetch(spec: GridSource): void {
+    if (this.destroyed || spec.cache?.enabled === false) return;
+    getDecoder("grid")
+      .then((chunk) => chunk.loadGrid(spec, this.host))
+      .catch(() => undefined);
+  }
+
+  /**
    * The field once it is in (R14). Rejects naming the id when no grid source
    * has it; with the source's failure when its load failed (a later load
    * gives new callers a fresh promise); and when the source is removed or

@@ -16,6 +16,8 @@ import type { z } from "zod/v3";
 import { ControlsConfigSchema } from "../schemas";
 import { configuredAttributionControl } from "./attribution-control";
 import type { TerrainConfig } from "../schemas/map.schema";
+import { PlaybackControl, type PlaybackHost, type PlaybackOptions } from "./playback-control";
+import { mapLanguage } from "./popup-builder";
 
 type ControlsConfig = z.infer<typeof ControlsConfigSchema>;
 
@@ -26,6 +28,9 @@ export class ControlsManager {
   private map: MapLibreMap;
   private addedControls: IControl[];
   private beforeAttribution?: () => void;
+  /** What `controls.playback` steps and mounts in (ml-nb1.4 U8); without it the control is not shown. */
+  private playbackSetup: (PlaybackOptions & { host: PlaybackHost }) | undefined;
+  private playback: PlaybackControl | undefined;
 
   /** The document's `terrain:` — what `controls.terrain` toggles (U15). */
   private terrain: TerrainConfig | undefined;
@@ -35,12 +40,20 @@ export class ControlsManager {
    * @param options.beforeAttribution - called immediately before an attribution
    *   control is added; the renderer passes its attribution guard's `scrub`,
    *   because the control renders source attributions synchronously in `onAdd`.
+   * @param options.playback - what `controls.playback` plays (ml-nb1.4 U8):
+   *   the renderer's state methods (`host`), its strings, the document's
+   *   `parameters:` and its chrome corners (`mount`).
    */
   constructor(
     map: MapLibreMap,
-    options: { terrain?: TerrainConfig; beforeAttribution?: () => void } = {}
+    options: {
+      terrain?: TerrainConfig;
+      beforeAttribution?: () => void;
+      playback?: PlaybackOptions & { host: PlaybackHost };
+    } = {}
   ) {
     this.map = map;
+    this.playbackSetup = options.playback;
     this.addedControls = [];
     this.terrain = options.terrain;
     this.beforeAttribution = options.beforeAttribution;
@@ -136,6 +149,18 @@ export class ControlsManager {
       }
     }
 
+    // Playback (ml-nb1.4 U8): document chrome in a chrome corner, not a
+    // MapLibre control, stepping a time parameter through the renderer.
+    if (config.playback) {
+      const setup = this.playbackSetup;
+      if (!setup) {
+        console.warn("[maplibre-yaml] `controls.playback` needs a map renderer; the control is not shown.");
+      } else {
+        this.playback?.destroy();
+        this.playback = new PlaybackControl(setup.host, config.playback, { ...setup, language: mapLanguage(this.map) });
+      }
+    }
+
     // The configured attribution (renderer/attribution-control, in the
     // entry): last, as always. `MapRenderer` adds it itself (`attribution:
     // false` here), so a map's credit never waits for this module's chunk.
@@ -155,5 +180,7 @@ export class ControlsManager {
       this.map.removeControl(control);
     }
     this.addedControls = [];
+    this.playback?.destroy();
+    this.playback = undefined;
   }
 }

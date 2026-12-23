@@ -26,6 +26,7 @@ import type { ClassifyRuntime } from './classify-runtime';
 import { ExtensionPending, extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
 import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
 import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed } from './extras-needs';
+import { timeParameters } from './time-sources';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
@@ -792,6 +793,9 @@ export class MapRenderer {
   private visibility = new Map<string, boolean>();
   /** `initialState` and `setState` writes made before the map loads, applied after the defaults in the load handler. */
   private pendingState: Record<string, unknown> | null;
+  /** The document's `type: time` parameters (key → values) and `state:` block: what fills `{key}` in source URLs (ml-nb1.4 U6). */
+  private timeParams = new Map<string, unknown[]>();
+  private timeOptions: Pick<MapRendererOptions, 'parameters' | 'state'> = {};
   /** The host's chrome went into the corner system (at style load, or at the host's commit under `deferChrome`). */
   private hostChromeMounted = false;
   /** Updates made before the document loads (KTD5), released by `load` — or by `destroy()`, as superseded. */
@@ -851,6 +855,7 @@ export class MapRenderer {
       this.extrasLoading.catch(() => undefined); // reported at `load`
     }
     this.pendingState = options.initialState ? { ...options.initialState } : null;
+    this.useTime(this.applied.options);
     // A fallback rebuild's carried view (KTD8): built there, with the
     // document's camera kept in `applied` (above) and its `fitTo` not applied.
     const carried = options.initialCamera;
@@ -1242,6 +1247,13 @@ export class MapRenderer {
       namedSourcesNeedingIds: namedSourcesNeedingIds(layers),
       // `allowedOrigins` (ml-k8l): a source naming a refused URL is never fetched.
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      timeValue: (key) => this.timeValue(key),
+      timeNext: (key) => {
+        // The value after the current one, wrapping: the frame fetched ahead (ml-nb1.4 U7).
+        const values = this.timeParams.get(key)?.map(String);
+        const at = values?.indexOf(this.timeValue(key)!) ?? -1;
+        return at < 0 ? undefined : values![(at + 1) % values!.length];
+      },
     });
     this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
@@ -1303,7 +1315,7 @@ export class MapRenderer {
       if (queued) {
         this.pendingState = null;
         for (const key in queued) if (!(key in (options.state ?? {}))) delete queued[key];
-        if (this.writeState(queued, 'user')) this.emitStateChange(Object.keys(queued));
+        this.emitStateChange(this.writeState(queued, 'user'));
       }
       for (const [layerId, visible] of Object.entries(options.initialVisibility ?? {})) {
         if (!layers.some((layer) => layer.id === layerId)) continue;
@@ -1337,7 +1349,7 @@ export class MapRenderer {
       // A `parameters:` control's first value (a slider's midpoint, a
       // toggle's false) is written now, by the entry (ml-7qa.5 U3 review):
       // a filter reading it never sees null while the panel's code loads.
-      this.seedParameters(options.parameters, options.state, setState);
+      this.seedParameters(options.parameters, options.state);
 
       // The map's chrome: controls, legend, params panel, the host's slot
       // children, markers — in that order, since each corner stacks in
@@ -2109,14 +2121,14 @@ export class MapRenderer {
    */
   private seedParameters(
     parameters: Record<string, unknown> | undefined,
-    state: Record<string, unknown> | undefined,
-    setState: ((name: string, value: unknown) => void) | undefined
+    state: Record<string, unknown> | undefined
   ): void {
-    if (!parameters || typeof setState !== 'function') return;
+    if (!parameters) return;
+    // Below maplibre-gl 5.6 only a time parameter seeds: writeState records nothing else there.
     for (const [key, meta] of Object.entries(parameters)) {
       if (this.stateValues.has(key) || stateDefault(state?.[key]) !== undefined) continue;
       const seed = parameterSeed((meta ?? {}) as ParameterMeta);
-      if (seed === undefined || !this.writeState({ [key]: seed }, 'seed')) continue;
+      if (seed === undefined || !this.writeState({ [key]: seed }, 'seed').length) continue;
       this.emit('parameter:change', { key, value: seed });
       this.emitStateChange([key]);
     }
@@ -2156,6 +2168,13 @@ export class MapRenderer {
     return (this.controlsManager ??= new extras.ControlsManager(this.map, {
       ...(this.controlsTerrain ? { terrain: this.controlsTerrain } : {}),
       beforeAttribution: () => this.attributionGuard.scrub(),
+      // `controls.playback` (ml-nb1.4 U8): this renderer's public state methods, and narrow reads of the rest.
+      playback: {
+        host: this,
+        strings: this.strings,
+        parameters: () => this.timeOptions.parameters as Record<string, unknown> | undefined,
+        mount: (corner, el) => this.chromeLayout().mount(corner, el),
+      },
     }));
   }
 
@@ -2256,7 +2275,7 @@ export class MapRenderer {
     if (this.paramsBuilt) return;
     // A rebuilt panel's new parameters get their first value from the entry
     // too (the panel finds them set and writes nothing more).
-    this.seedParameters(options.parameters as Record<string, unknown> | undefined, options.state, setState);
+    this.seedParameters(options.parameters as Record<string, unknown> | undefined, options.state);
     const toggleableLayers = layers.flatMap((layer) => {
       const l = layer as unknown as Record<string, unknown>;
       if (!isToggleableLayer(l)) return [];
@@ -2298,7 +2317,7 @@ export class MapRenderer {
     })).build(mount, panelConfig, {
       onStateChange: (key, value, seed) => {
         // One `parameter:change` per key (compatibility) and one `state:change`.
-        if (this.destroyed || !this.writeState({ [key]: value }, seed ? 'seed' : 'user')) return;
+        if (this.destroyed || !this.writeState({ [key]: value }, seed ? 'seed' : 'user').length) return;
         this.emit('parameter:change', { key, value });
         this.emitStateChange([key]);
       },
@@ -2323,7 +2342,7 @@ export class MapRenderer {
       },
     });
     if (
-      Object.keys(panelConfig.parameters ?? {}).length > 0 &&
+      this.notTime(panelConfig.parameters) &&
       typeof setState !== 'function'
     ) {
       console.warn(`[maplibre-yaml] this document declares \`parameters:\`, but ${NO_STATE_SETTER}; the panel shows a notice instead of controls.`);
@@ -2335,6 +2354,11 @@ export class MapRenderer {
     const mount = document.createElement('div');
     this.chromeLayout().mount('top-right', mount);
     return mount;
+  }
+
+  /** Whether `values` names a key that is not a time parameter's (which work below maplibre-gl 5.6, ml-nb1.4 U6). */
+  private notTime(values: object = {}): boolean {
+    return Object.keys(values).some((key) => !this.timeParams.has(key));
   }
 
   /** MapLibre's `setGlobalStateProperty`, when the runtime has one (>= 5.6). */
@@ -2351,9 +2375,9 @@ export class MapRenderer {
    */
   private applyStateDefaults(state: Record<string, unknown> | undefined): void {
     if (!state || Object.keys(state).length === 0) return;
-    if (typeof this.stateSetter() !== 'function') {
+    // Below 5.6 a time parameter's key is still recorded (it fills source URLs, ml-nb1.4 U6); the rest warn.
+    if (typeof this.stateSetter() !== 'function' && this.notTime(state)) {
       console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${NO_STATE_SETTER}; \`global-state\` expressions will read null.`);
-      return;
     }
     this.syncState(state, Object.keys(state));
   }
@@ -2385,22 +2409,59 @@ export class MapRenderer {
    * Record `values` as current under `provenance` and write them to the
    * map's global state.
    *
-   * @returns Whether the runtime has `setGlobalStateProperty` (>= 5.6).
+   * A time parameter's key (ml-nb1.4 U6) is recorded without one too, and
+   * the sources whose URLs name it follow.
+   *
+   * @returns The keys recorded: every key with `setGlobalStateProperty`
+   *   (>= 5.6), else the time keys — what a `state:change` may name.
    */
-  private writeState(values: Record<string, unknown>, provenance: StateProvenance): boolean {
+  private writeState(values: Record<string, unknown>, provenance: StateProvenance): string[] {
     const setState = this.stateSetter();
-    if (typeof setState !== 'function') return false;
+    const recorded: string[] = [];
     for (const [key, value] of Object.entries(values)) {
+      const time = this.timeParams.has(key);
+      if (!setState && !time) continue;
+      recorded.push(key);
       this.stateValues.set(key, { value, provenance });
-      try {
-        setState.call(this.map, key, value);
-      } catch (error) {
-        // A host setStyle() in flight makes MapLibre throw "Style is not
-        // done loading": the value is current and lands on `style.load`.
-        console.warn('[maplibre-yaml] state write deferred to the next style load:', error);
+      if (time) this.layerManager.timeChanged(key);
+      if (setState) {
+        try {
+          setState.call(this.map, key, value);
+        } catch (error) {
+          // A host setStyle() in flight makes MapLibre throw "Style is not
+          // done loading": the value is current and lands on `style.load`.
+          console.warn('[maplibre-yaml] state write deferred to the next style load:', error);
+        }
       }
     }
-    return true;
+    return recorded;
+  }
+
+  /**
+   * The document's time parameters and state defaults, which fill `{key}`
+   * in source URLs (ml-nb1.4 U6); its `parameters:`, which playback reads.
+   * An update moves them to the next document's before its operations run.
+   */
+  private useTime(options: Pick<MapRendererOptions, 'parameters' | 'state'>): void {
+    this.timeParams = timeParameters(options.parameters as Record<string, unknown> | undefined);
+    this.timeOptions = options;
+  }
+
+  /**
+   * A time key's current value as it fills a URL: what was written, else a
+   * write queued before load, else the `state:` default, else the first
+   * value. `undefined` for a word that is not a time key.
+   */
+  private timeValue(key: string): string | undefined {
+    const values = this.timeParams.get(key);
+    if (!values) return undefined;
+    const pending = this.pendingState;
+    const value = this.stateValues.has(key)
+      ? this.stateValues.get(key)!.value
+      : pending && key in pending
+        ? pending[key]
+        : (stateDefault(this.timeOptions.state?.[key]) ?? values[0]);
+    return String(value);
   }
 
   private emitStateChange(changed: string[]): void {
@@ -2421,11 +2482,14 @@ export class MapRenderer {
    * Write `state:` values (live documents, R12): each goes through
    * `setGlobalStateProperty`, the params panel follows, and one
    * `state:change` fires. A key the document's `state:` block does not
-   * declare refuses the whole call — nothing is written — and a write made
-   * before the map loads is applied once it does, after the defaults.
+   * declare refuses the whole call — nothing is written — as does a
+   * `type: time` parameter's key with a value its `values:` don't list; a
+   * write made before the map loads is applied once it does, after the
+   * defaults.
    *
-   * @throws When a key is undeclared, or the running maplibre-gl has no
-   *   `setGlobalStateProperty` (below 5.6).
+   * @throws When a key is undeclared, a time key's value is not one of its
+   *   values, or the running maplibre-gl has no `setGlobalStateProperty`
+   *   (below 5.6) for a key that is not a time parameter's.
    */
   setState(values: Record<string, unknown>): void {
     const declared = this.applied.options.state ?? {};
@@ -2433,13 +2497,20 @@ export class MapRenderer {
     if (undeclared.length) {
       throw new Error(`[maplibre-yaml] setState: the document's \`state:\` block declares no ${undeclared.map((key) => `"${key}"`).join(', ')}`);
     }
+    // A time key takes one of its declared values only (ml-nb1.4): its value goes into source URLs.
+    const undeclaredValue = Object.keys(values).find((key) => this.timeParams.get(key)?.includes(values[key]) === false);
+    if (undeclaredValue) throw new Error(`[maplibre-yaml] setState: "${undeclaredValue}" is not one of its values`);
     if (!this.isLoaded) {
       this.pendingState = { ...this.pendingState, ...values };
       return;
     }
-    if (!this.writeState(values, 'user')) throw new Error(`[maplibre-yaml] setState: ${NO_STATE_SETTER}`);
-    this.emitStateChange(Object.keys(values));
-    if (this.paramsMount) this.syncParamsPanel(this.applied.layers, this.applied.options);
+    // Below 5.6 a call with any key but a time parameter's writes nothing (ml-nb1.4 U6).
+    if (!this.stateSetter() && this.notTime(values)) {
+      throw new Error(`[maplibre-yaml] setState: ${NO_STATE_SETTER}`);
+    }
+    this.emitStateChange(this.writeState(values, 'user'));
+    // The panel's controls show the values in place (a playback step keeps focus and an open menu); rebuilt when one can't.
+    if (this.paramsMount && !this.paramsBuilder?.setValues(values)) this.syncParamsPanel(this.applied.layers, this.applied.options);
   }
 
   /**
@@ -2851,6 +2922,19 @@ export class MapRenderer {
     return this.layerManager.gridReady(sourceId);
   }
 
+  /**
+   * Resolves once every source the latest time-parameter write re-targeted
+   * has settled (ml-nb1.4 U7): a grid on its frame's load or error, an
+   * image on its preload, a tile template at once, a refused frame at once.
+   * The value is the ids whose frame failed or was refused (each reported
+   * through `onError`); at once, empty, when nothing is in flight.
+   *
+   * @internal Playback (U8) awaits it before its next step.
+   */
+  timeSettled(): Promise<string[]> {
+    return this.layerManager.timeSettled();
+  }
+
   /** Stop this map's pipelines (polling, by-view loaders): a fallback rebuild is replacing it (KTD8). */
   pause(): void {
     this.layerManager.pause();
@@ -2961,6 +3045,8 @@ export class MapRenderer {
     // The hover rule for named sources follows the next document (ml-aot.142): a
     // source the engine rebuilds for `generateId` gets its ids from these layers.
     this.layerManager.setNamedSourcesNeedingIds(namedSourcesNeedingIds(next.layers));
+    // The next document's time parameters fill the source specs its operations hand the layer manager (ml-nb1.4 U6).
+    this.useTime(next.options);
     const result = await engine.runUpdate(this.updateHost(), { applied: this.applied, next, hints });
     if (stale()) return { outcome: 'superseded' };
     if (result.summary.rebuild) return { outcome: 'fallback', summary: result.summary };

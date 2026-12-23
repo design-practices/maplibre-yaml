@@ -3820,6 +3820,49 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                 "terrain": {
                   "$ref": "#/$defs/any/oneOf/0/properties/controls/properties/navigation",
                   "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+                },
+                "playback": {
+                  "type": "object",
+                  "properties": {
+                    "parameter": {
+                      "type": "string",
+                      "description": "The type: time parameter it plays"
+                    },
+                    "position": {
+                      "$ref": "#/$defs/any/oneOf/0/properties/config/properties/logoPosition",
+                      "description": "Control position"
+                    },
+                    "interval": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Milliseconds per step at 1× (1000)"
+                    },
+                    "speeds": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "minItems": 1,
+                      "description": "Speed menu ([0.5, 1, 2, 4])"
+                    },
+                    "loop": {
+                      "type": "boolean",
+                      "description": "Wrap at the end (false)"
+                    },
+                    "autoplay": {
+                      "type": "boolean",
+                      "description": "Play on load (false)"
+                    }
+                  },
+                  "required": [
+                    "parameter"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Play, pause, step and speed for a type: time parameter",
+                  "patternProperties": {
+                    "^x-": {}
+                  }
                 }
               },
               "additionalProperties": false,
@@ -3925,11 +3968,18 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                   },
                   "type": {
                     "type": "string",
-                    "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                    "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
                   },
                   "values": {
                     "type": "array",
-                    "description": "Allowed values, for enum parameters"
+                    "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "A time parameter's display text, one per value"
                   },
                   "min": {
                     "type": "number",
@@ -8510,6 +8560,49 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
             "terrain": {
               "$ref": "#/$defs/map/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "playback": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "description": "The type: time parameter it plays"
+                },
+                "position": {
+                  "$ref": "#/$defs/map/properties/config/properties/logoPosition",
+                  "description": "Control position"
+                },
+                "interval": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Milliseconds per step at 1× (1000)"
+                },
+                "speeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "description": "Speed menu ([0.5, 1, 2, 4])"
+                },
+                "loop": {
+                  "type": "boolean",
+                  "description": "Wrap at the end (false)"
+                },
+                "autoplay": {
+                  "type": "boolean",
+                  "description": "Play on load (false)"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "additionalProperties": false,
+              "description": "Play, pause, step and speed for a type: time parameter",
+              "patternProperties": {
+                "^x-": {}
+              }
             }
           },
           "additionalProperties": false,
@@ -8615,11 +8708,18 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
               },
               "type": {
                 "type": "string",
-                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
               },
               "values": {
                 "type": "array",
-                "description": "Allowed values, for enum parameters"
+                "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A time parameter's display text, one per value"
               },
               "min": {
                 "type": "number",
@@ -13064,6 +13164,49 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
             "terrain": {
               "$ref": "#/$defs/scrollytelling/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "playback": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "description": "The type: time parameter it plays"
+                },
+                "position": {
+                  "$ref": "#/$defs/scrollytelling/properties/config/properties/logoPosition",
+                  "description": "Control position"
+                },
+                "interval": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Milliseconds per step at 1× (1000)"
+                },
+                "speeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "description": "Speed menu ([0.5, 1, 2, 4])"
+                },
+                "loop": {
+                  "type": "boolean",
+                  "description": "Wrap at the end (false)"
+                },
+                "autoplay": {
+                  "type": "boolean",
+                  "description": "Play on load (false)"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "additionalProperties": false,
+              "description": "Play, pause, step and speed for a type: time parameter",
+              "patternProperties": {
+                "^x-": {}
+              }
             }
           },
           "additionalProperties": false,
@@ -13176,11 +13319,18 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
               },
               "type": {
                 "type": "string",
-                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), or \`toggle\` (checkbox). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
+                "description": "Params-panel control kind: \`enum\`/\`select\` (dropdown over \`values\`), \`range\` (slider over \`min\`/\`max\`/\`step\`), \`toggle\` (checkbox), or \`time\` (a dropdown over \`values\`, the frames whose value fills \`{key}\` in source \`url\`/\`tiles\`; works below maplibre-gl 5.6 too). When omitted it is inferred: \`values\` gives a dropdown, a boolean default gives a toggle. Any other value shows a read-only row with the parameter's current value"
               },
               "values": {
                 "type": "array",
-                "description": "Allowed values, for enum parameters"
+                "description": "Allowed values, for enum parameters; a time parameter's frames, in order, as strings"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A time parameter's display text, one per value"
               },
               "min": {
                 "type": "number",

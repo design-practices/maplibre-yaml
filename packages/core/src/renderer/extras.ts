@@ -4,7 +4,7 @@
  *
  * @description
  * What only some maps draw: the legend, the params/toggle panel, `images:`,
- * `markers:` and the controls (but the attribution, which the entry adds:
+ * `markers:` and the controls, `controls.playback` among them (but the attribution, which the entry adds:
  * renderer/attribution-control.ts). The 3D setters stay in the entry, so a
  * globe never waits for this file. The CDN entry doesn't carry them: this module is the `extras`
  * core-code chunk (`CORE_LOADERS` in formats/decoders.ts), which fills the

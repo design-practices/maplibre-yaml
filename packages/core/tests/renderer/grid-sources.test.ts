@@ -74,7 +74,7 @@ import type { AppliedDocument, DiffHints } from "../../src/renderer/update/types
 import type { GridField, VectorGridField } from "../../src/renderer/grid-host";
 import { WHOLE_FILE_MAX_BYTES } from "../../src/renderer/cloud-sources";
 import { FETCH_KEYS } from "../../src/renderer/grid-sources";
-import { clearGridCache, GRID_CACHE_MAX_BYTES, GRID_DECODE_KEYS, setGridCacheLimits } from "../../src/formats/lib/grid";
+import { clearGridCache, GRID_CACHE_MAX_BYTES, GRID_DECODE_KEYS, refitGrid, setGridCacheLimits } from "../../src/formats/lib/grid";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "../../../../examples/verification/null-earth/data");
 const F000 = "2026111400-f000-wind-10m.png";
@@ -482,6 +482,87 @@ describe("the byte cache (R7): one fetch per file", () => {
     const back = up(render({ a: at(0), b: at(1) }));
     await Promise.all([back.renderer.gridReady("a"), back.renderer.gridReady("b")]);
     expect(fetchSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts values() materializations against the budget: the arrays a field retains push older entries out (ml-3cp item 1)", async () => {
+    clearGridCache();
+    // Two RGBA fields fit (325,800 bytes each); a's u and v Float32 arrays and mask copy (586,440 bytes) fit beside a, not beside both.
+    const retained = 360 * 181 * 5;
+    const materialized = 360 * 181 * 9;
+    setGridCacheLimits({ bytes: retained + materialized + 1000 });
+    fetchSpy = serve();
+    const at = (i: number) => wind(F000, { url: `data/${run}/${i}/${F000}` });
+    const h = up(render({ a: at(0), b: at(1) }));
+    const a = (await h.renderer.gridReady("a")) as VectorGridField;
+    await h.renderer.gridReady("b");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    a.values();
+    h.renderer.destroy();
+    // a was touched by values(), so b is the least recently used, and went.
+    const again = up(render({ a: at(0), b: at(1) }));
+    await Promise.all([again.renderer.gridReady("a"), again.renderer.gridReady("b")]);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith(`/${run}/0/${F000}`))).toHaveLength(1);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith(`/${run}/1/${F000}`))).toHaveLength(2);
+  });
+  it("a refit field's values() over the same decode is counted once: range edits don't inflate the budget", async () => {
+    clearGridCache();
+    // Room for two RGBA fields and one materialization, not two.
+    const retained = 360 * 181 * 5;
+    const materialized = 360 * 181 * 9;
+    setGridCacheLimits({ bytes: 2 * retained + materialized + 1000 });
+    fetchSpy = serve();
+    const at = (i: number) => wind(F000, { url: `data/${run}/${i}/${F000}` });
+    const h = up(render({ a: at(0), b: at(1) }));
+    const a = (await h.renderer.gridReady("a")) as VectorGridField;
+    await h.renderer.gridReady("b");
+    a.values();
+    // A range: edit refits the field over the same decoded bytes; its values() are the same bytes again.
+    const refit = refitGrid(a, { ...at(0), range: [-10, 10] } as GridSource) as VectorGridField;
+    expect(refit).not.toBe(a);
+    refit.values();
+    h.renderer.destroy();
+    const again = up(render({ a: at(0), b: at(1) }));
+    await Promise.all([again.renderer.gridReady("a"), again.renderer.gridReady("b")]);
+    // Neither went: both are served from the cache.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    setGridCacheLimits();
+  });
+});
+
+describe("AE2 (R15): steps faster than decode", () => {
+  it("the old field stays until the newest requested frame lands; an older frame arriving late is discarded", async () => {
+    const g3 = gate();
+    const gB = gate();
+    fetchSpy = serve({ gate: { [F003]: g3, "later.png": gB }, bytes: { "later.png": fixture(F000) } });
+    const h = up(render({ field: wind(F000) }));
+    const first = await h.renderer.gridReady("field");
+    await h.renderer.update({ ...h.doc, sources: { field: wind(F003) } }, NO_HINTS);
+    await h.renderer.update({ ...h.doc, sources: { field: wind("later.png") } }, NO_HINTS);
+    expect(h.renderer.getGrid("field")).toBe(first);
+    // The older frame lands first: discarded, the old field stays.
+    g3.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.renderer.getGrid("field")).toBe(first);
+    expect(h.loaded).toEqual(["field"]);
+    gB.open();
+    const newest = await h.renderer.gridReady("field");
+    expect(newest).not.toBe(first);
+    expect(h.renderer.getGrid("field")).toBe(newest);
+    expect(h.loaded).toEqual(["field", "field"]);
+  });
+
+  it("an older frame arriving after the newest is discarded", async () => {
+    const g3 = gate();
+    fetchSpy = serve({ gate: { [F003]: g3 }, bytes: { "later.png": fixture(F000) } });
+    const h = up(render({ field: wind(F000) }));
+    await h.renderer.gridReady("field");
+    await h.renderer.update({ ...h.doc, sources: { field: wind(F003) } }, NO_HINTS);
+    await h.renderer.update({ ...h.doc, sources: { field: wind("later.png") } }, NO_HINTS);
+    const newest = await h.renderer.gridReady("field");
+    g3.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.renderer.getGrid("field")).toBe(newest);
+    expect(h.loaded).toEqual(["field", "field"]);
   });
 });
 
