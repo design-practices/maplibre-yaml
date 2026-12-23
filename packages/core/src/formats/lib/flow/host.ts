@@ -19,7 +19,7 @@ import type { FieldLayer, FlowLayer } from "../../../schemas/layer.schema";
 
 export type { GridField };
 
-/** The parts of a MapLibre map the layers use: repaint, the context-loss events, and the world-copy setting. */
+/** The parts of a MapLibre map the layers use: repaint, the context-loss events, the world-copy setting, and (flow) projecting points. */
 export interface FlowMap {
   /** Ask for another frame (the animation loop, a pending program link, a swapped field). */
   triggerRepaint(): void;
@@ -31,6 +31,16 @@ export interface FlowMap {
    * alone when it answers false. Optional, for a host map without it.
    */
   getRenderWorldCopies?(): boolean;
+  /**
+   * MapLibre's `project` / `unproject` (CSS pixels): a flow layer builds its
+   * spawn table and its metres per pixel with them, so whatever the
+   * projection it does no projection math of its own. Optional for the
+   * type; a flow layer on a map without them is declared absent.
+   */
+  project?(lngLat: { lng: number; lat: number } | [number, number]): { x: number; y: number };
+  unproject?(point: [number, number]): { lng: number; lat: number };
+  /** The canvas, for its CSS size (a flow layer scales its particle count by it). */
+  getCanvas?(): { clientWidth: number; clientHeight: number };
 }
 
 /** Everything the flow chunk uses from core. */

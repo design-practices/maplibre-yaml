@@ -176,6 +176,32 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
     return this.programs?.get(name, shaderData) ?? null;
   }
 
+  /**
+   * Bind the field (unit 0) and ramp (unit 1) textures and set the shared
+   * sampler's uniforms (`u_field*`, `u_ramp`, `u_ramp_domain`) on the bound
+   * program, each only when it has it.
+   */
+  protected bindFieldTextures(gl: WebGL2RenderingContext, program: LinkedProgram): void {
+    const packed = this.packed!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.fieldTexture);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.rampTexture);
+    const at = (name: string) => program.uniform(name);
+    let loc = at("u_field");
+    if (loc !== null) gl.uniform1i(loc, 0);
+    loc = at("u_ramp");
+    if (loc !== null) gl.uniform1i(loc, 1);
+    loc = at("u_field_size");
+    if (loc !== null) gl.uniform2f(loc, packed.width, packed.height);
+    loc = at("u_field_wrap");
+    if (loc !== null) gl.uniform1f(loc, packed.wrap);
+    loc = at("u_field_geo");
+    if (loc !== null) gl.uniform4f(loc, packed.geo[0], packed.geo[1], packed.geo[2], packed.geo[3]);
+    loc = at("u_ramp_domain");
+    if (loc !== null) gl.uniform2f(loc, this.rampDomain[0], this.rampDomain[1]);
+  }
+
   /** Draw the frame (`render`, after {@link ready}). */
   protected abstract draw(gl: WebGL2RenderingContext, args: RenderArgs): void;
 

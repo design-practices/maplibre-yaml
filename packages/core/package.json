@@ -55,7 +55,8 @@
     "schemas",
     "register.js",
     "maplibre.js",
-    "README.md"
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "build": "tsup && pnpm run emit-schema && pnpm run emit-css",
