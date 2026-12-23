@@ -161,8 +161,9 @@ export interface CapabilityPolicy {
    * A document-level guard, not a network policy: redirects are followed
    * to any origin, URLs inside a file fetched from an allowed origin (a
    * style, a TileJSON) are not checked, nor is `!html` popup markup a
-   * policy allows or a Protomaps basemap's RTL text plugin, and `<ml-map>`,
-   * `<ml-scrollytelling>` and the Astro components never pass a policy.
+   * policy allows or a Protomaps basemap's RTL text plugin. `<ml-map>`
+   * (and the Astro `Map` / `FullPageMap`) take the list from their
+   * `allowed-origins` attribute (ml-wzd); `<ml-scrollytelling>` passes none.
    * Enforcement the browser applies to every request is a page's
    * Content-Security-Policy (`connect-src`, `img-src`, `media-src`).
    */

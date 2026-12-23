@@ -170,15 +170,14 @@ export const CLICK_INTERACTIONS: readonly Interaction[] = [
     }),
   }),
   // NOTE (emit dispatch surface): emit dispatches wherever its deps carry a
-  // trusted `policy` and a `hostHandlers` map — now both binding paths, since
-  // they share one core (`bindLayerInteractions`) and both build the
-  // `showPopup`/`hostHandlers`/`policy` deps the same way (ml-wx2 / R9). Under
-  // the live `<ml-map>` renderer emit is *capable* but still *inert* in practice:
-  // `MapRenderer` supplies the default untrusted policy and no `hostHandlers`, so
-  // the trust gate below denies every event — fail-closed by default. Lighting
-  // it up under `<ml-map>` (an embedder trust surface + a DOM-event bridge that
-  // supplies `hostHandlers`) is the deferred follow-up bead; nothing here needs
-  // to change for it.
+  // trusted `policy` and a `hostHandlers` map — both binding paths, since they
+  // share one core (`bindLayerInteractions`) and both build the
+  // `showPopup`/`hostHandlers`/`policy` deps the same way (ml-wx2 / R9).
+  // `MapRenderer` passes its `capabilities` and `hostHandlers` options through;
+  // without them (the default) the trust gate below denies every event —
+  // fail-closed. `<ml-map trust>` (ml-1lz) is the embedder's switch: it builds
+  // the renderer trusted, with a bridge that re-dispatches every event as one
+  // `ml-map:emit` DOM event on the element.
   defineInteraction<EmitConfig>({
     name: "emit",
     select: (trigger) => trigger.emit,

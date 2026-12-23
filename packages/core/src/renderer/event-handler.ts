@@ -98,9 +98,10 @@ export class EventHandler {
     // rather than a copy captured at construction. Policy + hostHandlers are
     // threaded so the `emit` built-in's trust gate is honored on the shared
     // path: trusted + registered handler dispatches, trusted + no handler
-    // warns, untrusted (the default, and the only thing `MapRenderer`/`<ml-map>`
-    // supplies today) denies silently. `MapRenderer` passes no `hostHandlers`,
-    // so `click.emit` stays inert under `<ml-map>` — fail-closed by default.
+    // warns, untrusted (the default) denies silently. `MapRenderer` passes its
+    // `capabilities` and `hostHandlers` options; `<ml-map>` supplies a trusted
+    // policy and its `ml-map:emit` bridge only when the embedder sets `trust`
+    // (ml-1lz), so `click.emit` stays inert otherwise — fail-closed by default.
     this.interactionDeps = {
       showPopup: (content, feature, lngLat, options) =>
         this.showPopup(content, feature, lngLat, options),

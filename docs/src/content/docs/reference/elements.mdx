@@ -35,6 +35,8 @@ Draws one `type: map` document.
 | `camera` | `document` (default) or `host` | Who owns the camera when the document changes. `document`: a changed `center`, `zoom`, `bearing` or `pitch` eases the map there, and an added or re-targeted `fitTo` frames its source once. `host`: an update never moves the camera, and a basemap rebuild keeps the current view, for a page whose viewport is per-user |
 | `debug` | boolean | Show author hints on the page wherever it is served, not only while developing ([Reading what the map tells you](/troubleshooting/#reading-what-the-map-tells-you)) |
 | `quiet` | boolean | Keep the notice ("Part of this map couldn't load", author hints) and the zero-height hint off the page. The error card and "Loading map…" still show; the console keeps every message |
+| `trust` | boolean | The page trusts the document: its `click.emit` and `hover.emit` fire as [`ml-map:emit`](#host-events-clickemit-under-ml-map) events, and its `!html` popup values render as markup. Set it only for documents your own site authors. Without it, `emit` does nothing and `!html` is escaped. Changing it rebuilds the map ([Trust and allowed origins](#trust-and-allowed-origins)) |
+| `allowed-origins` | origins, space-separated | The origins the document's URLs may point at (`"https://tiles.example.com https://data.example.org"`). A source, basemap, image, marker icon or popup image elsewhere is refused before it is requested, and the notice names it; the page's own origin is always allowed. Changing it rebuilds the map ([Trust and allowed origins](#trust-and-allowed-origins)) |
 
 The element reads its document from the first of these it finds: the
 `config` property, an inline `<script type="text/yaml">` child, the `src`
@@ -88,6 +90,8 @@ legend, and for the label language of a Protomaps basemap
 | `camera` | `"document"` or `"host"` | Reflects the `camera` attribute. Can be changed on a running map; it governs the next update onward, not one already in flight |
 | `debug` | boolean | Reflects the `debug` attribute |
 | `quiet` | boolean | Reflects the `quiet` attribute |
+| `trust` | boolean | Reflects the `trust` attribute |
+| `allowedOrigins` | `string[]` or `null` | The `allowed-origins` attribute, each entry as its origin (`https://a.org/tiles` reads `https://a.org`), or `null` when it is absent. Setting an array writes the attribute; `null` removes it |
 | `MLMap.fitToWaitMs` (static) | number | How long a map with `fitTo` on a `url:` source waits for the data before its first paint, so it opens already framed. Default `1500` (ms); `0` turns the wait off. Set it before maps render |
 
 ### `<ml-map>` methods
@@ -209,6 +213,7 @@ listener.
 | `ml-map:layer-classified` | `{ layerId, classify }` | A `classify:` layer's classes as drawn — once when the layers settle, and again when fetched data computes or refreshes them. `classify` is the record the emitted style carries in `metadata["maplibre-yaml:classify"]` (breaks, colours, stats) |
 | `ml-map:update-applied` | `{ summary }` | A changed document was applied to the running map ([Updating the document](#updating-the-document)). `summary` names what changed by id: `added`, `removed`, `moved` and `replaced` layers, `propertiesSet` as `{ layerId, property }` records, `sourcesReplaced`, `cameraMoved`, and `failures` as `{ op, message }` records; `rebuild` is `true` when a basemap change rebuilt the map (then `added` names every document layer, and `ml-map:load` has fired for the new map) |
 | `ml-map:update-rejected` | `{ kind, errors }` | A changed document was refused and the running map kept as it was. `kind` is `validation`, `fetch` (a `src` that didn't load), `chunk` (the update engine's file didn't download) or `style` (a new basemap that never loaded); `errors` carries the diagnostics, each `{ kind, message, path? }` |
+| `ml-map:emit` | `{ event, payload }` | A layer's `click.emit` or `hover.emit` fired, on a map with `trust` ([Host events](#host-events-clickemit-under-ml-map)). `event` is the name the document gave; `payload` the plain object it read from the feature |
 | `ml-map:state-change` | `{ values, changed }` | The document's `state:` values changed: `setState()`, a params-panel write, or an update whose document declares new defaults. `values` is every current value by key; `changed` lists the keys that changed (a key the new document no longer declares is in `changed` and gone from `values`). Fires once per write, alongside one `ml-map:parameter-change` per key for a panel write |
 
 ### `<ml-map>` slots
@@ -271,12 +276,62 @@ ml-map:not(:defined)::before { content: "Loading map…"; }
 
 ### Host events (`click.emit`) under `<ml-map>`
 
-A layer's `click.emit` interaction does nothing under `<ml-map>`: the element
-registers no host handlers, so every `emit` is dropped. The other
-interactions (`popup`, `flyTo`, `zoomToFeature`, `hover.highlight`) work as
-usual. To act on a click in page code, listen for `ml-map:layer-click`.
-`emit` is for maps you build yourself with `attachInteractions`
-([Export to style.json](/guides/export/)).
+A layer's `click.emit` (and `hover.emit`) hands your page a named event with
+a payload read from the feature. Under `<ml-map>` it fires only when the page
+sets `trust`: each one is dispatched on the element as one `ml-map:emit`
+event, `detail: { event, payload }`.
+
+```html
+<ml-map src="/maps/sites.yaml" trust style="display: block; height: 400px;"></ml-map>
+<script type="module">
+  document.querySelector("ml-map").addEventListener("ml-map:emit", (e) => {
+    if (e.detail.event === "select-site") showSite(e.detail.payload.id);
+  });
+</script>
+```
+
+Without `trust`, `emit` does nothing and no event fires; the other
+interactions (`popup`, `flyTo`, `zoomToFeature`, `hover.highlight`) work
+either way, and `ml-map:layer-click` fires for every click on an interactive
+layer. `hover.emit` fires once per feature the pointer enters, so it needs
+feature ids: on GeoJSON maplibre-yaml turns `generateId` on for you, as it
+does for `hover.highlight`; vector tiles need `promoteId`. A map you build
+yourself takes the same switch as `capabilities: { trust: "trusted" }` and
+its handlers as `hostHandlers` ([Export to style.json](/guides/export/#emit-a-host-event-and-what-it-truthfully-requires)).
+
+### Trust and allowed origins
+
+Both are the embedding page's decision, never the document's: nothing a
+document says can set them.
+
+- **`trust`** says the document comes from your own site. A trusted document
+  can call into your page (`click.emit`, `hover.emit` as `ml-map:emit`) and
+  write markup (`!html` popup values). Leave it off for documents someone
+  else writes — a shared editor, a classroom, user uploads.
+- **`allowed-origins`** limits where the document's URLs may point:
+  sources (and their polls, streams and cloud-native reads), the basemap
+  and its glyphs and sprite, `images:`, marker icons and popup images. Each
+  entry is an origin with its scheme; a path on one is ignored, and an entry
+  without a scheme (`tiles.example.com`) is dropped with a console warning.
+  An empty value allows only the page's own origin. A refused URL fails only
+  its own part of the map, with a line on the notice, and is never requested.
+
+They combine without widening each other: `allowed-origins` alone keeps the
+document untrusted; `trust` alone sets no origin limit; both together make a
+trusted map that may still only fetch from the listed origins.
+
+```html
+<ml-map src="https://editor.example.org/rooms/42/map.yaml"
+        allowed-origins="https://tiles.example.com https://data.example.org"></ml-map>
+```
+
+Changing either on a running map rebuilds the map with the new policy, as a
+basemap change does: the camera, `state:` values and layer visibility carry
+across. `allowed-origins` is a check on the document, not a network policy:
+redirects are followed, and URLs inside a file fetched from an allowed origin
+(a style, a TileJSON) are not checked. A page's Content-Security-Policy
+(`connect-src`, `img-src`) is what the browser enforces on every request
+([What this does not protect](/integrations/vanilla-js/#what-this-does-not-protect)).
 
 ### Trust and attribution
 

@@ -324,9 +324,10 @@ layers: []
     await settle();
     expect(first().update).toHaveBeenCalledTimes(1);
     expect(seen.map((e) => e.type)).toEqual(["ml-map:update-applied"]);
-    // The element never raises trust: the renderer escapes per its own
-    // (absent) `capabilities`, which is what the popup builder tests prove.
-    expect(first().options.capabilities).toBeUndefined();
+    // The element never raises trust on its own: without the embedder's
+    // `trust` attribute (ml-1lz) the renderer is built untrusted and escapes,
+    // which is what the popup builder tests prove.
+    expect(first().options.capabilities?.trust ?? "untrusted").toBe("untrusted");
   });
 });
 

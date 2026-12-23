@@ -22,6 +22,10 @@
  * - `base` — where site paths start on a subpath deployment (`"/my-repo/"`).
  * - `camera` — who owns the camera across document updates: `"document"`
  *   (the default) or `"host"` (updates never move it).
+ * - `trust` — the page trusts the document (its `click.emit` / `hover.emit`
+ *   fire as `ml-map:emit`, `!html` renders as markup); a boolean attribute.
+ * - `allowed-origins` — the origins the document's URLs may point at,
+ *   space-separated (`"https://tiles.example.com https://data.example.org"`).
  * - `config` — on React 19 a `MapBlock` object or document text (React 19
  *   sets it as a property); on React 18 document text only, because React 18
  *   sets unknown props on custom elements as attributes and an object would
@@ -31,7 +35,8 @@
  * - `onml-map:*` event props (React 19 only; React 18 ignores them), each
  *   typed with its `CustomEvent` detail from {@link MLMapEventMap} — the
  *   live-document ones included: `onml-map:update-applied`,
- *   `onml-map:update-rejected` and `onml-map:state-change`, and
+ *   `onml-map:update-rejected` and `onml-map:state-change`, `onml-map:emit`
+ *   (a trusted document's `click.emit` / `hover.emit`), and
  *   `onml-map:source-loaded` (a `type: grid` source's field is in; read it
  *   with `ref.current.getGrid(sourceId)`).
  * - `children` — slot children (`<div slot="top-right">`) and an inline
@@ -107,6 +112,21 @@ export type MLMapProps = DetailedHTMLProps<HTMLAttributes<MLMap>, MLMap> & {
    * update never moves the camera, for a viewport that is per-user.
    */
   camera?: "document" | "host";
+  /**
+   * The page trusts the document: its `click.emit` / `hover.emit` fire as
+   * `ml-map:emit` events and its `!html` popup values render as markup. Set
+   * it only for documents your own site authors. A boolean attribute, like
+   * `quiet` (on React 18, `trust=""`). Changing it rebuilds the map.
+   */
+  trust?: boolean | "";
+  /**
+   * The origins the document's URLs (sources, basemap, images, marker icons)
+   * may point at, space-separated: `"https://tiles.example.com
+   * https://data.example.org"`. The page's own origin is always allowed; a
+   * URL elsewhere is refused before it is requested. Changing it rebuilds
+   * the map.
+   */
+  "allowed-origins"?: string;
 } &(IsReact19Types extends true ? MLMapEventProps : unknown);
 
 declare module "react" {
