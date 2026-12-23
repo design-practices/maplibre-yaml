@@ -19,6 +19,9 @@
 
 import { HOVER_FEATURE_STATE_KEY } from "../interactions/built-ins";
 import { classifyRecordOf } from "../classify/record";
+import { needsFeatureIds } from "../interactions/feature-ids";
+
+export { needsFeatureIds };
 
 /**
  * The paint property each layer type highlights through.
@@ -84,8 +87,9 @@ export function classifiedHighlightProperty(layer: unknown): string | undefined 
 }
 
 /**
- * The named sources (`sources:` ids) that a highlighted layer draws from —
- * the ones that need feature ids for feature-state (ml-aot.142).
+ * The named sources (`sources:` ids) that a `hover.highlight` or `hover.emit`
+ * layer draws from — the ones that need feature ids, for feature-state
+ * (ml-aot.142) and for emit's once-per-feature dedupe (ml-o30).
  *
  * @remarks
  * Named sources are added before any layer, so the renderer works this out
@@ -96,7 +100,7 @@ export function namedSourcesNeedingIds(layers: readonly unknown[]): Set<string> 
   const ids = new Set<string>();
   for (const layer of layers) {
     const source = (layer as { source?: unknown } | null)?.source;
-    if (typeof source === "string" && isHighlightEnabled(layer)) ids.add(source);
+    if (typeof source === "string" && needsFeatureIds(layer)) ids.add(source);
   }
   return ids;
 }

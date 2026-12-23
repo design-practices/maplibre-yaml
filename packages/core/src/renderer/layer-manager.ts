@@ -20,6 +20,7 @@ import {
   HIGHLIGHT_PAINT_PROPERTY,
   classifiedHighlightProperty,
   isHighlightEnabled,
+  needsFeatureIds,
   isHighlightWrapped,
   withHighlight,
 } from "./highlight-paint";
@@ -227,8 +228,9 @@ function applyHighlightPaint(layerSpec: any, layer: Layer): void {
  * @remarks
  * The author's `generateId` / `promoteId` always win, `generateId: false`
  * included. Otherwise, when a layer over the source uses feature-state
- * (`hover.highlight`), `generateId: true` is set: feature-state is addressed
- * by feature id, and without one the highlight is silently dead. That holds
+ * (`hover.highlight`) or `hover.emit` (ml-o30), `generateId: true` is set:
+ * feature-state and emit's once-per-feature dedupe are addressed by feature
+ * id, and without one the highlight is silently dead and the emit skipped. That holds
  * for inline data and for data loaded from `url:` alike (ml-aot.142; the
  * `url:` path used to only warn).
  *
@@ -1778,7 +1780,7 @@ export class LayerManager {
           sourceId,
           layer.id,
           geojsonSource,
-          isHighlightEnabled(layer),
+          needsFeatureIds(layer),
           awaitData
         );
       } else if (geojsonSource.data) {
@@ -1787,7 +1789,7 @@ export class LayerManager {
           data: geojsonSource.data,
         };
 
-        withFeatureIds(sourceSpec, geojsonSource, isHighlightEnabled(layer));
+        withFeatureIds(sourceSpec, geojsonSource, needsFeatureIds(layer));
 
         // Only add clustering properties if they are defined
         if (geojsonSource.cluster !== undefined) sourceSpec.cluster = geojsonSource.cluster;

@@ -147,13 +147,23 @@ function sourceGraph(doc: AppliedDocument): SourceGraph {
 }
 
 /**
+ * Whether a layer's features need ids: `hover.highlight` or `hover.emit`
+ * (interactions/feature-ids.ts `needsFeatureIds`, restated here so this
+ * module keeps importing nothing but types).
+ */
+function needsFeatureIds(layer: Layer): boolean {
+  const hover = (layer as { interactive?: { hover?: { highlight?: unknown; emit?: unknown } } }).interactive?.hover;
+  return hover?.highlight === true || (typeof hover?.emit === "object" && hover.emit !== null);
+}
+
+/**
  * The feature-id strategy MapLibre is given for a GeoJSON source: the
  * author's `generateId` / `promoteId`, else `generateId: true` when a layer
- * over it uses `hover.highlight` (the 0.9.1 rule in layer-manager.ts).
+ * over it uses `hover.highlight` or `hover.emit` (the rule in layer-manager.ts).
  */
 function effectiveIds(node: SourceNode, layers: readonly Layer[]): { generateId?: unknown; promoteId?: unknown } {
   const spec = asObject(node.source);
-  const needsIds = layers.some((layer) => node.layerIds.includes(layer.id) && hasHoverHighlight(layer));
+  const needsIds = layers.some((layer) => node.layerIds.includes(layer.id) && needsFeatureIds(layer));
   const generateId =
     spec["generateId"] !== undefined || spec["promoteId"] !== undefined
       ? spec["generateId"]
