@@ -225,7 +225,7 @@ npx maplibre-yaml@latest preview <file> [options]
 | `--port`    | number  | `3000`  | Port for the server                      |
 | `--no-open` | boolean |         | Don't open a browser tab (by default `preview` opens one) |
 | `--debug`   | boolean | `false` | Show a panel with the parsed document as JSON. Maps only |
-| `--protomaps-key` | string | | A Protomaps API key for a document whose [hosted Protomaps basemap](/guides/host-your-own-basemap/#page-key) leaves the key to the page (`mapStyle: { flavor: dark }`) |
+| `--protomaps-key` | string | | A Protomaps API key for a document whose [hosted Protomaps basemap](/guides/host-your-own-basemap/#page-key) leaves the key to the page (`mapStyle: { flavor: dark }`). Without the flag, the `PROTOMAPS_KEY` environment variable — which keeps the key out of your shell history; the flag wins |
 
 A mistake in the file shows as an overlay with the field path and message,
 in place of the map. A status bar at the bottom shows whether the server is

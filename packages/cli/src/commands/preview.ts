@@ -35,9 +35,22 @@ const PREVIEW_ARGS = {
   'protomaps-key': {
     type: 'string',
     description:
-      "Protomaps API key for a basemap that leaves it to the page (mapStyle: { flavor: … } with neither key: nor pmtiles:)",
+      "Protomaps API key for a basemap that leaves it to the page (mapStyle: { flavor: … } with neither key: nor pmtiles:). " +
+      'Default: the PROTOMAPS_KEY environment variable, which keeps the key out of your shell history',
   },
 } satisfies ArgsDef;
+
+/**
+ * The page's Protomaps key for the preview (ml-wvt): `--protomaps-key`, else
+ * the `PROTOMAPS_KEY` environment variable — so the key need not be typed
+ * into the shell's history.
+ */
+export function protomapsKeyFor(
+  args: { 'protomaps-key'?: string },
+  env: Record<string, string | undefined> = process.env
+): string | undefined {
+  return args['protomaps-key']?.trim() || env.PROTOMAPS_KEY?.trim() || undefined;
+}
 
 export const previewCommand = defineCommand({
   meta: {
@@ -77,11 +90,12 @@ export const previewCommand = defineCommand({
       // Lazy load the preview server (includes heavy Vite dependency)
       const { createPreviewServer } = await import('../preview/server.js');
 
+      const protomapsKey = protomapsKeyFor(args);
       const server = await createPreviewServer(configPath, {
         port: parseInt(port, 10),
         open,
         debug,
-        ...(args['protomaps-key'] ? { protomapsKey: args['protomaps-key'] } : {}),
+        ...(protomapsKey ? { protomapsKey } : {}),
       });
 
       await server.start();

@@ -138,6 +138,18 @@ describe('Protomaps hosted basemap (key:) at the command line', () => {
     expect(help.stdout).toMatch(/--protomaps-key/);
   });
 
+  it('preview reads PROTOMAPS_KEY from the environment when --protomaps-key is not given; the flag wins', async () => {
+    const { protomapsKeyFor } = await import('../../src/commands/preview.js');
+    expect(protomapsKeyFor({}, { PROTOMAPS_KEY: KEY })).toBe(KEY);
+    expect(protomapsKeyFor({ 'protomaps-key': 'pk_flag' }, { PROTOMAPS_KEY: KEY })).toBe('pk_flag');
+    expect(protomapsKeyFor({}, {})).toBeUndefined();
+    expect(protomapsKeyFor({}, { PROTOMAPS_KEY: '  ' })).toBeUndefined();
+    const env = { ...process.env };
+    for (const name of ['VITEST', 'VITEST_POOL_ID', 'VITEST_WORKER_ID', 'TEST', 'NODE_ENV']) delete env[name];
+    const help = await execAsync(`node "${CLI}" preview --help`, { env });
+    expect(help.stdout).toMatch(/PROTOMAPS_KEY/);
+  });
+
   it('emit --include-key on a document whose key the page supplies is a worded error', async () => {
     const r = await run(`emit --include-key "${await write(doc('{ flavor: dark }'))}"`);
     expect(r.code).not.toBe(0);

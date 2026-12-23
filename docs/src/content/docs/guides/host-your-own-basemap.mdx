@@ -189,7 +189,10 @@ config:
   in the page:
   `<Map src="/configs/map.yaml" protomapsKey={import.meta.env.PUBLIC_PROTOMAPS_KEY} />`
   ([Astro › Component API](/integrations/astro/#map-component-api)).
-- **`mlym preview --protomaps-key <key>`** previews such a document.
+- **`mlym preview --protomaps-key <key>`** previews such a document. It also
+  reads the `PROTOMAPS_KEY` environment variable (the flag wins), which keeps
+  the key out of your shell history: export it from a `.env` file you
+  source, or your shell profile, and run `mlym preview map.yaml`.
 - **`mlym validate`** notes that the document draws only on a page that
   supplies the key; it is not a warning, so `--strict` (CI) passes. An empty
   `mapStyle: {}` says nothing at all and stays an error. On a page
