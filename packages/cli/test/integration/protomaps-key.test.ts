@@ -65,6 +65,8 @@ describe('Protomaps hosted basemap (key:) at the command line', () => {
     const out = r.stdout + r.stderr;
     expect(out).toMatch(/neither key: nor pmtiles:/);
     expect(out).toMatch(/protomaps-key/);
+    // Not promoted under --strict (CI): leaving the key to the page is deliberate.
+    expect((await run(`validate --strict "${await write(doc('{ flavor: dark }'))}"`)).code).toBe(0);
   });
 
   it('validate: both key: and pmtiles: is an error, without the key', async () => {

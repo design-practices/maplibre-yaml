@@ -87,6 +87,8 @@ chapters:
     const warning = neither.warnings.find(isProtomapsKeyWarning)!;
     expect(warning).toBeDefined();
     expect(warning.path).toBe("config.mapStyle");
+    // A note: a deliberate pattern, never promoted under --strict.
+    expect(warning.kind).toBe("note");
     expect(warning.message).toContain("neither key: nor pmtiles:");
     expect(warning.message).toContain("protomaps-key");
     expect(warning.message).toContain("protomapsKey");

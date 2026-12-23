@@ -651,7 +651,7 @@ export function pmtilesBasemapNote(
  * A Protomaps basemap with neither `key:` nor `pmtiles:` (ml-wvt): valid on
  * a page that supplies the key (`protomaps-key` on `<ml-map>`,
  * `protomapsKey` on the Astro components), which keeps the key out of
- * shared YAML — so a warning, not an error. The renderer checks the rule
+ * shared YAML — so a note (never promoted under `--strict`), not an error. The renderer checks the rule
  * again once the page's key is applied, and without one the map gets the
  * same words as its notice.
  *
@@ -670,6 +670,9 @@ export function protomapsKeyWarning(
   return {
     path: `${parentKey}.${key}`,
     message: PROTOMAPS_KEYLESS_MESSAGE,
+    // A note: never promoted under `mlym validate --strict` (CI), since a
+    // document that leaves the key to the page is deliberate.
+    kind: "note",
     ...atKey(positions, [parentKey], key),
   };
 }
