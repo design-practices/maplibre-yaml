@@ -17,7 +17,8 @@
  * | `labels:` that is not one per value (the schema checks they are strings) | error at `labels:` |
  * | a key `state:` does not declare | error at the key, with the declaration to add |
  * | a `state:` default that is not one of the values | error at the default |
- * | in a document with a time parameter, a `{word}` in a source `url` / `tiles` entry that is neither a time key nor a MapLibre token | one warning per URL: it is fetched as written |
+ * | a `controls.playback.parameter` that is not a time parameter's key | error at `parameter:` (ml-nb1.4 U8) |
+ * | in a document with a time parameter, a `{word}`in a source `url` / `tiles` entry that is neither a time key nor a MapLibre token | one warning per URL: it is fetched as written |
  *
  * The template warning is about a time key's typo, so it needs a time
  * parameter to compare against: a document without one (a Leaflet-style
@@ -141,6 +142,23 @@ export function checkTimeParameters(
         `state: ${key}'s default ${show(fallback)} is not one of the time parameter's values; use one of them, e.g. ${show(values[0])}.`
       );
     }
+  }
+
+  // `controls.playback` plays a time parameter (ml-nb1.4 U8); the schema holds its shape.
+  const controlsPath: Path = version === 2 && runtime["controls"] !== undefined ? ["runtime", "controls"] : ["controls"];
+  const playback = read(controlsPath)["playback"];
+  const played = isObject(playback) ? playback["parameter"] : undefined;
+  if (typeof played === "string" && !timeKeys.has(played)) {
+    const named = [...timeKeys].map((k) => `"${k}"`).join(", ");
+    const meta = parameters[played];
+    const type = isObject(meta) && typeof meta["type"] === "string" ? `type: ${meta["type"]}` : "untyped";
+    error(
+      [...controlsPath, "playback", "parameter"],
+      `"${played}" ` +
+        (played in parameters ? `is a ${type} parameter, not a type: time one` : "is not a declared parameter") +
+        "; controls.playback plays a type: time parameter" +
+        (named ? `: use ${named}.` : ": declare one under parameters: (type: time, values: […]) and name it here.")
+    );
   }
 
   // `{word}`s in source URLs that nothing will fill: a time key's typo, in a document that has one.

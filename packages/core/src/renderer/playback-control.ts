@@ -1,0 +1,309 @@
+/**
+ * @file `controls.playback`: play, pause, step and speed for a time parameter (ml-nb1.4 U8, R16, R7)
+ * @module @maplibre-yaml/core/renderer/playback-control
+ *
+ * @description
+ * Document chrome in the `extras` chunk (KTD11), mounted in a chrome corner
+ * like the params panel. It steps one `type: time` parameter through its
+ * `values:` by writing the key through the renderer's `setState` — one state
+ * write per step, never a document update (KTD9) — and shows the current
+ * value's label (its `labels:` entry, else the value).
+ *
+ * | Option | Default |
+ * | --- | --- |
+ * | `position` | `bottom-left` |
+ * | `interval` | 1000 ms per step at 1× |
+ * | `speeds` | `[0.5, 1, 2, 4]`, starting at 1× (else the first) |
+ * | `loop` | `false`: playback stops at the last value; Play there starts over |
+ * | `autoplay` | `false`; never under `prefers-reduced-motion: reduce` (one warning) |
+ *
+ * Playback never outruns decoding: after each write it waits for
+ * `timeSettled()` (every retargeted source has its frame, or failed) before
+ * it schedules the next step. A failed or refused frame settles too, already
+ * reported by the renderer, so playback goes on past it. Play is disabled
+ * until the first frame is ready. A value changed elsewhere (the panel, a
+ * host's `setState`) moves the label and buttons with it (`state:change`).
+ */
+
+import type { ControlPosition } from "../schemas/map.schema";
+import { defaultStrings, type Strings } from "../i18n/strings";
+import { formatNumber } from "../i18n/number-format";
+
+/** `controls.playback` as the schema reads it. */
+export interface PlaybackConfig {
+  parameter: string;
+  position?: ControlPosition;
+  interval?: number;
+  speeds?: number[];
+  loop?: boolean;
+  autoplay?: boolean;
+}
+
+type StateListener = (data: { changed: string[] }) => void;
+
+/** What the control reads from and writes to: the renderer. */
+export interface PlaybackHost {
+  setState(values: Record<string, unknown>): void;
+  getState(): Record<string, unknown>;
+  timeSettled(): Promise<string[]>;
+  getDocument(): { options: { parameters?: Record<string, unknown> } };
+  on(event: "state:change", callback: StateListener): void;
+  off(event: "state:change", callback: StateListener): void;
+}
+
+export interface PlaybackOptions {
+  strings?: Strings;
+  /** The page's language, for the speed menu's numbers. */
+  language?: () => string | undefined;
+  /** Mounts the control in a chrome corner. */
+  mount: (corner: ControlPosition, el: HTMLElement) => void;
+}
+
+const ICON_PLAY = "▶";
+const ICON_PAUSE = "❚❚";
+
+export class PlaybackControl {
+  /** The control's root, in the page once mounted. */
+  readonly element: HTMLElement = document.createElement("div");
+  private readonly strings: Strings;
+  private readonly toggle = document.createElement("button");
+  private readonly back = document.createElement("button");
+  private readonly forward = document.createElement("button");
+  private readonly speed = document.createElement("select");
+  private readonly value = document.createElement("span");
+  private readonly speeds: number[];
+  private ready = false;
+  private playing = false;
+  private destroyed = false;
+  /** The latest write's number: a settle for an older one is stale. */
+  private writes = 0;
+  /** A write whose frame has not settled. */
+  private pending = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly onState: StateListener = ({ changed }) => {
+    if (changed.includes(this.config.parameter)) this.render();
+  };
+
+  constructor(
+    private readonly host: PlaybackHost,
+    private readonly config: PlaybackConfig,
+    options: PlaybackOptions
+  ) {
+    this.strings = options.strings ?? defaultStrings;
+    this.speeds = config.speeds?.length ? config.speeds : [0.5, 1, 2, 4];
+    if (!this.values()) {
+      console.warn(
+        `[maplibre-yaml] controls.playback: "${config.parameter}" is not a type: time parameter; the control is not shown.`
+      );
+      this.destroyed = true;
+      return;
+    }
+
+    const el = this.element;
+    el.className = "ml-map-params ml-map-playback";
+    el.setAttribute("role", "group");
+    const meta = this.meta();
+    el.setAttribute("aria-label", String(meta?.["label"] ?? config.parameter));
+    el.style.cssText =
+      "background:rgba(255,255,255,0.95);border-radius:4px;" +
+      "box-shadow:0 1px 4px rgba(0,0,0,0.3);padding:6px 8px;" +
+      "font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;" +
+      "display:flex;flex-wrap:wrap;align-items:center;gap:4px;";
+
+    const buttons: Array<[HTMLButtonElement, string, string, () => void]> = [
+      [this.back, "back", "⏮", () => this.step(-1)],
+      [this.toggle, "toggle", ICON_PLAY, () => (this.playing ? this.pause() : this.play())],
+      [this.forward, "forward", "⏭", () => this.step(1)],
+    ];
+    for (const [button, name, icon, act] of buttons) {
+      button.type = "button";
+      button.dataset["playback"] = name;
+      button.textContent = icon;
+      button.style.cssText = "min-width:28px;min-height:24px;cursor:pointer;";
+      button.addEventListener("click", act);
+      el.appendChild(button);
+    }
+    this.back.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepBack"));
+    this.forward.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepForward"));
+    this.back.title = this.back.getAttribute("aria-label")!;
+    this.forward.title = this.forward.getAttribute("aria-label")!;
+
+    const language = options.language?.();
+    const one = this.speeds.indexOf(1);
+    this.speeds.forEach((s, i) => {
+      const option = document.createElement("option");
+      option.value = String(i);
+      option.textContent = `${formatNumber(s, {}, language)}×`;
+      option.selected = i === (one < 0 ? 0 : one);
+      this.speed.appendChild(option);
+    });
+    const speedName = this.strings("maplibre-yaml.Playback.Speed");
+    this.speed.setAttribute("aria-label", speedName);
+    this.speed.title = speedName;
+    // A new speed applies to the wait in progress too.
+    this.speed.addEventListener("change", () => {
+      if (this.playing && this.timer !== undefined) this.schedule();
+    });
+    el.appendChild(this.speed);
+
+    this.value.dataset["playback"] = "value";
+    this.value.className = "ml-map-params-value";
+    this.value.style.cssText = "margin-left:4px;font-variant-numeric:tabular-nums;";
+    el.appendChild(this.value);
+
+    host.on("state:change", this.onState);
+    this.render();
+    options.mount(config.position ?? "bottom-left", el);
+
+    // The first frame: play waits for it.
+    void host.timeSettled().then(() => {
+      if (this.destroyed) return;
+      this.ready = true;
+      this.render();
+      if (!config.autoplay) return;
+      if (reducedMotion()) {
+        console.warn(
+          "[maplibre-yaml] controls.playback: autoplay is off because the reader asked for reduced motion " +
+            "(prefers-reduced-motion: reduce); the Play button still plays."
+        );
+      } else {
+        this.play();
+      }
+    });
+  }
+
+  /** Stop, and take the control off the page; no timer or listener stays behind. */
+  destroy(): void {
+    this.stop();
+    this.destroyed = true;
+    this.host.off("state:change", this.onState);
+    this.element.remove();
+  }
+
+  private meta(): Record<string, unknown> | undefined {
+    const meta = this.host.getDocument().options.parameters?.[this.config.parameter];
+    return meta && typeof meta === "object" ? (meta as Record<string, unknown>) : undefined;
+  }
+
+  /** The parameter's values (read each time: a live update may change them), or undefined if it is not a time parameter. */
+  private values(): string[] | undefined {
+    const meta = this.meta();
+    const values = meta?.["values"];
+    return meta?.["type"] === "time" && Array.isArray(values) && values.length ? values.map(String) : undefined;
+  }
+
+  private index(values: string[]): number {
+    return values.indexOf(String(this.host.getState()[this.config.parameter]));
+  }
+
+  /** The index `delta` steps from the current one, or -1 at a non-looping end. */
+  private next(delta: number): number {
+    const values = this.values() ?? [];
+    const at = this.index(values);
+    const n = values.length;
+    // A current value outside the list: forward starts at the first value, back at the last.
+    if (at < 0) return delta > 0 ? 0 : n - 1;
+    const to = at + delta;
+    if (to >= 0 && to < n) return to;
+    return this.config.loop ? (to + n) % n : -1;
+  }
+
+  private render(): void {
+    if (this.destroyed) return;
+    const values = this.values() ?? [];
+    const at = this.index(values);
+    const labels = this.meta()?.["labels"];
+    const current = this.host.getState()[this.config.parameter];
+    this.value.textContent = at >= 0 && Array.isArray(labels) && labels[at] !== undefined ? String(labels[at]) : String(current ?? "");
+
+    const name = this.strings(this.playing ? "maplibre-yaml.Playback.Pause" : "maplibre-yaml.Playback.Play");
+    this.toggle.textContent = this.playing ? ICON_PAUSE : ICON_PLAY;
+    this.toggle.setAttribute("aria-label", name);
+    this.toggle.title = name;
+    this.toggle.disabled = !this.ready || (this.pending && !this.playing);
+    this.back.disabled = !this.ready || this.next(-1) < 0;
+    this.forward.disabled = !this.ready || this.next(1) < 0;
+  }
+
+  private play(): void {
+    if (!this.ready || this.pending || this.playing) return;
+    this.playing = true;
+    // At the end without loop, Play starts over.
+    if (this.next(1) < 0) {
+      this.write(0);
+    } else {
+      this.schedule();
+    }
+    this.render();
+  }
+
+  private pause(): void {
+    this.stop();
+    this.render();
+  }
+
+  private stop(): void {
+    this.playing = false;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  /** A step button: playback pauses, and the value moves one step. */
+  private step(delta: number): void {
+    if (!this.ready) return;
+    this.stop();
+    const to = this.next(delta);
+    if (to >= 0) this.write(to);
+    this.render();
+  }
+
+  /** The next step, one interval (at the chosen speed) from now. */
+  private schedule(): void {
+    clearTimeout(this.timer);
+    const speed = this.speeds[Number(this.speed.value)] ?? 1;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      // Off the page (the element was removed without a destroy): stop.
+      if (!this.element.isConnected) return this.stop();
+      const to = this.next(1);
+      if (to < 0) return this.pause();
+      this.write(to);
+    }, (this.config.interval ?? 1000) / speed);
+  }
+
+  /** Write the value at `index`, then, once its frame has settled, go on playing. */
+  private write(index: number): void {
+    const value = this.values()?.[index];
+    if (value === undefined) return this.pause();
+    const write = ++this.writes;
+    this.pending = true;
+    try {
+      this.host.setState({ [this.config.parameter]: value });
+    } catch (error) {
+      this.pending = false;
+      this.pause();
+      console.warn("[maplibre-yaml] controls.playback could not step:", error);
+      return;
+    }
+    // A failed or refused frame settles too (and was reported): playback goes on.
+    void this.host.timeSettled().then(() => {
+      if (this.destroyed || write !== this.writes) return;
+      this.pending = false;
+      if (this.playing) {
+        // The last value without loop: playback ends here.
+        if (this.next(1) < 0) this.stop();
+        else this.schedule();
+      }
+      this.render();
+    });
+  }
+}
+
+/** Whether the reader asked for reduced motion. */
+function reducedMotion(): boolean {
+  try {
+    return Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}

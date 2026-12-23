@@ -742,8 +742,10 @@ export class MapRenderer {
   /**
    * The library's UI strings for this document (`config.locale`, the same
    * table MapLibre reads for its controls).
+   *
+   * @internal Read by the extras chunk's playback control (ml-nb1.4 U8).
    */
-  private readonly strings: Strings;
+  readonly strings: Strings;
   /** Sources whose view is too dense to read, and the line asking to zoom in. */
   private readonly denseSources = new Set<string>();
   private zoomInLine: HTMLElement | null = null;
@@ -2168,6 +2170,7 @@ export class MapRenderer {
     return (this.controlsManager ??= new extras.ControlsManager(this.map, {
       ...(this.controlsTerrain ? { terrain: this.controlsTerrain } : {}),
       beforeAttribution: () => this.attributionGuard.scrub(),
+      host: this,
     }));
   }
 
@@ -3123,8 +3126,12 @@ export class MapRenderer {
     for (const resolve of waiters) resolve();
   }
 
-  /** The shared corner system (KTD10), created on first chrome mount. */
-  private chromeLayout(): ChromeLayout {
+  /**
+   * The shared corner system (KTD10), created on first chrome mount.
+   *
+   * @internal The extras chunk's playback control mounts in it (ml-nb1.4 U8).
+   */
+  chromeLayout(): ChromeLayout {
     if (!this.chrome) {
       this.chrome = new ChromeLayout(this.containerEl ?? this.map.getContainer());
     }

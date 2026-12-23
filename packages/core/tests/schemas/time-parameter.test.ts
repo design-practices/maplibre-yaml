@@ -226,3 +226,74 @@ describe("which documents load the checks", () => {
     expect(extensionsNamedIn("parameters:\n  t:\n    type: time\n")).toContain("source-checks");
   });
 });
+
+describe("controls.playback (ml-nb1.4 U8)", () => {
+  /** The time document with a `controls:` block, and a `mode` select parameter beside the time one. */
+  const withControls = (playback: string) =>
+    doc({
+      state: `  time:\n    default: "2024-01-01"\n  mode:\n    default: a\n`,
+      parameters: `  time:\n    type: time\n    values: ["2024-01-01", "2024-01-02"]\n  mode:\n    type: select\n    values: [a, b]\n`,
+    }) + `controls:\n  playback:\n${playback}`;
+
+  it("naming a time parameter, with every option, parses clean", () => {
+    const result = parse(
+      withControls(`    parameter: time\n    position: bottom-left\n    interval: 500\n    speeds: [1, 2]\n    loop: true\n    autoplay: true\n`)
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.filter((w) => /playback/.test(w.path ?? ""))).toEqual([]);
+  });
+
+  it("naming a parameter that is not a time parameter is an error at parameter:", () => {
+    const text = withControls(`    parameter: mode\n`);
+    const error = parse(text).errors.find((e) => e.path === "controls.playback.parameter");
+    expect(error?.message).toMatch(/"mode".*type: time/);
+    expect(error?.line).toBe(lineOf(text, "parameter: mode"));
+  });
+
+  it("naming no declared parameter is an error at parameter:, naming the time parameters", () => {
+    const text = withControls(`    parameter: tim\n`);
+    const error = parse(text).errors.find((e) => e.path === "controls.playback.parameter");
+    expect(error?.message).toMatch(/"tim".*"time"/);
+    expect(error?.line).toBe(lineOf(text, "parameter: tim"));
+  });
+
+  it("without parameter: is a schema error", () => {
+    const result = parse(withControls(`    loop: true\n`));
+    expect(result.errors.some((e) => /playback/.test(e.path))).toBe(true);
+  });
+
+  it("an unknown key warns", () => {
+    const result = parse(withControls(`    parameter: time\n    speed: 2\n`));
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.some((w) => /speed/.test(w.message))).toBe(true);
+  });
+
+  it("a document with controls.playback and no time parameter loads the checks, which refuse it", () => {
+    const text = `${head}state:\n  mode: { default: a }\nparameters:\n  mode: { type: select, values: [a, b] }\nlayers: []\ncontrols:\n  playback:\n    parameter: mode\n`;
+    expect(extensionsNeededBy(parseYAML(text), 1)).toContain("source-checks");
+    const v2 = { version: 2, type: "map", style: { layers: [] }, runtime: { controls: { playback: { parameter: "x" } } } };
+    expect(extensionsNeededBy(v2, 2)).toContain("source-checks");
+  });
+
+  it("is checked in a version 2 document (runtime.controls.playback)", () => {
+    const text = `version: 2
+type: map
+id: m
+style:
+  basemap: https://example.com/style.json
+  center: [0, 0]
+  zoom: 2
+  state:
+    mode: { default: a }
+  layers: []
+runtime:
+  parameters:
+    mode: { type: select, values: [a, b] }
+  controls:
+    playback:
+      parameter: mode
+`;
+    const error = parse(text).errors.find((e) => e.path === "runtime.controls.playback.parameter");
+    expect(error?.message).toMatch(/"mode"/);
+  });
+});

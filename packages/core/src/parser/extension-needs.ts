@@ -120,6 +120,9 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
   for (const [key, meta] of Object.entries(isObject(parameters) ? parameters : {})) {
     if (isObject(meta) && meta["type"] === "time") return `parameter "${key}" (type: time)`;
   }
+  // A playback control (ml-nb1.4 U8): the checks say whether it names a time parameter.
+  const controls = (version === 2 && isObject(runtime) && runtime["controls"]) || value["controls"];
+  if (isObject(controls) && controls["playback"]) return "controls.playback";
   // A flow or field layer, whatever its source: the grid checks say what it needs.
   const root = version === 2 ? value["style"] : value;
   const layers = isObject(root) ? root["layers"] : undefined;

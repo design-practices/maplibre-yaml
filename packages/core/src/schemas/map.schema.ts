@@ -163,6 +163,18 @@ export const ControlsConfigSchema = z
     terrain: ControlConfigSchema.optional().describe(
       "3D terrain on/off toggle — toggles the document's `terrain:`",
     ),
+    // Plays a `type: time` parameter (ml-nb1.4 U8): renderer/playback-control.ts.
+    playback: z
+      .object({
+        parameter: z.string().describe("The type: time parameter it plays"),
+        position: ControlPositionSchema.optional().describe("Control position"),
+        interval: z.number().positive().optional().describe("Milliseconds per step at 1× (1000)"),
+        speeds: z.array(z.number().positive()).nonempty().optional().describe("Speed menu ([0.5, 1, 2, 4])"),
+        loop: z.boolean().optional().describe("Wrap at the end (false)"),
+        autoplay: z.boolean().optional().describe("Play on load (false)"),
+      })
+      .optional()
+      .describe("Play, pause, step and speed for a type: time parameter"),
   })
   .describe("Map controls configuration");
 

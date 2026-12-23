@@ -3820,6 +3820,49 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                 "terrain": {
                   "$ref": "#/$defs/any/oneOf/0/properties/controls/properties/navigation",
                   "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+                },
+                "playback": {
+                  "type": "object",
+                  "properties": {
+                    "parameter": {
+                      "type": "string",
+                      "description": "The type: time parameter it plays"
+                    },
+                    "position": {
+                      "$ref": "#/$defs/any/oneOf/0/properties/config/properties/logoPosition",
+                      "description": "Control position"
+                    },
+                    "interval": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Milliseconds per step at 1× (1000)"
+                    },
+                    "speeds": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "minItems": 1,
+                      "description": "Speed menu ([0.5, 1, 2, 4])"
+                    },
+                    "loop": {
+                      "type": "boolean",
+                      "description": "Wrap at the end (false)"
+                    },
+                    "autoplay": {
+                      "type": "boolean",
+                      "description": "Play on load (false)"
+                    }
+                  },
+                  "required": [
+                    "parameter"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Play, pause, step and speed for a type: time parameter",
+                  "patternProperties": {
+                    "^x-": {}
+                  }
                 }
               },
               "additionalProperties": false,
@@ -8517,6 +8560,49 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
             "terrain": {
               "$ref": "#/$defs/map/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "playback": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "description": "The type: time parameter it plays"
+                },
+                "position": {
+                  "$ref": "#/$defs/map/properties/config/properties/logoPosition",
+                  "description": "Control position"
+                },
+                "interval": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Milliseconds per step at 1× (1000)"
+                },
+                "speeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "description": "Speed menu ([0.5, 1, 2, 4])"
+                },
+                "loop": {
+                  "type": "boolean",
+                  "description": "Wrap at the end (false)"
+                },
+                "autoplay": {
+                  "type": "boolean",
+                  "description": "Play on load (false)"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "additionalProperties": false,
+              "description": "Play, pause, step and speed for a type: time parameter",
+              "patternProperties": {
+                "^x-": {}
+              }
             }
           },
           "additionalProperties": false,
@@ -13078,6 +13164,49 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
             "terrain": {
               "$ref": "#/$defs/scrollytelling/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "playback": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "description": "The type: time parameter it plays"
+                },
+                "position": {
+                  "$ref": "#/$defs/scrollytelling/properties/config/properties/logoPosition",
+                  "description": "Control position"
+                },
+                "interval": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Milliseconds per step at 1× (1000)"
+                },
+                "speeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minItems": 1,
+                  "description": "Speed menu ([0.5, 1, 2, 4])"
+                },
+                "loop": {
+                  "type": "boolean",
+                  "description": "Wrap at the end (false)"
+                },
+                "autoplay": {
+                  "type": "boolean",
+                  "description": "Play on load (false)"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "additionalProperties": false,
+              "description": "Play, pause, step and speed for a type: time parameter",
+              "patternProperties": {
+                "^x-": {}
+              }
             }
           },
           "additionalProperties": false,

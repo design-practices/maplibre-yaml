@@ -218,4 +218,36 @@ describe("ControlsManager", () => {
       expect(() => manager.removeAllControls()).not.toThrow();
     });
   });
+
+  describe("controls.playback (ml-nb1.4 U8)", () => {
+    it("mounts in the renderer's chrome corner, not as a MapLibre control, and goes with removeAllControls", async () => {
+      const mount = vi.fn((_corner: string, el: HTMLElement) => document.body.appendChild(el));
+      const host = {
+        strings: (key: string) => key,
+        chromeLayout: () => ({ mount }),
+        setState: vi.fn(),
+        getState: () => ({ t: "a" }),
+        timeSettled: () => Promise.resolve([]),
+        getDocument: () => ({ options: { parameters: { t: { type: "time", values: ["a", "b"] } } } }),
+        on: vi.fn(),
+        off: vi.fn(),
+      };
+      const withHost = new ControlsManager(mockMap, { host: host as never });
+      withHost.addControls({ playback: { parameter: "t", position: "top-left" } });
+      expect(mount).toHaveBeenCalledWith("top-left", expect.any(HTMLElement));
+      expect(mockMap.addControl).not.toHaveBeenCalled();
+      const el = mount.mock.calls[0]![1];
+      expect(el.isConnected).toBe(true);
+      withHost.removeAllControls();
+      expect(el.isConnected).toBe(false);
+      expect(host.off).toHaveBeenCalled();
+    });
+
+    it("without a renderer warns and shows nothing", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      manager.addControls({ playback: { parameter: "t" } });
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/controls\.playback/));
+      warn.mockRestore();
+    });
+  });
 });
