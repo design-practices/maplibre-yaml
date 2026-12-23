@@ -35,7 +35,8 @@ Draws one `type: map` document.
 | `camera` | `document` (default) or `host` | Who owns the camera when the document changes. `document`: a changed `center`, `zoom`, `bearing` or `pitch` eases the map there, and an added or re-targeted `fitTo` frames its source once. `host`: an update never moves the camera, and a basemap rebuild keeps the current view, for a page whose viewport is per-user |
 | `debug` | boolean | Show author hints on the page wherever it is served, not only while developing ([Reading what the map tells you](/troubleshooting/#reading-what-the-map-tells-you)) |
 | `quiet` | boolean | Keep the notice ("Part of this map couldn't load", author hints) and the zero-height hint off the page. The error card and "Loading map…" still show; the console keeps every message |
-| `trust` | boolean | The page trusts the document: its `click.emit` and `hover.emit` fire as [`ml-map:emit`](#host-events-clickemit-under-ml-map) events, and its `!html` popup values render as markup. Set it only for documents your own site authors. Without it, `emit` does nothing and `!html` is escaped. Changing it rebuilds the map ([Trust and allowed origins](#trust-and-allowed-origins)) |
+| `trust` | boolean | The page trusts the document: its `click.emit` and `hover.emit` fire as [`ml-map:emit`](#host-events-clickemit-under-ml-map) events. Set it only for documents your own site authors. Without it, `emit` does nothing. It does not render `!html`: that is `allow-html`. Changing it rebuilds the map; removing it holds at once ([Trust and allowed origins](#trust-and-allowed-origins)) |
+| `allow-html` | boolean | The document's `!html` popup values render as markup. Markup from the document can run script on your page, so set it only for documents your own site authors; `allowed-origins` can't contain it. Without it, `!html` is escaped, trusted or not. Changing it rebuilds the map; removing it holds at once ([Trust and allowed origins](#trust-and-allowed-origins)) |
 | `allowed-origins` | origins, space-separated | The origins the document's URLs may point at (`"https://tiles.example.com https://data.example.org"`). A source, basemap, image, marker icon or popup image elsewhere is refused before it is requested, and the notice names it; the page's own origin is always allowed. Changing it rebuilds the map ([Trust and allowed origins](#trust-and-allowed-origins)) |
 
 The element reads its document from the first of these it finds: the
@@ -91,7 +92,8 @@ legend, and for the label language of a Protomaps basemap
 | `debug` | boolean | Reflects the `debug` attribute |
 | `quiet` | boolean | Reflects the `quiet` attribute |
 | `trust` | boolean | Reflects the `trust` attribute |
-| `allowedOrigins` | `string[]` or `null` | The `allowed-origins` attribute, each entry as its origin (`https://a.org/tiles` reads `https://a.org`), or `null` when it is absent. Setting an array writes the attribute; `null` removes it |
+| `allowHtml` | boolean | Reflects the `allow-html` attribute |
+| `allowedOrigins` | `string[]` or `null` | The `allowed-origins` attribute, each entry as its origin (`https://a.org/tiles` reads `https://a.org`), or `null` when it is absent. Setting an array, or a space-separated string, writes the attribute; `null` removes it |
 | `MLMap.fitToWaitMs` (static) | number | How long a map with `fitTo` on a `url:` source waits for the data before its first paint, so it opens already framed. Default `1500` (ms); `0` turns the wait off. Set it before maps render |
 
 ### `<ml-map>` methods
@@ -169,10 +171,11 @@ they were. `ml-map:update-applied` reports what changed, by id.
 - **Last document wins.** One update applies at a time. A document that
   arrives while one is being applied waits, and only the newest waiting one
   runs; the ones it replaced resolve `superseded` and fire no event.
-- **Trust is fixed per map.** The element always renders a document
-  untrusted (it never passes `capabilities` to the renderer), and an update
-  neither raises nor lowers that. A host that renders documents from more
-  than one author through [`MapRenderer`](/integrations/vanilla-js/)
+- **Trust is the page's, not the document's.** The element builds each map
+  with the policy its `trust`, `allow-html` and `allowed-origins` attributes
+  say ([Trust and allowed origins](#trust-and-allowed-origins)), and an
+  update neither raises nor lowers it. A host that renders documents from
+  more than one author through [`MapRenderer`](/integrations/vanilla-js/)
   constructs it untrusted too.
 - **`getMap().setStyle()` is MapLibre's.** Calling it without
   `transformStyle` removes the document's layers and sources, as it does any
@@ -284,8 +287,12 @@ event, `detail: { event, payload }`.
 ```html
 <ml-map src="/maps/sites.yaml" trust style="display: block; height: 400px;"></ml-map>
 <script type="module">
+  // A Map (or Object.hasOwn on a plain object), never `handlers[e.detail.event]`
+  // alone: the document names the event, and "constructor" or "__proto__"
+  // would find a prototype property.
+  const handlers = new Map([["select-site", (payload) => showSite(payload.id)]]);
   document.querySelector("ml-map").addEventListener("ml-map:emit", (e) => {
-    if (e.detail.event === "select-site") showSite(e.detail.payload.id);
+    handlers.get(e.detail.event)?.(e.detail.payload);
   });
 </script>
 ```
@@ -305,9 +312,15 @@ Both are the embedding page's decision, never the document's: nothing a
 document says can set them.
 
 - **`trust`** says the document comes from your own site. A trusted document
-  can call into your page (`click.emit`, `hover.emit` as `ml-map:emit`) and
-  write markup (`!html` popup values). Leave it off for documents someone
-  else writes — a shared editor, a classroom, user uploads.
+  can call into your page (`click.emit`, `hover.emit` as `ml-map:emit`).
+  Leave it off for documents someone else writes — a shared editor, a
+  classroom, user uploads.
+- **`allow-html`** lets the document write markup: its `!html` popup values
+  render as HTML instead of escaped text. That markup can run script on your
+  page (an `<img onerror>`, a link to a `javascript:` URL), with your page's
+  cookies and storage, and `allowed-origins` can't contain it — script can
+  fetch anywhere. It is its own switch, apart from `trust`, and works
+  without it; set it only for documents your own site authors.
 - **`allowed-origins`** limits where the document's URLs may point:
   sources (and their polls, streams and cloud-native reads), the basemap
   and its glyphs and sprite, `images:`, marker icons and popup images. Each
@@ -317,17 +330,26 @@ document says can set them.
   its own part of the map, with a line on the notice, and is never requested.
 
 They combine without widening each other: `allowed-origins` alone keeps the
-document untrusted; `trust` alone sets no origin limit; both together make a
-trusted map that may still only fetch from the listed origins.
+document untrusted; `trust` alone sets no origin limit and still escapes
+`!html`; `trust` with `allowed-origins` (and no `allow-html`) is a trusted
+map that may still only fetch from the listed origins. With `allow-html`,
+the document can run script on the page, so `allowed-origins` no longer
+limits what it can reach.
 
 ```html
 <ml-map src="https://editor.example.org/rooms/42/map.yaml"
         allowed-origins="https://tiles.example.com https://data.example.org"></ml-map>
 ```
 
-Changing either on a running map rebuilds the map with the new policy, as a
-basemap change does: the camera, `state:` values and layer visibility carry
-across. `allowed-origins` is a check on the document, not a network policy:
+Changing any of them on a running map rebuilds the map with the new policy,
+as a basemap change does: the camera, `state:` values and layer visibility
+carry across. Removing one (or narrowing `allowed-origins`) holds at once,
+without waiting for the rebuilt map: the map showing stops emitting,
+escapes `!html` in the next popup it opens, and refuses a request (a poll
+included) to an origin no longer listed. If the rebuilt map then fails to
+load, the element shows its error card rather than keep the map built with
+the wider policy. Adding one never widens a map already built; it takes
+effect on the rebuilt one. `allowed-origins` is a check on the document, not a network policy:
 redirects are followed, and URLs inside a file fetched from an allowed origin
 (a style, a TileJSON) are not checked. A page's Content-Security-Policy
 (`connect-src`, `img-src`) is what the browser enforces on every request

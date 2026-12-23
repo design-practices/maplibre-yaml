@@ -19,6 +19,11 @@
         circle (this page's origin) and the blue one (127.0.0.1) draw; the
         source on https://refused.example is never requested, and the map's
         notice names it.
+      - Raw HTML (`<ml-map allow-html>`, no `trust`): clicking the circle
+        opens a popup whose `!html` value renders as markup (an italic
+        "rich"). "Trust only" swaps `allow-html` for `trust`: at once — before
+        the rebuilt map loads — the popup shows the tags as text, because
+        `trust` alone never renders `!html`.
 
     PASS = the log reads as above and the network panel shows no request to
     refused.example. Serve from the repo root (`pnpm verify:serve`) and open
@@ -50,6 +55,10 @@
       <section>
         <h2><code>allowed-origins</code> (127.0.0.1 only)</h2>
         <ml-map id="limited"></ml-map>
+      </section>
+      <section>
+        <h2><code>&lt;ml-map allow-html&gt;</code> <button id="trust-only" type="button">Trust only</button></h2>
+        <ml-map id="rich" allow-html></ml-map>
       </section>
     </main>
     <ol id="log" aria-live="polite"></ol>
@@ -101,6 +110,22 @@
         ],
       };
 
+      // `!html` in a popup (JSON spells it `$html`): markup only under allow-html.
+      const rich = {
+        type: "map",
+        id: "rich",
+        config: { center: [0, 0], zoom: 3, mapStyle: background },
+        layers: [
+          {
+            id: "rich",
+            type: "circle",
+            source: { type: "geojson", data: SITES },
+            paint: { "circle-radius": 30, "circle-color": "#7c3aed" },
+            interactive: { click: { popup: [{ p: [{ str: { $html: '<em class="rich">rich</em> text' } }] }] } },
+          },
+        ],
+      };
+
       const log = document.getElementById("log");
       window.__emits = [];
       window.__clicks = [];
@@ -120,8 +145,15 @@
       limitedMap.allowedOrigins = [listed];
       limitedMap.config = limited;
 
+      document.getElementById("rich").config = rich;
+
       document.getElementById("trust-it").addEventListener("click", () => {
         document.getElementById("untrusted").trust = true;
+      });
+      document.getElementById("trust-only").addEventListener("click", () => {
+        const el = document.getElementById("rich");
+        el.allowHtml = false;
+        el.trust = true;
       });
     </script>
   </body>

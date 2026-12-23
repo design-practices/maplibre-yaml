@@ -751,6 +751,7 @@ interface MapProps {
   quiet?: boolean;        // Hide the on-map notices (default false)
   debug?: boolean;        // Show author hints wherever the page is served (default false)
   trust?: boolean;        // The site wrote this document: click.emit fires ml-map:emit (default false)
+  allowHtml?: boolean;    // The document's !html popup values render as markup (default false)
   allowedOrigins?: string[]; // Where the document's URLs may point; your site's own origin always may
 }
 ```
@@ -779,8 +780,11 @@ while you check it; `quiet` still wins. The full rules are in
 
 **`trust`** says your site wrote the document. It renders as the element's
 `trust` attribute: the document's `click.emit` and `hover.emit` fire as
-`ml-map:emit` events, and `!html` popup values render as markup. Leave it
-off for documents someone else writes. **`allowedOrigins`** renders as
+`ml-map:emit` events. Leave it off for documents someone else writes.
+**`allowHtml`** renders as `allow-html`: the document's `!html` popup values
+render as markup, which can run script on your page, so set it only for
+documents your site wrote; `allowedOrigins` can't contain it. Both render
+only for `true` (a string `"false"` sets neither). **`allowedOrigins`** renders as
 `allowed-origins`: a source, basemap, image or marker icon on any other
 origin is refused before it is requested, and the map's notice names it.
 It limits where URLs point and nothing else, so a map with `allowedOrigins`
@@ -793,8 +797,8 @@ and no `trust` stays untrusted. Both need `@maplibre-yaml/astro` 0.9 and
 ```
 
 `FullPageMap` and `Scrollytelling` take the same `src`, `config`, `base`,
-`quiet` and `debug`; `FullPageMap` takes `id`, `camera`, `trust` and
-`allowedOrigins` too.
+`quiet` and `debug`; `FullPageMap` takes `id`, `camera`, `trust`,
+`allowHtml` and `allowedOrigins` too.
 
 ### FullPageMap component API
 

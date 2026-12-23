@@ -11,7 +11,10 @@
  * page sets `trust`, which rebuilds the map trusted. A third map's
  * `allowed-origins` names 127.0.0.1 only: its sources on this page's origin
  * and on 127.0.0.1 draw, and the one on https://refused.example is never
- * requested and is named on the map's notice.
+ * requested and is named on the map's notice. A fourth, `allow-html` and
+ * untrusted, renders its popup's `!html` as markup; swapping that for
+ * `trust` escapes it at once. Revocation holds in the same turn: a document
+ * and `trust = false` set together never emit, before or after the rebuild.
  */
 import { test, expect, type Page } from "@playwright/test";
 
@@ -40,6 +43,17 @@ async function fireAtCentre(page: Page, mapId: string, type: "click" | "mousemov
     },
     { mapId, type }
   );
+}
+
+/** Refuse every non-loopback request; what was refused off-list goes in `errors`. */
+async function hermetic(page: Page, errors: string[]) {
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) return route.continue();
+    if (!url.startsWith("https://refused.example/")) errors.push(`external request (suite must stay hermetic): ${url}`);
+    return route.abort();
+  });
 }
 
 const emits = (page: Page) => page.evaluate(() => (window as any).__emits as { map: string; event: string; payload: unknown }[]);
@@ -127,6 +141,66 @@ test.describe("<ml-map trust> and allowed-origins: the page decides what a docum
     expect(await page.evaluate(() => (document.getElementById("limited") as any).allowedOrigins)).toEqual([`http://127.0.0.1:${port}`]);
     await page.waitForTimeout(1000);
     expect(refused).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("revocation in one turn: a new document and trust = false together never emit, before or after the rebuild", async ({ page }) => {
+    const errors: string[] = [];
+    await hermetic(page, errors);
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    await waitForHittable(page, "trusted", "sites");
+    await page.evaluate(() => {
+      const el = document.getElementById("trusted") as any;
+      const old = el.getMap();
+      (window as any).__oldMap = old;
+      const doc = structuredClone(el.config);
+      doc.config.zoom = 3.5;
+      el.config = doc;
+      el.trust = false;
+      // Same turn, on the map still showing: nothing is emitted.
+      const c = old.getCenter();
+      old.fire("click", { lngLat: c, point: old.project(c) });
+    });
+    await page.waitForFunction(() => (document.getElementById("trusted") as any).getMap() !== (window as any).__oldMap, undefined, { timeout: 60_000 });
+    await waitForHittable(page, "trusted", "sites");
+    await fireAtCentre(page, "trusted", "click");
+    await expect.poll(() => page.evaluate(() => (window as any).__clicks)).toContain("trusted");
+    await page.waitForTimeout(250);
+    expect(await emits(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("allow-html renders !html without trust; trust alone escapes it, at once on the map showing", async ({ page }) => {
+    const errors: string[] = [];
+    await hermetic(page, errors);
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    await waitForHittable(page, "rich", "rich");
+    await fireAtCentre(page, "rich", "click");
+    await expect(page.locator("#rich .maplibregl-popup em.rich")).toHaveText("rich");
+    expect(await page.evaluate(() => (document.getElementById("rich") as any).trust)).toBe(false);
+
+    // Swap allow-html for trust, and click the map still showing before the
+    // rebuilt one loads (its popup goes with it when the new map commits, so
+    // it is read in the same turn).
+    const before = await page.evaluate(() => {
+      const el = document.getElementById("rich") as any;
+      const old = el.getMap();
+      (window as any).__oldMap = old;
+      el.allowHtml = false;
+      el.trust = true;
+      const c = old.getCenter();
+      old.fire("click", { lngLat: c, point: old.project(c) });
+      const popup = old.getContainer().querySelector(".maplibregl-popup-content");
+      return { text: popup?.textContent ?? null, rich: popup?.querySelector("em.rich") !== null && popup !== null };
+    });
+    expect(before.text).toContain('<em class="rich">rich</em> text');
+    expect(before.rich).toBe(false);
+
+    await page.waitForFunction(() => (document.getElementById("rich") as any).getMap() !== (window as any).__oldMap, undefined, { timeout: 60_000 });
+    await waitForHittable(page, "rich", "rich");
+    await fireAtCentre(page, "rich", "click");
+    await expect(page.locator("#rich .maplibregl-popup")).toContainText('<em class="rich">rich</em> text');
+    await expect(page.locator("#rich .maplibregl-popup em.rich")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });
