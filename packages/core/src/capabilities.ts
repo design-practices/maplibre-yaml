@@ -243,7 +243,7 @@ export function allowsHostHook(policy: CapabilityPolicy): boolean {
  * relative URL with no page to resolve against (Node); `"null"` when it has
  * none (unparseable, `file:`, an unknown scheme).
  */
-function originOf(url: string): string {
+export function originOf(url: string): string {
   url = url.trim().replace(/^(pmtiles|cog):\/\//i, "");
   // A control character the URL parser keeps but a sink strips before
   // requesting (`ht\x01tps://…` reads as a relative path here): fail closed.

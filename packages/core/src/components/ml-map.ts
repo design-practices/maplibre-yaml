@@ -123,7 +123,7 @@ import { absoluteUrl } from "../renderer/cloud-sources.js";
 import type { GridField } from "../renderer/grid-host.js";
 import { CHROME_CORNERS, type ChromeCorner } from "../renderer/chrome-layout.js";
 import { displayPath } from "../parser/validation-utils.js";
-import { isOriginEntry, originRefusal, type CapabilityPolicy } from "../capabilities.js";
+import { isOriginEntry, originOf, originRefusal, type CapabilityPolicy } from "../capabilities.js";
 import type { EmitPayload, InteractionHostHandlers } from "../interactions/types.js";
 import {
   applyDocumentBase,
@@ -199,26 +199,19 @@ export interface MLMapEmitDetail {
 }
 
 /**
- * `allowed-origins` read (ml-wzd): the origins it names, each entry
- * normalised to `scheme://host[:port]`, and the entries that name none.
+ * `allowed-origins` read (ml-wzd): its space-separated entries, each one
+ * that names an origin normalised to `scheme://host[:port]`. An entry that
+ * doesn't (`tiles.example.com`, `//cdn.example.com`) is kept as written:
+ * the renderer ignores it, with one console warning naming it.
  */
-function parseAllowedOrigins(value: string): { origins: string[]; invalid: string[] } {
-  const origins: string[] = [];
-  const invalid: string[] = [];
-  for (const entry of value.split(/\s+/)) {
-    if (!entry) continue;
-    let origin = "null";
-    if (isOriginEntry(entry)) {
-      try {
-        origin = new URL(entry).origin;
-      } catch {
-        origin = "null";
-      }
-    }
-    if (origin === "null") invalid.push(entry);
-    else if (!origins.includes(origin)) origins.push(origin);
-  }
-  return { origins, invalid };
+function parseAllowedOrigins(value: string): string[] {
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((entry) => {
+      const origin = isOriginEntry(entry) ? originOf(entry) : "null";
+      return origin === "null" ? entry : origin;
+    });
 }
 
 /**
@@ -230,11 +223,9 @@ function parseAllowedOrigins(value: string): { origins: string[]; invalid: strin
  */
 function emitBridge(dispatch: (event: string, payload: EmitPayload) => void): InteractionHostHandlers {
   const handler = (event: string) => (payload: EmitPayload) => dispatch(event, payload);
-  return new Proxy(Object.create(null) as InteractionHostHandlers, {
+  return new Proxy({} as InteractionHostHandlers, {
     get: (_target, key) => (typeof key === "string" ? handler(key) : undefined),
-    has: (_target, key) => typeof key === "string",
-    getOwnPropertyDescriptor: (_target, key) =>
-      typeof key === "string" ? { value: handler(key), writable: false, enumerable: true, configurable: true } : undefined,
+    getOwnPropertyDescriptor: (_target, key) => (typeof key === "string" ? { value: handler(key), configurable: true } : undefined),
   });
 }
 
@@ -777,8 +768,9 @@ export class MLMap extends BaseElement {
    * basemap, image, marker icon or popup image names a URL on another origin
    * has that part refused before anything is requested, and the map's
    * notice says so; the page's own origin is always allowed. An entry
-   * without a scheme (`tiles.example.com`, `//cdn.example.com`) is dropped
-   * with one console warning. An empty list allows only the page's own
+   * without a scheme (`tiles.example.com`, `//cdn.example.com`) is kept as
+   * written and ignored, with one console warning when the map is built,
+   * as `MapRenderer` does. An empty list allows only the page's own
    * origin. The rest of the policy stays as `trust` sets it: an untrusted
    * map stays untrusted, and a trusted one is trusted but origin-limited.
    * Setting the property writes the attribute; changing it on a running map
@@ -788,7 +780,7 @@ export class MLMap extends BaseElement {
    */
   get allowedOrigins(): string[] | null {
     const value = this.getAttribute("allowed-origins");
-    return value === null ? null : parseAllowedOrigins(value).origins;
+    return value === null ? null : parseAllowedOrigins(value);
   }
 
   set allowedOrigins(value: readonly string[] | null) {
@@ -1117,15 +1109,6 @@ export class MLMap extends BaseElement {
     }
 
     if (name === "trust" || name === "allowed-origins") {
-      if (name === "allowed-origins" && newValue !== null) {
-        const { invalid } = parseAllowedOrigins(newValue);
-        if (invalid.length) {
-          console.warn(
-            `[ml-map] allowed-origins: ignored ${invalid.map((entry) => `\`${entry}\``).join(", ")} — ` +
-              "each entry must be an origin with its scheme, such as https://tiles.example.com."
-          );
-        }
-      }
       // The map is rebuilt with the new policy, once, at the end of the turn.
       if (this.initialized) this.schedulePolicyChange();
       return;
@@ -2017,11 +2000,11 @@ export class MLMap extends BaseElement {
     // reach it. A trusted map's emitted events become `ml-map:emit`, while
     // this renderer is the one showing.
     const policy = this.capabilityPolicy();
-    let built: MapRenderer | null = null;
+    let built: MapRenderer | undefined;
     const hostHandlers =
       policy.trust === "trusted"
         ? emitBridge((event, payload) => {
-            if (!built || this.renderer !== built) return;
+            if (this.renderer !== built) return;
             this.dispatchEvent(
               new CustomEvent("ml-map:emit", {
                 bubbles: true,

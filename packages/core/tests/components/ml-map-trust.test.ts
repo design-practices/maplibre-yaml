@@ -335,15 +335,13 @@ describe("<ml-map allowed-origins> (ml-wzd)", () => {
     expect(first().options.hostHandlers).toBeDefined();
   });
 
-  it("invalid entries are dropped with ONE worded warning naming them", async () => {
-    const el = await mounted(block(), { "allowed-origins": "tiles.example.com https://ok.org //cdn.example.com" });
-    expect(first().options.capabilities.allowedOrigins).toEqual(["https://ok.org"]);
-    const lines = warnSpy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("allowed-origins"));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("`tiles.example.com`");
-    expect(lines[0]).toContain("`//cdn.example.com`");
-    expect(lines[0]).toContain("https://tiles.example.com");
-    expect(el.allowedOrigins).toEqual(["https://ok.org"]);
+  it("an entry without a scheme reaches the renderer as written, which ignores it with one worded warning", async () => {
+    // The renderer's own rule (MapRenderer, ml-k8l): `allowed-origins.test.ts`
+    // pins its warning. The element neither drops nor re-words it, so a page
+    // and a direct embedder see the same message.
+    const el = await mounted(block(), { "allowed-origins": "tiles.example.com https://ok.org/x //cdn.example.com" });
+    expect(first().options.capabilities.allowedOrigins).toEqual(["tiles.example.com", "https://ok.org", "//cdn.example.com"]);
+    expect(el.allowedOrigins).toEqual(["tiles.example.com", "https://ok.org", "//cdn.example.com"]);
   });
 
   it("an empty list limits the map to the page's own origin", async () => {
