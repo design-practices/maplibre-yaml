@@ -121,12 +121,5 @@ describe("<ml-map protomaps-key>", () => {
     expect(latest()?.options.protomapsKey).toBe("pk_own_2222");
   });
 
-  it("changing the attribute builds the map again with the new key", async () => {
-    const el = await mount({ key: DOC_KEY }, { "protomaps-key": PAGE_KEY });
-    const before = renderers.length;
-    el.setAttribute("protomaps-key", "pk_other_1111");
-    await tick(30);
-    expect(renderers.length).toBeGreaterThan(before);
-    expect(latest()?.options.protomapsKey).toBe("pk_other_1111");
-  });
+  // Changing the attribute is a fallback rebuild: tests/components/ml-map-update.test.ts.
 });

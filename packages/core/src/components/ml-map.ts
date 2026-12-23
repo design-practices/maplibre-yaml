@@ -39,7 +39,7 @@
 
 import { consoleText } from "../utils/console-text";
 import { prefetchProtomapsBasemap } from "../formats/protomaps-style";
-import { isProtomapsKeyWarning } from "../schemas/basemap.schema";
+import { hostedProtomapsKey, isProtomapsKeyWarning } from "../schemas/basemap.schema";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import {
   YAMLParser,
@@ -371,6 +371,12 @@ function toUpdateErrors(kind: RejectionKind, errors: ParseError[]): NonNullable<
 function currentCamera(map: MapLibreMap): NonNullable<MapRendererOptions["initialCamera"]> {
   const c = map.getCenter();
   return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+}
+
+/** A document's basemap: `config.mapStyle`, or `style.basemap` (v2). */
+function basemapOf(mapBlock: MapBlock | null | undefined): unknown {
+  const block = mapBlock as { config?: { mapStyle?: unknown }; style?: { basemap?: unknown } } | null | undefined;
+  return block?.config?.mapStyle ?? block?.style?.basemap;
 }
 
 /** A fallback rebuild in flight (KTD8): the next map, built off the page, until it loads or fails. */
@@ -1202,10 +1208,12 @@ export class MLMap extends BaseElement {
     if (!this.initialized) return;
 
     if (name === "protomaps-key") {
-      // The basemap is a constructor-only option: the map is built again
-      // with the new key.
-      const current = this.swap?.mapBlock ?? this._config;
-      if (current) this.renderMap(current);
+      // The basemap is a constructor-only option: a change to the key the
+      // hosted tiles are drawn with (ml-wvt) builds the newest document
+      // again, as a basemap change does. Any other basemap ignores it.
+      const target = this.queuedDocument?.mapBlock ?? this.swap?.mapBlock ?? this._config;
+      const basemap = basemapOf(target);
+      if (target && hostedProtomapsKey(basemap, oldValue) !== hostedProtomapsKey(basemap, newValue)) this.rekey(target);
       return;
     }
 
@@ -1532,7 +1540,7 @@ export class MLMap extends BaseElement {
    * otherwise handed to `renderer.update()`, whose outcome becomes
    * `ml-map:update-applied` or `ml-map:update-rejected`.
    */
-  private async updateDocument(renderer: MapRenderer, mapBlock: MapBlock, hints: DiffHints): Promise<UpdateResult> {
+  private async updateDocument(renderer: MapRenderer, mapBlock: MapBlock, hints: DiffHints, rebuild = false): Promise<UpdateResult> {
     const missing = this.basemapMissing(mapBlock);
     if (missing) return this.rejectUpdate("validation", toUpdateErrors("validation", missing), rejectedLine(missing));
     let model: MapModel;
@@ -1575,7 +1583,7 @@ export class MLMap extends BaseElement {
     }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
     // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd): the policy is the renderer's constructor's.
-    if (!this.builtWithPolicy(renderer) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
+    if (rebuild || !this.builtWithPolicy(renderer) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
 
     this.rollback ??= { config: this._config, effects: this.effectsModel };
     this._config = mapBlock;
@@ -1680,8 +1688,7 @@ export class MLMap extends BaseElement {
       // them from there and moves them only when it loads (commit time).
       old.pause();
       const keepCamera = this.camera === "host" || !cameraChanged(old.getDocument().config, next.config);
-      const block = mapBlock as { config?: { mapStyle?: unknown }; style?: { basemap?: unknown } };
-      prefetchProtomapsBasemap(block.config?.mapStyle ?? block.style?.basemap);
+      prefetchProtomapsBasemap(basemapOf(mapBlock));
       const container = this.createMapContainer();
       let renderer: MapRenderer;
       try {
@@ -1798,6 +1805,29 @@ export class MLMap extends BaseElement {
     }
     this.queuedDocument?.resolve({ outcome: "superseded" });
     this.queuedDocument = null;
+  }
+
+  /**
+   * The page's Protomaps key changed (ml-wvt): `mapBlock`, the newest
+   * document, is rebuilt with it (KTD8). A swap in flight was built with
+   * the old key: it is dropped and the old map runs until the next one
+   * loads; a document queued behind it is the one rebuilt.
+   */
+  private rekey(mapBlock: MapBlock): void {
+    const { swap, queuedDocument: queued, renderer } = this;
+    this.swap = this.queuedDocument = null;
+    if (swap) {
+      swap.failed = true;
+      swap.renderer.destroy();
+      this.documentLoaded = swap.wasLoaded;
+      renderer?.resume();
+    }
+    if (!renderer) return this.renderMap(mapBlock);
+    const outcome = (this.lastUpdate = this.updateDocument(renderer, mapBlock, NO_HINTS, true));
+    if (queued) {
+      swap?.resolve({ outcome: "superseded" });
+      queued.resolve(outcome);
+    } else if (swap) void outcome.then(swap.resolve);
   }
 
   /** The document that waited for the swap, if any, goes next. */

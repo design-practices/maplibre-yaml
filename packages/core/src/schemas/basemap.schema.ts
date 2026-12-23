@@ -363,6 +363,17 @@ export function withPageProtomapsKey(
 }
 
 /**
+ * The key a basemap draws Protomaps' hosted tiles with, the page's key
+ * applied ({@link withPageProtomapsKey}); `undefined` for any other basemap
+ * (a style URL or object, a `pmtiles:` file) or a shorthand with no key at
+ * all. What tells an element whether a changed page key changes its map.
+ */
+export function hostedProtomapsKey(value: unknown, pageKey: string | null | undefined): string | undefined {
+  const spec = protomapsBasemapOf(value);
+  return spec && spec.pmtiles === undefined ? withPageProtomapsKey(spec, pageKey).key : undefined;
+}
+
+/**
  * The words for a shorthand with neither `key:` nor `pmtiles:` (ml-wvt): the
  * parser's validation warning (`mlym validate`), and the map's notice where
  * the page supplies no key either (the renderer's check, with the page's key

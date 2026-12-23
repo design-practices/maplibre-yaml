@@ -1492,3 +1492,92 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     expect(first().update.mock.calls[0]![0].layers[0].metadata["maplibre-yaml:classify"].field).toBe("pop");
   });
 });
+
+describe("a protomaps-key change is a fallback rebuild of the map on the hosted tiles (ml-wvt review)", () => {
+  const DARK = { flavor: "dark" };
+  const LIGHT = { flavor: "light" };
+
+  it("a key change during a swap supersedes it: the old-key map never shows, the new key does", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
+    const swapped = el.update(block({}, { mapStyle: LIGHT }) as any);
+    expect(renderers).toHaveLength(2);
+    expect(renderers[1]!.options.protomapsKey).toBe("pk_a");
+    el.setAttribute("protomaps-key", "pk_b");
+    // The old-key swap's map loads after the change: it is not the one shown.
+    renderers[1]!.load();
+    await settle();
+    expect(renderers[1]!.destroyed).toBe(true);
+    latest().load();
+    await settle();
+    const shown = el.getRenderer() as unknown as FakeRenderer;
+    expect(shown.options.protomapsKey).toBe("pk_b");
+    expect(shown.config.mapStyle).toEqual(LIGHT);
+    expect(first().destroyed).toBe(true);
+    await expect(swapped).resolves.toMatchObject({ outcome: expect.stringMatching(/fallback|superseded/) });
+  });
+
+  it("a document queued behind the swap is the one rebuilt with the new key", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
+    el.config = block({}, { mapStyle: LIGHT }) as any;
+    const queued = el.update(block({}, { mapStyle: LIGHT, zoom: 3 }) as any);
+    el.setAttribute("protomaps-key", "pk_b");
+    await settle();
+    latest().load();
+    await settle();
+    const shown = el.getRenderer() as unknown as FakeRenderer;
+    expect(shown.options.protomapsKey).toBe("pk_b");
+    expect(shown.config.zoom).toBe(3);
+    expect(renderers.filter((r) => !r.destroyed)).toHaveLength(1);
+    await expect(queued).resolves.toMatchObject({ outcome: "fallback" });
+  });
+
+  it("carries the camera, state and visibility across, as a basemap change does", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
+    first().map.camera = { center: [1, 2], zoom: 7, bearing: 30, pitch: 10 };
+    el.setAttribute("protomaps-key", "pk_b");
+    await settle();
+    expect(renderers).toHaveLength(2);
+    expect(latest().options.protomapsKey).toBe("pk_b");
+    expect(latest().options.initialCamera).toEqual({ center: [1, 2], zoom: 7, bearing: 30, pitch: 10 });
+    expect(latest().options.initialState).toEqual({ year: 2020 });
+    expect(latest().options.initialVisibility).toEqual({ pts: false });
+    expect(first().destroyed).toBe(false);
+    latest().load();
+    await settle();
+    expect(el.getRenderer()).toBe(latest());
+    expect(first().destroyed).toBe(true);
+  });
+
+  it("no rebuild when the key the basemap uses does not change", async () => {
+    // The document's own key: an empty page key leaves it in force.
+    const { el } = await mounted(block({}, { mapStyle: { key: "pk_doc" } }));
+    el.setAttribute("protomaps-key", "");
+    el.setAttribute("protomaps-key", "  ");
+    await settle();
+    expect(renderers).toHaveLength(1);
+    // The same key, trimmed.
+    el.setAttribute("protomaps-key", "pk_b");
+    await settle();
+    latest().load();
+    await settle();
+    const count = renderers.length;
+    el.setAttribute("protomaps-key", " pk_b ");
+    await settle();
+    expect(renderers).toHaveLength(count);
+  });
+
+  it("no rebuild for a basemap that is not on the hosted tiles: a pmtiles: file, a style URL", async () => {
+    const file = await mounted(block({}, { mapStyle: { pmtiles: "https://h/nyc.pmtiles" } }), { "protomaps-key": "pk_a" });
+    file.el.setAttribute("protomaps-key", "pk_b");
+    await settle();
+    expect(renderers).toHaveLength(1);
+    expect(first().destroyed).toBe(false);
+    file.el.remove();
+    renderers.length = 0;
+    const url = await mounted(block(), { "protomaps-key": "pk_a" });
+    url.el.setAttribute("protomaps-key", "pk_b");
+    await settle();
+    expect(renderers).toHaveLength(1);
+    expect(first().destroyed).toBe(false);
+  });
+});
