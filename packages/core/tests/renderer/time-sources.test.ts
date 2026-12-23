@@ -572,3 +572,172 @@ describe("review fixes (ml-nb1.4)", () => {
     early.destroy();
   });
 });
+
+describe("a GeoJSON url: with a time key (ml-tfyn)", () => {
+  const fc = (name: string) => ({ type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [0, 0] }, properties: { name } }] });
+  /** fetch, each response released by hand: the URLs asked for, in order. */
+  function gatedFetch() {
+    const asked: string[] = [];
+    const gates = new Map<string, (ok: boolean) => void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        asked.push(url);
+        return new Promise((resolve) => {
+          gates.set(url, (ok) =>
+            resolve({
+              ok,
+              status: ok ? 200 : 404,
+              statusText: ok ? "OK" : "Not Found",
+              headers: { get: () => null },
+              json: async () => fc(url),
+            })
+          );
+        });
+      })
+    );
+    const release = (url: string, ok = true) => {
+      const gate = gates.get(url);
+      if (!gate) throw new Error(`not asked for: ${url}`);
+      gates.delete(url);
+      gate(ok);
+    };
+    return { asked, release };
+  }
+  const NAMED = (url = "https://data.test/quakes-{time}.geojson") => ({ quakes: { type: "geojson", url } });
+  const CIRCLE = [{ id: "q", type: "circle", source: "quakes" } as Layer];
+  /** The first render, its first frame released once asked for. */
+  async function started(net: ReturnType<typeof gatedFetch>, hostOptions: MapRendererOptions = {}, sources: Record<string, unknown> = NAMED()) {
+    const out = loaded(doc(sources, CIRCLE), hostOptions);
+    for (let i = 0; i < 20 && net.asked.length === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    for (const url of [...net.asked]) net.release(url);
+    const ready = await out;
+    for (let i = 0; i < 5; i++) await flush();
+    return ready;
+  }
+  const lastData = (map: any) => map.getSource("quakes").setData.mock.calls.at(-1)?.[0]?.features?.[0]?.properties?.name;
+  /** Let the fetcher's promise chain run. */
+  const drain = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it("the first render fetches the filled URL; a key change fetches the next frame and sets its data", async () => {
+    const net = gatedFetch();
+    const { renderer, map } = await started(net);
+    expect(net.asked).toEqual(["https://data.test/quakes-t0.geojson"]);
+    expect(lastData(map)).toBe("https://data.test/quakes-t0.geojson");
+    renderer.setState({ time: "t1" });
+    await drain();
+    expect(net.asked).toEqual(["https://data.test/quakes-t0.geojson", "https://data.test/quakes-t1.geojson"]);
+    net.release("https://data.test/quakes-t1.geojson");
+    await drain();
+    expect(lastData(map)).toBe("https://data.test/quakes-t1.geojson");
+    // getDocument() keeps the template.
+    expect((renderer.getDocument().sources["quakes"] as { url: string }).url).toBe("https://data.test/quakes-{time}.geojson");
+  });
+
+  it("timeSettled waits for the frame's data, so playback steps once it is drawn", async () => {
+    const net = gatedFetch();
+    const { renderer, map } = await started(net);
+    renderer.setState({ time: "t1" });
+    let settled = false;
+    void renderer.timeSettled().then(() => (settled = true));
+    await drain();
+    expect(settled).toBe(false);
+    net.release("https://data.test/quakes-t1.geojson");
+    expect(await renderer.timeSettled()).toEqual([]);
+    expect(lastData(map)).toBe("https://data.test/quakes-t1.geojson");
+  });
+
+  it("a frame that fails to load is named by timeSettled, reported as a data error, and the shown data stays", async () => {
+    const onError = vi.fn();
+    const net = gatedFetch();
+    const { renderer, map } = await started(net);
+    renderer.on("layer:data-error", onError);
+    renderer.setState({ time: "t1" });
+    await drain();
+    net.release("https://data.test/quakes-t1.geojson", false);
+    expect(await renderer.timeSettled()).toEqual(["quakes"]);
+    expect(lastData(map)).toBe("https://data.test/quakes-t0.geojson");
+    expect(onError.mock.calls[0]![0].error.message).toContain("quakes-t1.geojson");
+  });
+
+  it("an older frame landing after a newer one is not applied", async () => {
+    const net = gatedFetch();
+    const { renderer, map } = await started(net);
+    renderer.setState({ time: "t1" });
+    await drain();
+    renderer.setState({ time: "t2" });
+    await drain();
+    net.release("https://data.test/quakes-t2.geojson");
+    await drain();
+    net.release("https://data.test/quakes-t1.geojson");
+    await renderer.timeSettled();
+    await drain();
+    expect(lastData(map)).toBe("https://data.test/quakes-t2.geojson");
+  });
+
+  it("allowedOrigins is checked per frame: a refused frame is reported, never fetched, and the data stays", async () => {
+    const onError = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const net = gatedFetch();
+    const { renderer, map } = await started(
+      net,
+      { onError, capabilities: { trust: "untrusted", allowedOrigins: ["https://t0.test", "https://t2.test"] } },
+      NAMED("https://{time}.test/quakes.geojson")
+    );
+    expect(lastData(map)).toBe("https://t0.test/quakes.geojson");
+    renderer.setState({ time: "t1" });
+    expect(await renderer.timeSettled()).toEqual(["quakes"]);
+    expect(net.asked).toEqual(["https://t0.test/quakes.geojson"]);
+    const refusals = onError.mock.calls.filter(([, , context]) => context?.sourceId === "quakes").map(([error]) => (error as { url?: string }).url);
+    expect(refusals).toEqual(["https://t1.test/quakes.geojson"]);
+    expect(lastData(map)).toBe("https://t0.test/quakes.geojson");
+    renderer.setState({ time: "t2" });
+    await drain();
+    net.release("https://t2.test/quakes.geojson");
+    expect(await renderer.timeSettled()).toEqual([]);
+    expect(lastData(map)).toBe("https://t2.test/quakes.geojson");
+  });
+
+  it("an inline source on a layer follows the key too", async () => {
+    const net = gatedFetch();
+    const layers = [{ id: "q", type: "circle", source: { type: "geojson", url: "https://data.test/inline-{time}.geojson" } } as unknown as Layer];
+    const out = loaded(doc({}, layers));
+    for (let i = 0; i < 20 && net.asked.length === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    net.release("https://data.test/inline-t0.geojson");
+    const { renderer, map } = await out;
+    renderer.setState({ time: "t3" });
+    await drain();
+    net.release("https://data.test/inline-t3.geojson");
+    expect(await renderer.timeSettled()).toEqual([]);
+    expect(map.getSource("q-source").setData.mock.calls.at(-1)[0].features[0].properties.name).toBe("https://data.test/inline-t3.geojson");
+  });
+
+  it("the first frame is waited for, as a grid's and an image's are: playback's first step follows it", async () => {
+    const net = gatedFetch();
+    const renderer = new MapRenderer(container, config, CIRCLE, TIME, NAMED());
+    const map = renderer.getMap() as any;
+    map.emit("load");
+    await drain();
+    expect(net.asked).toEqual(["https://data.test/quakes-t0.geojson"]);
+    let settled = false;
+    void renderer.timeSettled().then(() => (settled = true));
+    await drain();
+    expect(settled).toBe(false);
+    net.release("https://data.test/quakes-t0.geojson");
+    await renderer.timeSettled();
+    expect(lastData(map)).toBe("https://data.test/quakes-t0.geojson");
+    renderer.destroy();
+  });
+
+  it("the next frame is not fetched ahead: only a grid warms a cache", async () => {
+    const net = gatedFetch();
+    const { renderer } = await started(net);
+    renderer.setState({ time: "t1" });
+    await drain();
+    expect(net.asked).toEqual(["https://data.test/quakes-t0.geojson", "https://data.test/quakes-t1.geojson"]);
+    net.release("https://data.test/quakes-t1.geojson");
+    await renderer.timeSettled();
+  });
+});
