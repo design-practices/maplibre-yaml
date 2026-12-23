@@ -1509,7 +1509,7 @@ export const FlowLayerSchema = GridLayerBaseSchema.extend({
         .optional()
         .describe("Seconds a particle lives before it respawns somewhere new. Default 3"),
       "flow-trail": UnitIntervalSchema.optional().describe(
-        "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+        "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
       ),
       "flow-color": GridRampSchema.optional().describe(
         'Particle colour, or a ramp over ["flow-speed"]: ["interpolate", ["linear"] or ["exponential", base], ["flow-speed"], speed, colour, ...]. Default "#ffffff"'

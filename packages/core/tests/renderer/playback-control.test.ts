@@ -140,19 +140,27 @@ describe("PlaybackControl", () => {
     expect(fake.host.setState).toHaveBeenLastCalledWith({ t: "b" });
   });
 
-  it("the toggle's accessible name and icon swap from Play to Pause", async () => {
+  it("the toggle's accessible name and drawn icon swap from Play to Pause (no ▶/❚❚ glyph a font may lack)", async () => {
     const fake = fakeHost();
     const control = create(fake.host);
     await flush();
     const toggle = button(control.element, "toggle");
-    const icon = toggle.textContent;
+    const drawn = () => {
+      expect(toggle.textContent).toBe("");
+      const svg = toggle.querySelector("svg")!;
+      expect(svg).not.toBeNull();
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("fill")).toBe("currentColor");
+      return svg.innerHTML;
+    };
+    const play = drawn();
     expect(toggle.getAttribute("aria-label")).toBe("Play");
     toggle.click();
     expect(toggle.getAttribute("aria-label")).toBe("Pause");
-    expect(toggle.textContent).not.toBe(icon);
+    expect(drawn()).not.toBe(play);
     toggle.click();
     expect(toggle.getAttribute("aria-label")).toBe("Play");
-    expect(toggle.textContent).toBe(icon);
+    expect(drawn()).toBe(play);
   });
 
   it("the step buttons draw their icons (no ⏮/⏭ glyph a system font may lack) and are named for assistive tech", async () => {

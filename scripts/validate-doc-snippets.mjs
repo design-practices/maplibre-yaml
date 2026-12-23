@@ -108,7 +108,8 @@ function wrapFragment(content) {
   }
   // A layers-only fragment names sources the surrounding page defines
   // elsewhere; since core 0.9.1 an undefined name is a validation error
-  // (ml-aot.133), so stand in an empty GeoJSON source for each. A fragment
+  // (ml-aot.133), so stand in an empty GeoJSON source for each (a minimal
+  // grid source for a flow or field layer, which draws only grids). A fragment
   // that writes its own `sources:` gets no stand-ins: a typo there still fails.
   const sources = block.sources ?? placeholderSources(block.layers);
   return YAML.stringify({
@@ -121,15 +122,33 @@ function wrapFragment(content) {
   });
 }
 
-/** An empty GeoJSON source for each source name a layer list uses, or undefined for none. */
+/** A minimal grid source a flow (vector) or field (scalar) layer draws. */
+function placeholderGrid(type) {
+  const vector = type === "flow";
+  return {
+    type: "grid",
+    url: "https://example.com/grid.png",
+    encoding: vector ? "rg-uv" : "scalar-r",
+    bounds: [-180, -90, 180, 90],
+    range: vector ? [-30, 30] : [0, 1],
+  };
+}
+
+/**
+ * A stand-in source for each source name a layer list uses — an empty
+ * GeoJSON source, or a grid one for a flow or field layer — or undefined
+ * for none.
+ */
 function placeholderSources(layers) {
   if (!Array.isArray(layers)) return undefined;
-  const names = layers
-    .map((l) => (l && typeof l === "object" ? l.source : undefined))
-    .filter((s) => typeof s === "string" && s !== "");
-  if (names.length === 0) return undefined;
   const empty = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
-  return Object.fromEntries(names.map((name) => [name, empty]));
+  const entries = [];
+  for (const l of layers) {
+    const name = l && typeof l === "object" ? l.source : undefined;
+    if (typeof name !== "string" || name === "") continue;
+    entries.push([name, l.type === "flow" || l.type === "field" ? placeholderGrid(l.type) : empty]);
+  }
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 /** Recursively collect files under `dir` matching one of `exts`. */

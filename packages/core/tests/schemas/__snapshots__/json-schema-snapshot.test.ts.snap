@@ -3601,7 +3601,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                 "type": "number",
                                 "minimum": 0,
                                 "maximum": 1,
-                                "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                                "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                               },
                               "flow-color": {
                                 "anyOf": [
@@ -8341,7 +8341,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1,
-                            "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                            "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                           },
                           "flow-color": {
                             "anyOf": [
@@ -12651,7 +12651,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1,
-                            "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                            "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                           },
                           "flow-color": {
                             "anyOf": [
