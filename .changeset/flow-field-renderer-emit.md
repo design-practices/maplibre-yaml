@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": minor
+---
+
+`flow` and `field` layers now reach the map: the renderer draws each as a MapLibre custom layer under the document layer's id, over the grid source it names (inline or under `sources:`), so `before:`, ordering, `visible:`, `minzoom`/`maxzoom` and live paint updates work as for any layer, and a new field for the source (a URL change) is swapped in place without removing the layer. Their code downloads on demand (`chunks/flow.js`) beside the grid's; if it can't be downloaded, each layer gets one notice and `reload()` tries again. Below maplibre-gl 5 each such layer is skipped with one warning naming it and the floor, and the rest of the map renders. The layers are added back after a lost WebGL context is restored. `mlym emit` drops them as `lossy` (new `layer.flow` / `layer.field` export classes), so `--strict` refuses, while the grid source stays under `metadata`. The "no layer type draws a grid" wording in validation errors and emit reports now names `flow` and `field` as the layers that draw one.

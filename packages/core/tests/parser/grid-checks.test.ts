@@ -322,8 +322,9 @@ describe("a layer over a grid (AE3)", () => {
       expect.objectContaining({
         path: "layers.0.source",
         message:
-          '"temperature" is a grid source; no layer type draws a grid yet. ' +
-          'Read its values from page code with getGrid("temperature").sample(lngLat).',
+          '"temperature" is a grid source, which only flow and field layers draw: use type: flow ' +
+          '(a vector grid) or type: field (a scalar one), or read its values from page code with ' +
+          'getGrid("temperature").sample(lngLat).',
         line: 17,
         column: 13,
       })
@@ -363,7 +364,7 @@ describe("a layer over a grid (AE3)", () => {
     );
     expect(inline.success).toBe(false);
     const error = inline.errors.find((e) => e.path === "layers.0.source");
-    expect(error?.message).toContain('Layer "heat" has an inline grid source; no layer type draws a grid yet.');
+    expect(error?.message).toContain('Layer "heat" has an inline grid source, which only flow and field layers draw.');
     expect(error?.message).toContain("getGrid(id).sample(lngLat)");
 
     const two = parse(
@@ -534,7 +535,7 @@ describe("flow and field layers over a grid (ml-nb1.3, U1)", () => {
   it("every other layer type over a grid keeps the existing error", () => {
     for (const type of ["fill", "line", "circle", "raster", "heatmap", "hillshade", "color-relief"]) {
       const error = errorAt(over(type, "wind"), "layers.0.source");
-      expect(error?.message, type).toContain('"wind" is a grid source;');
+      expect(error?.message, type).toContain('"wind" is a grid source, which only flow and field layers draw');
     }
   });
 

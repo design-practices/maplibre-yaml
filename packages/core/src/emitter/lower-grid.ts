@@ -11,15 +11,22 @@
  * under {@link GRID_SOURCES_METADATA_KEY}. A maplibre-yaml renderer handed
  * the emitted style can recover the field from there.
  *
- * The drop is a `contract` warning, not a `lossy` one: no layer type draws a
- * grid in this release, so nothing the map shows changes, and `--strict`
- * passes. The one lossy case is a layer whose `source` is a grid. The parser
- * rejects that today (parser/grid-checks.ts), so the projection meets it only
- * in a model from older tooling or a hand-built one; it drops the layer and
- * says so, mirroring the effects precedent, so `--strict` refuses.
+ * The drop is a `contract` warning, not a `lossy` one: only `flow` and
+ * `field` layers draw a grid, and they are reported themselves, so a grid
+ * nothing draws changes nothing the map shows, and `--strict` passes. The
+ * lossy cases are the layers over a grid. A `flow` or `field` layer is drawn
+ * by maplibre-yaml itself, a custom WebGL layer with no style.json form
+ * (flow and field layers U5, KTD12): it is dropped as an effect without a
+ * fallback is, `lossy` under its own construct (`layer.flow`,
+ * `layer.field`), so `--strict` refuses — and its named grid stays under
+ * `metadata`. Any other layer over a grid is rejected by the parser
+ * (parser/grid-checks.ts), so the projection meets one only in a model from
+ * older tooling or a hand-built one; it is dropped and reported the same
+ * way, under `source.grid`.
  *
- * Both the projection and the `source.grid` export-class registration draw
- * their wording from here, so the two cannot drift.
+ * The projection and the `source.grid`, `layer.flow` and `layer.field`
+ * export-class registrations draw their wording from here, so they cannot
+ * drift.
  */
 
 import type { EmitWarning } from "./project";
@@ -33,8 +40,16 @@ export const GRID_SOURCES_METADATA_KEY = "maplibre-yaml:grid-sources";
 export const GRID_ON_EMIT =
   "A grid source is not a MapLibre source, so it is absent from the emitted style's " +
   `sources; its declaration is kept under metadata["${GRID_SOURCES_METADATA_KEY}"] ` +
-  "for maplibre-yaml renderers to read. No layer type draws a grid, so nothing the " +
-  "map shows is lost (a layer over a grid is dropped, lossy).";
+  "for maplibre-yaml renderers to read. Only flow and field layers draw a grid, and " +
+  "they are reported (and dropped, lossy) themselves, so a grid on its own loses " +
+  "nothing the map shows.";
+
+/** The `layer.flow` / `layer.field` registrations' sentence (the docs table and the emit report). */
+export const FLOW_FIELD_ON_EMIT =
+  "Flow and field layers are drawn by maplibre-yaml itself, as custom WebGL layers over a " +
+  "grid source, and have no style.json form: the layer is absent from the emitted style " +
+  "(lossy, so --strict refuses it). A named grid source's declaration stays under " +
+  `metadata["${GRID_SOURCES_METADATA_KEY}"].`;
 
 /** Whether a source spec (named or inline) declares a grid: the schema's predicate, the renderer's too. */
 export { isGridSource } from "../schemas/source.schema";
@@ -88,7 +103,29 @@ export function layerOverGridWarning(layerId: string, sourceId: string | undefin
     exportClass: "no-export",
     message:
       `layer \`${layerId}\` draws ${which}, which has no style.json form: the layer is ` +
-      "absent from the emitted style. No layer type draws a grid; read its values from " +
-      "page code with getGrid(id).sample(lngLat) instead.",
+      "absent from the emitted style. Only flow and field layers draw a grid; read its " +
+      "values from page code with getGrid(id).sample(lngLat) instead.",
+  };
+}
+
+/**
+ * The lossy warning for a `flow` or `field` layer, which the emitted style
+ * cannot carry (the layer is dropped; KTD12).
+ *
+ * @param layerId - The layer's id.
+ * @param type - `flow` or `field`.
+ * @param sourceId - The named grid source, or `undefined` for an inline one.
+ */
+export function flowLayerWarning(layerId: string, type: "flow" | "field", sourceId: string | undefined): EmitWarning {
+  const which = sourceId === undefined ? "an inline grid source" : `grid source \`${sourceId}\``;
+  return {
+    path: `layers.${layerId}`,
+    kind: "lossy",
+    construct: `layer.${type}`,
+    exportClass: "no-export",
+    message:
+      `${type} layer \`${layerId}\` over ${which} is drawn by maplibre-yaml itself and has no ` +
+      "style.json form: the layer is absent from the emitted style." +
+      (sourceId === undefined ? "" : ` The source's declaration stays under metadata["${GRID_SOURCES_METADATA_KEY}"].`),
   };
 }

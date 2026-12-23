@@ -66,17 +66,18 @@ export const GRID_FORMAT_KEY_MESSAGE =
 /** A layer whose `source:` names a grid source. */
 export function layerOverGridMessage(sourceId: string): string {
   return (
-    `"${sourceId}" is a grid source; no layer type draws a grid yet. ` +
-    `Read its values from page code with getGrid("${sourceId}").sample(lngLat).`
+    `"${sourceId}" is a grid source, which only flow and field layers draw: use type: flow ` +
+    "(a vector grid) or type: field (a scalar one), or read its values from page code with " +
+    `getGrid("${sourceId}").sample(lngLat).`
   );
 }
 
 /** A layer whose inline `source:` is a grid. */
 export function inlineGridMessage(layerId: string | undefined): string {
   return (
-    `${layerId === undefined ? "This layer" : `Layer "${layerId}"`} has an inline grid source; ` +
-    "no layer type draws a grid yet. Declare it under sources: and read its values from page " +
-    "code with getGrid(id).sample(lngLat)."
+    `${layerId === undefined ? "This layer" : `Layer "${layerId}"`} has an inline grid source, ` +
+    "which only flow and field layers draw. Use type: flow or type: field, or declare it under " +
+    "sources: and read its values from page code with getGrid(id).sample(lngLat)."
   );
 }
 

@@ -16,11 +16,12 @@ chart or a control of your own. The declaration carries what the file
 cannot say for itself (its extent, what its bytes mean, its unit), so
 readers of the document see the data's shape without opening the file.
 
-<Aside type="caution" title="A grid is read, not drawn">
-No layer type draws a grid in this release. A layer whose `source:` names a
-grid is a validation error, and the notice says so. To colour a field on
-the map today, see [Alternatives](#alternatives) at the end of this page.
-Layers that draw a grid directly are planned on top of the same field.
+<Aside type="caution" title="Only flow and field layers draw a grid">
+A grid is drawn by two layer types only: `flow` animates particles over a
+vector grid, and `field` colours a scalar one. Any other layer whose
+`source:` names a grid is a validation error, and the notice says so. To
+colour a field with MapLibre's own layers instead, see
+[Alternatives](#alternatives) at the end of this page.
 </Aside>
 
 ## Quick start
@@ -364,11 +365,11 @@ MapLibre has no grid source, so a grid cannot be in an exported style's
 declaration under the style's `metadata["maplibre-yaml:grid-sources"]`,
 keyed by source id, where a maplibre-yaml renderer handed the exported
 style can find it. This is a `contract` warning (the map looks the same
-without it), so `--strict` passes. A layer over a grid has no style.json
-form at all, so it is dropped with a `lossy` warning and `--strict`
-refuses; the parser already rejects such a layer, so you meet this only
-with a model built outside the parser. The
-[export classes](/guides/export-classes/) table lists it as `source.grid`.
+without it), so `--strict` passes. A `flow` or `field` layer is drawn by
+maplibre-yaml itself and has no style.json form, so it is dropped with a
+`lossy` warning and `--strict` refuses; the grid it draws stays under
+`metadata`. The [export classes](/guides/export-classes/) table lists them
+as `source.grid`, `layer.flow` and `layer.field`.
 
 ## Decode a file outside the browser
 
@@ -471,9 +472,10 @@ What follows is specific to grids. Every notice names the file.
 - **"A grid source takes bounds: or grid:, not both"**, or **"encoding:
   scalar-r needs the field's geometry"**: an image encoding takes exactly
   one of the two; `nullschool-json` and `geotiff` take neither.
-- **"…is a grid source; no layer type draws a grid yet"** (a validation
-  error at a layer's `source:`): remove the layer and read the field from
-  page code, or see [Alternatives](#alternatives).
+- **"…is a grid source, which only flow and field layers draw"** (a
+  validation error at a layer's `source:`): make the layer `type: flow` (a
+  vector grid) or `type: field` (a scalar one), read the field from page
+  code, or see [Alternatives](#alternatives).
 - **"grid sources describe their pixel packing with encoding:, not
   format:"**: `format:` is for the large-data file formats; a grid's key is
   `encoding:`.

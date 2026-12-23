@@ -213,6 +213,8 @@ export class LegendBuilder {
     for (const layer of layers) {
       // `legend: false`: the layer (and its classify classes) stays out.
       if ((layer as { legend?: unknown }).legend === false) continue;
+      // A flow or field layer has no swatch: its ramp is a colour bar, not an entry (U5).
+      if (layer.type === 'flow' || layer.type === 'field') continue;
       if (layer.legend && typeof layer.legend === 'object') {
         // Beside the block's own `items:`, a layer's hand-written entry is
         // the author's to list there; only generated classes are added.

@@ -36,7 +36,8 @@ import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
 import { ChromeLayout, type ChromeCorner } from './chrome-layout';
@@ -62,7 +63,7 @@ import type {
 } from './update/types';
 import { NO_HINTS, emptySummary, needsRebuild } from './update/rebuild';
 import { documentOrderMoves } from './update/order';
-import { getDecoder } from '../formats/decoders';
+import { getDecoder, prefetchDecoder } from '../formats/decoders';
 import { createStrings, type Strings } from '../i18n';
 import { mapLanguage } from './popup-builder';
 import { applyAccessibleName } from './accessible-name';
@@ -700,6 +701,14 @@ export class MapRenderer {
   private popupsManager: PopupsManager | null = null;
   /** Layer types this runtime cannot render, warned once each (U14). */
   private warnedUnsupportedTypes = new Set<string>();
+  /** `flow` / `field` layers already told they need a newer maplibre-gl (once per layer, AE3). */
+  private warnedFlowFloor = new Set<string>();
+  /**
+   * A WebGL context came back and the `flow` / `field` layers it took off
+   * the map are not on it again yet: the restored style's `style.load`
+   * retries (see {@link restoreFlowLayers}).
+   */
+  private flowRestorePending = false;
   /** A label layer had no text-font and the basemap named none (ml-aot.53). */
   private warnedNoTextFont = false;
   /** Image names the document's own layers can ask for (ml-aot.37). */
@@ -1204,6 +1213,13 @@ export class MapRenderer {
         options.onError?.(new Error(message), false, { kind: 'source-hint', sourceId });
       },
       onViewTooDense: (sourceId, dense) => this.showZoomIn(sourceId, dense),
+      // A flow or field layer that can't draw (no WebGL2, a shader that didn't
+      // link) says so in its own words (U5): the console, and the map's notice
+      // against the layer.
+      onLayerWarning: (layerId, message) => {
+        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+        options.onError?.(new Error(message), false, { kind: 'layer', layerId });
+      },
     };
 
     const eventCallbacks: EventHandlerCallbacks = {
@@ -1253,6 +1269,10 @@ export class MapRenderer {
     });
     const onStyleLoaded = () => {
       this.isLoaded = true;
+
+      // Flow and field layers' code (U5) downloads beside the grid chunk their
+      // sources start below, not after the field is in.
+      if (flowNeededBy(layers) && this.supportsLayerType('flow')) prefetchDecoder('flow');
 
       // Named sources are registered through LayerManager rather than added
       // raw here: it scrubs YAML-only keys and owns the refresh machinery, so
@@ -1561,6 +1581,15 @@ export class MapRenderer {
       // defaults once.
       const setState = this.stateSetter();
       if (setState) for (const [key, { value }] of this.stateValues) setState.call(this.map, key, value);
+      // The style a restored WebGL context rebuilt has loaded: its flow and field layers go back on.
+      if (this.flowRestorePending) this.restoreFlowLayers();
+    });
+    // maplibre-gl 6 destroys the style on a lost WebGL context and rebuilds
+    // it from its serialization on restore, without custom layers ("cannot be
+    // restored"): the document's flow and field layers are added again (U5).
+    this.map.on('webglcontextrestored', () => {
+      this.flowRestorePending = true;
+      this.restoreFlowLayers();
     });
     const classify = (
       e: { sourceId?: unknown; tile?: unknown; layer?: { id?: unknown } },
@@ -1842,6 +1871,16 @@ export class MapRenderer {
     // Version-gated layer types declare absence below their floor (U14,
     // the U8 precedent): one warning per type, the layer skipped, the rest
     // of the document unaffected — instead of MapLibre rejecting it.
+    if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
+      // One warning per layer, naming it and the floor (AE3); the map's notice too.
+      if (!this.warnedFlowFloor.has(layer.id)) {
+        this.warnedFlowFloor.add(layer.id);
+        const message = `The ${layer.type} layer "${layer.id}" is not drawn: it needs maplibre-gl ${FLOW_RUNTIME_FLOOR} or later (running ${this.mapVersion()}).`;
+        console.warn(`[maplibre-yaml] ${message}`);
+        this.options.onError?.(new Error(message), false, { kind: 'layer', layerId: layer.id });
+      }
+      return undefined;
+    }
     if (!this.supportsLayerType(layer.type)) {
       if (!this.warnedUnsupportedTypes.has(layer.type)) {
         this.warnedUnsupportedTypes.add(layer.type);
@@ -1930,14 +1969,33 @@ export class MapRenderer {
   }
 
   /**
-   * Whether the running maplibre-gl can render a layer type. Only
-   * `color-relief` is gated today (5.6+). An unknown version is not a claim
-   * — the layer is attempted and MapLibre has the final word.
+   * Whether the running maplibre-gl can render a layer type: `color-relief`
+   * needs 5.6, `flow` and `field` 5.0 (the custom-layer contract with
+   * `projectTile()`, KTD8). An unknown version is not a claim — the layer is
+   * attempted and MapLibre (or the flow chunk) has the final word.
    */
   private supportsLayerType(type: string): boolean {
-    if (type !== 'color-relief') return true;
+    const floor = type === 'color-relief' ? COLOR_RELIEF_RUNTIME_FLOOR : isFlowLayerType(type) ? FLOW_RUNTIME_FLOOR : undefined;
+    if (floor === undefined) return true;
     const version = this.mapVersion();
-    return version === undefined || meetsVersion(version, COLOR_RELIEF_RUNTIME_FLOOR);
+    return version === undefined || meetsVersion(version, floor);
+  }
+
+  /**
+   * Put the document's flow and field layers back after a restored WebGL
+   * context (see the `webglcontextrestored` handler), in document order.
+   * Until the restored style has loaded MapLibre refuses the add; its
+   * `style.load` calls this again.
+   */
+  private restoreFlowLayers(): void {
+    if (this.destroyed) return;
+    try {
+      const restored = this.layerManager.restoreFlowLayers();
+      this.flowRestorePending = false;
+      if (restored) this.orderDocumentLayers(this.applied.layers);
+    } catch {
+      // The style is still loading: its `style.load` retries.
+    }
   }
 
   /**
@@ -2721,7 +2779,8 @@ export class MapRenderer {
    * update applies settles the stack, once, before `load` fires.
    */
   private orderDocumentLayers(layers: Layer[]): void {
-    const onMap = (this.map.getStyle?.()?.layers ?? []).map((layer) => layer.id);
+    // Custom layers included (flow, field): `getStyle()` leaves them out.
+    const onMap = this.layerManager.layerOrder();
     // Last to first (order.ts): each layer's successor is in place before the layer goes before it.
     for (const { layerId, beforeId } of documentOrderMoves(layers, onMap).reverse()) {
       try {

@@ -60,6 +60,10 @@ export function describeFormatFailure(failure: FormatFailure): string {
   if (isLiveChunkFailure(failure)) {
     return `The live-update code (\`${failure.url}\`) couldn't be downloaded, so live updates are off. ${CHUNK_HINT}`;
   }
+  // Nor is the flow and field layers' chunk (flow and field layers U5).
+  if (failure.code === "chunk" && (failure.format as string) === "flow") {
+    return `The flow and field layers' code (\`${failure.url}\`) couldn't be downloaded, so they aren't drawn. ${CHUNK_HINT}`;
+  }
   const label = FORMAT_LABELS[failure.format] ?? failure.format;
   const file = `\`${failure.url}\``;
   switch (failure.code) {
