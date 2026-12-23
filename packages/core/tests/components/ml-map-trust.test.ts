@@ -153,7 +153,9 @@ vi.mock("../../src/renderer/map-renderer", () => ({
 
 import { MLMap } from "../../src/components/ml-map";
 import { MapRenderer } from "../../src/renderer/map-renderer";
-import { allowsHostHook, allowsHtml } from "../../src/capabilities";
+import { allowsHostHook, allowsHtml, originRefusal } from "../../src/capabilities";
+import { registerExtension } from "../../src/extension-slots";
+import * as sourceChecks from "../../src/parser/source-checks";
 
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const first = () => renderers[0]!;
@@ -409,5 +411,161 @@ describe("<ml-map allow-html> (review: trust split from raw HTML)", () => {
     await settle();
     expect(renderers).toHaveLength(2);
     expect(allowsHtml(latest().options.capabilities)).toBe(true);
+  });
+});
+
+describe("revocation (review P1): a narrowed policy holds at once, on every map the element has", () => {
+  it("config then revoke in one turn: the new document is never applied trusted", async () => {
+    const el = await mounted(block(), { trust: "", "allow-html": "" });
+    const seen: Event[] = [];
+    el.addEventListener("ml-map:emit", (e) => seen.push(e));
+    el.config = block({}, { zoom: 4 }) as any;
+    el.trust = false;
+    el.allowHtml = false;
+    // The running map (which the update reached) reads the policy now.
+    expect(allowsHostHook(first().options.capabilities)).toBe(false);
+    expect(allowsHtml(first().options.capabilities)).toBe(false);
+    expect(emitThrough(first().options, "select-site", { name: "x" })).toBe(true);
+    await settle();
+    expect(allowsHostHook(first().options.capabilities)).toBe(false);
+    expect(emitThrough(first().options, "select-site", { name: "x" })).toBe(true);
+    for (const r of renderers.slice(1)) {
+      expect(allowsHostHook(r.options.capabilities)).toBe(false);
+      expect(allowsHtml(r.options.capabilities)).toBe(false);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it("revoke while running: no emit and no !html at once, before the rebuilt map loads", async () => {
+    const el = await mounted(block(), { trust: "", "allow-html": "" });
+    const seen: Event[] = [];
+    el.addEventListener("ml-map:emit", (e) => seen.push(e));
+    el.removeAttribute("trust");
+    el.removeAttribute("allow-html");
+    emitThrough(first().options, "select-site", { name: "x" });
+    expect(allowsHtml(first().options.capabilities)).toBe(false);
+    await settle();
+    emitThrough(first().options, "select-site", { name: "x" });
+    expect(seen).toEqual([]);
+  });
+
+  it("re-granting does not widen a map built narrower", async () => {
+    const el = await mounted();
+    el.trust = true;
+    el.allowHtml = true;
+    expect(allowsHostHook(first().options.capabilities)).toBe(false);
+    expect(allowsHtml(first().options.capabilities)).toBe(false);
+  });
+
+  it("narrowing allowed-origins mid-run: the running map refuses a now-unlisted origin at once", async () => {
+    const el = await mounted(block(), { "allowed-origins": "https://a.org https://b.org" });
+    const caps = first().options.capabilities;
+    expect(originRefusal(caps, ["https://a.org/x.geojson"])).toBeUndefined();
+    el.allowedOrigins = ["https://b.org"];
+    expect(originRefusal(caps, ["https://a.org/x.geojson"])).toBeDefined();
+    expect(originRefusal(caps, ["https://b.org/x.geojson"])).toBeUndefined();
+    // Widening the attribute again never reaches past what the map was built with.
+    el.allowedOrigins = ["https://b.org", "https://c.org"];
+    expect(originRefusal(caps, ["https://c.org/x.geojson"])).toBeDefined();
+    el.removeAttribute("allowed-origins");
+    expect(originRefusal(caps, ["https://c.org/x.geojson"])).toBeDefined();
+    expect(originRefusal(caps, ["https://a.org/x.geojson"])).toBeUndefined();
+  });
+
+  it("revoke, then the rebuilt map's style fails: fail closed — the old trusted map is torn down, the card shows", async () => {
+    const el = await mounted(block(), { trust: "", "allow-html": "" });
+    const seen: Event[] = [];
+    el.addEventListener("ml-map:emit", (e) => seen.push(e));
+    el.trust = false;
+    await settle();
+    expect(renderers).toHaveLength(2);
+    latest().options.onError(new Error("Failed to fetch b.json: 404"), true, { kind: "style", url: "https://example.com/a.json" });
+    await settle();
+    expect(first().resume).not.toHaveBeenCalled();
+    expect(first().destroy).toHaveBeenCalled();
+    expect(el.querySelector(".ml-map-error")).not.toBeNull();
+    emitThrough(first().options, "select-site", { name: "x" });
+    expect(seen).toEqual([]);
+  });
+
+  it("a widening rebuild that fails keeps the old (narrower) map, as a basemap change does", async () => {
+    const el = await mounted();
+    el.trust = true;
+    await settle();
+    latest().options.onError(new Error("Failed to fetch b.json: 404"), true, { kind: "style", url: "https://example.com/a.json" });
+    await settle();
+    expect(first().resume).toHaveBeenCalled();
+    expect(first().destroy).not.toHaveBeenCalled();
+    expect(el.querySelector(".ml-map-error")).toBeNull();
+  });
+});
+
+describe("properties set before the element upgrades (review P2)", () => {
+  it("trust, allowHtml and allowedOrigins assigned before define reach the policy; a later revoke rebuilds", async () => {
+    const tag = `ml-map-early-${Math.random().toString(36).slice(2)}`;
+    const el = document.createElement(tag) as any;
+    el.trust = true;
+    el.allowHtml = true;
+    el.allowedOrigins = ["https://a.org"];
+    el.config = block();
+    customElements.define(tag, class extends MLMap {});
+    customElements.upgrade(el);
+    document.body.appendChild(el);
+    await settle();
+    expect(renderers).toHaveLength(1);
+    expect(el.hasAttribute("trust")).toBe(true);
+    expect(first().options.capabilities).toEqual({ trust: "trusted", allowHtml: true, allowedOrigins: ["https://a.org"] });
+    first().load();
+    el.trust = false;
+    expect(allowsHostHook(first().options.capabilities)).toBe(false);
+    await settle();
+    expect(renderers).toHaveLength(2);
+    expect(latest().options.capabilities.trust).toBe("untrusted");
+  });
+});
+
+describe("allowedOrigins property input (review P3)", () => {
+  it("a string is split on whitespace, not into characters; an array entry with spaces splits too", () => {
+    const el = document.createElement("ml-map") as MLMap;
+    (el as any).allowedOrigins = "https://a.org  https://b.org";
+    expect(el.allowedOrigins).toEqual(["https://a.org", "https://b.org"]);
+    el.allowedOrigins = ["https://a.org https://c.org"];
+    expect(el.allowedOrigins).toEqual(["https://a.org", "https://c.org"]);
+  });
+});
+
+describe("a policy change while an update awaits STAC (review P2)", () => {
+  it("one rebuild, with the updated document, no leaked map, and every update() settles", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    registerExtension("source-checks", {
+      ...sourceChecks,
+      resolveStacSources: (async (doc: any) => {
+        await gate;
+        return { document: doc, resolved: [], failures: [], extents: {} };
+      }) as any,
+    });
+    try {
+      const el = await mounted(block(), { trust: "" });
+      const stacDoc = block({ sources: { pts: { type: "geojson", stac: "https://example.com/c.json" } } });
+      const updated = el.update(stacDoc as any);
+      await settle();
+      el.trust = false;
+      await settle();
+      release();
+      await settle();
+      const live = renderers.filter((r) => !r.destroyed);
+      // The first map until the swap commits, and exactly one next map.
+      expect(live).toHaveLength(2);
+      latest().load();
+      await settle();
+      expect(renderers.filter((r) => !r.destroyed)).toHaveLength(1);
+      expect(latest().options.capabilities.trust).toBe("untrusted");
+      expect(latest().sources.pts).toMatchObject({ stac: "https://example.com/c.json" });
+      const outcome = await Promise.race([updated, settle(200).then(() => "hung")]);
+      expect(outcome).not.toBe("hung");
+    } finally {
+      registerExtension("source-checks", sourceChecks);
+    }
   });
 });

@@ -2373,6 +2373,8 @@ export class LayerManager {
         // A tick that started before the source was re-targeted lands on
         // data it no longer belongs to: dropped (KTD5).
         const generation = this.sourceGenerations.get(sourceId) ?? 0;
+        // The policy as it is now: a host may narrow it while the map runs (<ml-map>'s live policy).
+        if (!this.allows(url)) return;
         // A tick asks the server what changed: never answer it from the
         // cache. The cache's TTL (5 minutes by default) is longer than
         // most refresh intervals, so reading through it served the first

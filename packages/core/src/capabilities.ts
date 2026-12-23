@@ -292,12 +292,14 @@ export function allowsOrigin(policy: CapabilityPolicy, url: string, container = 
 
 /**
  * Whether an `allowedOrigins` entry is usable: it starts with a scheme
- * (`https://…`). Any other entry is ignored, never resolved — a
- * protocol-relative `//host` or a bare `host` would resolve against the
- * page or its `<base href>`, possibly to another origin.
+ * (`https://…`) and has no `*` (there are no wildcards: `https://*.a.org`
+ * would never match, so it is reported, not silently kept). Any other
+ * entry is ignored, never resolved — a protocol-relative `//host` or a
+ * bare `host` would resolve against the page or its `<base href>`,
+ * possibly to another origin.
  */
 export function isOriginEntry(entry: unknown): boolean {
-  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry);
+  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\/[^*]*$/i.test(entry);
 }
 
 /**

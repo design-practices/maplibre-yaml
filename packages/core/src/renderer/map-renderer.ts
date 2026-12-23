@@ -923,8 +923,8 @@ export class MapRenderer {
     const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !isOriginEntry(entry));
     if (schemeless.length > 0) {
       console.warn(
-        `[maplibre-yaml] allowedOrigins entries without a scheme are ignored: ` +
-          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin with its scheme, such as "https://tiles.example.com".`
+        `[maplibre-yaml] allowedOrigins entries without a scheme, or with a wildcard, are ignored: ` +
+          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin, such as "https://tiles.example.com".`
       );
     }
     // Read only under a list: a host without one never pays for the scan.

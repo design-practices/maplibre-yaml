@@ -265,6 +265,20 @@ describe("LayerManager: a refused URL is never requested, and fails only its own
     expect(callbacks.onSourceError).toHaveBeenCalledTimes(1);
   });
 
+  it("a policy narrowed mid-run (a live policy, as <ml-map> hands it): the next poll tick to a now-unlisted origin is never requested", async () => {
+    const live: CapabilityPolicy = { trust: "untrusted", allowedOrigins: ["https://data.test"] };
+    make(live);
+    const start = vi.spyOn(PollingManager.prototype, "start");
+    manager.registerSources({ quakes: { type: "geojson", url: "https://data.test/q.geojson", refresh: { refreshInterval: 60_000 } } });
+    await manager.addLayer(layer("quakes"));
+    await flush();
+    expect(start).toHaveBeenCalled();
+    const before = fetched().length;
+    live.allowedOrigins = ["https://other.test"];
+    await start.mock.calls[0]![1].onTick();
+    expect(fetched()).toHaveLength(before);
+  });
+
   it("a refused poll re-target: the old data stays and the poll runs on at the old URL; the new URL is never requested", async () => {
     const spec = { type: "geojson", url: "https://data.test/q.geojson", refresh: { refreshInterval: 60_000 } };
     manager.registerSources({ quakes: spec });
@@ -555,6 +569,19 @@ describe("MapRenderer: the basemap, images: and the document's sources", () => {
     expect(lines[0]).toContain('"tiles.example.com"');
     expect(lines[0]).toContain('"cdn.example.com:8080"');
     expect(lines[0]).toContain("are ignored");
+    renderer.destroy();
+  });
+
+  it("security review P3: a wildcard-looking entry (https://*.example.com) is ignored with the same warning, and allows nothing", () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const policy: CapabilityPolicy = { trust: "untrusted", allowedOrigins: ["https://*.example.com", "https://data.test"] };
+    const renderer = new MapRenderer(container, { ...CONFIG, mapStyle: "https://data.test/style.json" }, [], { capabilities: policy });
+    const lines = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("allowedOrigins"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('"https://*.example.com"');
+    expect(lines[0]).toContain("are ignored");
+    expect(allowsOrigin(policy, "https://tiles.example.com/x")).toBe(false);
     renderer.destroy();
   });
 
