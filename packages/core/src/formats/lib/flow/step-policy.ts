@@ -20,12 +20,19 @@
  * - **Particles are drawn into the trail once per frame**
  *   ({@link runFrame}), after the last sub-step, not once per sub-step.
  *
- * The trail fades linearly in alpha ({@link fadeRate}): `flow-trail` is the
- * fraction gone after a second, as an exponential would have it — 0 never
- * fades, 1 clears every frame, 0.9 subtracts ln 10 ≈ 2.3 a second. A fade
- * below one 8-bit step a frame is applied as a whole step with the matching
- * probability ({@link fadeAmount}), so a slow fade on a fast display still
- * finishes (the fork's stochastic fade).
+ * The trail fades exponentially in alpha ({@link trailFade}): `flow-trail`
+ * is the fraction of its brightness a trail loses each second, so each frame
+ * multiplies the trail's alpha by `(1 − flow-trail)^dt` — 0 never fades,
+ * 1 clears every frame, 0.9 keeps 10% after one second. The trail is
+ * `RGBA8`, where a product rounds to the nearest 8-bit step: a pixel losing
+ * less than half a step would never move, leaving a ghost trail, so one
+ * fade pass in {@link FADE_BIAS_CHANCE} also subtracts {@link FADE_BIAS}
+ * (half a step) — that pass rounds down, and every faded pixel reaches
+ * zero, at a cost of about an eighth of a step a pass. A frame whose
+ * fade would lose less than {@link MIN_FADE_LOSS} is applied as a fade of
+ * exactly that loss with the matching probability (in log space), so a slow
+ * fade on a fast display neither stalls nor runs fast on rounding — the
+ * fork's stochastic fade, made multiplicative.
  *
  * Pure: the layer feeds it `performance.now()`.
  */
@@ -81,21 +88,40 @@ export function runFrame(plan: FramePlan, propagate: (dt: number) => void, draw:
   draw();
 }
 
-/** The alpha the trail loses per second for a `flow-trail` value (see the module notes). */
-export function fadeRate(trail: number): number {
-  if (!(trail > 0)) return 0;
-  if (trail >= 1) return Infinity;
-  return -Math.log(1 - trail);
-}
-
 /** One 8-bit step. */
 const STEP = 1 / 255;
+/** Half an 8-bit step: subtracted from a faded alpha, it makes the rounding go down (see the module notes). */
+export const FADE_BIAS = STEP / 2;
+/** The chance a fade pass subtracts {@link FADE_BIAS}. */
+export const FADE_BIAS_CHANCE = 1 / 4;
+/** The least alpha fraction one fade pass removes; a smaller frame's fade is applied stochastically. */
+export const MIN_FADE_LOSS = 1 / 32;
 
-/** The alpha to subtract from the trail this frame (stochastic below one 8-bit step). */
-export function fadeAmount(rate: number, dt: number, random: () => number = Math.random): number {
-  if (rate === Infinity) return 1;
-  const amount = rate * dt;
-  if (!(amount > 0)) return 0;
-  if (amount >= STEP) return amount;
-  return random() < amount / STEP ? STEP : 0;
+/** One frame's fade pass: `alpha × keep − bias`; `keep` 1 means no pass. */
+export interface TrailFade {
+  keep: number;
+  bias: number;
+}
+
+/** No fade this frame. */
+const NO_FADE: TrailFade = { keep: 1, bias: 0 };
+
+/**
+ * This frame's fade for a `flow-trail` value (see the module notes): keep
+ * `(1 − trail)^dt` of the trail's alpha — or, when that loses less than
+ * {@link MIN_FADE_LOSS}, keep `1 − MIN_FADE_LOSS` with the matching
+ * probability and skip the pass otherwise — less {@link FADE_BIAS} on one
+ * pass in {@link FADE_BIAS_CHANCE}.
+ */
+export function trailFade(trail: number, dt: number, random: () => number = Math.random): TrailFade {
+  if (!(trail > 0) || !(dt > 0)) return NO_FADE;
+  if (trail >= 1) return { keep: 0, bias: 0 };
+  const logKeep = Math.log(1 - trail) * dt;
+  let keep = Math.exp(logKeep);
+  if (1 - keep < MIN_FADE_LOSS) {
+    const batch = 1 - MIN_FADE_LOSS;
+    if (!(random() < logKeep / Math.log(batch))) return NO_FADE;
+    keep = batch;
+  }
+  return { keep, bias: random() < FADE_BIAS_CHANCE ? FADE_BIAS : 0 };
 }

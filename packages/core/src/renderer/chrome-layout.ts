@@ -6,7 +6,11 @@
  * One positioning contract for everything rendered OVER the map: the legend,
  * the params panel (U8), and author slot children (U9) all register into the
  * same four corner containers instead of inventing their own absolute
- * placement. Multiple occupants of one corner stack in registration order;
+ * placement. Multiple occupants of one corner stack by rank, then in
+ * registration order: the legend at the corner's edge, then the parameters
+ * panel, then playback, then anything else (author slots) — so a piece
+ * remounted by a live update (a moved panel, a legend rebuilt) takes its
+ * usual place, not the end of the stack;
  * corner containers are `pointer-events: none` so an empty corner never
  * shadows map gestures, and each mounted piece opts back in.
  *
@@ -63,8 +67,17 @@ export function liftPopup<P extends LiftablePopup>(popup: P): P {
   return popup;
 }
 
+/**
+ * Where a built-in piece stacks in a shared corner, from the corner's edge
+ * outward ({@link ChromeLayout.mount}). An unranked piece (an author slot)
+ * goes after all of them.
+ */
+export const CHROME_RANK = { legend: 0, parameters: 1, playback: 2 } as const;
+
 export class ChromeLayout {
   private readonly corners = new Map<ChromeCorner, HTMLElement>();
+  /** Each mounted piece's rank (unranked: after every ranked one). */
+  private readonly ranks = new WeakMap<Element, number>();
 
   constructor(private readonly host: HTMLElement) {}
 
@@ -102,8 +115,13 @@ export class ChromeLayout {
     return el;
   }
 
-  /** Mount one chrome piece into a corner: after the current occupants, or at the corner's edge (`first`). */
-  mount(corner: ChromeCorner, el: HTMLElement, first = false): void {
+  /**
+   * Mount one chrome piece into a corner: after the current occupants, at
+   * the corner's edge (`first: true`), or by rank (a number, see
+   * {@link CHROME_RANK}): after the pieces of the same or a lower rank and
+   * before the rest.
+   */
+  mount(corner: ChromeCorner, el: HTMLElement, first: boolean | number = false): void {
     el.style.pointerEvents = "auto";
     // Flex children refuse to shrink by default (min-height: auto) — a
     // piece taller than the corner must scroll, not clip unreachably under
@@ -111,8 +129,16 @@ export class ChromeLayout {
     el.style.minHeight = "0";
     el.style.overflowY = "auto";
     const host = this.corner(corner);
-    if (first) host.prepend(el);
-    else host.appendChild(el);
+    const rank = first === true ? -Infinity : first === false ? Infinity : first;
+    this.ranks.set(el, rank);
+    const after = Array.from(host.children).find((child) => child !== el && (this.ranks.get(child) ?? Infinity) > rank);
+    host.insertBefore(el, after ?? null);
+    this.shareRows();
+  }
+
+  /** Take a piece out of its corner (a moved or emptied panel); the corners' shared widths follow. */
+  unmount(el: HTMLElement): void {
+    el.remove();
     this.shareRows();
   }
 

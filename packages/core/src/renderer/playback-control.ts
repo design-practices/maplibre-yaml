@@ -7,7 +7,9 @@
  * like the params panel. It steps one `type: time` parameter through its
  * `values:` by writing the key through the renderer's `setState` — one state
  * write per step, never a document update (KTD9) — and shows the current
- * value's label (its `labels:` entry, else the value).
+ * value's label (its `labels:` entry, else the value) in a menu of every
+ * value, to jump to any of them. The control owns its parameter: the params
+ * panel leaves it out, so the key has one control on the page.
  *
  * | Option | Default |
  * | --- | --- |
@@ -22,7 +24,12 @@
  * it schedules the next step. A failed or refused frame settles too, already
  * reported by the renderer, so playback goes on past it. Play is disabled
  * until the first frame is ready. A value changed elsewhere (the panel, a
- * host's `setState`) moves the label and buttons with it (`state:change`).
+ * host's `setState`) moves the menu and buttons with it (`state:change`).
+ *
+ * The menu is the control; a separate, visually hidden polite live region
+ * announces a value reached without it (a step, playing, a write from
+ * elsewhere). A jump made with the menu is not announced again there: the
+ * menu already says it.
  */
 
 import type { ControlPosition } from "../schemas/map.schema";
@@ -64,8 +71,43 @@ export interface PlaybackOptions {
   parameters: () => Record<string, unknown> | undefined;
 }
 
-const ICON_PLAY = "▶";
-const ICON_PAUSE = "❚❚";
+/** Each icon's shapes in a 12 × 12 box: `r` x,y,w,h rects and `p` path data. */
+const ICONS = {
+  back: { r: [1.5, 1.5, 2, 9], p: "M10.5 1.5v9L3.5 6z" },
+  forward: { r: [8.5, 1.5, 2, 9], p: "M1.5 1.5v9L8.5 6z" },
+  play: { p: "M2.5 1.5v9L10.5 6z" },
+  pause: { r: [2.5, 1.5, 2.5, 9, 7, 1.5, 2.5, 9] },
+} satisfies Record<string, { r?: number[]; p?: string }>;
+
+/**
+ * The control's icons, drawn: U+23EE/U+23ED (⏮ ⏭), and ▶/❚❚ in some fonts,
+ * are missing or turn into emoji on many systems (a stock Linux desktop,
+ * headless Chromium), where the buttons showed empty boxes. Bars and
+ * triangles in the button's text colour.
+ */
+function icon(kind: keyof typeof ICONS): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "currentColor");
+  svg.style.verticalAlign = "-1px";
+  const shape: { r?: number[]; p?: string } = ICONS[kind];
+  const r = shape.r ?? [];
+  for (let i = 0; i < r.length; i += 4) {
+    const rect = document.createElementNS(NS, "rect");
+    (["x", "y", "width", "height"] as const).forEach((a, j) => rect.setAttribute(a, String(r[i + j])));
+    svg.append(rect);
+  }
+  if (shape.p) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", shape.p);
+    svg.append(path);
+  }
+  return svg;
+}
 
 export class PlaybackControl {
   /** The control's root, in the page once mounted. */
@@ -75,7 +117,14 @@ export class PlaybackControl {
   private readonly back = document.createElement("button");
   private readonly forward = document.createElement("button");
   private readonly speed = document.createElement("select");
+  /** The current value, as a menu of every value: choosing one jumps there. */
+  private readonly jump = document.createElement("select");
+  /** The values and labels the menu's options were built from. */
+  private jumpOptions = "";
+  /** Announces a value reached without the menu (visually hidden). */
   private readonly value = document.createElement("span");
+  /** The value the menu just jumped to: the live region stays quiet for it. */
+  private quiet: string | undefined;
   private readonly speeds: number[];
   private ready = false;
   private playing = false;
@@ -115,16 +164,17 @@ export class PlaybackControl {
       "font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;" +
       "display:flex;flex-wrap:wrap;align-items:center;gap:4px;";
 
-    const buttons: Array<[HTMLButtonElement, string, string, () => void]> = [
-      [this.back, "back", "⏮", () => this.step(-1)],
-      [this.toggle, "toggle", ICON_PLAY, () => (this.playing ? this.pause() : this.play())],
-      [this.forward, "forward", "⏭", () => this.step(1)],
+    const buttons: Array<[HTMLButtonElement, string, SVGSVGElement, () => void]> = [
+      [this.back, "back", icon("back"), () => this.step(-1)],
+      [this.toggle, "toggle", icon("play"), () => (this.playing ? this.pause() : this.play())],
+      [this.forward, "forward", icon("forward"), () => this.step(1)],
     ];
-    for (const [button, name, icon, act] of buttons) {
+    for (const [button, name, drawn, act] of buttons) {
       button.type = "button";
       button.dataset["playback"] = name;
-      button.textContent = icon;
-      button.style.cssText = "min-width:28px;min-height:24px;cursor:pointer;";
+      button.replaceChildren(drawn);
+      // margin:0 — a host page's flow spacing (Starlight's `* + *` margin-top) would stagger the row.
+      button.style.cssText = "margin:0;min-width:28px;min-height:24px;cursor:pointer;";
       button.addEventListener("click", act);
       el.appendChild(button);
     }
@@ -149,14 +199,25 @@ export class PlaybackControl {
     this.speed.addEventListener("change", () => {
       if (this.playing && this.timer !== undefined) this.schedule();
     });
+    this.speed.style.margin = "0";
     el.appendChild(this.speed);
 
+    this.jump.dataset["playback"] = "jump";
+    const jumpName = this.strings("maplibre-yaml.Playback.Value");
+    this.jump.setAttribute("aria-label", jumpName);
+    this.jump.title = jumpName;
+    this.jump.style.cssText = "margin:0 0 0 4px;font-variant-numeric:tabular-nums;max-width:100%;";
+    this.jump.addEventListener("change", () => this.jumpTo(Number(this.jump.value)));
+    el.appendChild(this.jump);
+
     this.value.dataset["playback"] = "value";
-    // Announced as it steps, without focus (as components/map-notice.ts).
+    // Announced as it steps, without focus (as components/map-notice.ts); the
+    // menu shows the value, so this is for assistive tech only.
     this.value.setAttribute("role", "status");
     this.value.setAttribute("aria-live", "polite");
-    this.value.className = "ml-map-params-value";
-    this.value.style.cssText = "margin-left:4px;font-variant-numeric:tabular-nums;";
+    this.value.style.cssText =
+      "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;" +
+      "clip:rect(0,0,0,0);white-space:nowrap;border:0;";
     el.appendChild(this.value);
 
     host.on("state:change", this.onState);
@@ -222,15 +283,67 @@ export class PlaybackControl {
     const at = this.index(values);
     const labels = this.meta()?.["labels"];
     const current = this.host.getState()[this.config.parameter];
-    this.value.textContent = at >= 0 && Array.isArray(labels) && labels[at] !== undefined ? String(labels[at]) : String(current ?? "");
+    const labelOf = (i: number) => (Array.isArray(labels) && labels[i] !== undefined ? String(labels[i]) : values[i]!);
+    const label = at >= 0 ? labelOf(at) : String(current ?? "");
+    this.renderJump(values, labelOf, at, label);
+    // The menu's own jump is announced by the menu; anything else by the live region.
+    if (this.quiet !== undefined && this.quiet === String(current)) {
+      this.value.textContent = "";
+    } else {
+      this.quiet = undefined;
+      this.value.textContent = label;
+    }
 
     const name = this.strings(this.playing ? "maplibre-yaml.Playback.Pause" : "maplibre-yaml.Playback.Play");
-    this.toggle.textContent = this.playing ? ICON_PAUSE : ICON_PLAY;
+    const drawn = this.playing ? "pause" : "play";
+    if (this.toggle.dataset["icon"] !== drawn) {
+      this.toggle.dataset["icon"] = drawn;
+      this.toggle.replaceChildren(icon(drawn));
+    }
     this.toggle.setAttribute("aria-label", name);
     this.toggle.title = name;
     this.toggle.disabled = !this.ready || (this.pending && !this.playing);
     this.back.disabled = !this.ready || this.next(-1) < 0;
     this.forward.disabled = !this.ready || this.next(1) < 0;
+  }
+
+  /** The menu: its options rebuilt when the values or labels change (a live update), the current one selected. */
+  private renderJump(values: string[], labelOf: (i: number) => string, at: number, label: string): void {
+    const signature = JSON.stringify(values.map((v, i) => [v, labelOf(i)]));
+    if (signature !== this.jumpOptions) {
+      this.jumpOptions = signature;
+      this.jump.replaceChildren(
+        ...values.map((_, i) => {
+          const option = document.createElement("option");
+          option.value = String(i);
+          option.textContent = labelOf(i);
+          return option;
+        })
+      );
+    }
+    // A current value outside the list shows itself, disabled, until the list has it (as the params panel).
+    this.jump.querySelector('option[value=""]')?.remove();
+    if (at >= 0) {
+      this.jump.value = String(at);
+    } else {
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.disabled = true;
+      placeholder.textContent = label || "—";
+      this.jump.prepend(placeholder);
+      this.jump.selectedIndex = 0;
+    }
+  }
+
+  /** The menu: playback pauses (as a step does), and the value jumps to `index`. */
+  private jumpTo(index: number): void {
+    if (!Number.isInteger(index) || index < 0) return;
+    this.stop();
+    const value = this.values()?.[index];
+    if (value === undefined) return this.render();
+    this.quiet = value;
+    this.write(index);
+    this.render();
   }
 
   private play(): void {

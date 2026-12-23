@@ -1,0 +1,304 @@
+---
+title: "Flow & field layers (experimental)"
+description: "Draw a grid source: a field layer colours a scalar grid (temperature, elevation, density) and a flow layer animates particles with fading trails over a vector one (wind, currents), on the globe and in Mercator."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+:::caution[Experimental]
+`flow` and `field` layers are **experimental** in 0.12. Their paint keys,
+defaults and limits may change in a minor release. Pin the version if you
+depend on them.
+:::
+
+A [grid source](/guides/grid-sources/) is a regular field of values on a
+latitude/longitude grid. Two layer types draw one:
+
+- **`field`** colours a scalar grid (one value per cell: temperature,
+  elevation, rainfall, density) through a colour ramp you write. It draws
+  to the poles on the globe, through the globe/Mercator transition and in
+  Mercator. Missing cells draw nothing, and a grid that spans the globe
+  wraps across the date line.
+- **`flow`** animates particles over a vector grid (two components, east
+  and north: wind, an ocean current), each leaving a fading trail, the look
+  of [null.earth](https://earth.nullschool.net/). It draws on the globe,
+  through the transition and in Mercator.
+
+Both are declared like any other layer, with no page JavaScript. The
+document only names the layer type and sets its paint values; the drawing
+code ships with maplibre-yaml and downloads on demand the first time a map
+uses one.
+
+## A field layer
+
+This colours 2 m air temperature, a `scalar-r` PNG whose red byte spans
+193 K to 328 K, from deep blue at −40 °C to red at 40 °C:
+
+```yaml
+type: map
+id: temperature
+config:
+  center: [-30, 25]
+  zoom: 1.4
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+projection:
+  type: globe
+sources:
+  temp:
+    type: grid
+    url: data/temp-2m.png
+    encoding: scalar-r
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [193, 328]
+    units: K
+    nodata: { channel: b, above: 153 }
+layers:
+  - id: temperature
+    type: field
+    source: temp
+    paint:
+      field-color:
+        - interpolate
+        - ["linear"]
+        - ["field-value"]
+        - 233
+        - "#313695"
+        - 273
+        - "#ffffbf"
+        - 313
+        - "#a50026"
+      field-opacity: 0.8
+```
+
+`["field-value"]` is the grid's value at each point, in the file's units
+(here kelvin). To keep the basemap's labels on top, give the layer
+`before:` with the id of the basemap's first label layer, as for any layer
+([Layers › Layer order](/guides/layers/#layer-order)).
+
+## A flow layer
+
+This animates 10 m wind, an `rg-uv` PNG whose red and green bytes are the
+east and north components over −40 to 40 m/s, coloured by speed:
+
+```yaml
+type: map
+id: wind
+config:
+  center: [-30, 25]
+  zoom: 1.4
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+projection:
+  type: globe
+sources:
+  wind:
+    type: grid
+    url: data/wind-10m.png
+    encoding: rg-uv
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [-40, 40]
+    units: m/s
+    nodata: { channel: b, below: 128 }
+layers:
+  - id: wind
+    type: flow
+    source: wind
+    paint:
+      flow-count: 6000
+      flow-speed: 1
+      flow-trail: 0.9
+      flow-size: 1.5
+      flow-color:
+        - interpolate
+        - ["linear"]
+        - ["flow-speed"]
+        - 0
+        - "#3b4a6b"
+        - 10
+        - "#ffffff"
+        - 25
+        - "#ffb000"
+```
+
+`["flow-speed"]` is the wind's speed where the trail is, in the grid's
+units (here m/s). A plain colour (`flow-color: "#ffffff"`) draws every
+trail alike.
+
+Both layers can share one map: put the `field` first so the particles draw
+over it. The null.earth replica in the repository, whose map is all YAML
+(its readout and colour bar are page JavaScript),
+[`examples/verification/null-earth/`](https://github.com/design-practices/maplibre-yaml/tree/main/examples/verification/null-earth),
+draws both over a coastline basemap and steps them through forecast hours
+([Time & playback](/guides/time/)).
+
+## Which layer for which grid
+
+A layer checks the grid it names when the document is validated:
+
+| Layer | Draws | Encodings |
+|---|---|---|
+| `field` | A scalar grid | `scalar-r`; `geotiff` with `bands: [value]` |
+| `flow` | A vector grid | `rg-uv`; `geotiff` with `bands: [u, v]` |
+
+A `nullschool-json` file, or a `geotiff` without `bands:`, says what it
+holds only once it is decoded: a layer over the other kind is then not
+drawn, with one notice that says why. Any other layer type over a grid is a
+validation error, and `flow` or `field` over a source that isn't a grid is
+one too.
+
+`source:` takes a source name, a grid written on the layer, or
+`{ $ref: "#/sources/<name>" }`, as on any layer
+([Sources & layers](/schema/sources-and-layers/#named-source-definitions)).
+
+## Paint
+
+maplibre-yaml draws these layers itself, so their `paint:` takes only the
+keys below. A MapLibre paint key (`line-color`, `raster-opacity`) warns as
+unknown. Every value is a plain number or colour; only the two colour keys
+take a ramp ([below](#colour-ramps)).
+
+### `field`
+
+| Key | Value | Default |
+|---|---|---|
+| `field-color` | A colour, or a ramp over `["field-value"]` | Grey: black at the lowest value, white at the highest |
+| `field-opacity` | 0 to 1 | `1` |
+
+### `flow`
+
+| Key | Value | Default |
+|---|---|---|
+| `flow-count` | How many particles, 1 to 1,000,000, for a 1280 × 800 map. A map of another size runs this many scaled by its area, so the density on screen stays the same; never more than 200,000 | `5000` |
+| `flow-speed` | How fast particles cross the screen: at `1`, the grid's fastest cross 100 CSS pixels a second. `0` holds them still | `1` |
+| `flow-max-age` | Seconds a particle lives before it starts again somewhere new; above 0 | `3` |
+| `flow-trail` | The fraction of a trail's brightness that fades each second, 0 to 1: `0` never fades, `1` leaves no trail, `0.9` keeps 10% after one second | `0.9` |
+| `flow-color` | A colour, or a ramp over `["flow-speed"]` | `"#ffffff"` |
+| `flow-size` | Particle width in pixels, above 0, at most 64 | `1.5` |
+| `flow-opacity` | 0 to 1 | `1` |
+
+Paint can change while the map runs, from a [story
+chapter](/schema/scrollytelling/)'s `setPaintProperty` action or a
+[document update](/reference/elements/#updating-the-document), like any
+other layer's.
+
+### Colour ramps
+
+`field-color` and `flow-color` take MapLibre's `interpolate` expression,
+with the layer's own input in place of a feature property, the way
+`heatmap-color` reads `["heatmap-density"]`:
+
+```text
+["interpolate", ["linear"], ["field-value"], value, colour, value, colour, …]
+["interpolate", ["exponential", base], ["flow-speed"], speed, colour, …]
+```
+
+- The input is `["field-value"]` on a `field` layer and `["flow-speed"]` on
+  a `flow` layer. Anything else is refused at that line, with the right one
+  suggested.
+- Interpolation is `["linear"]` or `["exponential", base]` with a base above
+  0. `step`, `cubic-bezier`, `interpolate-hcl` and `interpolate-lab` are
+  refused.
+- Stops are numbers in ascending order, each followed by a CSS colour.
+  Below the first stop the first colour holds, above the last the last.
+
+The validation messages name the key and say what to write instead, for
+example:
+
+```text
+flow-color supports ["interpolate", ["linear"] or ["exponential", base], …]; step is not supported.
+field-color is a ramp over ["field-value"], the grid's value; it cannot read ["flow-speed"].
+```
+
+## Layer options
+
+| Key | On a flow or field layer |
+|---|---|
+| `before:` | Works: draw under a basemap layer, such as its labels |
+| `visible:`, `label:`, `toggleable:` | Work: start hidden, or a checkbox in the layer panel |
+| `minzoom`, `maxzoom` | Work |
+| `filter`, `source-layer` | Not taken: a grid has no features (warns as an unknown key) |
+| `interactive:` (popups, hover), `legend:`, `classify:`, `effect:` | Not taken (warn as unknown keys) |
+
+A value readout under the pointer and a continuous colour-bar legend are
+planned, not part of 0.12. Until then, page code reads values with
+[`getGrid(id).sample(lngLat)`](/guides/grid-sources/#read-values-from-page-code).
+
+## How they behave
+
+- **maplibre-gl 5 or later, and WebGL2.** Below maplibre-gl 5.0, or on a
+  browser drawing with WebGL1, each flow or field layer is skipped with one
+  warning that names it, and the rest of the map renders.
+- **Globe and Mercator.** Both draw on the globe, in Mercator and during
+  the transition between them. Below maplibre-gl 6.4.1 the switch between
+  globe and Mercator pops instead of easing (MapLibre issue #8169, fixed in
+  6.4.1); the layers are drawn correctly on either side of it. Both
+  layers honour `renderWorldCopies: false`.
+- **Trails clear while the camera moves** and grow back once it stops, as
+  on null.earth. Trails that persist through a pan are not supported yet.
+- **Particles stop at about 85° north and south**, where Web Mercator ends.
+  The `field` layer covers the poles.
+- **The particle count follows the map's size** (`flow-count` is for a
+  1280 × 800 map; at most 200,000 particles run).
+- **Reduced motion.** Under `prefers-reduced-motion: reduce` a `flow`
+  layer draws one still frame of particles, redrawn when the camera, the
+  field or the paint changes. Switching the setting takes effect at once.
+- **It rests when no one is watching.** The animation pauses while the tab
+  is hidden, while the field is off screen, and over a field that is calm
+  everywhere. A slow frame never turns into a burst of catch-up steps.
+- **A new frame of data** (a changed `url:`, or a [time](/guides/time/)
+  step) is swapped in place: the field recolours, and particles carry on
+  with the new wind.
+- **A grid larger than the device's largest texture** (often 4096 or 8192
+  nodes across) is not drawn, with a notice naming both sizes. Use a
+  coarser grid.
+- **Download.** The drawing code is one on-demand file, `chunks/flow.js`.
+  If it can't be downloaded, each layer gets one notice and `reload()` tries
+  again.
+- **Lost WebGL context.** The layers are rebuilt when the browser restores
+  it.
+
+## Make the grid files
+
+Any gridded dataset works once it is written as a grid source: an 8-bit
+PNG (`scalar-r` for a field, `rg-uv` for a flow) or a GeoTIFF. [Grid
+sources › Make the files](/guides/grid-sources/#make-the-files) has the
+GDAL and Python steps. The null.earth replica's converter,
+[`gfs-to-grid.py`](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/null-earth/tools/gfs-to-grid.py),
+downloads NOAA GFS forecast records and writes one wind (`rg-uv`) and one
+temperature (`scalar-r`) PNG per forecast hour, with the `range` and
+`nodata` values the document needs.
+
+## Export to style.json
+
+A MapLibre style has no form for these layers. [`mlym emit`](/guides/export/)
+drops each one with a `lossy` warning (export classes `layer.flow` and
+`layer.field`), so `--strict` refuses the export. The grid source's
+declaration stays under the style's `metadata["maplibre-yaml:grid-sources"]`.
+There is no raster fallback yet. See [Export
+classes](/guides/export-classes/).
+
+<Aside type="note" title="Why these are built in">
+maplibre-yaml usually leaves custom WebGL drawing to page code on top of
+MapLibre. Flow and field are a deliberate, bounded exception: two layer
+types with a fixed set of paint values, drawn by code that ships with the
+library. A document never carries shader code.
+</Aside>
+
+## Troubleshooting
+
+- **"…is a grid source, which only flow and field layers draw"**: the
+  layer's type is not `flow` or `field`. Change it, or read the values from
+  page code.
+- **"A field layer draws a scalar grid (encoding: scalar-r); "wind" is
+  encoding: rg-uv, a vector. Use a flow layer to animate it."**: the layer
+  and the grid don't match; swap the layer type, or point it at the other
+  grid.
+- **"The flow layer "wind" is not drawn: it needs maplibre-gl 5.0.0 or
+  later"**: upgrade maplibre-gl. **"…the map isn't drawing with WebGL2"**:
+  the browser or device has no WebGL2; the rest of the map still renders.
+- **"Unknown key "filter""** (or `interactive`, `line-color`): these layers
+  take only the keys on this page.
+- **Nothing moves**: check `flow-speed` is above 0, that the grid isn't all
+  zero or missing (`nodata:` too broad), and whether the reader has asked
+  for reduced motion.
+
+Reference: every key is in the [layers reference](/reference/yaml/layers/).

@@ -140,19 +140,41 @@ describe("PlaybackControl", () => {
     expect(fake.host.setState).toHaveBeenLastCalledWith({ t: "b" });
   });
 
-  it("the toggle's accessible name and icon swap from Play to Pause", async () => {
+  it("the toggle's accessible name and drawn icon swap from Play to Pause (no ▶/❚❚ glyph a font may lack)", async () => {
     const fake = fakeHost();
     const control = create(fake.host);
     await flush();
     const toggle = button(control.element, "toggle");
-    const icon = toggle.textContent;
+    const drawn = () => {
+      expect(toggle.textContent).toBe("");
+      const svg = toggle.querySelector("svg")!;
+      expect(svg).not.toBeNull();
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("fill")).toBe("currentColor");
+      return svg.innerHTML;
+    };
+    const play = drawn();
     expect(toggle.getAttribute("aria-label")).toBe("Play");
     toggle.click();
     expect(toggle.getAttribute("aria-label")).toBe("Pause");
-    expect(toggle.textContent).not.toBe(icon);
+    expect(drawn()).not.toBe(play);
     toggle.click();
     expect(toggle.getAttribute("aria-label")).toBe("Play");
-    expect(toggle.textContent).toBe(icon);
+    expect(drawn()).toBe(play);
+  });
+
+  it("the step buttons draw their icons (no ⏮/⏭ glyph a system font may lack) and are named for assistive tech", async () => {
+    const fake = fakeHost();
+    const control = create(fake.host);
+    await flush();
+    for (const [which, name] of [["back", "Step back"], ["forward", "Step forward"]] as const) {
+      const b = button(control.element, which);
+      expect(b.getAttribute("aria-label")).toBe(name);
+      expect(b.textContent).toBe("");
+      const svg = b.querySelector("svg")!;
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("fill")).toBe("currentColor");
+    }
   });
 
   it("step back at the first value stays there (disabled), or wraps with loop", async () => {
@@ -309,6 +331,87 @@ describe("PlaybackControl", () => {
     const value = control.element.querySelector<HTMLElement>("[data-playback=value]")!;
     expect(value.getAttribute("role")).toBe("status");
     expect(value.getAttribute("aria-live")).toBe("polite");
+  });
+
+  describe("the jump menu (the current value, as a control)", () => {
+    const jump = (el: HTMLElement) => el.querySelector<HTMLSelectElement>('select[data-playback="jump"]')!;
+
+    it("lists every value by its label, shows the current one, and is named for assistive tech", async () => {
+      const control = create(fakeHost({ labels: ["1 Jan", "2 Jan", "3 Jan"], current: "b" }).host);
+      await flush();
+      const select = jump(control.element);
+      expect(select).not.toBeNull();
+      expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["1 Jan", "2 Jan", "3 Jan"]);
+      expect(select.options[select.selectedIndex]!.textContent).toBe("2 Jan");
+      expect(select.getAttribute("aria-label")).toBe("Jump to");
+      // The speed menu stays the first select (and keeps its own name).
+      expect(speedSelect(control.element).getAttribute("aria-label")).toBe("Speed");
+    });
+
+    it("its name follows the document's locale", async () => {
+      const control = create(fakeHost().host, {}, createStrings({ "maplibre-yaml.Playback.Value": "Aller à" }));
+      await flush();
+      expect(jump(control.element).getAttribute("aria-label")).toBe("Aller à");
+    });
+
+    it("choosing a value pauses playback and writes it through setState, then waits for its frame", async () => {
+      const fake = fakeHost({ manual: true });
+      const control = create(fake.host, { interval: 100 });
+      fake.settle();
+      await flush();
+      const toggle = button(control.element, "toggle");
+      toggle.click();
+      expect(toggle.getAttribute("aria-label")).toBe("Pause");
+      const select = jump(control.element);
+      select.value = "2";
+      select.dispatchEvent(new Event("change"));
+      expect(fake.host.setState).toHaveBeenLastCalledWith({ t: "c" });
+      expect(toggle.getAttribute("aria-label")).toBe("Play");
+      // Paused: no step follows, and Play waits for the jump's frame.
+      expect(toggle.disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fake.host.setState).toHaveBeenCalledTimes(1);
+      fake.settle();
+      await flush();
+      expect(toggle.disabled).toBe(false);
+    });
+
+    it("follows a value written elsewhere (a step, the panel, a host's setState)", async () => {
+      const fake = fakeHost();
+      const control = create(fake.host);
+      await flush();
+      button(control.element, "forward").click();
+      expect(jump(control.element).value).toBe("1");
+      fake.host.setState({ t: "c" });
+      expect(jump(control.element).value).toBe("2");
+    });
+
+    it("a step is announced by the live region; a jump is not announced twice (the menu already says it)", async () => {
+      const fake = fakeHost({ labels: ["1 Jan", "2 Jan", "3 Jan"] });
+      const control = create(fake.host);
+      await flush();
+      const status = control.element.querySelector<HTMLElement>("[data-playback=value]")!;
+      expect(status).not.toBe(jump(control.element));
+      expect(status.getAttribute("role")).toBe("status");
+      button(control.element, "forward").click();
+      expect(status.textContent).toBe("2 Jan");
+      const select = jump(control.element);
+      select.value = "0";
+      select.dispatchEvent(new Event("change"));
+      expect(status.textContent).toBe("");
+      // The next change from elsewhere is announced again, even back to a label it showed.
+      button(control.element, "forward").click();
+      await flush();
+      expect(status.textContent).toBe("2 Jan");
+    });
+
+    it("a value outside the list shows itself, disabled, until the list has it", async () => {
+      const control = create(fakeHost({ current: "zz" }).host);
+      await flush();
+      const select = jump(control.element);
+      expect(select.options[select.selectedIndex]!.textContent).toBe("zz");
+      expect(select.options[select.selectedIndex]!.disabled).toBe(true);
+    });
   });
 
   it("a parameter that is not a time parameter mounts nothing and warns", () => {

@@ -34,6 +34,8 @@ state:
   minPop: { default: 5 }
 parameters:
   minPop: { label: Population at least (millions), type: range, min: 0, max: 20, step: 1 }
+controls:
+  parameters: { position: top-right }   # the panel defaults to top-left
 popups:
   - at: [118, 58]
     closeOnClick: false

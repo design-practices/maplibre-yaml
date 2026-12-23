@@ -3601,7 +3601,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                 "type": "number",
                                 "minimum": 0,
                                 "maximum": 1,
-                                "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                                "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                               },
                               "flow-color": {
                                 "anyOf": [
@@ -3820,6 +3820,31 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                 "terrain": {
                   "$ref": "#/$defs/any/oneOf/0/properties/controls/properties/navigation",
                   "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+                },
+                "parameters": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean",
+                          "description": "Whether the panel is shown (true)"
+                        },
+                        "position": {
+                          "$ref": "#/$defs/any/oneOf/0/properties/config/properties/logoPosition",
+                          "description": "Panel position (top-left)"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "patternProperties": {
+                        "^x-": {}
+                      }
+                    }
+                  ],
+                  "description": "The parameters panel (\`parameters:\` controls and layer toggles): its corner, or false to hide it"
                 },
                 "playback": {
                   "type": "object",
@@ -8341,7 +8366,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1,
-                            "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                            "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                           },
                           "flow-color": {
                             "anyOf": [
@@ -8560,6 +8585,31 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
             "terrain": {
               "$ref": "#/$defs/map/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "parameters": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "Whether the panel is shown (true)"
+                    },
+                    "position": {
+                      "$ref": "#/$defs/map/properties/config/properties/logoPosition",
+                      "description": "Panel position (top-left)"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-": {}
+                  }
+                }
+              ],
+              "description": "The parameters panel (\`parameters:\` controls and layer toggles): its corner, or false to hide it"
             },
             "playback": {
               "type": "object",
@@ -12651,7 +12701,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1,
-                            "description": "How much of a trail fades each second, 0 to 1: 0 never fades, 1 leaves no trail. Default 0.9"
+                            "description": "The fraction of a trail's brightness that fades each second, 0 to 1: 0 never fades, 1 leaves no trail, 0.9 keeps 10% after one second. Default 0.9"
                           },
                           "flow-color": {
                             "anyOf": [
@@ -13164,6 +13214,31 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
             "terrain": {
               "$ref": "#/$defs/scrollytelling/properties/controls/properties/navigation",
               "description": "3D terrain on/off toggle — toggles the document's \`terrain:\`"
+            },
+            "parameters": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "Whether the panel is shown (true)"
+                    },
+                    "position": {
+                      "$ref": "#/$defs/scrollytelling/properties/config/properties/logoPosition",
+                      "description": "Panel position (top-left)"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-": {}
+                  }
+                }
+              ],
+              "description": "The parameters panel (\`parameters:\` controls and layer toggles): its corner, or false to hide it"
             },
             "playback": {
               "type": "object",

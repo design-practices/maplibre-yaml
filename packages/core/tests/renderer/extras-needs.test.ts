@@ -185,6 +185,11 @@ describe("extrasNeeds: what in a document uses the extras", () => {
     expect(extrasNeeds({ layers: [circle("a", { legend: { label: "A", color: "red" } })], options: { legend: {} } }, { legendSlot: true })).toEqual([]);
     // The attribution control is the entry's (review P1): `controls.attribution` alone needs nothing.
     expect(extrasNeeds({ layers: [], options: { controls: { attribution: { compact: true } } } })).toEqual([]);
+    // `controls.parameters` places the params panel: it needs the extras only when the panel has content.
+    expect(extrasNeeds({ layers: [], options: { controls: { parameters: { position: "bottom-right" } } } })).toEqual([]);
+    expect(extrasNeeds({ layers: [], options: { controls: { parameters: { position: "bottom-right" } }, parameters: { k: { label: "K" } } } })).toEqual(["parameters:"]);
+    // Hidden (`false`), the panel needs nothing.
+    expect(extrasNeeds({ layers: [circle("a", { label: "A" })], options: { controls: { parameters: false }, parameters: { k: { label: "K" } } } })).toEqual([]);
     // 3D is the entry's (review P2-a): projection, sky and terrain apply at style load.
     expect(extrasNeeds({ layers: [], options: { terrain: { source: "dem" }, sky: {}, projection: { type: "globe" } } })).toEqual([]);
     expect(extrasNeededBy({ layers: [], options: { legend: {}, markers: [{}], controls: { scale: true } } })).toBe(

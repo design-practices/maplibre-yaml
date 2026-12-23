@@ -53,7 +53,7 @@ import { buildFieldMesh, meshKey, MESH_STRIDE, type FieldMesh } from "./mesh";
 import { flowPrograms, particleCount, PIXELS_PER_SECOND } from "./particles";
 import { setProjectionUniforms, type LinkedProgram } from "./programs";
 import { buildSpawnTable, worldCopiesAt, SPAWN_TABLE_SIZE, type SpawnMap, type SpawnTable } from "./spawn";
-import { FrameClock, fadeAmount, fadeRate, planFrame, runFrame } from "./step-policy";
+import { FrameClock, planFrame, runFrame, trailFade, type TrailFade } from "./step-policy";
 import type { PackedField } from "./textures";
 
 /** A paint number, clamped, or its default. */
@@ -321,7 +321,7 @@ export class FlowLayer extends GridGlLayer {
     }
     if (!this.looping) this.clock.reset();
     const dt = this.clock.tick(performance.now());
-    this.fade(gl, args, fadeAmount(fadeRate(this.trailFade()), dt));
+    this.fade(gl, args, trailFade(this.trailFade(), dt));
     let propagate: LinkedProgram | null = null;
     runFrame(
       planFrame(dt, this.speed() * PIXELS_PER_SECOND),
@@ -424,20 +424,26 @@ export class FlowLayer extends GridGlLayer {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
-  /** Subtract `amount` from the trail's alpha (reverse-subtract blending). */
-  private fade(gl: WebGL2RenderingContext, args: RenderArgs, amount: number): void {
-    if (!(amount > 0)) return;
+  /**
+   * The frame's fade pass: the trail's alpha becomes `alpha × keep − bias`
+   * (reverse-subtract against the constant colour; colour channels
+   * untouched). `keep` 1 skips the pass.
+   */
+  private fade(gl: WebGL2RenderingContext, args: RenderArgs, { keep, bias }: TrailFade): void {
+    if (!(keep < 1)) return;
     const program = this.program("fade", args.shaderData)!;
     gl.useProgram(program.program);
     const loc = program.uniform("u_fade");
-    if (loc !== null) gl.uniform1f(loc, Math.min(amount, 1));
+    if (loc !== null) gl.uniform1f(loc, bias);
     gl.enable(gl.BLEND);
-    gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendColor(0, 0, 0, Math.max(keep, 0));
+    gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_REVERSE_SUBTRACT);
+    gl.blendFuncSeparate(gl.ZERO, gl.ONE, gl.ONE, gl.CONSTANT_ALPHA);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
     gl.blendEquation(gl.FUNC_ADD);
+    gl.blendColor(0, 0, 0, 0);
   }
 
   /** Composite the trail over the field's mesh (see the module notes). */

@@ -223,8 +223,9 @@ Don't raise its `z-index` instead: the map would then cover the header.
 
 The buttons zoom in, zoom out, and reset the view to the one the map opened
 with (including a `fitTo` framing of the data). They sit in the map's
-top-right corner, and anything else placed there (a legend, the params panel,
-your own [corner slot](#corner-slots)) stacks below them. Their labels come
+top-right corner, and anything else placed there (a legend or params panel
+positioned top-right, your own [corner slot](#corner-slots)) stacks below
+them. Their labels come
 from the document's `locale:` table (`NavigationControl.ZoomIn`,
 `NavigationControl.ZoomOut`, `maplibre-yaml.FullPageMap.ResetView`).
 

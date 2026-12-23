@@ -59,7 +59,8 @@ file ([Large data](/guides/cloud-native-data/)).
 | Imagery: raster tiles, WMS, a Cloud Optimized GeoTIFF | `raster` | [Loading data › Other kinds of data](/guides/data-sources/#other-kinds-of-data), [COG](/guides/cog/) |
 | Elevation, for hillshading and 3D terrain | `raster-dem` | [Layers › Imagery and elevation](/guides/layers/#imagery-and-elevation), [Map documents › Terrain, sky & projection](/schema/map-config/#terrain-sky--projection) |
 | Any of the four above, published in a STAC catalog (Portolan) | `geojson`, `vector`, `raster` or `raster-dem` with `stac:` in place of `url:` | [STAC catalogs](/guides/stac/) |
-| A field of values to read from page code, not draw: elevation, temperature, density, a current | `grid` | [Grid sources](/guides/grid-sources/) |
+| A field of values on a latitude/longitude grid (elevation, temperature, density, a wind or current), to colour, animate or read from page code | `grid` | [Grid sources](/guides/grid-sources/), [Flow & field layers](/guides/flow-and-field/) |
+| A series of files or tile sets, one per time step (forecast hours, days, years) | Any of `grid`, `image`, `raster`, `raster-dem`, `vector`, with `{key}` in `url:` or `tiles:` | [Time & playback](/guides/time/) |
 | One picture or video pinned to four corners | `image`, `video` | [Animate a series of images](/examples/gallery/animate-a-series-of-images/), [Add a video](/examples/gallery/add-a-video/) |
 | Data that changes while the page is open | `geojson` with `refresh:` or `stream:` | [Live data](/guides/live-data/) |
 
@@ -98,6 +99,16 @@ these keys:
 | `visible:` | Start the layer hidden | [Layers › Show a layer only at some zooms](/guides/layers/#show-a-layer-only-at-some-zooms) |
 | `before:` | Draw the layer under one of the basemap's layers | [Layers › Layer order](/guides/layers/#layer-order) |
 | `effect:` | An experimental shader effect drawn over the layer | [Effects](/guides/effects/) |
+
+maplibre-yaml also adds two layer types of its own, drawn over a `grid`
+source. They take `before:`, `visible:`, `label:`, `minzoom` and `maxzoom`,
+but none of the feature keys (`filter`, `interactive:`, `legend:`,
+`classify:`), and their `paint:` takes only their own keys:
+
+| `type:` | What it draws | Explained in |
+|---|---|---|
+| `field` | Colours a scalar grid through a ramp over `["field-value"]` (`field-color`, `field-opacity`) | [Flow & field layers](/guides/flow-and-field/) (experimental) |
+| `flow` | Animates particles with fading trails over a vector grid (`flow-count`, `flow-speed`, `flow-max-age`, `flow-trail`, `flow-color`, `flow-size`, `flow-opacity`) | [Flow & field layers](/guides/flow-and-field/) (experimental) |
 
 ### Popups \{#popups}
 

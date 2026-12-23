@@ -256,7 +256,7 @@ describe("MapRenderer", () => {
       { id: "locked", type: "line", source: "s", label: "Locked", toggleable: false },
     ] as any[];
 
-    it("builds the panel top-right with controls and label-gated layer toggles", () => {
+    it("builds the panel top-left (its default corner) with controls and label-gated layer toggles", () => {
       renderer = new MapRenderer(container, config, layers, {
         parameters: { minPop: { type: "range", min: 0, max: 20 } },
         state: { minPop: { default: 5 } },
@@ -265,7 +265,8 @@ describe("MapRenderer", () => {
       map.setGlobalStateProperty = vi.fn();
       map.emit("load");
 
-      const corner = container.querySelector(".ml-map-chrome-top-right")!;
+      expect(container.querySelector(".ml-map-chrome-top-right")).toBeNull();
+      const corner = container.querySelector(".ml-map-chrome-top-left")!;
       expect(corner).not.toBeNull();
       const panel = corner.querySelector(".ml-map-params")!;
       expect(panel.querySelector("input[type=range]")).not.toBeNull();
@@ -357,13 +358,13 @@ describe("MapRenderer", () => {
       map.setGlobalStateProperty = vi.fn();
       map.emit("load");
 
-      // Legend defaults top-left; panel top-right — both inside chrome corners.
-      expect(
-        container.querySelector(".ml-map-chrome-top-left .ml-map-legend")
-      ).not.toBeNull();
-      expect(
-        container.querySelector(".ml-map-chrome-top-right .ml-map-params")
-      ).not.toBeNull();
+      // Both default top-left: one corner, the legend at its edge and the panel under it.
+      const corner = container.querySelector(".ml-map-chrome-top-left")!;
+      const kids = Array.from(corner.children);
+      expect(kids).toHaveLength(2);
+      expect(kids[0]!.classList.contains("ml-map-legend")).toBe(true);
+      expect(kids[1]!.querySelector(".ml-map-params")).not.toBeNull();
+      expect(container.querySelector(".ml-map-chrome-top-right")).toBeNull();
     });
   });
 
@@ -387,6 +388,7 @@ describe("MapRenderer", () => {
       ] as any, {
         legend: { position: "top-right", collapsed: false },
         parameters: { minPop: { type: "range", min: 0, max: 20 } },
+        controls: { parameters: { position: "top-right" } },
         chrome: [{ position: "top-right", element: mine }],
       });
       const map = renderer.getMap() as any;

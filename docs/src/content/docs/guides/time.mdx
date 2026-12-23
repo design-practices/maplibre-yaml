@@ -1,0 +1,304 @@
+---
+title: "Time & playback"
+description: "Step a map's sources through a series of frames (forecast hours, years, daily images) with a type: time parameter and {key} in their URLs, and play it with controls.playback."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Many datasets come as a series: a weather forecast every three hours, a
+satellite image a day, a raster a year. A `type: time` parameter declares
+the series once, and every source whose URL names it steps through it
+together. The reader steps with the parameter's dropdown, or with a play
+button and a menu of frames when the map has `controls.playback`, and page
+code with `setState`. No JavaScript is needed in the page.
+
+## Quick start
+
+Three forecast hours of wind and temperature, each frame one PNG per field
+named by its hour. This is the pattern of the null.earth replica in the
+repository, whose map is all YAML (its readout and colour bar are page
+JavaScript),
+[`examples/verification/null-earth/`](https://github.com/design-practices/maplibre-yaml/tree/main/examples/verification/null-earth):
+
+```yaml
+type: map
+id: forecast
+config:
+  center: [-30, 25]
+  zoom: 1.4
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+projection:
+  type: globe
+state:
+  time:
+    default: f000
+parameters:
+  time:
+    label: Forecast hour
+    type: time
+    values: [f000, f003, f006]
+    labels: ["14 Nov 00:00Z (+0 h)", "14 Nov 03:00Z (+3 h)", "14 Nov 06:00Z (+6 h)"]
+controls:
+  playback:
+    parameter: time
+    loop: true
+sources:
+  wind:
+    type: grid
+    url: data/2026111400-{time}-wind-10m.png
+    encoding: rg-uv
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [-40, 40]
+    units: m/s
+    nodata: { channel: b, below: 128 }
+  temp:
+    type: grid
+    url: data/2026111400-{time}-temp-2m.png
+    encoding: scalar-r
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [193, 328]
+    units: K
+    nodata: { channel: b, above: 153 }
+layers:
+  - id: temperature
+    type: field
+    source: temp
+    paint:
+      field-color: ["interpolate", ["linear"], ["field-value"], 233, "#313695", 273, "#ffffbf", 313, "#a50026"]
+      field-opacity: 0.7
+  - id: wind
+    type: flow
+    source: wind
+    paint:
+      flow-color: "#ffffff"
+```
+
+The map opens on `f000`, the `state:` default, so it fetches
+`data/2026111400-f000-wind-10m.png` and the matching temperature. Pressing
+Play steps both sources to `f003`, then `f006`, then back to the start.
+The [flow and field layers](/guides/flow-and-field/) draw each new frame in
+place.
+
+## The time parameter
+
+A `type: time` entry under `parameters:` names a `state:` key and lists its
+frames:
+
+| Key | What it is |
+|---|---|
+| `type: time` | Marks the parameter as a series of frames |
+| `values:` | The frames, in order, as strings. Each is written into URLs exactly as it is (not URL-encoded), so write it the way the files are named: `f000`, `"2024-06-01"`, `"1990"` |
+| `labels:` | Optional: what readers see for each value, one per value in the same order. Without it they see the values |
+| `label:` | Optional: the control's name, as for any parameter |
+
+The current value lives in `state:`, as for every parameter ([Map documents ›
+State and parameters](/schema/map-config/#runtime-state-and-parameters)).
+The key must be declared there; its `default` is the first frame shown, and
+must be one of the `values`. Without a `default`, the first value is shown.
+
+Validation reports each mistake at its line:
+
+- a time parameter without `values:`, with an empty list, or with a value
+  that isn't a string (`1990` must be quoted: `"1990"`);
+- `labels:` with a different count from `values:`;
+- a key `state:` doesn't declare (the message gives the declaration to
+  add), or a `state:` default that isn't one of the values;
+- a key named like a MapLibre tile token (`z`, `x`, `y`, `quadkey`,
+  `bbox-epsg-3857`, `ratio`, `prefix`), which would never reach the URL.
+
+## `{key}` in a URL
+
+A source's `url:`, or any entry of its `tiles:`, that contains the key in
+braces is fetched with the key's current value filled in:
+
+```yaml
+type: map
+id: daily-imagery
+config:
+  center: [0, 20]
+  zoom: 2
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+state:
+  day:
+    default: "2024-06-01"
+parameters:
+  day:
+    label: Day
+    type: time
+    values: ["2024-06-01", "2024-06-02", "2024-06-03"]
+sources:
+  imagery:
+    type: raster
+    tiles:
+      - "https://tiles.example.com/{day}/{z}/{x}/{y}.png"
+    tileSize: 256
+layers:
+  - id: imagery
+    type: raster
+    source: imagery
+```
+
+- **Only time keys are filled.** MapLibre's own tile tokens (`{z}`, `{x}`,
+  `{y}`, `{quadkey}`, `{bbox-epsg-3857}`, `{ratio}`, `{prefix}`) pass
+  through to MapLibre untouched, as above.
+- **Any other `{word}`** in a document that has a time parameter gets one
+  warning at the URL, since it is probably a misspelt key: *"\{hr} is not a
+  type: time parameter's key, nor a MapLibre tile token, so the URL is
+  fetched with it as written."* A `state:` key that isn't a time parameter
+  doesn't fill a URL either; the warning says so. A document without a time
+  parameter reads its URLs as it always has.
+- **Source types**: `grid`, `image` (`url:`), `raster`, `raster-dem` and
+  `vector` (`url:` or `tiles:`). Several sources can name the same key, and
+  one URL can name several keys; every source that uses a key moves when it
+  changes.
+- The document keeps its template: `getDocument()` returns `{time}`, not the
+  filled URL, and a document update that changes only a templated grid's
+  `range:` stays on the current frame.
+
+## Stepping from page code
+
+The time key is an ordinary `state:` key, so page code reads and writes it
+with the element's `getState()` and `setState()`, and the parameter's
+control (the params panel's dropdown, or playback's menu) follows:
+
+```js
+const el = document.querySelector("ml-map");
+el.setState({ time: "f006" });
+el.addEventListener("ml-map:state-change", (e) => {
+  if (e.detail.changed.includes("time")) console.log("now at", e.detail.values.time);
+});
+```
+
+- `setState` takes only one of the parameter's `values`. Anything else
+  (another string, a number) throws, as an undeclared key does, and nothing
+  in the call is written. A page that forwards untrusted input (a URL
+  query, a message) therefore can't point a source at a URL the document
+  doesn't list.
+- Each write fires one `ml-map:state-change`; a dropdown choice also fires
+  `ml-map:parameter-change` ([`<ml-map>` events](/reference/elements/#ml-map-events)).
+- Writes in one script turn (one task) coalesce: only the last value's
+  frame is fetched. A frame that arrives after a newer one was asked for is
+  discarded, so the map always ends on the newest write.
+- Time keys work below maplibre-gl 5.6 too. Other state keys need 5.6 for
+  MapLibre's `global-state`; a time key is filled by maplibre-yaml, so it is
+  recorded, fires its events and drives the panel on any supported version.
+
+## Play it: `controls.playback` \{#playback}
+
+`controls.playback` adds a play/pause button, step back and step forward
+buttons, a speed menu and a menu of every frame (showing the current one's
+label) in a corner of the map:
+
+```yaml no-validate
+controls:
+  playback:
+    parameter: time
+    position: bottom-left
+    interval: 1000
+    speeds: [0.5, 1, 2, 4]
+    loop: false
+    autoplay: false
+```
+
+| Key | What it does | Default |
+|---|---|---|
+| `parameter` | The `type: time` parameter it plays. Anything else is a validation error at that line, naming the time parameters the document has | required |
+| `position` | The map corner | `bottom-left` |
+| `interval` | Milliseconds per step at 1× | `1000` |
+| `speeds` | The speed menu's multipliers; it starts at 1× when the list has it, else at the first | `[0.5, 1, 2, 4]` |
+| `loop` | Go back to the first value after the last | `false`: playback stops on the last value, and Play there starts over |
+| `autoplay` | Start playing when the map loads | `false` |
+
+How it behaves:
+
+- **It never outruns the data.** Each step is one state write, and the next
+  step waits until every grid and image source it moved has its new frame.
+  On a slow connection playback slows down rather than skipping frames. Play
+  (and `autoplay`) waits until the first frame of every templated grid and
+  image source has loaded. Tile sources (`tiles:`, or a TileJSON `url:`)
+  count as settled once their new URLs are set: MapLibre loads their tiles
+  as it draws, and playback doesn't wait for them.
+- **A frame that fails** to load, or that `allowedOrigins` refuses, is
+  reported in the map's notice, and playback goes on.
+- **It owns its parameter.** The params panel leaves the parameter
+  playback plays out, so the page has one control for it; the panel keeps
+  the document's other parameters and layer checkboxes. A `type: time`
+  parameter without `controls.playback` keeps its dropdown in the panel.
+- **Jump to any frame**: the current frame's label is a menu of every
+  frame. Choosing one pauses playback, as a step does, and moves there,
+  through the same wait for the frame.
+- **It follows the value**: a `setState` from page code moves the menu and
+  buttons with it, and a step or a jump leaves the panel's other controls,
+  and a reader's focus there, alone.
+- At a non-looping end, the step buttons that lead past it are disabled.
+- **The step buttons pause playback**: a step while playing stops it, then
+  moves one frame.
+- **Reduced motion.** Under `prefers-reduced-motion: reduce`, `autoplay`
+  doesn't start (one console warning says so); the Play button still plays
+  when the reader presses it.
+- **Keyboard and screen readers.** The buttons and the two menus are
+  ordinary buttons and selects, reachable with Tab, each with an accessible
+  name (Play, Pause, Step back, Step forward, Speed, Jump to) that
+  `config.locale` translates under the keys `maplibre-yaml.Playback.Play`,
+  `maplibre-yaml.Playback.Pause`, `maplibre-yaml.Playback.StepBack`,
+  `maplibre-yaml.Playback.StepForward`, `maplibre-yaml.Playback.Speed` and
+  `maplibre-yaml.Playback.Value`
+  ([Accessibility & languages](/guides/accessibility-languages/#show-the-map-in-another-language)).
+  The group is named by the parameter's `label:`. A hidden polite live
+  region announces each frame reached by playing, stepping or page code; a
+  jump made with the menu is announced by the menu itself, not twice.
+
+## No flicker between frames
+
+- **Grid sources** fetch the next frame ahead: once a frame is shown, the
+  next value's file (wrapping to the first) is downloaded and decoded into
+  the grid cache, so the step to it needs no second download. The drawn
+  field stays until the new one is ready, and an older frame that arrives
+  late is discarded. The prefetch respects `allowedOrigins` and is skipped
+  for a source with `cache: { enabled: false }`.
+- **Image sources** load the next picture before swapping, so the old image
+  stays until the new one is in. A frame that fails keeps the old image.
+- **Raster and vector tile templates** (`tiles:` with a time key) swap
+  through MapLibre's `setTiles`, which may briefly show empty tiles while
+  the new ones load. Flicker-free tile swaps are planned.
+
+<Aside type="note" title="Older maplibre-gl">
+A raster source's `url:` can only be re-pointed from maplibre-gl 4.0, and
+`tiles:` from 3.5. On an older version such a source is reported once and
+stays on the frame it shows.
+</Aside>
+
+## Security: `allowedOrigins`
+
+Every filled URL is checked against the page's
+[`allowedOrigins`](/integrations/vanilla-js/#allowed-origins) like any other: a refused frame is
+reported, never requested, and the source keeps its current data. The
+`setState` rule above (declared values only) means a page script can't
+build a URL the document doesn't list.
+
+## Export to style.json
+
+A style.json has no time dimension. [`mlym emit`](/guides/export/) writes
+each templated URL with its default frame filled in (the `state:` default,
+else the first value) and one `contract` warning per source saying the
+export holds that one frame, so `--strict` passes. The `controls.playback`
+block is page chrome and isn't exported, like other controls ([Export
+classes](/guides/export-classes/)).
+
+## Troubleshooting
+
+- **"Time parameter "hour" names no state: key"**: add the key under
+  `state:` with its first frame as the default; the message gives the
+  exact lines.
+- **"A time parameter's values are strings…"**: quote the value. YAML
+  reads `003` or `1990` as a number.
+- **"labels: has 2 labels for 3 values"**: give one label per value, in
+  the same order.
+- **"…is not a declared parameter; controls.playback plays a type: time
+  parameter"**: `controls.playback.parameter` must be the key of a
+  `type: time` parameter.
+- **"\{hr} is not a type: time parameter's key…"**: the URL names a key the
+  document doesn't declare as a time parameter. Usually a typo.
+- **The map shows the first frame and never moves**: check that the URL
+  contains the key in braces exactly as it is spelt under `parameters:`.
+- **`setState` throws**: the value isn't one of the parameter's `values`.

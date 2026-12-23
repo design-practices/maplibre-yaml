@@ -42,7 +42,17 @@ export { GLSL_FIELD_SAMPLER, MISSING_SENTINEL, packField, uploadField, uploadRam
 export { FlowLayer } from "./flow-layer";
 export { flowPrograms, particleCount, PARTICLE_CAP, PIXELS_PER_SECOND, REFERENCE_AREA } from "./particles";
 export { buildSpawnTable, worldCopiesAt, SPAWN_TABLE_SIZE, type SpawnMap, type SpawnTable } from "./spawn";
-export { FrameClock, fadeAmount, fadeRate, planFrame, runFrame, type FramePlan } from "./step-policy";
+export {
+  FADE_BIAS,
+  FADE_BIAS_CHANCE,
+  FrameClock,
+  MIN_FADE_LOSS,
+  planFrame,
+  runFrame,
+  trailFade,
+  type FramePlan,
+  type TrailFade,
+} from "./step-policy";
 
 // The two layers: the field layer is field-layer.ts (U3), the flow layer flow-layer.ts (U4).
 

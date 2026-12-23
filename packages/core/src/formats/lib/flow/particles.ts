@@ -22,8 +22,9 @@
  *   `MAX`-blended into the trail. It grows in over its first moments and
  *   shrinks out over its last 0.1 s (half its life, when that is shorter),
  *   as the fork's do; a still frame (`u_growth` ≤ 0) draws it full size.
- * - **fade** (screen space): subtracts the frame's fade from the trail's
- *   alpha (reverse-subtract blending, the fork's `FadeRenderer`).
+ * - **fade** (screen space): multiplies the trail's alpha by the frame's
+ *   fade, less half an 8-bit step (reverse-subtract blending against the
+ *   constant colour; the fork's `FadeRenderer` subtracted).
  * - **composite** (projected, the field layer's mesh): the trail's alpha
  *   at each fragment, coloured by `flow-color` at the field's speed there
  *   and `flow-opacity`, premultiplied.

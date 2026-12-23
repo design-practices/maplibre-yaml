@@ -117,6 +117,8 @@ export class ParamsBuilder {
   private readonly language: () => string | undefined;
   /** The last built panel's controls, by key: each shows a value in place, or answers false when it can't. */
   private setters = new Map<string, (value: unknown) => boolean>();
+  /** The keys the last built panel was given: a write to any other key (playback's own) is not the panel's to show. */
+  private keys = new Set<string>();
 
   constructor(options: ParamsBuilderOptions = {}) {
     this.strings = options.strings ?? defaultStrings;
@@ -128,10 +130,11 @@ export class ParamsBuilder {
    * elsewhere (a playback step, a host's `setState`) keeps a reader's focus,
    * open menu or slider drag. False when a key has no control that can
    * show its value (none built, a notice, a read-only row, a value outside
-   * a dropdown's list): the caller rebuilds the panel then.
+   * a dropdown's list): the caller rebuilds the panel then. A key the panel
+   * was not given (a time parameter playback owns) needs nothing.
    */
   setValues(values: Record<string, unknown>): boolean {
-    return Object.keys(values).every((key) => this.setters.get(key)?.(values[key]) === true);
+    return Object.keys(values).every((key) => !this.keys.has(key) || this.setters.get(key)?.(values[key]) === true);
   }
 
   /** Build the panel into `container`. No content → container left empty. */
@@ -141,6 +144,7 @@ export class ParamsBuilder {
     callbacks: ParamsPanelCallbacks = {}
   ): void {
     this.setters.clear();
+    this.keys = new Set(Object.keys(config.parameters ?? {}));
     if (!hasPanelContent(config)) return;
 
     const panel = document.createElement("div");

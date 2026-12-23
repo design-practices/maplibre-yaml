@@ -5,8 +5,9 @@
  * The fork's frame-time spiral is fixed here (KTD6, R6): dt is clamped, the
  * clock resets on `visibilitychange`, on add and after a paused period,
  * sub-steps are capped, and particles are drawn into the trail once per
- * frame however many sub-steps ran. The trail's fade per frame follows
- * `flow-trail`, stochastically below one 8-bit step.
+ * frame however many sub-steps ran. The trail's fade is exponential:
+ * `flow-trail` is the fraction gone after a second, multiplied in per frame,
+ * stochastically when a frame's fade is too small to survive 8-bit rounding.
  */
 
 import { describe, it, expect } from "vitest";
@@ -16,8 +17,10 @@ import {
   MAX_SUB_STEPS,
   NOMINAL_DT,
   PAUSE_GAP,
-  fadeAmount,
-  fadeRate,
+  FADE_BIAS,
+  FADE_BIAS_CHANCE,
+  MIN_FADE_LOSS,
+  trailFade,
   planFrame,
   runFrame,
 } from "../../src/formats/lib/flow/step-policy";
@@ -109,22 +112,73 @@ describe("runFrame", () => {
   });
 });
 
+/** A seeded random (mulberry32), so the stochastic fade is repeatable. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A full-alpha RGBA8 trail pixel after `seconds` of frames at `fps`, faded
+ * as the fade pass does: `round(255 × (alpha × keep − bias))`, clamped.
+ */
+function fadeTrail(trail: number, fps: number, seconds: number, seed = 7): number {
+  const random = seeded(seed);
+  let k = 255;
+  for (let i = 0; i < Math.round(fps * seconds); i++) {
+    const { keep, bias } = trailFade(trail, 1 / fps, random);
+    if (keep < 1) k = Math.max(0, Math.round(255 * ((k / 255) * keep - bias)));
+  }
+  return k / 255;
+}
+
+/** {@link fadeTrail} averaged over 50 seeds. */
+function meanFade(trail: number, fps: number, seconds: number): number {
+  let sum = 0;
+  for (let seed = 0; seed < 50; seed++) sum += fadeTrail(trail, fps, seconds, seed);
+  return sum / 50;
+}
+
 describe("the trail's fade", () => {
-  it("flow-trail 0 never fades, 1 clears every frame, and the default fades about 2.3 per second", () => {
-    expect(fadeRate(0)).toBe(0);
-    expect(fadeRate(1)).toBe(Infinity);
-    expect(fadeRate(0.9)).toBeCloseTo(Math.log(10));
-    expect(fadeAmount(fadeRate(1), NOMINAL_DT)).toBeGreaterThanOrEqual(1);
-    expect(fadeAmount(0, NOMINAL_DT)).toBe(0);
+  it("flow-trail 0 never fades and 1 clears every frame", () => {
+    expect(trailFade(0, NOMINAL_DT).keep).toBe(1);
+    expect(trailFade(1, NOMINAL_DT).keep).toBe(0);
+    expect(fadeTrail(0, 60, 5)).toBe(1);
+    expect(fadeTrail(1, 60, NOMINAL_DT)).toBe(0);
   });
 
-  it("fades rate × dt per frame when that is at least one 8-bit step", () => {
-    expect(fadeAmount(3, 0.05)).toBeCloseTo(0.15);
+  it("multiplies the trail's alpha by (1 − flow-trail)^dt per frame", () => {
+    expect(trailFade(0.9, NOMINAL_DT).keep).toBeCloseTo(Math.pow(0.1, NOMINAL_DT), 10);
+    expect(trailFade(0.9, MAX_DT).keep).toBeCloseTo(Math.pow(0.1, MAX_DT), 10);
+    let alpha = 1;
+    for (let i = 0; i < 60; i++) alpha *= trailFade(0.9, 1 / 60).keep;
+    expect(alpha).toBeCloseTo(0.1, 10);
   });
 
-  it("below one 8-bit step, fades a whole step with the matching probability, so slow fades still finish", () => {
-    const tiny = (0.25 / 255) / NOMINAL_DT; // a quarter step per frame
-    expect(fadeAmount(tiny, NOMINAL_DT, () => 0.1)).toBeCloseTo(1 / 255);
-    expect(fadeAmount(tiny, NOMINAL_DT, () => 0.9)).toBe(0);
+  it("flow-trail is the fraction faded each second: 0.9 keeps about 10% after one second, at any frame rate", () => {
+    for (const fps of [30, 60, 144]) {
+      expect(meanFade(0.9, fps, 1)).toBeCloseTo(0.1, 1);
+      expect(meanFade(0.5, fps, 1)).toBeCloseTo(0.5, 1);
+      expect(meanFade(0.1, fps, 1)).toBeCloseTo(0.9, 1);
+    }
+  });
+
+  it("below the least loss a pass can carry, fades by exactly that loss with the matching probability", () => {
+    const p = (Math.log(1 - 0.1) * NOMINAL_DT) / Math.log(1 - MIN_FADE_LOSS);
+    expect(trailFade(0.1, NOMINAL_DT, () => p * 0.99).keep).toBe(1 - MIN_FADE_LOSS);
+    expect(trailFade(0.1, NOMINAL_DT, () => p * 1.01).keep).toBe(1);
+  });
+
+  it("subtracts half a step on one pass in four, so a fading trail reaches zero instead of leaving a ghost", () => {
+    expect(trailFade(0.9, NOMINAL_DT, () => FADE_BIAS_CHANCE * 0.99).bias).toBe(FADE_BIAS);
+    expect(trailFade(0.9, NOMINAL_DT, () => FADE_BIAS_CHANCE * 1.01).bias).toBe(0);
+    expect(fadeTrail(0.9, 144, 10)).toBe(0);
+    expect(fadeTrail(0.1, 144, 200)).toBe(0);
   });
 });

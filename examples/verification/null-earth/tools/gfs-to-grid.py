@@ -10,13 +10,14 @@ Open Data (byte ranges from the .idx file, the trick Herbie uses), decodes
 them with cfgrib/eccodes, and writes, per forecast hour:
 
   <stamp>-wind-10m.png   u in R, v in G, both bytes 0..255 over VEL_RANGE m/s
-                         (what mapbox-exif-layer's NewParticleMotion reads
-                         with velocityRange + bounds and no EXIF); B = 255
-                         (the particle shader reads B < 128 as no data),
-                         A = 255
+                         (a grid source's `encoding: rg-uv` with `range:`
+                         VEL_RANGE); B = 255 (the document's
+                         `nodata: { channel: b, below: 128 }` reads a lower
+                         blue byte as no data), A = 255
   <stamp>-temp-2m.png    2 m temperature in R over TEMP_RANGE kelvin
-                         (SmoothRaster with scalarValueRange); G = 0, B = 0
-                         (the raster shader reads B > 153 as no data)
+                         (`encoding: scalar-r` with `range:` TEMP_RANGE);
+                         G = 0, B = 0 (`nodata: { channel: b, above: 153 }`
+                         reads a higher blue byte as no data)
   manifest.json          frames, encodings, ranges, bounds, provenance
 
 Longitudes are rolled from GFS's 0..359 to -180..179 so the image is a plain

@@ -125,6 +125,9 @@ const AttributionControlConfigSchema = z.union([
  * - `scale` - Distance scale (default: bottom-left)
  * - `fullscreen` - Fullscreen toggle (default: top-right)
  * - `attribution` - Attribution text (default: bottom-right)
+ * - `parameters` - The parameters panel (default: top-left; shown when the
+ *   document has parameters or labelled layers to show)
+ * - `playback` - Play a `type: time` parameter (default: bottom-left)
  *
  * @example Enable All Controls
  * ```yaml
@@ -163,6 +166,21 @@ export const ControlsConfigSchema = z
     terrain: ControlConfigSchema.optional().describe(
       "3D terrain on/off toggle — toggles the document's `terrain:`",
     ),
+    // The params panel's corner (renderer/map-renderer.ts buildParamsPanel):
+    // chrome like the rest, keyed like the rest. Shown only when the panel
+    // has something to show; `false` hides it.
+    parameters: z
+      .union([
+        z.boolean(),
+        z.object({
+          enabled: z.boolean().optional().describe("Whether the panel is shown (true)"),
+          position: ControlPositionSchema.optional().describe("Panel position (top-left)"),
+        }),
+      ])
+      .optional()
+      .describe(
+        "The parameters panel (`parameters:` controls and layer toggles): its corner, or false to hide it",
+      ),
     // Plays a `type: time` parameter (ml-nb1.4 U8): renderer/playback-control.ts.
     playback: z
       .object({

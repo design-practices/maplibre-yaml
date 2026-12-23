@@ -272,8 +272,12 @@ controls:
 | `globe` | Globe / flat map toggle (maplibre-gl 5 or later) | `top-right` |
 | `terrain` | 3D terrain on/off, for a document with [`terrain:`](/schema/map-config/#terrain-sky--projection) | `top-right` |
 | `attribution` | The data credits, with `compact` and `customAttribution` options | `bottom-right` |
+| `playback` | Play, pause, step and speed for a `type: time` parameter: `playback: { parameter: hour }` ([Time & playback](/guides/time/#playback)) | `bottom-left` |
+| `parameters` | Where the [parameters panel](/schema/map-config/#runtime-state-and-parameters) goes: `parameters: { position: bottom-right }`. It shows only when the document has `parameters:` or labelled layers; `false` hides it | `top-left` |
 
-The corners are `top-left`, `top-right`, `bottom-left` and `bottom-right`.
+The corners are MapLibre's four: `top-left`, `top-right`, `bottom-left` and
+`bottom-right`. Controls sharing a corner stack: MapLibre's buttons nearest
+the edge, then the legend, the parameters panel and playback.
 Without an `attribution` entry, MapLibre's own attribution still shows in
 the bottom-right corner: crediting the map data is a licensing obligation for
 most map tiles.

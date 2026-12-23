@@ -2002,7 +2002,10 @@ export class YAMLParser {
           } else if (err.type === "string") {
             message = `String must have at least ${err.minimum} character(s)`;
           } else {
-            message = `Value must be >= ${err.minimum}`;
+            // `.positive()` / `.gt()` are exclusive: 0 fails "> 0", it satisfies ">= 0".
+            message = err.inclusive
+              ? `Value must be >= ${err.minimum}`
+              : `Value must be greater than ${err.minimum}`;
             const swap = lngLatSwapHint(err.path, ctx?.value);
             if (swap) message += `. ${swap}`;
           }
@@ -2470,7 +2473,7 @@ export function missingTypeMessage(expected: string): string {
 function tooBigMessage(err: ZodIssue & { code: "too_big" }, root: unknown): string {
   if (err.type === "array") return `Array must have at most ${err.maximum} element(s)`;
   if (err.type === "string") return `String must have at most ${err.maximum} character(s)`;
-  let message = `Value must be <= ${err.maximum}`;
+  let message = err.inclusive ? `Value must be <= ${err.maximum}` : `Value must be less than ${err.maximum}`;
   const swap = lngLatSwapHint(err.path, root);
   if (swap) message += `. ${swap}`;
   return message;

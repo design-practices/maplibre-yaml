@@ -1,0 +1,42 @@
+---
+title: Wind and temperature
+description: NOAA GFS wind as moving particles over 2 m temperature on a globe, stepped through three forecast hours — a flow layer, a field layer and a time parameter, all in YAML.
+---
+
+import ExampleMap from '../../../components/examples/ExampleMap.astro';
+import YamlExcerpt from '../../../components/examples/YamlExcerpt.astro';
+
+Wind as moving particles over air temperature, on a globe, after
+[earth.nullschool.net](https://earth.nullschool.net/). Press play, or pick a
+forecast hour from the playback control's menu: both fields step together. Drag the globe to the
+poles; the temperature covers them. The whole map is the document below, and
+it needs maplibre-gl 5 or later with WebGL2.
+
+<ExampleMap config="wind-and-temperature.yaml" height="560px" caption="NOAA GFS 10 m wind and 2 m temperature, 14 November 2026 00Z, +0 to +6 hours" />
+
+## How it works
+
+**Two grid sources.** Each forecast field is a PNG whose pixels carry the
+values: wind as two channels (u and v), temperature as one. `range:` maps a
+pixel to its value, and `nodata:` marks missing cells.
+
+<YamlExcerpt config="wind-and-temperature.yaml" at={["wind:"]} />
+
+**A field layer** colours temperature with an `interpolate` ramp over
+`["field-value"]`, in kelvin. **A flow layer** draws particles that follow the
+wind, coloured by `["flow-speed"]`.
+
+**The forecast hour is a `type: time` parameter.** Its value fills `{time}`
+in both sources' `url:`, so one step swaps both fields at once. The next
+hour's files are fetched ahead, and `controls.playback` plays the values in
+order. Playback owns the parameter, so the panel (top-left) holds only the
+layers' checkboxes, and every control's corner is keyed in `controls:`.
+
+## Next
+
+- [Flow & field layers](/guides/flow-and-field/): every paint key, ramps,
+  and what each layer needs from the browser.
+- [Time & playback](/guides/time/): the time parameter, `{key}` templates
+  and the playback control.
+- [Grid sources](/guides/grid-sources/): how to turn model output into the
+  PNGs these sources read.
