@@ -1990,7 +1990,7 @@ export class MapRenderer {
   private restoreFlowLayers(): void {
     if (this.destroyed) return;
     try {
-      const restored = this.layerManager.restoreFlowLayers();
+      const restored = this.layerManager.flows.restore();
       this.flowRestorePending = false;
       if (restored) this.orderDocumentLayers(this.applied.layers);
     } catch {
@@ -2012,6 +2012,17 @@ export class MapRenderer {
    */
   setLayerVisibility(layerId: string, visible: boolean): void {
     this.layerManager.setVisibility(layerId, visible);
+  }
+
+  /**
+   * Set one paint property of a `flow` or `field` layer (a story chapter's
+   * `setPaintProperty` action): MapLibre refuses paint on a custom layer, so
+   * the value is merged into the layer's paint and handed to the layer
+   * object, as a live update does. Answers false for any other layer, which
+   * the caller paints through MapLibre.
+   */
+  setFlowLayerPaint(layerId: string, property: string, value: unknown): boolean {
+    return this.layerManager.flows.setProperty(layerId, 'paint', property, value) === null;
   }
 
   /**

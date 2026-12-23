@@ -22,7 +22,7 @@
  * | a layer other than `flow` / `field` whose `source:` is a grid (named or inline) | error at the layer's `source:` |
  * | a `flow` / `field` layer over a source that is not a grid | error at the layer's `source:` |
  * | `flow` over a scalar grid, `field` over a vector one, when the encoding (or geotiff `bands:`) says | error at the layer's `source:`, naming the encoding |
- * | `flow-color` / `field-color` not a colour or an `interpolate` ramp (`linear` / `exponential`) over `["flow-speed"]` / `["field-value"]`, with ascending number/colour stops | error at the paint key |
+ * | `flow-color` / `field-color` not a colour or an `interpolate` ramp (`linear` / `exponential` with a base above 0) over `["flow-speed"]` / `["field-value"]`, with ascending number/colour stops | error at the paint key |
  *
  * Sign conventions, as the messages state them: `bounds` are cell edges in
  * MapLibre's `[west, south, east, north]` order; `grid.lo1`/`la1` is the
@@ -120,6 +120,12 @@ function gridLayerProblem(type: GridLayerType, source: Obj, named: string | unde
   );
 }
 
+/** The source a `{ $ref: "#/sources/<name>" }` names, if `source` is one. */
+function sourceRefName(source: unknown): string | undefined {
+  const ref = isObject(source) ? source["$ref"] : undefined;
+  return typeof ref === "string" && ref.startsWith("#/sources/") ? ref.slice("#/sources/".length) : undefined;
+}
+
 /** An expression as an author writes it: `["get", "speed"]`. */
 const show = (v: unknown): string => (Array.isArray(v) ? `[${v.map(show).join(", ")}]` : JSON.stringify(v) ?? String(v));
 
@@ -139,8 +145,11 @@ function checkRamp(type: GridLayerType, ramp: unknown, path: Path, error: (path:
     return;
   }
   const how = Array.isArray(interpolation) ? interpolation : [interpolation];
-  const supported =
-    (how[0] === "linear" && how.length === 1) || (how[0] === "exponential" && how.length === 2 && isFinite(how[1]));
+  if (how[0] === "exponential" && how.length === 2 && !(isFinite(how[1]) && how[1] > 0)) {
+    error(path, `${key}: the exponential base must be a number above 0 (${show(how[1])}).`);
+    return;
+  }
+  const supported = (how[0] === "linear" && how.length === 1) || (how[0] === "exponential" && how.length === 2);
   if (!supported) {
     error(path, `${forms}; ${typeof how[0] === "string" ? how[0] : show(interpolation)} is not supported.`);
     return;
@@ -292,11 +301,12 @@ export function checkGridSources(
       const layerId = typeof layer["id"] === "string" ? layer["id"] : undefined;
       const type = layer["type"];
       if (type === "flow" || type === "field") {
-        // A name the document doesn't define is source-refs' to report.
-        const named = typeof source === "string" ? sources[source] : source;
-        const problem = isObject(named)
-          ? gridLayerProblem(type, named, typeof source === "string" ? source : undefined)
-          : undefined;
+        // A name the document doesn't define is source-refs' to report. A
+        // `{ $ref: "#/sources/<name>" }` is the named source (the checks run
+        // before references are resolved).
+        const name = typeof source === "string" ? source : sourceRefName(source);
+        const named = name !== undefined ? sources[name] : source;
+        const problem = isObject(named) ? gridLayerProblem(type, named, name) : undefined;
         if (problem) error([...base, "layers", i, "source"], problem);
         const paint = layer["paint"];
         if (isObject(paint)) {

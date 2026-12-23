@@ -390,6 +390,15 @@ describe("LayerManager: flow and field layers over grid sources", () => {
     await manager.addLayer(field("t"));
     expect(map.order()).toContain("t");
   });
+
+  it("an inline-source layer whose chunk failed, once removed, leaves no stale id in failedSources()", async () => {
+    const { manager } = managed();
+    fx.state.flowFails = true;
+    await manager.addLayer({ id: "w", type: "flow", source: { ...WIND } } as unknown as Layer).catch(() => undefined);
+    expect(manager.failedSources().has("w-source")).toBe(true);
+    manager.removeLayer("w");
+    expect(manager.failedSources().has("w-source")).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -522,6 +531,15 @@ describe("MapRenderer: flow and field layers", () => {
     map.emit("style.load");
     await flush();
     expect(map.addLayer.mock.calls.length).toBe(calls);
+  });
+
+  it("setFlowLayerPaint (a story's setPaintProperty action) forwards merged paint to a flow or field layer; other layers answer false", async () => {
+    const { renderer, map } = await loaded(doc([field("t"), circle("c")]));
+    expect(renderer.setFlowLayerPaint("t", "field-opacity", 0.2)).toBe(true);
+    expect(lastMade("t").paints.at(-1)).toEqual({ "field-opacity": 0.2 });
+    expect(map.setPaintProperty).not.toHaveBeenCalled();
+    expect(renderer.setFlowLayerPaint("c", "circle-color", "#0f0")).toBe(false);
+    expect(renderer.setFlowLayerPaint("nope", "circle-color", "#0f0")).toBe(false);
   });
 
   it("the chunk's own absence notice (no WebGL2, …) reaches the console and the map's notice, against the layer", async () => {

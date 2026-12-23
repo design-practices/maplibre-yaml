@@ -19,13 +19,18 @@ import type { FieldLayer, FlowLayer } from "../../../schemas/layer.schema";
 
 export type { GridField };
 
-/** The parts of a MapLibre map the layers use: repaint, and the context-loss events. */
+/** The parts of a MapLibre map the layers use: repaint, the context-loss events, and the world-copy setting. */
 export interface FlowMap {
   /** Ask for another frame (the animation loop, a pending program link, a swapped field). */
   triggerRepaint(): void;
   /** `webglcontextlost` / `webglcontextrestored`, which MapLibre fires as map events. */
   on(type: "webglcontextlost" | "webglcontextrestored", listener: () => void): unknown;
   off(type: "webglcontextlost" | "webglcontextrestored", listener: () => void): unknown;
+  /**
+   * MapLibre's `renderWorldCopies` setting: a field layer draws world 0
+   * alone when it answers false. Optional, for a host map without it.
+   */
+  getRenderWorldCopies?(): boolean;
 }
 
 /** Everything the flow chunk uses from core. */

@@ -73,6 +73,48 @@ describe("runChapterAction covers every action the schema accepts", () => {
     ]);
   });
 
+  it("setPaintProperty on a layer the host paints itself (a flow or field custom layer) goes to the host's setPaint, not MapLibre", () => {
+    const { map, calls } = fakeMap(["quakes", "temps"]);
+    map.setPaintProperty = (layer: string, property: string, value: unknown) => {
+      if (layer === "temps") throw new Error("Cannot set paint on a custom layer");
+      calls.push(["setPaintProperty", layer, property, value]);
+    };
+    const painted: unknown[][] = [];
+    const setPaint = (layer: string, property: string, value: unknown) => {
+      if (layer !== "temps") return false;
+      painted.push([layer, property, value]);
+      return true;
+    };
+    const story = ScrollytellingBlockSchema.parse({
+      type: "scrollytelling",
+      id: "s",
+      config: { center: [0, 0], zoom: 1, mapStyle: "https://x/style.json" },
+      layers: [],
+      chapters: [
+        {
+          id: "a",
+          title: "A",
+          center: [0, 0],
+          zoom: 1,
+          onChapterEnter: [
+            { action: "setPaintProperty", layer: "temps", property: "field-opacity", value: 0.3 },
+            { action: "setPaintProperty", layer: "quakes", property: "circle-color", value: "#f00" },
+          ],
+          onChapterExit: [{ action: "setPaintProperty", layer: "temps", property: "field-opacity", value: 1 }],
+        },
+        { id: "b", title: "B", center: [0, 0], zoom: 1 },
+      ],
+    });
+    const controller = createStoryController(container(), story, map, { reducedMotion: () => true, setPaint });
+    controller.activate("a");
+    controller.activate("b");
+    expect(painted).toEqual([
+      ["temps", "field-opacity", 0.3],
+      ["temps", "field-opacity", 1],
+    ]);
+    expect(calls.filter((c) => c[0] === "setPaintProperty")).toEqual([["setPaintProperty", "quakes", "circle-color", "#f00"]]);
+  });
+
   it("a layer action on a missing layer warns instead of throwing", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { map, calls } = fakeMap([]);

@@ -231,6 +231,23 @@ describe("paint keys", () => {
     expect(warning?.message).toMatch(/^Unknown key "raster-opacity"/);
   });
 
+  it("a misspelt key on a field layer is hinted from the layer's own paint keys, never MapLibre's", () => {
+    const result = parse(
+      v1(`  - id: temps
+    type: field
+    source: temperature
+    paint:
+      fill-colr: "#fff"
+      fill-color: "#fff"`)
+    );
+    const typo = result.warnings.find((w) => w.path === "layers.0.paint.fill-colr");
+    expect(typo?.message).toMatch(/^Unknown key "fill-colr"\./);
+    expect(typo?.suggestion).not.toBe("fill-color");
+    const spec = result.warnings.find((w) => w.path === "layers.0.paint.fill-color");
+    expect(spec?.message).toMatch(/^Unknown key "fill-color"\./);
+    expect(spec?.suggestion ?? "").not.toMatch(/^(fill|line|circle|raster|fill-extrusion|heatmap|hillshade|symbol|icon|text|background|sky)-/);
+  });
+
   it("MapLibre paint keys still ride through on a MapLibre layer", () => {
     const result = parse(
       v1(`  - id: r

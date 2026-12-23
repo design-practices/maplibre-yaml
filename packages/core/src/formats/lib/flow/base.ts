@@ -33,6 +33,12 @@ export interface GridGlLayerOptions {
   id: string;
   /** The document layer type, for wording. */
   kind: "field" | "flow";
+  /**
+   * The kind of field the layer draws. The parser refuses a mismatch only
+   * when the source's encoding says its kind; otherwise (`nullschool-json`,
+   * a geotiff without `bands:`) it is checked here, once decoded.
+   */
+  needs: "scalar" | "vector";
   /** The layer's programs (programs.ts). */
   sources: Readonly<Record<string, ProgramSource>>;
   /** The paint key holding the ramp (`field-color`, `flow-color`). */
@@ -58,6 +64,7 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
 
   protected readonly host: FlowHost;
   protected readonly kind: "field" | "flow";
+  private readonly needs: "scalar" | "vector";
   protected paint: Record<string, unknown>;
   protected status: Status = "idle";
   protected gl: WebGL2RenderingContext | null = null;
@@ -83,6 +90,7 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
     this.host = host;
     this.id = options.id;
     this.kind = options.kind;
+    this.needs = options.needs;
     this.sources = options.sources;
     this.rampKey = options.rampKey;
     this.fallbackColor = options.fallbackColor;
@@ -220,8 +228,21 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
 
   private uploadField(gl: WebGL2RenderingContext): void {
     this.fieldDirty = false;
-    this.packed = this.field ? packField(this.field) : null;
+    const field = this.field;
+    if (field && field.kind !== this.needs) {
+      const other = this.kind === "field" ? "a flow layer to animate it" : "a field layer to colour it";
+      this.absent(`it draws a ${this.needs} grid, and its source holds a ${field.kind} one: use ${other}`);
+      return;
+    }
+    this.packed = field ? packField(field) : null;
     if (!this.packed || this.packed.empty) return;
+    // texImage2D fails without a word past the device's limit, leaving the texture reading 0 everywhere.
+    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (this.packed.width > max || this.packed.height > max) {
+      const { width, height } = this.packed;
+      this.absent(`its grid is ${width} × ${height} nodes, larger than this device's largest texture (${max} × ${max})`);
+      return;
+    }
     this.fieldTexture = uploadField(gl, this.packed, this.fieldTexture);
     this.rampDirty = true;
     this.fieldChanged();
@@ -255,7 +276,9 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
 
   private readonly onContextLost = (): void => {
     this.lost = true;
-    this.release(true);
+    // maplibre-gl 6's worker restart fires the event on a live context: its
+    // objects are still there, and only deleting them frees them.
+    this.release(this.gl?.isContextLost?.() !== false);
   };
 
   private readonly onContextRestored = (): void => {

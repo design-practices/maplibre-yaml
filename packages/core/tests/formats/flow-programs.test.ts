@@ -32,15 +32,18 @@ interface FakeGl {
   links: boolean;
   /** The uniform names the "linked" program declares; others answer null. */
   declared: Set<string>;
+  /** What `isContextLost()` answers. */
+  contextLost: boolean;
 }
 
-function fakeGl(options: { parallel?: boolean; webgl2?: boolean } = {}): FakeGl {
+function fakeGl(options: { parallel?: boolean; webgl2?: boolean; maxTextureSize?: number } = {}): FakeGl {
   const state: FakeGl = {
     gl: undefined as unknown as WebGL2RenderingContext,
     calls: [],
     count: (name) => state.calls.filter((c) => c.name === name).length,
     complete: false,
     links: true,
+    contextLost: false,
     declared: new Set(["u_projection_matrix", "u_projection_fallback_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition"]),
   };
   let ids = 0;
@@ -80,6 +83,7 @@ function fakeGl(options: { parallel?: boolean; webgl2?: boolean } = {}): FakeGl 
     TEXTURE1: 0x84c1,
     INTERLEAVED_ATTRIBS: 0x8c8c,
     SEPARATE_ATTRIBS: 0x8c8d,
+    MAX_TEXTURE_SIZE: 0x0d33,
   };
   const record =
     (name: string, answer?: (...args: unknown[]) => unknown) =>
@@ -135,7 +139,8 @@ function fakeGl(options: { parallel?: boolean; webgl2?: boolean } = {}): FakeGl 
     uniform1i: record("uniform1i"),
     uniform2f: record("uniform2f"),
     uniform4f: record("uniform4f"),
-    isContextLost: () => false,
+    getParameter: record("getParameter", (pname) => (pname === constants.MAX_TEXTURE_SIZE ? (options.maxTextureSize ?? 16384) : null)),
+    isContextLost: () => state.contextLost,
   };
   if (options.webgl2 !== false) {
     gl.texStorage2D = record("texStorage2D");
@@ -288,10 +293,11 @@ describe("setProjectionUniforms", () => {
 
 type Listener = (...a: unknown[]) => void;
 
-function fakeHost(field?: GridField) {
+function fakeHost(field?: GridField, mapExtras: Record<string, unknown> = {}) {
   const listeners = new Map<string, Set<Listener>>();
   const warn = vi.fn();
   const map = {
+    ...mapExtras,
     triggerRepaint: vi.fn(),
     on: vi.fn((type: string, fn: Listener) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn)),
     off: vi.fn((type: string, fn: Listener) => void listeners.get(type)?.delete(fn)),
@@ -318,11 +324,23 @@ function scalarField(): GridField {
   } as unknown as GridField;
 }
 
+function vectorField(): GridField {
+  return {
+    kind: "vector",
+    grid: { nx: 2, ny: 1, lo1: 0, la1: 0, dx: 1, dy: 1 },
+    bounds: [-0.5, -0.5, 1.5, 0.5],
+    wraps: false,
+    nx: 2,
+    ny: 1,
+    values: () => ({ u: Float32Array.from([1, 2]), v: Float32Array.from([0, 1]), missing: new Uint8Array(2) }),
+  } as unknown as GridField;
+}
+
 /** A layer whose draw is observable. */
 class Probe extends GridGlLayer {
   draws: string[] = [];
   constructor(host: FlowHost) {
-    super(host, { id: "probe", kind: "field", sources: SOURCES, fallbackColor: "#808080", rampKey: "field-color" });
+    super(host, { id: "probe", kind: "field", needs: "scalar", sources: SOURCES, fallbackColor: "#808080", rampKey: "field-color" });
   }
   protected override draw(_gl: WebGL2RenderingContext, a: RenderArgs): void {
     const p = this.program("draw", a.shaderData);
@@ -484,6 +502,72 @@ describe("GridGlLayer", () => {
     layer.render(f.gl, args());
     expect(layer.draws).toEqual(["mercator", "mercator"]);
   });
+
+  it("a synthetic context loss on a live context (maplibre-gl 6's worker restart) deletes its GL objects rather than dropping them", () => {
+    const h = fakeHost(scalarField());
+    const f = fakeGl();
+    const layer = new Probe(h.host);
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, args());
+    f.contextLost = false;
+    h.fire("webglcontextlost");
+    expect(f.count("deleteProgram")).toBe(1);
+    expect(f.count("deleteTexture")).toBe(2);
+    // Restored, it rebuilds and draws again.
+    h.fire("webglcontextrestored");
+    layer.render(f.gl, args());
+    expect(layer.draws).toEqual(["mercator", "mercator"]);
+  });
+
+  it("a real context loss only drops its handles (they died with the context)", () => {
+    const h = fakeHost(scalarField());
+    const f = fakeGl();
+    const layer = new Probe(h.host);
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, args());
+    f.contextLost = true;
+    h.fire("webglcontextlost");
+    expect(f.count("deleteProgram")).toBe(0);
+    expect(f.count("deleteTexture")).toBe(0);
+  });
+
+  it("a grid wider or taller than the device's largest texture: declared absent once, naming the grid and the limit; nothing uploaded", () => {
+    const h = fakeHost(globalField());
+    const f = fakeGl({ maxTextureSize: 256 });
+    const layer = new Probe(h.host);
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, args());
+    layer.render(f.gl, args());
+    expect(layer.draws).toEqual([]);
+    expect(h.warn).toHaveBeenCalledTimes(1);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/"probe" is not drawn \(its grid is 360 × 181 nodes.*largest texture.*256.*\); the rest of the map renders/);
+    expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x822e)).toHaveLength(0);
+  });
+
+  it("a field layer given a vector field (its kind known only once decoded) is declared absent, naming both kinds, and draws nothing", () => {
+    const h = fakeHost(vectorField());
+    const f = fakeGl();
+    for (const name of FIELD_UNIFORMS) f.declared.add(name);
+    const layer = createFieldLayer(h.host, { id: "temp" });
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, args());
+    layer.render(f.gl, args());
+    expect(f.count("drawElements")).toBe(0);
+    expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x8230)).toHaveLength(0);
+    expect(h.warn).toHaveBeenCalledTimes(1);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^The field layer "temp" is not drawn \(it draws a scalar grid, and its source holds a vector one.*flow layer.*\); the rest of the map renders\.$/);
+  });
+
+  it("a flow layer given a scalar field is declared absent the same way", () => {
+    const h = fakeHost(scalarField());
+    const f = fakeGl();
+    const layer = createFlowLayer(h.host, { id: "wind" });
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, args());
+    expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x822e)).toHaveLength(0);
+    expect(h.warn).toHaveBeenCalledTimes(1);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^The flow layer "wind" is not drawn \(it draws a vector grid, and its source holds a scalar one.*field layer.*\)/);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -572,6 +656,17 @@ describe("the field layer's draw", () => {
     expect(visibleWorldCopies(m, [0, 1])).toEqual([1]);
     m[12] = -4;
     expect(visibleWorldCopies(m, [0, 1])).toEqual([0, 1]);
+  });
+
+  it("draws only world 0 when the map's renderWorldCopies is false", () => {
+    const h = fakeHost(globalField(), { getRenderWorldCopies: () => false });
+    const f = fakeGl();
+    for (const name of FIELD_UNIFORMS) f.declared.add(name);
+    const layer = createFieldLayer(h.host, { id: "temp" });
+    layer.onAdd({}, f.gl);
+    layer.render(f.gl, { shaderData: MERCATOR, defaultProjectionData: threeWorlds() });
+    expect(draws(f)).toHaveLength(1);
+    expect(uniform(f, "uniform1f", "u_world_offset").map((a) => a[0])).toEqual([0]);
   });
 
   it("draws once on the globe", () => {

@@ -9,6 +9,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FailureFormat } from "../../src/formats/errors";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../src");
 
@@ -44,6 +45,16 @@ describe("the entry's own wording, with no reader chunk loaded", () => {
     expect(describeFormatFailure({ code: "unsupported", format: "pmtiles", url: "/a.pmtiles" })).toMatch(/can't read\. Update maplibre-yaml/);
     expect(describeFormatFailure({ code: "cors", format: "flatgeobuf", url: "https://x.org/a.fgb" })).toMatch(/allow the `Range` header\.$/);
     expect(describeFormatFailure({ code: "cors", format: "stac", url: "https://x.org/c.json" })).toMatch(/`Access-Control-Allow-Origin`\.$/);
+  });
+
+  it("the flow chunk's failure is typed as format \"flow\" (FailureFormat carries it) and worded as the flow layers' code", async () => {
+    const { describeFormatFailure } = await fresh();
+    const { chunkFailure } = await import("../../src/formats/decoders");
+    const error = chunkFailure("flow", new TypeError("Failed to fetch"), "chunks/flow.js");
+    // Typed without a cast: "flow" is one of FailureFormat's members.
+    const format: FailureFormat = "flow";
+    expect(error.failure.format).toBe(format);
+    expect(describeFormatFailure(error.failure)).toMatch(/^The flow and field layers' code \(`chunks\/flow\.js`\)/);
   });
 
   it("reads a reader's failure as 'couldn't be read' until its wording is registered, then in the reader's words", async () => {

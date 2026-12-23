@@ -532,6 +532,19 @@ describe("flow and field layers over a grid (ml-nb1.3, U1)", () => {
     );
   });
 
+  it("a source: { $ref: \"#/sources/<name>\" } is resolved to the named grid before the kind check", () => {
+    const ref = (type: string, name: string) => over(type, `{ $ref: "#/sources/${name}" }`);
+    const ok = parse(ref("field", "temperature"));
+    expect(ok.errors).toEqual([]);
+    expect(errorAt(ref("flow", "temperature"), "layers.0.source")?.message).toBe(
+      'A flow layer draws a vector grid (encoding: rg-uv); "temperature" is encoding: scalar-r, ' +
+        "a scalar. Use a field layer to colour it."
+    );
+    expect(errorAt(ref("field", "points"), "layers.0.source")?.message).toBe(
+      'A field layer draws a grid source; "points" is type: geojson.'
+    );
+  });
+
   it("every other layer type over a grid keeps the existing error", () => {
     for (const type of ["fill", "line", "circle", "raster", "heatmap", "hillshade", "color-relief"]) {
       const error = errorAt(over(type, "wind"), "layers.0.source");
@@ -667,6 +680,18 @@ describe("flow-color and field-color ramps (ml-nb1.3, U1, KTD13)", () => {
         "layers.0.paint.field-color"
       )?.message
     ).toContain('field-color: stop colour "bleu"');
+  });
+
+  it("an exponential base must be a number above 0, and stop inputs numbers (not strings)", () => {
+    const at = (expr: string) => errorAt(ramp("flow", expr), "layers.0.paint.flow-color")?.message;
+    for (const base of ['"2"', "-1", "0"]) {
+      expect(at(`["interpolate", ["exponential", ${base}], ["flow-speed"], 0, "#fff", 30, "red"]`), base).toBe(
+        `flow-color: the exponential base must be a number above 0 (${base === '"2"' ? '"2"' : base}).`
+      );
+    }
+    expect(at('["interpolate", ["linear"], ["flow-speed"], "0", "#fff", 30, "red"]')).toBe(
+      'flow-color: stop inputs must be numbers in ascending order ("0").'
+    );
   });
 
   it("v2: the ramp error is at style.layers.N.paint", () => {

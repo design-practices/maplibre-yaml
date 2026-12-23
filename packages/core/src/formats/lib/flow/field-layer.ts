@@ -29,6 +29,8 @@
  * The custom-layer contract hands over no world-copy list, and this keeps
  * the chunk free of MapLibre's transform. The globe variant draws once —
  * there is one globe, and MapLibre's transition draws only world 0 flat.
+ * A map with `renderWorldCopies: false` (asked through the host's map)
+ * draws world 0 alone.
  *
  * A new field for the source (R11) swaps the texture (GridGlLayer does the
  * upload); the mesh is rebuilt only when the bounds or the wrap change.
@@ -115,6 +117,7 @@ export class FieldLayer extends GridGlLayer {
     super(host, {
       id: spec.id,
       kind: "field",
+      needs: "scalar",
       sources: { draw: { vertex: FIELD_VERTEX, fragment: FIELD_FRAGMENT } },
       rampKey: "field-color",
       fallbackColor: "#808080",
@@ -177,7 +180,9 @@ export class FieldLayer extends GridGlLayer {
     const packed = this.packed;
     if (!program || !mesh || !packed || !this.vao || mesh.indices.length === 0) return;
     const globe = args.shaderData.define.includes("GLOBE");
-    const copies = globe ? [0] : visibleWorldCopies(args.defaultProjectionData.mainMatrix, mesh.extent);
+    // The map's renderWorldCopies: false draws world 0 alone, when it is on screen.
+    let copies = globe ? [0] : visibleWorldCopies(args.defaultProjectionData.mainMatrix, mesh.extent);
+    if (!globe && this.host.map.getRenderWorldCopies?.() === false) copies = copies.filter((k) => k === 0);
     if (copies.length === 0) return;
 
     gl.useProgram(program.program);

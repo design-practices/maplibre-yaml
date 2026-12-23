@@ -58,6 +58,7 @@ class FlowLayer extends GridGlLayer {
     super(host, {
       id: spec.id,
       kind: "flow",
+      needs: "vector",
       sources: { draw: { vertex: PASS_VERTEX, fragment: PASS_FRAGMENT } },
       rampKey: "flow-color",
       fallbackColor: "#ffffff",
