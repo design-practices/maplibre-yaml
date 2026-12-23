@@ -28,10 +28,9 @@
  * `onRemove` starts afresh.)
  */
 
-import type { FieldPaint, FlowHost, FlowPaint, GridGlCustomLayer, GridLayerSpec, RenderArgs } from "./host";
-import { GridGlLayer } from "./base";
+import type { FieldPaint, FlowHost, FlowPaint, GridGlCustomLayer, GridLayerSpec } from "./host";
 import { FieldLayer } from "./field-layer";
-import { GLSL_FIELD_SAMPLER, type PackedField } from "./textures";
+import { FlowLayer } from "./flow-layer";
 
 export type { FieldPaint, FlowHost, FlowPaint, GridGlCustomLayer, GridLayerSpec, ProjectionData, RenderArgs, ShaderData } from "./host";
 export { GridGlLayer, isWebGL2, type GridGlLayerOptions } from "./base";
@@ -40,47 +39,12 @@ export { buildFieldMesh, meshKey, type FieldMesh } from "./mesh";
 export { LinkedProgram, ProgramCache, fragmentSource, setProjectionUniforms, vertexSource, type ProgramSource } from "./programs";
 export { evaluateRamp, parseColor, rampTexels, RAMP_SIZE, type Rgba } from "./ramp";
 export { GLSL_FIELD_SAMPLER, MISSING_SENTINEL, packField, uploadField, uploadRamp, type PackedField } from "./textures";
+export { FlowLayer } from "./flow-layer";
+export { flowPrograms, particleCount, PARTICLE_CAP, PIXELS_PER_SECOND, REFERENCE_AREA } from "./particles";
+export { buildSpawnTable, worldCopiesAt, SPAWN_TABLE_SIZE, type SpawnMap, type SpawnTable } from "./spawn";
+export { FrameClock, fadeAmount, fadeRate, planFrame, runFrame, type FramePlan } from "./step-policy";
 
-// ---------------------------------------------------------------------------
-// The two layers. The field layer is field-layer.ts (U3). The flow layer's
-// drawing is U4's; here it links one program over the shared sampler, so the
-// pipeline — variants, uploads, absence — runs end to end.
-// ---------------------------------------------------------------------------
-
-const PASS_VERTEX = "in vec2 a_pos;\nvoid main() { gl_Position = projectTile(a_pos); }";
-const PASS_FRAGMENT =
-  GLSL_FIELD_SAMPLER +
-  "uniform vec2 u_ramp_domain;\nout vec4 fragColor;\nvoid main() {\n  vec2 v;\n  fragColor = flow_field_sample(vec2(0.0), v) ? flow_ramp(length(v), u_ramp_domain) : vec4(0.0);\n}";
-
-/** A `flow` layer: particles over a vector grid, `flow-color` over `["flow-speed"]`. */
-class FlowLayer extends GridGlLayer {
-  constructor(host: FlowHost, spec: GridLayerSpec<FlowPaint>) {
-    super(host, {
-      id: spec.id,
-      kind: "flow",
-      needs: "vector",
-      sources: { draw: { vertex: PASS_VERTEX, fragment: PASS_FRAGMENT } },
-      rampKey: "flow-color",
-      fallbackColor: "#ffffff",
-      paint: spec.paint,
-    });
-  }
-
-  /** The ramp spans `[0, max speed]`. */
-  protected override domainOf(packed: PackedField): [number, number] {
-    return [0, packed.range[1]];
-  }
-
-  /** The particle step and the trail texture (KTD7) run offscreen, before the frame. */
-  prerender(gl: WebGLRenderingContext | WebGL2RenderingContext, args: RenderArgs): void {
-    if (!this.ready(gl, args)) return;
-    // The transform-feedback step and the trail fade are U4's.
-  }
-
-  protected override draw(): void {
-    // Compositing the trails is U4's.
-  }
-}
+// The two layers: the field layer is field-layer.ts (U3), the flow layer flow-layer.ts (U4).
 
 /** A `field` layer for the renderer to `addLayer` (its id is the document layer's). */
 export function createFieldLayer(host: FlowHost, spec: GridLayerSpec<FieldPaint>): GridGlCustomLayer<FieldPaint> {

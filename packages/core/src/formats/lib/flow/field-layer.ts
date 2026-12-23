@@ -42,7 +42,8 @@ import { buildFieldMesh, meshKey, MESH_STRIDE, type FieldMesh } from "./mesh";
 import { setProjectionUniforms, type LinkedProgram } from "./programs";
 import { GLSL_FIELD_SAMPLER } from "./textures";
 
-const FIELD_VERTEX = `layout(location = 0) in vec2 a_pos;
+/** The mesh vertex shader (the flow layer composites its trail over the same mesh). */
+export const FIELD_VERTEX = `layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_lnglat;
 uniform float u_world_offset;
 out vec2 v_lnglat;
@@ -206,26 +207,10 @@ export class FieldLayer extends GridGlLayer {
 
   /** Bind the field (unit 0) and ramp (unit 1) textures, and set the sampling uniforms. */
   private bindField(gl: WebGL2RenderingContext, program: LinkedProgram): void {
-    const packed = this.packed!;
     const mesh = this.mesh!;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.fieldTexture);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.rampTexture);
+    this.bindFieldTextures(gl, program);
     const at = (name: string) => program.uniform(name);
-    let loc = at("u_field");
-    if (loc !== null) gl.uniform1i(loc, 0);
-    loc = at("u_ramp");
-    if (loc !== null) gl.uniform1i(loc, 1);
-    loc = at("u_field_size");
-    if (loc !== null) gl.uniform2f(loc, packed.width, packed.height);
-    loc = at("u_field_wrap");
-    if (loc !== null) gl.uniform1f(loc, packed.wrap);
-    loc = at("u_field_geo");
-    if (loc !== null) gl.uniform4f(loc, packed.geo[0], packed.geo[1], packed.geo[2], packed.geo[3]);
-    loc = at("u_ramp_domain");
-    if (loc !== null) gl.uniform2f(loc, this.rampDomain[0], this.rampDomain[1]);
-    loc = at("u_opacity");
+    let loc = at("u_opacity");
     if (loc !== null) gl.uniform1f(loc, this.opacity());
     loc = at("u_lat_bounds");
     if (loc !== null) gl.uniform2f(loc, mesh.latitudes[0], mesh.latitudes[1]);

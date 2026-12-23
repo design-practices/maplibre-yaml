@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": minor
+---
+
+A `flow` layer now draws: particles move with its vector grid and leave fading trails, on the globe, through the globe/mercator transition and in Mercator. `flow-count` is the count for a 1280 × 800 map and scales with the map's area (at most 200,000 particles); `flow-speed` multiplies how fast particles move on screen (at 1, a particle at the grid's highest speed crosses 100 CSS pixels a second); `flow-max-age` is how long one lives before it respawns; `flow-trail` is how much of a trail fades each second; `flow-color` colours trails by the grid's speed; `flow-size` and `flow-opacity` set their width and opacity. Frame cost stays bounded after a slow frame (a long gap never turns into many catch-up steps), trails clear when the camera moves, the animation stops while its field is off screen or the tab is hidden, and under `prefers-reduced-motion: reduce` the layer shows one still frame of particles. A new field for the source swaps in without restarting the particles. The particle engine is adapted from @deltares/webgl-streamline-visualizer 5.2.0 (MIT); the package now ships `THIRD_PARTY_NOTICES.md`.

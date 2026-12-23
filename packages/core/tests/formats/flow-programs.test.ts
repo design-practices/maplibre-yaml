@@ -140,6 +140,10 @@ function fakeGl(options: { parallel?: boolean; webgl2?: boolean; maxTextureSize?
     uniform2f: record("uniform2f"),
     uniform4f: record("uniform4f"),
     getParameter: record("getParameter", (pname) => (pname === constants.MAX_TEXTURE_SIZE ? (options.maxTextureSize ?? 16384) : null)),
+    // The flow layer's trail framebuffer and transform feedback (U4).
+    createFramebuffer: record("createFramebuffer", () => ({ framebuffer: ++ids })),
+    deleteFramebuffer: record("deleteFramebuffer"),
+    deleteTransformFeedback: record("deleteTransformFeedback"),
     isContextLost: () => state.contextLost,
   };
   if (options.webgl2 !== false) {
