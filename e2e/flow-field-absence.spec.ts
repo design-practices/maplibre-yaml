@@ -104,7 +104,11 @@ test(`flow and field layers on maplibre-gl ${VENDOR_VERSION}: ${VENDOR_MAJOR < 5
   });
   expect(step.swapped).toBe(true);
   expect(step.kelvin).toBeGreaterThan(280);
-  await expect(page.locator(".ml-map-playback .ml-map-params-value")).toHaveText("14 Nov 03:00Z (+3 h)");
+  // Playback's jump menu follows the write (and its hidden live region says it).
+  await expect
+    .poll(() => page.locator('.ml-map-playback [data-playback="jump"]').evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent))
+    .toBe("14 Nov 03:00Z (+3 h)");
+  await expect(page.locator('.ml-map-playback [data-playback="value"]')).toHaveText("14 Nov 03:00Z (+3 h)");
 
   // Still one warning per layer after all that.
   expect(warnings).toHaveLength(2);

@@ -57,6 +57,8 @@ state:
   showPoi: { default: true }
 parameters:
   showPoi: { label: Show point, type: toggle }
+controls:
+  parameters: { position: top-right }   # beside the legend (the panel defaults to top-left)
 layers:
   - id: poi
     type: circle

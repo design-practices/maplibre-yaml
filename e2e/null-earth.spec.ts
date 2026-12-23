@@ -14,8 +14,10 @@
  *
  *  1. the page is the document: a globe, the field and flow layers as custom
  *     layers in document order (ocean < temp-field < coastline < wind-flow),
- *     the playback control and the panel; the page source has no layer,
- *     frame-stepping or engine code;
+ *     the playback control (bottom-left) and the panel (top-left), each
+ *     where the document keys it, with one control for the forecast hour
+ *     on the page (playback's); the page source has no layer, frame-stepping
+ *     or engine code;
  *  2. the particles move, and the overlay paints (each measured with the
  *     other hidden, so the animated layer can't flake the overlay's diff);
  *  3. AE1: looking at the north pole on the globe, the cap above 85° is
@@ -31,8 +33,8 @@
  *  7. AE2: a step that lands while the previous step's frame is still
  *     loading keeps the old field until the newest frame arrives; the
  *     intermediate frame, arriving first, never shows;
- *  8. the playback control: named buttons, a label per value, Play advances
- *     and loops, the panel's dropdown follows;
+ *  8. the playback control: named buttons, a menu of the values by label
+ *     that jumps (pausing), Play advances and loops;
  *  9. the readout reads core's fields (plausible values, number vs vector,
  *     the date-line wrap).
  *
@@ -103,11 +105,35 @@ test("1 the page is the document: globe, field and flow layers in order, playbac
   expect(i("temp-field")).toBeGreaterThan(i("ocean"));
   expect(i("coastline")).toBeGreaterThan(i("temp-field"));
   expect(i("wind-flow")).toBeGreaterThan(i("coastline"));
-  // The chrome the document declares: the playback control and the panel
-  // (the time dropdown and a checkbox per labelled layer).
+  // The chrome the document declares, each in the corner it keys: the
+  // playback control bottom-left and the panel (a checkbox per labelled
+  // layer) top-left.
   await expect(page.locator(".ml-map-playback")).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Wind" })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "Temperature" })).toBeChecked();
+  await expect(page.locator(".ml-map-chrome-bottom-left > .ml-map-playback")).toHaveCount(1);
+  const panel = page.locator(".ml-map-chrome-top-left .ml-map-params");
+  await expect(panel).toHaveCount(1);
+  await expect(panel.getByRole("checkbox", { name: "Wind" })).toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: "Temperature" })).toBeChecked();
+  // No duplicated UI: the forecast hour has one control on the whole page,
+  // playback's jump menu; the panel holds no select at all.
+  await expect(panel.locator("select")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Forecast hour" })).toHaveCount(0);
+  const hourMenus = await page.evaluate(() =>
+    [...document.querySelectorAll("select")].filter((s) => [...s.options].some((o) => o.textContent === "14 Nov 03:00Z (+3 h)")).length
+  );
+  expect(hourMenus).toBe(1);
+  // The occupied corners never overlap (the readout, page chrome in the bottom-left slot, stacks above playback).
+  const boxes = await page.evaluate(() =>
+    [".ml-map-chrome-top-left", ".ml-map-chrome-bottom-left", ".maplibregl-ctrl-top-right", ".maplibregl-ctrl-bottom-right"].map((q) => {
+      const r = document.querySelector(q)!.getBoundingClientRect();
+      return { q, l: r.left, t: r.top, r: r.right, b: r.bottom };
+    })
+  );
+  const [tl, bl, tr, br] = boxes;
+  for (const [a, b] of [[tl, bl], [tl, tr], [bl, br], [tr, br]] as const) {
+    const overlap = a!.l < b!.r && b!.l < a!.r && a!.t < b!.b && b!.t < a!.b;
+    expect(overlap, `${a!.q} overlaps ${b!.q}`).toBe(false);
+  }
   // R19: nothing in the page draws, steps or decodes — the import map is
   // maplibre-gl alone, the only script loaded is core's register script, and
   // the one inline module (readout, colour bar) adds no layer or source,
@@ -441,24 +467,33 @@ test("7 AE2: a step that lands while the previous frame loads keeps the old fiel
   expect(errors).toEqual([]);
 });
 
-test("8 the playback control: named buttons, a label per value, Play advances and loops, the panel follows", async ({ page }, info) => {
+test("8 the playback control: named buttons, a menu of the values that jumps, Play advances and loops", async ({ page }, info) => {
   const errors = await open(page);
   const control = page.locator(".ml-map-playback");
-  const label = control.locator(".ml-map-params-value");
-  await expect(label).toHaveText("14 Nov 00:00Z (+0 h)");
+  // The current value is a menu of every value, by label: the control, named for assistive tech.
+  const menu = control.getByRole("combobox", { name: "Jump to" });
+  const label = { textContent: () => menu.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent ?? null) };
+  await expect(menu.locator("option")).toHaveText(["14 Nov 00:00Z (+0 h)", "14 Nov 03:00Z (+3 h)", "14 Nov 06:00Z (+6 h)"]);
+  await expect.poll(label.textContent).toBe("14 Nov 00:00Z (+0 h)");
   const play = control.getByRole("button", { name: "Play" });
   await expect(play).toBeEnabled();
   await expect(control.getByRole("button", { name: "Step back" })).toBeVisible();
   await expect(control.getByRole("button", { name: "Step forward" })).toBeVisible();
   await expect(control.getByRole("combobox", { name: "Speed" })).toBeVisible();
-  // A step forward: the label, the state and the panel's dropdown move together.
+  // A step forward: the menu, the live region and the state move together.
   await control.getByRole("button", { name: "Step forward" }).click();
-  await expect(label).toHaveText("14 Nov 03:00Z (+3 h)");
+  await expect.poll(label.textContent).toBe("14 Nov 03:00Z (+3 h)");
+  await expect(control.getByRole("status")).toHaveText("14 Nov 03:00Z (+3 h)");
   expect(await page.evaluate(() => (window as any).__nullEarth.el.getState().time)).toBe("f003");
-  await expect
-    .poll(() => page.getByRole("combobox", { name: "Forecast hour" }).evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent))
-    .toBe("14 Nov 03:00Z (+3 h)");
   await keep(info, "null-earth-playback.png", await page.screenshot());
+  // A jump while playing pauses, and lands on the chosen hour once its frame is in.
+  await control.getByRole("button", { name: "Play" }).click();
+  await expect(control.getByRole("button", { name: "Pause" })).toBeVisible();
+  await menu.selectOption({ label: "14 Nov 00:00Z (+0 h)" });
+  await expect(control.getByRole("button", { name: "Play" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__nullEarth.el.getState().time)).toBe("f000");
+  await expect(control.getByRole("button", { name: "Play" })).toBeEnabled();
+  await expect.poll(label.textContent).toBe("14 Nov 00:00Z (+0 h)");
   // Play: +6 h, then (loop: true) back to +0 h, each after its frame is in.
   await control.getByRole("combobox", { name: "Speed" }).selectOption({ label: "4×" });
   const seen = new Set<string>();

@@ -8,7 +8,7 @@ import YamlExcerpt from '../../../components/examples/YamlExcerpt.astro';
 
 Wind as moving particles over air temperature, on a globe, after
 [earth.nullschool.net](https://earth.nullschool.net/). Press play, or pick a
-forecast hour in the panel: both fields step together. Drag the globe to the
+forecast hour from the playback control's menu: both fields step together. Drag the globe to the
 poles; the temperature covers them. The whole map is the document below, and
 it needs maplibre-gl 5 or later with WebGL2.
 
@@ -29,7 +29,8 @@ wind, coloured by `["flow-speed"]`.
 **The forecast hour is a `type: time` parameter.** Its value fills `{time}`
 in both sources' `url:`, so one step swaps both fields at once. The next
 hour's files are fetched ahead, and `controls.playback` plays the values in
-order.
+order. Playback owns the parameter, so the panel (top-left) holds only the
+layers' checkboxes, and every control's corner is keyed in `controls:`.
 
 ## Next
 

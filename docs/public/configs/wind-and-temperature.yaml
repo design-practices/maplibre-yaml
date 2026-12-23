@@ -62,13 +62,18 @@ sky:
   horizon-color: "#0a1226"
   fog-color: "#03050b"
   atmosphere-blend: 0.7
+# Every piece of chrome keyed to a corner: MapLibre's four (top-left,
+# top-right, bottom-left, bottom-right). Pieces sharing a corner stack.
 controls:
-  navigation: true
-  globe: true
-  attribution:
-    compact: true
+  navigation: { enabled: true, position: top-right }
+  globe: { enabled: true, position: top-right }
+  attribution: { position: bottom-right, compact: true }
+  # The panel: the layers' checkboxes. The forecast hour isn't in it:
+  # playback owns its parameter, and its menu jumps to any hour.
+  parameters: { position: top-left }
   playback:
     parameter: time
+    position: bottom-left
     loop: true
     interval: 1500
 
