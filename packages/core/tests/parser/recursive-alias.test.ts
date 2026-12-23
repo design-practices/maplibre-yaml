@@ -9,7 +9,7 @@
  * program that contains itself is refused at the inner reference.
  */
 import { describe, it, expect } from "vitest";
-import { YAMLParser } from "../../src/parser/yaml-parser";
+import { YAMLParser, type ValueSource } from "../../src/parser/yaml-parser";
 import { parseDocumentText } from "../../src/parser/document-text";
 import { readDocumentValue } from "../../src/parser/document-value";
 import { classifyNeededBy } from "../../src/parser/extension-needs";
@@ -230,6 +230,44 @@ describe("a value that contains itself (ml-e4i)", () => {
     expect(YAMLParser.safeParseMapBlock(recursive.text).errors[0]).toMatchObject({ code: "yaml-expansion", path: recursive.path });
   });
 
+  it("an object shared down a 25-level diamond is refused at once, on every value entry point (ml-poh review)", () => {
+    // o = { a: o', b: o' } 25 times: 26 objects, 2^26 values written out.
+    // Written out in full it ran out of memory building the document.
+    let diamond: unknown = { "circle-radius": 1 };
+    for (let i = 0; i < 25; i++) diamond = { a: diamond, b: diamond };
+    const source: ValueSource = { positions: { valueAt: () => undefined, keyAt: () => undefined } };
+    const quick = <T>(run: () => T): T => {
+      const started = performance.now();
+      const out = run();
+      expect(performance.now() - started).toBeLessThan(100);
+      return out;
+    };
+    const expected = (what: string) => ({
+      path: "",
+      code: "yaml-expansion",
+      message:
+        `${what} could not be expanded: the objects it shares more than once come to over 1,000,000 values ` +
+        "written out in full, which indicates a resource exhaustion attack. Give it fewer shared objects inside shared objects.",
+    });
+    const map = quick(() =>
+      YAMLParser.safeParseMapBlockValue({ type: "map", id: "m", config: CONFIG, layers: [], metadata: diamond })
+    );
+    expect(map).toEqual({ success: false, errors: [expected("Config")], warnings: [] });
+    const story = quick(() =>
+      YAMLParser.safeParseScrollytellingBlockValue({
+        type: "scrollytelling",
+        id: "s",
+        config: CONFIG,
+        chapters: [{ id: "c", title: "C", center: [0, 0], zoom: 2, metadata: diamond }],
+      })
+    );
+    expect(story).toEqual({ success: false, errors: [expected("Story")], warnings: [] });
+    const any = quick(() =>
+      YAMLParser.safeParseAnyValue({ type: "map", id: "m", config: CONFIG, layers: [], metadata: diamond }, source)
+    );
+    expect(any).toEqual({ blockType: "unknown", result: { success: false, errors: [expected("Document")], warnings: [] } });
+  });
+
   it("a Map or a Set that holds itself gets the value's wording, not an anchor the author never wrote (review P3-b)", () => {
     const map = new Map<string, unknown>([["zoom", 3]]);
     map.set("self", map);
@@ -262,18 +300,19 @@ describe("a value that contains itself (ml-e4i)", () => {
   });
 
   it("a valid value is read no more than validation needs: the cycle check runs only to word an error (review P3-a)", () => {
-    // Each read of `config` is one walk over the value: dates (normalizeDates),
-    // then the YAML document built from it. An up-front cycle check was a third.
+    // Each read of `config` is one walk over the value: the expansion guard
+    // (once per object however often it is shared), dates (normalizeDates),
+    // then the YAML document built from it. An up-front cycle check was a fourth.
     let reads = 0;
     const value = { type: "map", id: "m", layers: [] } as Record<string, unknown>;
     Object.defineProperty(value, "config", { enumerable: true, get: () => (reads++, CONFIG) });
     expect(YAMLParser.safeParseMapBlockValue(value).success).toBe(true);
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
     reads = 0;
     const story = { type: "scrollytelling", id: "s", chapters: [{ id: "c", title: "C", center: [0, 0], zoom: 2 }] } as Record<string, unknown>;
     Object.defineProperty(story, "config", { enumerable: true, get: () => (reads++, CONFIG) });
     expect(YAMLParser.safeParseScrollytellingBlockValue(story).success).toBe(true);
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
   });
 
   it("classifyNeededBy ends on a value that contains itself (a layer built by a program)", async () => {

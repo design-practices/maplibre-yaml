@@ -356,6 +356,78 @@ function valueDocument(value: unknown, merge: boolean): Document {
 }
 
 /**
+ * The most values a value entry point writes out for the objects a value
+ * shares more than once ({@link sharedExpansionError}).
+ *
+ * @remarks
+ * A document built from a value writes a shared object out at each place it
+ * is used (ml-poh), so sharing costs what the copies cost. A million values
+ * is far more copying than a real config does — 150 layers sharing one paint
+ * is a few hundred — and is still built and read in a few seconds (2.6 s
+ * measured on yaml 2.8.2); a 20-level diamond (`o = { a: o', b: o' }`, 2
+ * million values) took 6 s, and a 22-level one ran out of memory. Values the
+ * value holds once are not counted: a large dataset written inline costs
+ * what it did.
+ */
+const MAX_SHARED_EXPANSION = 1_000_000;
+
+/**
+ * A value whose shared objects, written out at each use, come to more than
+ * {@link MAX_SHARED_EXPANSION} values, as a `yaml-expansion` error; else
+ * undefined. `what` names the value in the message ("Config").
+ *
+ * @remarks
+ * The value entry points' counterpart of yaml's alias budget, which guards
+ * text but not a value ({@link valueDocument}). It walks each object once,
+ * sizing it from its children's sizes, so a 25-level diamond is 26 objects
+ * to walk for 2^26 values to refuse. A value that contains itself counts
+ * its inner reference as one value and is left to fail where it did, worded
+ * as its cycle ({@link cyclicValueError}); one too deep to walk is left to
+ * fail where it did too.
+ */
+function sharedExpansionError(value: unknown, what: string): ParseError | undefined {
+  const sizes = new WeakMap<object, number>();
+  const open = new WeakSet<object>();
+  let distinct = 0;
+  const size = (v: unknown): number => {
+    if (v === null || typeof v !== "object") return 1;
+    const known = sizes.get(v);
+    if (known !== undefined) return known;
+    distinct += 1;
+    if (open.has(v)) return 1;
+    if (typeof (v as { toJSON?: unknown }).toJSON === "function") {
+      sizes.set(v, 1);
+      return 1;
+    }
+    open.add(v);
+    const children: unknown[] =
+      v instanceof Map ? [...v].flat() : Symbol.iterator in v ? [...(v as Iterable<unknown>)] : Object.values(v);
+    let total = 1;
+    for (const child of children) {
+      if (child === null || typeof child !== "object") distinct += 1;
+      total += size(child);
+    }
+    open.delete(v);
+    sizes.set(v, total);
+    return total;
+  };
+  let expanded: number;
+  try {
+    expanded = size(value);
+  } catch {
+    return undefined;
+  }
+  if (expanded - distinct <= MAX_SHARED_EXPANSION) return undefined;
+  return {
+    path: "",
+    code: "yaml-expansion",
+    message:
+      `${what} could not be expanded: the objects it shares more than once come to over 1,000,000 values ` +
+      "written out in full, which indicates a resource exhaustion attack. Give it fewer shared objects inside shared objects.",
+  };
+}
+
+/**
  * A value that contains itself — an object, list, `Map` or `Set` reached
  * again inside itself (`style.extra = style`) — as an error at the inner
  * reference, or undefined (ml-e4i). `what` names the value in the message
@@ -1308,6 +1380,9 @@ export class YAMLParser {
     value: unknown,
     source?: ValueSource
   ): ParseResult<MapBlock | MapBlockV2> {
+    // Before anything walks it whole: the walk over dates is as long as the value written out.
+    const expansion = sharedExpansionError(value, "Config");
+    if (expansion) return { success: false, errors: [expansion], warnings: [] };
     let asDocument: Document;
     try {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
@@ -1494,6 +1569,9 @@ export class YAMLParser {
     value: unknown,
     source?: ValueSource
   ): ParseResult<ScrollytellingBlock> {
+    // Before anything walks it whole: the walk over dates is as long as the value written out.
+    const expansion = sharedExpansionError(value, "Story");
+    if (expansion) return { success: false, errors: [expansion], warnings: [] };
     let asDocument: Document;
     try {
       // A value read from TOML (`source`) holds no date objects: the reader keeps dates as their text.
@@ -1575,6 +1653,8 @@ export class YAMLParser {
    * @internal For `parseDocumentText` (parser/document-text.ts).
    */
   static safeParseAnyValue(value: unknown, source: ValueSource): SafeParseAnyResult {
+    const expansion = sharedExpansionError(value, "Document");
+    if (expansion) return { blockType: "unknown", result: { success: false, errors: [expansion], warnings: [] } };
     let asDocument: Document;
     try {
       asDocument = valueDocument(value, false);
