@@ -37,6 +37,7 @@ import { lowerSourceFormat, PMTILES_ON_EMIT, type EmitDataRef } from "./lower-fo
 import {
   GRID_SOURCES_METADATA_KEY,
   isGridSource,
+  flowLayerWarning,
   layerOverGridWarning,
   lowerGridSource,
 } from "./lower-grid";
@@ -647,11 +648,19 @@ export function projectStyle(
       }
     }
 
-    // A layer over a grid has no style.json form (ml-nb1.2). The parser
-    // rejects one today, so this is a model from older tooling or a direct
-    // caller: dropped, lossy, so --strict refuses — the effects precedent.
+    // A layer over a grid has no style.json form (ml-nb1.2). A flow or field
+    // layer is maplibre-yaml's own custom layer (flow and field layers U5,
+    // KTD12); any other is refused by the parser, so it is a model from older
+    // tooling or a direct caller. Either is dropped, lossy, so --strict
+    // refuses — the effects precedent.
     const layerSource = spec["source"];
     const overNamedGrid = typeof layerSource === "string" && layerSource in gridSources;
+    const layerType = spec["type"];
+    if (layerType === "flow" || layerType === "field") {
+      requireExportClass(`layer.${layerType}`);
+      warnings.push(flowLayerWarning(id, layerType, typeof layerSource === "string" ? layerSource : undefined));
+      return { id, spec, dropped: true };
+    }
     if (overNamedGrid || isGridSource(layerSource)) {
       requireExportClass("source.grid");
       warnings.push(layerOverGridWarning(id, overNamedGrid ? (layerSource as string) : undefined));

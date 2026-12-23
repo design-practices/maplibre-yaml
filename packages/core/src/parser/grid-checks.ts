@@ -19,7 +19,10 @@
  * | `nodata:` of the wrong shape for the encoding; any on `nullschool-json` | error |
  * | `bands:` without `geotiff`; not 1 or 2 whole numbers from 0 | error |
  * | `format:` on a grid | error pointing at `encoding:` |
- * | a layer whose `source:` is a grid (named or inline) | error at the layer's `source:` (no layer type draws a grid yet) |
+ * | a layer other than `flow` / `field` whose `source:` is a grid (named or inline) | error at the layer's `source:` |
+ * | a `flow` / `field` layer over a source that is not a grid | error at the layer's `source:` |
+ * | `flow` over a scalar grid, `field` over a vector one, when the encoding (or geotiff `bands:`) says | error at the layer's `source:`, naming the encoding |
+ * | `flow-color` / `field-color` not a colour or an `interpolate` ramp (`linear` / `exponential` with a base above 0) over `["flow-speed"]` / `["field-value"]`, with ascending number/colour stops | error at the paint key |
  *
  * Sign conventions, as the messages state them: `bounds` are cell edges in
  * MapLibre's `[west, south, east, north]` order; `grid.lo1`/`la1` is the
@@ -32,6 +35,7 @@
 
 import type { Document, LineCounter } from "yaml";
 import { GRID_ENCODINGS, type GridEncoding } from "../schemas/source.schema";
+import { colorProblem } from "../schemas/css-colors";
 import { sourcesOf } from "./sources-of";
 import { positionForPath, type ValidationWarning } from "./validation-utils";
 
@@ -62,18 +66,120 @@ export const GRID_FORMAT_KEY_MESSAGE =
 /** A layer whose `source:` names a grid source. */
 export function layerOverGridMessage(sourceId: string): string {
   return (
-    `"${sourceId}" is a grid source; no layer type draws a grid yet. ` +
-    `Read its values from page code with getGrid("${sourceId}").sample(lngLat).`
+    `"${sourceId}" is a grid source, which only flow and field layers draw: use type: flow ` +
+    "(a vector grid) or type: field (a scalar one), or read its values from page code with " +
+    `getGrid("${sourceId}").sample(lngLat).`
   );
 }
 
 /** A layer whose inline `source:` is a grid. */
 export function inlineGridMessage(layerId: string | undefined): string {
   return (
-    `${layerId === undefined ? "This layer" : `Layer "${layerId}"`} has an inline grid source; ` +
-    "no layer type draws a grid yet. Declare it under sources: and read its values from page " +
-    "code with getGrid(id).sample(lngLat)."
+    `${layerId === undefined ? "This layer" : `Layer "${layerId}"`} has an inline grid source, ` +
+    "which only flow and field layers draw. Use type: flow or type: field, or declare it under " +
+    "sources: and read its values from page code with getGrid(id).sample(lngLat)."
   );
+}
+
+/** The layer types maplibre-yaml draws over a grid: the kind of field each reads, and the ramp input. */
+const GRID_LAYERS = {
+  flow: { kind: "vector", encoding: "rg-uv", input: "flow-speed", reads: "the particle's speed", other: "field", verb: "colour" },
+  field: { kind: "scalar", encoding: "scalar-r", input: "field-value", reads: "the grid's value", other: "flow", verb: "animate" },
+} as const;
+type GridLayerType = keyof typeof GRID_LAYERS;
+
+/**
+ * What a grid source holds, when the document says: `rg-uv` two components,
+ * `scalar-r` one, `geotiff` by its `bands:`. Otherwise (`nullschool-json`, a
+ * geotiff without `bands:`) it is only known once the file is decoded.
+ */
+function gridKindOf(source: Obj): { kind: "vector" | "scalar"; words: string } | undefined {
+  const { encoding, bands } = source;
+  if (encoding === "rg-uv" || encoding === "scalar-r") {
+    return { kind: encoding === "rg-uv" ? "vector" : "scalar", words: `encoding: ${encoding}` };
+  }
+  if (encoding === "geotiff" && Array.isArray(bands) && (bands.length === 1 || bands.length === 2)) {
+    const two = bands.length === 2;
+    return { kind: two ? "vector" : "scalar", words: `encoding: geotiff with ${two ? "two bands" : "one band"}` };
+  }
+  return undefined;
+}
+
+/** A flow or field layer over `source` (`named` its id, else inline): what is wrong, if anything. */
+function gridLayerProblem(type: GridLayerType, source: Obj, named: string | undefined): string | undefined {
+  const it = named === undefined ? "its inline source" : `"${named}"`;
+  if (source["type"] !== "grid") {
+    return `A ${type} layer draws a grid source; ${it} is type: ${String(source["type"])}.`;
+  }
+  const want = GRID_LAYERS[type];
+  const has = gridKindOf(source);
+  if (!has || has.kind === want.kind) return undefined;
+  return (
+    `A ${type} layer draws a ${want.kind} grid (encoding: ${want.encoding}); ${it} is ${has.words}, ` +
+    `a ${has.kind}. Use a ${want.other} layer to ${want.verb} it.`
+  );
+}
+
+/** The source a `{ $ref: "#/sources/<name>" }` names, if `source` is one. */
+function sourceRefName(source: unknown): string | undefined {
+  const ref = isObject(source) ? source["$ref"] : undefined;
+  return typeof ref === "string" && ref.startsWith("#/sources/") ? ref.slice("#/sources/".length) : undefined;
+}
+
+/** An expression as an author writes it: `["get", "speed"]`. */
+const show = (v: unknown): string => (Array.isArray(v) ? `[${v.map(show).join(", ")}]` : JSON.stringify(v) ?? String(v));
+
+/**
+ * A `flow-color` / `field-color` ramp: `["interpolate", ["linear"] |
+ * ["exponential", base], [input], stop, colour, …]` (KTD13). A plain colour
+ * is the schema's to check.
+ */
+function checkRamp(type: GridLayerType, ramp: unknown, path: Path, error: (path: Path, message: string, suggestion?: string) => void): void {
+  if (!Array.isArray(ramp)) return;
+  const key = `${type}-color`;
+  const { input, reads } = GRID_LAYERS[type];
+  const forms = `${key} supports ["interpolate", ["linear"] or ["exponential", base], …]`;
+  const [op, interpolation, read, ...stops] = ramp;
+  if (op !== "interpolate") {
+    error(path, `${forms}; ${typeof op === "string" ? op : show(op)} is not supported.`);
+    return;
+  }
+  const how = Array.isArray(interpolation) ? interpolation : [interpolation];
+  if (how[0] === "exponential" && how.length === 2 && !(isFinite(how[1]) && how[1] > 0)) {
+    error(path, `${key}: the exponential base must be a number above 0 (${show(how[1])}).`);
+    return;
+  }
+  const supported = (how[0] === "linear" && how.length === 1) || (how[0] === "exponential" && how.length === 2);
+  if (!supported) {
+    error(path, `${forms}; ${typeof how[0] === "string" ? how[0] : show(interpolation)} is not supported.`);
+    return;
+  }
+  if (!(Array.isArray(read) && read.length === 1 && read[0] === input)) {
+    error(path, `${key} is a ramp over ["${input}"], ${reads}; it cannot read ${show(read)}.`, `["${input}"]`);
+    return;
+  }
+  if (stops.length < 2 || stops.length % 2 !== 0) {
+    error(path, `${key}: write each stop as an input number followed by a colour.`);
+    return;
+  }
+  for (let i = 0; i < stops.length; i += 2) {
+    const at = stops[i];
+    const prev = stops[i - 2];
+    if (!isFinite(at) || (i > 0 && isFinite(prev) && !(at > prev))) {
+      error(
+        path,
+        `${key}: stop inputs must be numbers in ascending order (${show(at)}${i > 0 ? ` follows ${show(prev)}` : ""}).`
+      );
+      return;
+    }
+    const colour = stops[i + 1];
+    const problem = typeof colour === "string" ? colorProblem(colour) : "Use a colour string.";
+    if (problem) {
+      const named = problem.startsWith(`"${String(colour)}"`);
+      error(path, `${key}: stop colour ${named ? problem : `${show(colour)}: ${problem}`}`);
+      return;
+    }
+  }
 }
 
 /**
@@ -184,7 +290,7 @@ export function checkGridSources(
     }
   }
 
-  // A layer over a grid: nothing draws one yet.
+  // A layer over a grid: only flow and field draw one, each its own kind.
   const root = version === 2 ? value["style"] : value;
   if (isObject(root) && Array.isArray(root["layers"])) {
     const base: Path = version === 2 ? ["style"] : [];
@@ -193,7 +299,20 @@ export function checkGridSources(
       if (!isObject(layer)) return;
       const source = layer["source"];
       const layerId = typeof layer["id"] === "string" ? layer["id"] : undefined;
-      if (typeof source === "string") {
+      const type = layer["type"];
+      if (type === "flow" || type === "field") {
+        // A name the document doesn't define is source-refs' to report. A
+        // `{ $ref: "#/sources/<name>" }` is the named source (the checks run
+        // before references are resolved).
+        const name = typeof source === "string" ? source : sourceRefName(source);
+        const named = name !== undefined ? sources[name] : source;
+        const problem = isObject(named) ? gridLayerProblem(type, named, name) : undefined;
+        if (problem) error([...base, "layers", i, "source"], problem);
+        const paint = layer["paint"];
+        if (isObject(paint)) {
+          checkRamp(type, paint[`${type}-color`], [...base, "layers", i, "paint", `${type}-color`], error);
+        }
+      } else if (typeof source === "string") {
         const named = sources[source];
         if (isObject(named) && named["type"] === "grid") {
           error([...base, "layers", i, "source"], layerOverGridMessage(source));

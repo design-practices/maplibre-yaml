@@ -259,16 +259,17 @@ layers:
 
 Asked to visualize a raster field (elevation, temperature, a current), an
 agent will declare a `type: grid` source and then reach for a layer to draw
-it, as it would for any other source. No layer type draws a grid: the
-parser refuses the layer and names the alternative —
+it, as it would for any other source. Only `flow` and `field` layers draw
+a grid: the parser refuses any other layer and names the alternatives —
 
 ```text
-"<id>" is a grid source; no layer type draws a grid yet. Read its values
-from page code with getGrid("<id>").sample(lngLat).
+"<id>" is a grid source, which only flow and field layers draw: use type:
+flow (a vector grid) or type: field (a scalar one), or read its values from
+page code with getGrid("<id>").sample(lngLat).
 ```
 
-Declare the source with no layer over it, and read its values from page
-code instead:
+To read the values rather than draw them, declare the source with no
+layer over it, and read them from page code:
 
 ```yaml
 type: map

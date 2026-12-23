@@ -101,6 +101,56 @@ style:
   });
 });
 
+const FLOW_DOC = `
+type: map
+id: wind
+config:
+  center: [0, 20]
+  zoom: 2
+sources:
+  wind:
+    type: grid
+    url: data/wind.png
+    encoding: rg-uv
+    bounds: [-180, -90, 180, 90]
+    range: [-30, 30]
+layers:
+  - id: particles
+    type: flow
+    source: wind
+  - id: temperature
+    type: field
+    source:
+      type: grid
+      url: data/temperature.png
+      encoding: scalar-r
+      bounds: [-180, -90, 180, 90]
+      range: [193, 328]
+`;
+
+describe('emit: flow and field layers (ml-nb1.3 U5)', () => {
+  it('drops both as lossy; the grid stays under metadata; the style validates', async () => {
+    const { style, warnings } = await emitStyle(parse(FLOW_DOC), 'with-fallbacks', { trust: 'untrusted' });
+    expect(style.layers).toEqual([]);
+    expect(Object.keys((style.metadata as Record<string, Record<string, unknown>>)[STASH])).toEqual(['wind']);
+    const lossy = warnings.filter((w) => w.kind === 'lossy');
+    expect(lossy.map((w) => [w.path, w.construct])).toEqual([
+      ['layers.particles', 'layer.flow'],
+      ['layers.temperature', 'layer.field'],
+    ]);
+    expect(validateStyleMin(style as never)).toEqual([]);
+  });
+
+  it('--strict refuses', async () => {
+    await expect(emitStyle(parse(FLOW_DOC), 'strict', { trust: 'untrusted' })).rejects.toThrow(/strict mode/);
+  });
+
+  it('--target below the flow floor reports them lossy too', async () => {
+    const { warnings } = await emitStyle(parse(FLOW_DOC), 'with-fallbacks', { trust: 'untrusted', target: '4.7.1' });
+    expect(warnings.filter((w) => w.kind === 'lossy').map((w) => w.construct)).toEqual(['layer.flow', 'layer.field']);
+  });
+});
+
 describe('validate: a well-formed grid source', () => {
   it('is valid with no warning attached to the source', async () => {
     const result = await validateFile(FIXTURE);

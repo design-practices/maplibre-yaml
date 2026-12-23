@@ -55,6 +55,10 @@ import type { StartedOpen, StartedTail } from "./cloud-host";
 import { GridSourceManager } from "./grid-sources";
 import type { GridField } from "./grid-host";
 import { isGridSource } from "../schemas/source.schema";
+// The `flow` and `field` layers are the `flow` chunk's (flow and field layers
+// U5, KTD1), kept by their own manager.
+import { FlowLayerManager } from "./flow-layers";
+import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
 import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
@@ -274,6 +278,13 @@ export interface LayerManagerCallbacks {
    */
   onSourceLoaded?: (sourceId: string, recovered: boolean) => void;
   /**
+   * A `flow` or `field` layer that is on the map says it can't draw (no
+   * WebGL2, a shader the device won't link) or can't use a paint value
+   * (flow and field layers U5): worded by the `flow` chunk, complete, once
+   * per layer and message.
+   */
+  onLayerWarning?: (layerId: string, message: string) => void;
+  /**
    * An author hint about one layer that was still added (a `before:` naming
    * no layer on the map: the layer goes on top instead of being dropped).
    */
@@ -406,6 +417,15 @@ export class LayerManager {
   private formatLoaders = new Map<string, FormatLoader>();
   /** The document's `type: grid` sources (grid source, U3), null until the first one: they never reach MapLibre. */
   private grids: GridSourceManager | null = null;
+  /**
+   * The `flow` and `field` layers (flow and field layers U5), and the grid
+   * sources one couldn't draw for want of the `flow` chunk (among
+   * {@link failedSources}). The renderer restores them after a lost WebGL
+   * context and paints them for a story through it.
+   *
+   * @internal
+   */
+  readonly flows: FlowLayerManager;
   /** Whole-column scans by reader and column set (see `wholeColumns`); they go with their reader. */
   private columnScans = new WeakMap<FormatLoader, Map<string, Promise<FeatureCollection>>>();
   /** Whether the page registered a URL protocol itself (see LayerManagerDataOptions). */
@@ -484,6 +504,11 @@ export class LayerManager {
     this.namedSources = new Map();
     this.sourceRefCounts = new Map();
     this.activeSourcePipelines = new Set();
+    this.flows = new FlowLayerManager(
+      map,
+      (sourceId) => this.grids?.get(sourceId),
+      (layerId, message) => this.callbacks.onLayerWarning?.(layerId, message)
+    );
   }
 
   /**
@@ -905,6 +930,7 @@ export class LayerManager {
       this.dropStream(sourceId);
     }
     this.forgetSource(sourceId);
+    this.flows.unavailable.delete(sourceId);
     this.namedSources.delete(sourceId);
     if (this.map.getSource(sourceId)) this.map.removeSource(sourceId);
   }
@@ -937,13 +963,17 @@ export class LayerManager {
    * to hold across an update.
    */
   failedSources(): ReadonlySet<string> {
-    return new Set([...this.failed, ...this.liveUnavailable, ...this.tileJsonFailed]);
+    return new Set([...this.failed, ...this.liveUnavailable, ...this.tileJsonFailed, ...this.flows.unavailable]);
   }
 
   /** The grid sources' manager (grid source, U3), created for the first grid; its outcomes feed the callbacks and the failed set. */
   private gridSources(): GridSourceManager {
     return (this.grids ??= new GridSourceManager({
-      onLoaded: (sourceId) => this.callbacks.onSourceLoaded?.(sourceId, this.failed.delete(sourceId)),
+      onLoaded: (sourceId) => {
+        // A new field for the source (a URL change, a refit) is drawn in place by every layer over it (R11).
+        this.flows.swap(sourceId, this.grids?.get(sourceId));
+        this.callbacks.onSourceLoaded?.(sourceId, this.failed.delete(sourceId));
+      },
       onError: (sourceId, error) => {
         this.failed.add(sourceId);
         this.callbacks.onSourceError?.(sourceId, error);
@@ -1323,7 +1353,7 @@ export class LayerManager {
       // A layer that failed to add holds no id, no source claim and no inline
       // source: a later retry is not a repeat, and a named source's count
       // reflects the layers that draw it (live documents, KTD4).
-      this.removeLayer(layer.id);
+      this.removeLayer(layer.id, true);
       throw error;
     }
   }
@@ -1378,6 +1408,11 @@ export class LayerManager {
     if (!this.map.getLayer(layerId)) {
       throw new Error(`Layer "${layerId}" is not on the map, so "${property}" cannot be set.`);
     }
+    // A custom layer (KTD2): paint goes to the layer object, which MapLibre
+    // can't style; zoom range and visibility are MapLibre's own setters.
+    const flow = this.flows.setProperty(layerId, target, property, value);
+    if (flow === null) return;
+    if (flow) target = flow;
     switch (target) {
       case "paint":
         // Below the floor MapLibre's setPaintProperty throws on the unknown
@@ -1404,9 +1439,28 @@ export class LayerManager {
 
   /** The id of the layer right above `layerId` on the map; undefined on top or when absent. */
   private successorOf(layerId: string): string | undefined {
-    const layers = this.styleLayers();
-    const index = layers.findIndex((l) => l.id === layerId);
-    return index >= 0 ? layers[index + 1]?.id : undefined;
+    const order = this.layerOrder();
+    const index = order.indexOf(layerId);
+    return index >= 0 ? order[index + 1] : undefined;
+  }
+
+  /**
+   * The map's layer ids, bottom to top, custom layers included:
+   * `getLayersOrder()` where the map has it. `getStyle().layers` leaves
+   * custom layers out (MapLibre can't serialize one), so a `flow` or
+   * `field` layer would have no place in it.
+   */
+  layerOrder(): string[] {
+    const order = (this.map as unknown as { getLayersOrder?: () => string[] }).getLayersOrder;
+    if (typeof order === "function") {
+      try {
+        const ids: unknown = order.call(this.map);
+        if (Array.isArray(ids)) return ids as string[];
+      } catch {
+        // No style to read: fall back to what getStyle says.
+      }
+    }
+    return this.styleLayers().map((l) => l.id);
   }
 
   /**
@@ -1460,6 +1514,8 @@ export class LayerManager {
   }
 
   private async addClaimedLayer(layer: Layer, beforeId: string | undefined, awaitData: boolean): Promise<void> {
+    // A flow or field layer is a custom layer over a grid, never over a MapLibre source (U5).
+    if (isFlowLayerType(layer.type)) return this.addFlowLayer(layer, layer.type, beforeId, awaitData);
     // Background layers are sourceless by spec — resolving a source for one
     // dereferenced `layer.source.type` on undefined and threw, so a
     // schema-valid background layer killed the whole document (ml-chf).
@@ -1546,6 +1602,39 @@ export class LayerManager {
     }
   }
 
+  /**
+   * Add a `flow` or `field` layer (flow and field layers U5): its grid
+   * source resolved through the grid manager rather than `map.getSource` (a
+   * grid is never on the map), the `flow` chunk awaited, and — on first
+   * render, whose `load` waits for data — the field too; then the chunk's
+   * custom layer goes on the map under the document layer's id (KTD2), so
+   * `before:`, ordering and visibility work as for any layer. A grid that
+   * failed or that `allowedOrigins` refused leaves the layer drawing
+   * nothing. A chunk that can't be downloaded rejects with its `chunk`
+   * FormatError: the caller's per-layer notice, and the next add (a
+   * `reload()`) asks for the file again.
+   */
+  private async addFlowLayer(layer: Layer, type: FlowLayerType, beforeId: string | undefined, awaitData: boolean): Promise<void> {
+    const owns = this.flows.claim(layer.id);
+    const named = typeof layer.source === "string" ? layer.source : undefined;
+    const sourceId = named ?? `${layer.id}-source`;
+    this.layerToSource.set(layer.id, sourceId);
+    if (named !== undefined) {
+      this.sourceRefCounts.set(named, (this.sourceRefCounts.get(named) ?? 0) + 1);
+      // The parser says both, with a did-you-mean; this is a hand-built document's.
+      const spec = this.namedSources.get(named);
+      if (!spec) throw new Error(`Source "${named}" doesn't exist. Declare it under sources: as a type: grid source.`);
+      if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; "${named}" is type: ${String(spec["type"])}.`);
+    } else {
+      await this.addSource(sourceId, layer, awaitData);
+    }
+    await this.flows.load(owns, sourceId);
+    if (awaitData && this.grids?.has(sourceId)) await this.grids.ready(sourceId).catch(() => undefined);
+    // Removed (or added again) meanwhile: that call owns the id now.
+    if (this.destroyed || !owns()) return;
+    this.flows.add(layer, type, sourceId, this.resolveBefore(layer, beforeId));
+  }
+
   private async addSource(sourceId: string, layer: Layer, awaitData: boolean): Promise<void> {
     // layer.source is guaranteed to be an object (string refs handled in addLayer)
     const source = layer.source as { type: string };
@@ -1556,8 +1645,8 @@ export class LayerManager {
       return;
     }
 
-    // The parser refuses a layer over a grid (U1); a hand-built document's
-    // grid still goes to its manager rather than MapLibre.
+    // A grid goes to its manager rather than MapLibre: a flow or field
+    // layer's (U5), or a hand-built document's layer the parser would refuse.
     if (isGridSource(source)) {
       if (this.allows((source as { url?: string }).url)) this.gridSources().update(sourceId, source);
       return;
@@ -2351,8 +2440,17 @@ export class LayerManager {
     this.dropStream(this.pipelineKeyFor(layerId));
   }
 
-  removeLayer(layerId: string): void {
+  /**
+   * Remove a document layer, its data updates and its inline source.
+   *
+   * @param failed - The layer's add failed: a flow or field layer's own
+   *   grid whose `flow` chunk didn't download stays among the
+   *   {@link failedSources}, for `reload()`. A removal clears it.
+   */
+  removeLayer(layerId: string, failed?: boolean): void {
     this.claimedLayerIds.delete(layerId);
+    // A flow or field layer's field subscription goes with it; an add in flight adds nothing.
+    this.flows.forget(layerId);
     this.parkedAnchors.delete(layerId);
     // Stop all data updates
     this.live?.polling.stop(layerId);
@@ -2375,14 +2473,18 @@ export class LayerManager {
 
     if (isInlineSource) {
       this.forgetSource(sourceId);
+      // A flow or field layer's own grid: its chunk failure goes with it.
+      if (!failed) this.flows.unavailable.delete(sourceId);
     } else if (this.sourceRefCounts.has(sourceId)) {
       // Shared: the data stays as long as a sibling still draws from it.
       this.releaseSource(sourceId);
     }
   }
 
+
   setVisibility(layerId: string, visible: boolean): void {
     if (!this.map.getLayer(layerId)) return;
+    this.flows.setProperty(layerId, "visibility", "visibility", visible ? "visible" : "none");
     this.map.setLayoutProperty(
       layerId,
       "visibility",
@@ -2413,6 +2515,7 @@ export class LayerManager {
     this.formatLoaders.clear();
     this.grids?.destroy();
     this.grids = null;
+    this.flows.clear();
 
     // Clear data references
     this.sourceData.clear();

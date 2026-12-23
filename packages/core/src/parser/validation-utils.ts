@@ -97,6 +97,8 @@ export const LAYER_TYPES = [
   "hillshade",
   "color-relief",
   "background",
+  "flow",
+  "field",
 ] as const;
 
 /** Valid source `type` values, in the order surfaced to users. */
@@ -525,9 +527,13 @@ function walk(
       // correct documents using newer spec keys failed CI (ml-chh.11). The
       // generated sets are the spec's actual key inventory; typos still
       // warn, now hinting against the full spec pool.
+      // A closed paint object (`flow`, `field`: drawn by maplibre-yaml, never
+      // by MapLibre) is the boundary itself, so spec keys warn there too.
       const parentKey = path[path.length - 1];
       const specKeys =
-        parentKey === "paint"
+        s._def.unknownKeys !== "passthrough"
+          ? null
+          : parentKey === "paint"
           ? SPEC_PAINT_KEYS
           : parentKey === "layout"
             ? SPEC_LAYOUT_KEYS

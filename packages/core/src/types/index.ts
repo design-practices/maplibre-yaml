@@ -47,6 +47,8 @@ import type {
   HeatmapLayerSchema,
   FillExtrusionLayerSchema,
   BackgroundLayerSchema,
+  FlowLayerSchema,
+  FieldLayerSchema,
 
   // Map types
   MapConfigSchema,
@@ -89,6 +91,8 @@ export type HillshadeLayer = z.infer<typeof HillshadeLayerSchema>;
 export type HeatmapLayer = z.infer<typeof HeatmapLayerSchema>;
 export type FillExtrusionLayer = z.infer<typeof FillExtrusionLayerSchema>;
 export type BackgroundLayer = z.infer<typeof BackgroundLayerSchema>;
+export type FlowLayer = z.infer<typeof FlowLayerSchema>;
+export type FieldLayer = z.infer<typeof FieldLayerSchema>;
 
 // Map types
 export type MapConfig = z.infer<typeof MapConfigSchema>;
@@ -111,4 +115,6 @@ export type AnyLayer =
   | HillshadeLayer
   | HeatmapLayer
   | FillExtrusionLayer
-  | BackgroundLayer;
+  | BackgroundLayer
+  | FlowLayer
+  | FieldLayer;

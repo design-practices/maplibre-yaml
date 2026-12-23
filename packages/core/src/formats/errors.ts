@@ -96,10 +96,11 @@ export type FormatFailureCode =
 
 /**
  * What a failure is about: a cloud-native format, a grid source (any
- * encoding — the `expected` and `image` facts say which file kind), or a
- * `stac:` source's catalog resolution (`url` is then the STAC document).
+ * encoding — the `expected` and `image` facts say which file kind), a
+ * `stac:` source's catalog resolution (`url` is then the STAC document), or
+ * the `flow` chunk that draws flow and field layers (a `chunk` failure only).
  */
-export type FailureFormat = CloudFormat | "grid" | "stac";
+export type FailureFormat = CloudFormat | "grid" | "stac" | "flow";
 
 /** One asset of a STAC document, as a `stac-asset` listing names it. */
 export interface StacAssetFact {

@@ -255,7 +255,12 @@ describe("every map document in the corpora: the renderer takes from the extras 
   it("no feature silently missing: what the renderer used, the rule named (a superset)", async () => {
     // Offline: a corpus document's data `url:` (a live USGS feed…) is never
     // downloaded. Such a download used to land seconds later, in a later test.
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline in this test")));
+    // And refused at once: a 404, which the data fetcher does not retry. A
+    // network error it retries with backoff (1 s, 2 s, 4 s), so a destroyed
+    // renderer's failed read ended ~7 s later, when its refreshing source
+    // went on to ask for the `live` chunk, inside a later test's
+    // `decoder.asked` once load slowed that test down (ml-9me7).
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("offline in this test", { status: 404, statusText: "Not Found" })));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -301,6 +306,10 @@ describe("every map document in the corpora: the renderer takes from the extras 
       renderer.destroy();
       container.remove();
     }
+    // What the last documents' destroyed renderers still had in flight (a
+    // refused read, then the `live` chunk asked for) settles here, not in
+    // the next test.
+    await flush(10);
     expect(missed).toEqual([]);
     // Not vacuous: many documents render, many use the extras, and the rule is not "every map".
     expect(rendered).toBeGreaterThan(150);

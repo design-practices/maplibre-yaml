@@ -19,7 +19,7 @@
  * - **`source-checks`**: a source (named, or inline on a layer, the walk
  *   the checks share) of `type: grid`, with a cloud-native URL, or with
  *   `format`, `load`, `columns`, `stream`, `stac` or `colorRamp` on it or
- *   its `runtime:`.
+ *   its `runtime:`; or a `flow` / `field` layer (its source must be a grid).
  *
  * {@link extensionsNamedIn} is only a prefetch: a scan of the text that
  * starts the downloads while the text is still being parsed. Correctness
@@ -111,6 +111,14 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
     for (const holder of [source, runtime, nested]) {
       const key = holder && SOURCE_CHECK_KEYS.find((k) => holder[k] !== undefined);
       if (key) return `${label()} (${key}:)`;
+    }
+  }
+  // A flow or field layer, whatever its source: the grid checks say what it needs.
+  const root = version === 2 ? value["style"] : value;
+  const layers = isObject(root) ? root["layers"] : undefined;
+  for (const layer of Array.isArray(layers) ? layers : []) {
+    if (isObject(layer) && (layer["type"] === "flow" || layer["type"] === "field")) {
+      return `layer "${String(layer["id"])}" (type: ${layer["type"]})`;
     }
   }
   return undefined;

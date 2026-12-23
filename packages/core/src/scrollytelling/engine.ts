@@ -178,6 +178,12 @@ export interface ActionContext {
   onProblem?: (message: string) => void;
   /** The document's layer ids, for a did-you-mean. */
   layerIds?: string[];
+  /**
+   * Paint a layer the host draws itself (a `flow` or `field` custom layer,
+   * whose paint MapLibre refuses): true when it did, else `map.setPaintProperty`
+   * paints it.
+   */
+  setPaint?: (layer: string, property: string, value: unknown) => boolean | undefined;
 }
 
 /**
@@ -266,7 +272,9 @@ export function runChapterAction(
       break;
     case "setPaintProperty":
       if (needsLayer() && action.property) {
-        map.setPaintProperty(action.layer!, action.property, action.value);
+        if (!ctx.setPaint?.(action.layer!, action.property, action.value)) {
+          map.setPaintProperty(action.layer!, action.property, action.value);
+        }
       }
       break;
     case "setLayoutProperty":
@@ -342,6 +350,8 @@ export interface StoryControllerOptions {
   onProblem?: (message: string) => void;
   /** Whether camera moves should be instant. Default: the OS setting. */
   reducedMotion?: () => boolean;
+  /** See {@link ActionContext.setPaint}: a `setPaintProperty` action on a layer the host paints itself. */
+  setPaint?: (layer: string, property: string, value: unknown) => boolean | undefined;
 }
 
 /** The handle {@link createStoryController} returns. */
@@ -532,6 +542,7 @@ export function createStoryController(
         reducedMotion: reduce,
         onProblem: problem,
         layerIds,
+        setPaint: options.setPaint,
       });
     }
 
@@ -568,6 +579,7 @@ export function createStoryController(
         mapSize: options.mapSize?.(),
         onProblem: problem,
         layerIds,
+        setPaint: options.setPaint,
       });
     }
 
@@ -657,6 +669,7 @@ export function createStoryController(
         mapSize: options.mapSize?.(),
         onProblem: problem,
         layerIds,
+        setPaint: options.setPaint,
       });
     }
     startAmbient(chapter, true);

@@ -28,7 +28,7 @@ import {
   FLATGEOBUF_ON_EMIT,
   GEOPARQUET_ON_EMIT,
 } from "../emitter/lower-formats";
-import { GRID_ON_EMIT } from "../emitter/lower-grid";
+import { FLOW_FIELD_ON_EMIT, GRID_ON_EMIT } from "../emitter/lower-grid";
 
 /**
  * The default registry every emit path consults.
@@ -115,6 +115,13 @@ exportClasses.register("layer.effect", {
   },
 });
 
+// The layer types maplibre-yaml draws itself over a grid source (flow and
+// field layers U5, KTD12): custom WebGL layers, which a style.json can't
+// carry. Dropped from the emitted style as `lossy`, so --strict refuses; the
+// projection words each drop (lower-grid.ts).
+exportClasses.register("layer.flow", { class: "no-export", onEmit: FLOW_FIELD_ON_EMIT });
+exportClasses.register("layer.field", { class: "no-export", onEmit: FLOW_FIELD_ON_EMIT });
+
 // ---------------------------------------------------------------------------
 // Source runtime constructs (SOURCE_RUNTIME_KEYS — the live-data machinery)
 // ---------------------------------------------------------------------------
@@ -185,7 +192,8 @@ exportClasses.register("source.stac", {
 // A grid source (ml-nb1.2): a raster field maplibre-yaml samples itself, never
 // a MapLibre source. The projection drops it from `sources` and stashes the
 // declaration under metadata["maplibre-yaml:grid-sources"] (lower-grid.ts);
-// no-export, because nothing MapLibre draws depends on it.
+// no-export, because nothing MapLibre draws depends on it (the flow and field
+// layers that draw it are reported under their own constructs).
 exportClasses.register("source.grid", { class: "no-export", onEmit: GRID_ON_EMIT });
 
 exportClasses.register("format.pmtiles", { class: "exports", onEmit: PMTILES_ON_EMIT });
