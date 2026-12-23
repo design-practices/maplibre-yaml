@@ -16,7 +16,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { ProgramCache, fragmentSource, setProjectionUniforms, vertexSource } from "../../src/formats/lib/flow/programs";
-import { GridGlLayer, createFieldLayer, createFlowLayer } from "../../src/formats/lib/flow/index";
+import { GridGlLayer, createFieldLayer, createFlowLayer, visibleWorldCopies } from "../../src/formats/lib/flow/index";
 import type { FlowHost, ProjectionData, RenderArgs, ShaderData } from "../../src/formats/lib/flow/host";
 import type { GridField } from "../../src/renderer/grid-host";
 
@@ -66,6 +66,18 @@ function fakeGl(options: { parallel?: boolean; webgl2?: boolean } = {}): FakeGl 
     TEXTURE_WRAP_S: 0x2802,
     TEXTURE_WRAP_T: 0x2803,
     UNPACK_ALIGNMENT: 0x0cf5,
+    ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    STATIC_DRAW: 0x88e4,
+    TRIANGLES: 0x0004,
+    UNSIGNED_SHORT: 0x1403,
+    BLEND: 0x0be2,
+    DEPTH_TEST: 0x0b71,
+    CULL_FACE: 0x0b44,
+    ONE: 1,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    TEXTURE0: 0x84c0,
+    TEXTURE1: 0x84c1,
     INTERLEAVED_ATTRIBS: 0x8c8c,
     SEPARATE_ATTRIBS: 0x8c8d,
   };
@@ -106,6 +118,23 @@ function fakeGl(options: { parallel?: boolean; webgl2?: boolean } = {}): FakeGl 
     texImage2D: record("texImage2D"),
     pixelStorei: record("pixelStorei"),
     drawArrays: record("drawArrays"),
+    drawElements: record("drawElements"),
+    createBuffer: record("createBuffer", () => ({ buffer: ++ids })),
+    deleteBuffer: record("deleteBuffer"),
+    bindBuffer: record("bindBuffer"),
+    bufferData: record("bufferData"),
+    createVertexArray: record("createVertexArray", () => ({ vao: ++ids })),
+    deleteVertexArray: record("deleteVertexArray"),
+    bindVertexArray: record("bindVertexArray"),
+    enableVertexAttribArray: record("enableVertexAttribArray"),
+    vertexAttribPointer: record("vertexAttribPointer"),
+    enable: record("enable"),
+    disable: record("disable"),
+    blendFunc: record("blendFunc"),
+    activeTexture: record("activeTexture"),
+    uniform1i: record("uniform1i"),
+    uniform2f: record("uniform2f"),
+    uniform4f: record("uniform4f"),
     isContextLost: () => false,
   };
   if (options.webgl2 !== false) {
@@ -454,5 +483,147 @@ describe("GridGlLayer", () => {
     layer.onAdd({}, f.gl);
     layer.render(f.gl, args());
     expect(layer.draws).toEqual(["mercator", "mercator"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The field layer's draw (U3)
+// ---------------------------------------------------------------------------
+
+/** A global scalar grid, 1° cells (nodes at the cell centres; edges overshoot the poles). */
+function globalField(values?: Float32Array): GridField {
+  const nx = 360;
+  const ny = 181;
+  const value = values ?? Float32Array.from({ length: nx * ny }, (_, i) => i % 7);
+  return {
+    kind: "scalar",
+    grid: { nx, ny, lo1: 0, la1: 90, dx: 1, dy: 1 },
+    bounds: [-0.5, -90.5, 359.5, 90.5],
+    wraps: true,
+    nx,
+    ny,
+    values: () => ({ value, missing: new Uint8Array(nx * ny) }),
+  } as unknown as GridField;
+}
+
+const FIELD_UNIFORMS = ["u_field", "u_field_size", "u_field_wrap", "u_field_geo", "u_ramp", "u_ramp_domain", "u_opacity", "u_world_offset", "u_lat_bounds"];
+
+/** Clip x = (2/3)·x − 1/3: world 0 spans clip [-1/3, 1/3], so copies -1, 0 and 1 are on screen and 2 only touches its edge. */
+function threeWorlds(): ProjectionData {
+  const m = new Float64Array(16);
+  m[0] = 2 / 3;
+  m[5] = -2;
+  m[10] = 1;
+  m[12] = -1 / 3;
+  m[13] = 1;
+  m[15] = 1;
+  return { mainMatrix: m, fallbackMatrix: m, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0 };
+}
+
+describe("the field layer's draw", () => {
+  function setup(field: GridField | null = globalField()) {
+    const h = fakeHost(field ?? undefined);
+    const f = fakeGl();
+    for (const name of FIELD_UNIFORMS) f.declared.add(name);
+    const layer = createFieldLayer(h.host, { id: "temp", paint: { "field-opacity": 0.5 } });
+    layer.onAdd({}, f.gl);
+    return { h, f, layer };
+  }
+  const draws = (f: FakeGl) => f.calls.filter((c) => c.name === "drawElements");
+  const uniform = (f: FakeGl, fn: string, name: string) =>
+    f.calls.filter((c) => c.name === fn && (c.args[0] as { uniform?: string } | null)?.uniform === name).map((c) => c.args.slice(1));
+
+  it("sets the projection and field uniforms, binds the field and ramp textures, and draws once per visible world copy in Mercator", () => {
+    const { f, layer } = setup();
+    layer.render(f.gl, { shaderData: MERCATOR, defaultProjectionData: threeWorlds() });
+    expect(f.count("uniformMatrix4fv")).toBeGreaterThan(0);
+    expect(uniform(f, "uniform1i", "u_field")).toEqual([[0]]);
+    expect(uniform(f, "uniform1i", "u_ramp")).toEqual([[1]]);
+    expect(uniform(f, "uniform2f", "u_field_size")).toEqual([[360, 181]]);
+    expect(uniform(f, "uniform1f", "u_field_wrap")).toEqual([[360]]);
+    expect(uniform(f, "uniform4f", "u_field_geo")).toEqual([[0, 90, 1, 1]]);
+    expect(uniform(f, "uniform2f", "u_ramp_domain")).toEqual([[0, 6]]);
+    expect(uniform(f, "uniform1f", "u_opacity")).toEqual([[0.5]]);
+    // Both textures bound: the field on unit 0, the ramp on unit 1.
+    const units = f.calls.filter((c) => c.name === "activeTexture").map((c) => c.args[0]);
+    expect(units).toEqual(expect.arrayContaining([0x84c0, 0x84c1]));
+    const bound = f.calls.filter((c) => c.name === "bindTexture" && c.args[1] !== null).length;
+    expect(bound).toBeGreaterThanOrEqual(4); // two uploads, two binds for the draw
+    // Premultiplied blending, no depth test.
+    expect(f.calls.find((c) => c.name === "blendFunc")!.args).toEqual([1, 0x0303]);
+    expect(f.calls.some((c) => c.name === "disable" && c.args[0] === 0x0b71)).toBe(true);
+    // One draw per world copy on screen, each with its offset.
+    expect(draws(f)).toHaveLength(3);
+    expect(uniform(f, "uniform1f", "u_world_offset").map((a) => a[0])).toEqual([-1, 0, 1]);
+    for (const d of draws(f)) expect(d.args.slice(0, 1)).toEqual([0x0004]);
+    expect(draws(f)[0]!.args[2]).toBe(0x1403); // UNSIGNED_SHORT
+  });
+
+  it("reads the copies on screen from the matrix: world 0 filling the screen is drawn alone, a corner behind the camera counts as on screen", () => {
+    const m = new Float64Array(16);
+    m[0] = 2; m[5] = -2; m[10] = 1; m[12] = -1; m[13] = 1; m[15] = 1;
+    expect(visibleWorldCopies(m, [0, 1])).toEqual([0]);
+    // Zoomed into the east half of world 0.
+    m[0] = 4; m[12] = -3;
+    expect(visibleWorldCopies(m, [0, 1])).toEqual([0]);
+    // Looking across the date line: worlds 0 and 1.
+    m[12] = -4 - 1;
+    m[0] = 4;
+    expect(visibleWorldCopies(m, [0, 1])).toEqual([1]);
+    m[12] = -4;
+    expect(visibleWorldCopies(m, [0, 1])).toEqual([0, 1]);
+  });
+
+  it("draws once on the globe", () => {
+    const { f, layer } = setup();
+    layer.render(f.gl, { shaderData: GLOBE, defaultProjectionData: threeWorlds() });
+    expect(draws(f)).toHaveLength(1);
+    expect(uniform(f, "uniform1f", "u_world_offset").map((a) => a[0])).toEqual([0]);
+  });
+
+  it("draws nothing for a field whose every node is missing, or with no field", () => {
+    const n = 360 * 181;
+    const empty = {
+      ...globalField(),
+      values: () => ({ value: new Float32Array(n), missing: new Uint8Array(n).fill(1) }),
+    } as unknown as GridField;
+    const a = setup(empty);
+    a.layer.render(a.f.gl, args());
+    expect(draws(a.f)).toHaveLength(0);
+    const b = setup(null);
+    b.layer.render(b.f.gl, args());
+    expect(draws(b.f)).toHaveLength(0);
+  });
+
+  it("a new field with the same bounds swaps the texture and keeps the mesh (R11); new bounds rebuild it", () => {
+    const { f, layer } = setup();
+    layer.render(f.gl, args());
+    const meshUploads = () => f.calls.filter((c) => c.name === "bufferData").length;
+    const first = meshUploads();
+    expect(first).toBe(2); // vertices, indices
+    layer.setField(globalField(Float32Array.from({ length: 360 * 181 }, (_, i) => i % 3)));
+    layer.render(f.gl, args());
+    expect(meshUploads()).toBe(first);
+    expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x822e)).toHaveLength(2);
+    const regional = {
+      kind: "scalar",
+      grid: { nx: 3, ny: 3, lo1: 0, la1: 2, dx: 1, dy: 1 },
+      bounds: [-0.5, -0.5, 2.5, 2.5],
+      wraps: false,
+      nx: 3,
+      ny: 3,
+      values: () => ({ value: Float32Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9]), missing: new Uint8Array(9) }),
+    } as unknown as GridField;
+    layer.setField(regional);
+    layer.render(f.gl, args());
+    expect(meshUploads()).toBe(first + 2);
+  });
+
+  it("onRemove deletes the mesh buffers and vertex array", () => {
+    const { f, layer } = setup();
+    layer.render(f.gl, args());
+    layer.onRemove({}, f.gl);
+    expect(f.count("deleteBuffer")).toBe(2);
+    expect(f.count("deleteVertexArray")).toBe(1);
   });
 });
