@@ -345,9 +345,12 @@ they are requested. It is not a network policy:
 - **The right-to-left text plugin.** A Protomaps basemap labelled in a
   right-to-left language, on maplibre-gl older than 6.9, loads MapLibre's
   plugin from unpkg.com.
-- **Only `MapRenderer` checks.** `<ml-map>`, `<ml-scrollytelling>` and the
-  Astro components (`Map`, `FullPageMap`, `Scrollytelling`) never pass
-  `capabilities`, so a document they render is not checked at all.
+- **Where it is set.** `MapRenderer` takes it in `capabilities`;
+  `<ml-map>` takes it from its `allowed-origins` attribute, and the Astro
+  `Map` and `FullPageMap` from their `allowedOrigins` prop
+  ([Trust and allowed origins](/reference/elements/#trust-and-allowed-origins)).
+  `<ml-scrollytelling>` and `Scrollytelling` pass none, so a story's
+  document is not checked.
 
 For enforcement the browser applies to every request, set a
 `Content-Security-Policy` on the page. `connect-src` covers fetches,

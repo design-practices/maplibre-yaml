@@ -335,11 +335,26 @@ map.addEventListener("ml-map:layer-click", (event) => {
 ### Host events: `click.emit` \{#emit}
 
 `click.emit` sends a named event, with a payload built from the clicked
-feature, to code on the page. It does nothing under `<ml-map>`, which accepts
-no page handlers; there, use `ml-map:layer-click` above. It is for a map you
-build yourself and connect with `attachInteractions`, under a policy that
-trusts the document and with a handler registered for the event's name
-([Export to style.json](/guides/export/)).
+feature, to code on the page; `hover.emit` does the same once for each
+feature the pointer enters. They fire only when the page trusts the
+document: a document can't switch this on itself.
+
+- Under `<ml-map>`, the page adds the `trust` attribute, and each event
+  arrives as an `ml-map:emit` DOM event with `detail: { event, payload }`
+  ([Host events under `<ml-map>`](/reference/elements/#host-events-clickemit-under-ml-map)).
+  Without `trust` nothing fires; `ml-map:layer-click` above works either way.
+- On a map you build yourself (`MapRenderer`, or `attachInteractions` on an
+  exported style), pass a policy that trusts the document and a handler for
+  the event's name ([Export to style.json](/guides/export/#emit-a-host-event-and-what-it-truthfully-requires)).
+
+```html
+<ml-map src="/maps/quakes.yaml" trust></ml-map>
+<script type="module">
+  document.querySelector("ml-map").addEventListener("ml-map:emit", (e) => {
+    if (e.detail.event === "select") console.log(e.detail.payload.id);
+  });
+</script>
+```
 
 ```yaml
 interactive:
@@ -356,6 +371,10 @@ Each payload key is a `str` (fixed text) or a `property` of the feature,
 with an optional `else`. A missing property gives its `else`, or `null`, so
 every payload has the same keys. A payload holds data only: no formats, no
 markup.
+
+`hover.emit`, like `highlight`, tells features apart by id. On GeoJSON,
+leave `promoteId` and `generateId` out and maplibre-yaml turns `generateId`
+on for you (core 0.12 or later); vector tiles need `promoteId`.
 
 <Aside type="note" title="Popups and hover stay on the page">
   Popups, hover and click actions are page behaviour, not part of a MapLibre
