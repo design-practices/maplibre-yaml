@@ -732,7 +732,7 @@ export class MLMap extends BaseElement {
    * Observed attributes that trigger attributeChangedCallback
    */
   static get observedAttributes(): string[] {
-    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins"];
+    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html"];
   }
 
   /**
@@ -743,11 +743,11 @@ export class MLMap extends BaseElement {
    * Trust is the embedder's decision, never the document's: nothing a
    * document says can set it. Set it only for documents your own site
    * authors — a trusted document's `click.emit` and `hover.emit` fire as
-   * `ml-map:emit` events on the element, and its `!html` popup values render
-   * as markup instead of escaped text. Without it (the default) emit is
-   * inert and `!html` is escaped. Changing it on a running map rebuilds the
-   * map with the new policy, as a basemap change does: the camera, `state:`
-   * values and layer visibility carry across.
+   * `ml-map:emit` events on the element. Without it (the default) emit is
+   * inert. It does not render `!html`: that is {@link allowHtml}. Changing
+   * it on a running map rebuilds the map with the new policy, as a basemap
+   * change does: the camera, `state:` values and layer visibility carry
+   * across.
    */
   get trust(): boolean {
     return this.hasAttribute("trust");
@@ -755,6 +755,24 @@ export class MLMap extends BaseElement {
 
   set trust(value: boolean) {
     this.toggleAttribute("trust", Boolean(value));
+  }
+
+  /**
+   * Whether the document's `!html` popup values render as markup. Reflects
+   * the boolean `allow-html` attribute.
+   *
+   * @remarks
+   * Its own opt-in, apart from {@link trust}: a document with `!html` can
+   * run script on the page, which `allowed-origins` can't contain. Without
+   * it (the default) `!html` is escaped, trusted or not. Changing it
+   * rebuilds the map, as for `trust`.
+   */
+  get allowHtml(): boolean {
+    return this.hasAttribute("allow-html");
+  }
+
+  set allowHtml(value: boolean) {
+    this.toggleAttribute("allow-html", Boolean(value));
   }
 
   /**
@@ -795,7 +813,7 @@ export class MLMap extends BaseElement {
    */
   private capabilityPolicy(): CapabilityPolicy {
     const origins = this.allowedOrigins;
-    return { trust: this.trust ? "trusted" : "untrusted", ...(origins ? { allowedOrigins: origins } : {}) };
+    return { trust: this.trust ? "trusted" : "untrusted", allowHtml: this.allowHtml, ...(origins ? { allowedOrigins: origins } : {}) };
   }
 
   /**
@@ -1108,7 +1126,7 @@ export class MLMap extends BaseElement {
       return;
     }
 
-    if (name === "trust" || name === "allowed-origins") {
+    if (name === "trust" || name === "allowed-origins" || name === "allow-html") {
       // The map is rebuilt with the new policy, once, at the end of the turn.
       if (this.initialized) this.schedulePolicyChange();
       return;

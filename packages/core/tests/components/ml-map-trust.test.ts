@@ -153,6 +153,7 @@ vi.mock("../../src/renderer/map-renderer", () => ({
 
 import { MLMap } from "../../src/components/ml-map";
 import { MapRenderer } from "../../src/renderer/map-renderer";
+import { allowsHostHook, allowsHtml } from "../../src/capabilities";
 
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const first = () => renderers[0]!;
@@ -223,7 +224,7 @@ describe("<ml-map trust> (ml-1lz)", () => {
   it("with trust, the renderer is built trusted, with a host-handler bridge", async () => {
     await mounted(block(), { trust: "" });
     const { options } = first();
-    expect(options.capabilities).toEqual({ trust: "trusted" });
+    expect(options.capabilities).toEqual({ trust: "trusted", allowHtml: false });
     expect(options.hostHandlers).toBeDefined();
   });
 
@@ -279,7 +280,7 @@ describe("<ml-map trust> (ml-1lz)", () => {
     el.trust = true;
     await settle();
     expect(renderers).toHaveLength(2);
-    expect(latest().options.capabilities).toEqual({ trust: "trusted" });
+    expect(latest().options.capabilities).toEqual({ trust: "trusted", allowHtml: false });
     expect(latest().options.hostHandlers).toBeDefined();
     latest().load();
     await settle();
@@ -311,7 +312,7 @@ describe("<ml-map trust> (ml-1lz)", () => {
     el.setAttribute("allowed-origins", "https://tiles.example.com");
     await settle();
     expect(renderers).toHaveLength(2);
-    expect(latest().options.capabilities).toEqual({ trust: "trusted", allowedOrigins: ["https://tiles.example.com"] });
+    expect(latest().options.capabilities).toEqual({ trust: "trusted", allowHtml: false, allowedOrigins: ["https://tiles.example.com"] });
   });
 
   it("an unchanged policy (an equivalent attribute value) rebuilds nothing", async () => {
@@ -325,13 +326,13 @@ describe("<ml-map trust> (ml-1lz)", () => {
 describe("<ml-map allowed-origins> (ml-wzd)", () => {
   it("feeds only allowedOrigins, normalised to origins; the rest stays untrusted", async () => {
     await mounted(block(), { "allowed-origins": "  https://a.org   https://b.org:8443/tiles/  " });
-    expect(first().options.capabilities).toEqual({ trust: "untrusted", allowedOrigins: ["https://a.org", "https://b.org:8443"] });
+    expect(first().options.capabilities).toEqual({ trust: "untrusted", allowHtml: false, allowedOrigins: ["https://a.org", "https://b.org:8443"] });
     expect(first().options.hostHandlers).toBeUndefined();
   });
 
   it("trust + allowed-origins: trusted, but origin-limited", async () => {
     await mounted(block(), { trust: "", "allowed-origins": "https://a.org" });
-    expect(first().options.capabilities).toEqual({ trust: "trusted", allowedOrigins: ["https://a.org"] });
+    expect(first().options.capabilities).toEqual({ trust: "trusted", allowHtml: false, allowedOrigins: ["https://a.org"] });
     expect(first().options.hostHandlers).toBeDefined();
   });
 
@@ -346,7 +347,7 @@ describe("<ml-map allowed-origins> (ml-wzd)", () => {
 
   it("an empty list limits the map to the page's own origin", async () => {
     await mounted(block(), { "allowed-origins": "" });
-    expect(first().options.capabilities).toEqual({ trust: "untrusted", allowedOrigins: [] });
+    expect(first().options.capabilities).toEqual({ trust: "untrusted", allowHtml: false, allowedOrigins: [] });
   });
 
   it("the allowedOrigins property reflects the attribute", () => {
@@ -364,7 +365,7 @@ describe("<ml-map allowed-origins> (ml-wzd)", () => {
     el.allowedOrigins = ["https://b.org"];
     await settle();
     expect(renderers).toHaveLength(2);
-    expect(latest().options.capabilities).toEqual({ trust: "untrusted", allowedOrigins: ["https://b.org"] });
+    expect(latest().options.capabilities).toEqual({ trust: "untrusted", allowHtml: false, allowedOrigins: ["https://b.org"] });
   });
 
   it("the fitTo prefetch never requests a URL the list refuses (the renderer refuses and reports it)", async () => {
@@ -383,5 +384,30 @@ describe("<ml-map allowed-origins> (ml-wzd)", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+});
+
+describe("<ml-map allow-html> (review: trust split from raw HTML)", () => {
+  it("SECURITY: trust alone does not render !html — the policy says allowHtml: false", async () => {
+    await mounted(block(), { trust: "" });
+    expect(allowsHostHook(first().options.capabilities)).toBe(true);
+    expect(allowsHtml(first().options.capabilities)).toBe(false);
+  });
+
+  it("allow-html renders !html without trusting the document (no emit bridge)", async () => {
+    await mounted(block(), { "allow-html": "" });
+    expect(allowsHtml(first().options.capabilities)).toBe(true);
+    expect(allowsHostHook(first().options.capabilities)).toBe(false);
+    expect(first().options.hostHandlers).toBeUndefined();
+  });
+
+  it("the allowHtml property reflects the boolean attribute, and changing it rebuilds the map", async () => {
+    const el = await mounted();
+    expect(el.allowHtml).toBe(false);
+    el.allowHtml = true;
+    expect(el.hasAttribute("allow-html")).toBe(true);
+    await settle();
+    expect(renderers).toHaveLength(2);
+    expect(allowsHtml(latest().options.capabilities)).toBe(true);
   });
 });

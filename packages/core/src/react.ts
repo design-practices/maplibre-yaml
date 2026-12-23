@@ -23,7 +23,9 @@
  * - `camera` — who owns the camera across document updates: `"document"`
  *   (the default) or `"host"` (updates never move it).
  * - `trust` — the page trusts the document (its `click.emit` / `hover.emit`
- *   fire as `ml-map:emit`, `!html` renders as markup); a boolean attribute.
+ *   fire as `ml-map:emit`); a boolean attribute.
+ * - `allow-html` — the document's `!html` popup values render as markup; a
+ *   boolean attribute, apart from `trust`.
  * - `allowed-origins` — the origins the document's URLs may point at,
  *   space-separated (`"https://tiles.example.com https://data.example.org"`).
  * - `config` — on React 19 a `MapBlock` object or document text (React 19
@@ -114,11 +116,17 @@ export type MLMapProps = DetailedHTMLProps<HTMLAttributes<MLMap>, MLMap> & {
   camera?: "document" | "host";
   /**
    * The page trusts the document: its `click.emit` / `hover.emit` fire as
-   * `ml-map:emit` events and its `!html` popup values render as markup. Set
-   * it only for documents your own site authors. A boolean attribute, like
-   * `quiet` (on React 18, `trust=""`). Changing it rebuilds the map.
+   * `ml-map:emit` events. Set it only for documents your own site authors.
+   * A boolean attribute, like `quiet` (on React 18, `trust=""`). Changing
+   * it rebuilds the map. It does not render `!html` (`allow-html` does).
    */
   trust?: boolean | "";
+  /**
+   * The document's `!html` popup values render as markup, which can run
+   * script on the page: set it only for documents your own site authors.
+   * A boolean attribute, apart from `trust`. Changing it rebuilds the map.
+   */
+  "allow-html"?: boolean | "";
   /**
    * The origins the document's URLs (sources, basemap, images, marker icons)
    * may point at, space-separated: `"https://tiles.example.com
