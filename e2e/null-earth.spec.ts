@@ -1,258 +1,258 @@
 /**
- * null.earth replica spike (ml-nb1.1) — browser verification, which is also
- * the demo (examples/verification/null-earth/index.html).
+ * The null.earth page (examples/verification/null-earth) — the demo of flow
+ * and field layers and the time dimension, which is also their browser
+ * verification (ml-nb1.3, ml-nb1.4 U9).
  *
  * @remarks
- * Hermetic: GFS frames, Natural Earth coastlines, the particle library and
- * its dependency are all served by e2e/server.mjs; any off-origin request
- * fails the test. What only a real map proves:
+ * The map is `null-earth.yaml`, all of it: two `type: grid` sources whose
+ * URLs carry `{time}`, a `field` layer, a `flow` layer, a `type: time`
+ * parameter and `controls.playback`. The page's JavaScript is the readout
+ * and the colour bar only (R19). Hermetic: GFS frames, Natural Earth
+ * coastlines and maplibre-gl are served by e2e/server.mjs; any off-origin
+ * request, page error or console error fails the test. What only a real map
+ * proves:
  *
- *  1. the YAML half projects a globe with the coastline basemap, and the two
- *     custom layers (temperature under the coastlines, particles on top) sit
- *     in the layer order the page asked for, with no page or console error;
- *  2. the particles move: two captures a moment apart differ over the globe;
- *  3. the temperature overlay paints: hiding it changes the picture;
- *  4. time stepping swaps both layers' sources and the HUD's valid time;
- *  5. the readout reads core's fields (`type: grid` sources, ml-nb1.2):
- *     through `getGrid` the Sahara is warm and the Antarctic plateau cold
- *     (AE2), the temperature samples to a number and the wind to
- *     `{ u, v, speed }` (R9), and sampling wraps across the date line within
- *     a byte step (AE1);
- *  6. a frame-rate sample is recorded (SwiftShader, so a floor, not a budget);
- *  7. the second engine (mapbox-exif-layer point sprites, `?engine=exif`)
- *     still loads and moves, so the comparison in the spike stays runnable;
- *  8. a time step is a document update (AE4, R16): until
- *     `ml-map:source-loaded` fires for `wind`, `getGrid('wind')` is the old
- *     field and the HUD's pinned value is unchanged; after it, the field is
- *     another object, the value differs, and the engine was handed the new
- *     frame's URL.
+ *  1. the page is the document: a globe, the field and flow layers as custom
+ *     layers in document order (ocean < temp-field < coastline < wind-flow),
+ *     the playback control and the panel; the page source has no layer,
+ *     frame-stepping or engine code;
+ *  2. the particles move, and the overlay paints (each measured with the
+ *     other hidden, so the animated layer can't flake the overlay's diff);
+ *  3. AE1: looking at the north pole on the globe, the cap above 85° is
+ *     coloured by the field;
+ *  4. the field draws in the middle of the globe-to-mercator transition and
+ *     in Mercator;
+ *  5. a two-second main-thread stall (a frame gap) doesn't break the flow
+ *     layer: it keeps moving, without errors;
+ *  6. AE4: one `setState({ time })` retargets both sources from the template
+ *     (one `state:change`, the document keeps `{time}`), the old fields
+ *     answer until `source-loaded`, then both swap and both layers draw the
+ *     new frame;
+ *  7. AE2: a step that lands while the previous step's frame is still
+ *     loading keeps the old field until the newest frame arrives; the
+ *     intermediate frame, arriving first, never shows;
+ *  8. the playback control: named buttons, a label per value, Play advances
+ *     and loops, the panel's dropdown follows;
+ *  9. the readout reads core's fields (plausible values, number vs vector,
+ *     the date-line wrap).
  *
- * The default engine is @deltares/webgl-streamline-visualizer's geographic
- * layer, which accumulates particles in a fading trail texture the way
- * null.earth never clears its canvas.
- *
- * The particle layer needs maplibre-gl 5's custom-layer projection data to
- * draw on a globe; on a 4.x matrix leg the whole file is skipped.
+ * The flow and field layers need maplibre-gl ≥ 5; on a 4.x leg this file is
+ * skipped and e2e/flow-field-absence.spec.ts proves the declared absence.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PNG } from "pngjs";
-
-const PORT = Number(process.env.VERIFY_PORT ?? 4174);
-const ORIGIN = `http://localhost:${PORT}`;
-const PAGE = "/examples/verification/null-earth/index.html";
-// VERIFY_MAPLIBRE_DIR serves another install locally (see e2e/server.mjs); the CI matrix overrides node_modules.
-const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
-const VENDOR_MAJOR = Number(JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version.split(".")[0]);
+import {
+  ORIGIN,
+  PAGE,
+  VENDOR_MAJOR,
+  guard,
+  editDocument,
+  flowCount,
+  waitReady,
+  waitLayers,
+  shot,
+  diffPixels,
+  setVisible,
+  keep,
+} from "./null-earth-page";
 
 test.use({ viewport: { width: 1000, height: 700 } });
 test.describe.configure({ mode: "serial" });
-test.skip(VENDOR_MAJOR < 5, "globe custom layers need maplibre-gl >= 5");
-
-/** Fail the test on any page error or off-origin request (hermeticity). */
-async function guard(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
-  });
-  await page.route("**/*", (route) => {
-    const url = route.request().url();
-    if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) {
-      return route.continue();
-    }
-    errors.push(`external request (suite must stay hermetic): ${url}`);
-    return route.abort();
-  });
-  return errors;
-}
+test.skip(VENDOR_MAJOR < 5, "flow and field layers need maplibre-gl >= 5 (the 4.x leg runs flow-field-absence.spec.ts)");
 
 /**
- * Under SwiftShader the fade-buffer engine's cost scales with particle count
- * (each slow frame widens dt, which multiplies its sub-steps), so the spec
- * runs it with a fifth of the page's default count: ~4 fps instead of ~0.7,
- * and the suite in about a minute instead of six. Nothing asserted depends
- * on the count.
+ * Particles under SwiftShader: software GL pays per particle, so the spec
+ * runs a fifth of the document's count. Nothing asserted depends on it.
  */
-const SPEC_COUNT = 700;
+const SPEC_COUNT = 600;
 
-async function open(page: Page, query = ""): Promise<string[]> {
+async function open(page: Page, edits: Array<[string | RegExp, string]> = []): Promise<string[]> {
   const errors = await guard(page);
-  const q = new URLSearchParams(query.replace(/^\?/, ""));
-  if (!q.has("count") && q.get("engine") !== "exif") q.set("count", String(SPEC_COUNT));
-  await page.goto(`${ORIGIN}${PAGE}?${q}`);
-  await page.waitForSelector("html[data-ready='1']", { timeout: 60_000 });
-  // Let the particle layer load its texture and draw a few frames.
-  await page.waitForFunction(() => {
-    const m = (window as any).__nullEarth.map;
-    return m.loaded() && m.getLayer("wind-particles") && m.getLayer("temp-overlay");
-  });
-  await page.waitForTimeout(1500);
+  await editDocument(page, [flowCount(SPEC_COUNT), ...edits]);
+  await page.goto(`${ORIGIN}${PAGE}`);
+  await waitReady(page);
+  await waitLayers(page);
   return errors;
 }
 
-/** Count pixels that differ between two PNG captures by more than `tol` in any channel. */
-function diffPixels(a: Buffer, b: Buffer, tol = 24): number {
-  const pa = PNG.sync.read(a);
-  const pb = PNG.sync.read(b);
-  expect(pa.width).toBe(pb.width);
-  let n = 0;
-  for (let i = 0; i < pa.data.length; i += 4) {
-    if (
-      Math.abs(pa.data[i] - pb.data[i]) > tol ||
-      Math.abs(pa.data[i + 1] - pb.data[i + 1]) > tol ||
-      Math.abs(pa.data[i + 2] - pb.data[i + 2]) > tol
-    )
-      n++;
-  }
-  return n;
+/** Freeze the camera at `center`/`zoom` and wait for the map to settle a frame. */
+async function jump(page: Page, center: [number, number], zoom: number, settle = 600): Promise<void> {
+  await page.evaluate(([c, z]) => (window as any).__nullEarth.map.jumpTo({ center: c, zoom: z, bearing: 0, pitch: 0 }), [center, zoom] as const);
+  await page.waitForTimeout(settle);
 }
 
-const shot = (page: Page) => page.locator("ml-map canvas.maplibregl-canvas").first().screenshot();
-
-test("1 globe + coastlines from YAML, particle and overlay layers in order, no errors", async ({ page }, info) => {
+test("1 the page is the document: globe, field and flow layers in order, playback and panel, no page layer code", async ({ page }, info) => {
   const errors = await open(page);
   const s = await page.evaluate(() => {
     const { map } = (window as any).__nullEarth;
     return {
       projection: map.getProjection()?.type,
       order: map.getLayersOrder() as string[],
-      windType: map.getLayer("wind-particles")?.type,
-      tempType: map.getLayer("temp-overlay")?.type,
+      flowType: map.getLayer("wind-flow")?.type,
+      fieldType: map.getLayer("temp-field")?.type,
     };
   });
   expect(s.projection).toBe("globe");
-  expect(s.windType).toBe("custom");
-  expect(s.tempType).toBe("custom");
+  expect(s.flowType).toBe("custom");
+  expect(s.fieldType).toBe("custom");
   const i = (id: string) => s.order.indexOf(id);
   expect(i("ocean")).toBeGreaterThanOrEqual(0);
-  expect(i("temp-overlay")).toBeGreaterThan(i("ocean"));
-  expect(i("coastline")).toBeGreaterThan(i("temp-overlay"));
-  expect(i("wind-particles")).toBeGreaterThan(i("coastline"));
-  await info.attach("null-earth-globe.png", { body: await shot(page), contentType: "image/png" });
+  expect(i("temp-field")).toBeGreaterThan(i("ocean"));
+  expect(i("coastline")).toBeGreaterThan(i("temp-field"));
+  expect(i("wind-flow")).toBeGreaterThan(i("coastline"));
+  // The chrome the document declares: the playback control and the panel
+  // (the time dropdown and a checkbox per labelled layer).
+  await expect(page.locator(".ml-map-playback")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Wind" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Temperature" })).toBeChecked();
+  // R19: nothing in the page draws, steps or decodes — no custom layer, no
+  // document update, no state write, no particle engine in the import map.
+  const html = readFileSync(join(process.cwd(), "examples/verification/null-earth/index.html"), "utf8");
+  const script = html.replace(/<!--[\s\S]*?-->/g, "");
+  for (const forbidden of [/addLayer\(/, /\.update\(/, /setState\(/, /setUrl\(/, /render\(gl/, /deltares|exif|\/vendor\/dsv/i]) {
+    expect(script, `index.html must not contain ${forbidden}`).not.toMatch(forbidden);
+  }
+  await keep(info, "null-earth-globe.png", await shot(page));
   expect(errors).toEqual([]);
 });
 
-test("2 the particles move", async ({ page }) => {
-  const errors = await open(page, "?overlay=off");
+test("2 the particles move and the overlay paints", async ({ page }) => {
+  const errors = await open(page);
+  // Particles alone: the overlay hidden, two captures a moment apart.
+  await setVisible(page, "temp-field", false);
+  await page.waitForTimeout(400);
   const a = await shot(page);
   await page.waitForTimeout(700);
   const b = await shot(page);
   const moved = diffPixels(a, b);
   console.log(`[null-earth] particle pixels changed between captures: ${moved}`);
   expect(moved).toBeGreaterThan(300);
-  expect(errors).toEqual([]);
-});
-
-test("3 the temperature overlay paints", async ({ page }) => {
-  const errors = await open(page);
-  // Freeze the particles so the only difference is the overlay.
-  await page.evaluate(() => (window as any).__nullEarth.map.setLayoutProperty("wind-particles", "visibility", "none"));
-  await page.waitForTimeout(400);
+  // The overlay alone: the particles hidden (so nothing animates), the
+  // overlay on and off.
+  await setVisible(page, "wind-flow", false);
+  await setVisible(page, "temp-field", true);
+  await page.waitForTimeout(600);
   const on = await shot(page);
-  await page.selectOption("#overlay", "off");
-  await page.waitForTimeout(400);
+  await page.getByRole("checkbox", { name: "Temperature" }).uncheck();
+  await page.waitForTimeout(600);
   const off = await shot(page);
-  const changed = diffPixels(on, off);
-  console.log(`[null-earth] overlay pixels: ${changed}`);
-  expect(changed).toBeGreaterThan(20_000);
+  const painted = diffPixels(on, off);
+  console.log(`[null-earth] overlay pixels: ${painted}`);
+  expect(painted).toBeGreaterThan(20_000);
   expect(errors).toEqual([]);
 });
 
-test("4 time stepping swaps both sources and the valid time", async ({ page }) => {
-  const errors = await open(page);
-  const before = await page.locator("#valid").textContent();
-  const calls: string[] = [];
-  await page.exposeFunction("__recordSource", (s: string) => calls.push(s));
-  await page.evaluate(() => {
-    const ne = (window as any).__nullEarth;
-    const orig = ne.temp.setSource.bind(ne.temp);
-    ne.temp.setSource = (url: string, ...rest: unknown[]) => {
-      (window as any).__recordSource(url);
-      return orig(url, ...rest);
-    };
-  });
-  await page.click("#next");
-  await expect(page.locator("#valid")).not.toHaveText(before!);
-  await expect(page.locator("#valid")).toContainText("+3 h");
-  expect(calls.some((u) => u.includes("f003-temp-2m.png"))).toBe(true);
-  // The wind engine received the new frame too (either engine logs it).
-  await expect.poll(() => page.evaluate(() => (window as any).__nullEarth.windFrames.at(-1))).toContain("f003-wind-10m.png");
-  await page.waitForTimeout(800);
-  expect(errors).toEqual([]);
-});
-
-test("5 the readout reads core's fields (AE1, AE2, R9: plausible values, number vs vector, date-line wrap)", async ({ page }) => {
-  const errors = await open(page);
-  const r = await page.evaluate(async () => {
-    const ne = (window as any).__nullEarth;
-    const { wind, temp } = ne.fields();
-    const probes = { sahara: { lng: 10, lat: 25 }, antarctica: { lng: 90, lat: -80 }, westOfLine: { lng: 179.9, lat: 0 }, eastOfLine: { lng: -179.9, lat: 0 } };
-    const at = (p: { lng: number; lat: number }) => ({ kelvin: temp.sample(p), wind: wind.sample(p), readout: ne.readout(p) });
-    return {
-      fields: { wind: { kind: wind.kind, units: wind.units, wraps: wind.wraps, range: [...wind.range] }, temp: { kind: temp.kind, units: temp.units, wraps: temp.wraps, range: [...temp.range] } },
-      sahara: at(probes.sahara),
-      antarctica: at(probes.antarctica),
-      westOfLine: at(probes.westOfLine),
-      eastOfLine: at(probes.eastOfLine),
-    };
-  });
-  expect(r.fields).toEqual({
-    wind: { kind: "vector", units: "m/s", wraps: true, range: [-40, 40] },
-    temp: { kind: "scalar", units: "K", wraps: true, range: [193, 328] },
-  });
-  // AE2: mid-November, the Sahara is warmer than the Antarctic plateau by a wide margin — and both are numbers, not objects.
-  expect(typeof r.sahara.kelvin).toBe("number");
-  expect(typeof r.antarctica.kelvin).toBe("number");
-  expect(r.sahara.kelvin).toBeGreaterThan(280);
-  expect(r.antarctica.kelvin).toBeLessThan(265);
-  expect(r.sahara.kelvin - r.antarctica.kelvin).toBeGreaterThan(30);
-  // R9: the vector field samples to { u, v, speed }; the HUD's readout is built from the two samples.
-  for (const v of [r.sahara, r.antarctica, r.westOfLine, r.eastOfLine]) {
-    expect(Object.keys(v.wind).sort()).toEqual(["speed", "u", "v"]);
-    expect(v.wind.speed).toBeCloseTo(Math.hypot(v.wind.u, v.wind.v), 9);
-    expect(v.wind.speed).toBeLessThan(40);
-    expect(v.readout.kelvin).toBe(v.kelvin);
-    expect(v.readout.speed).toBe(v.wind.speed);
+/** Pixels of `points` (lng/lat) that differ between the field shown and hidden, the particles hidden throughout. */
+async function fieldPaints(page: Page, points: Array<[number, number]>): Promise<{ coloured: number; of: number; total: number }> {
+  await setVisible(page, "wind-flow", false);
+  await setVisible(page, "temp-field", true);
+  await page.waitForTimeout(600);
+  const on = await shot(page);
+  await setVisible(page, "temp-field", false);
+  await page.waitForTimeout(600);
+  const off = await shot(page);
+  await setVisible(page, "temp-field", true);
+  const px = await page.evaluate((pts) => {
+    const { map } = (window as any).__nullEarth;
+    const dpr = window.devicePixelRatio;
+    return pts.map((p) => {
+      const { x, y } = map.project(p);
+      return [Math.round(x * dpr), Math.round(y * dpr)];
+    });
+  }, points);
+  const { PNG } = await import("pngjs");
+  const a = PNG.sync.read(on);
+  const b = PNG.sync.read(off);
+  let coloured = 0;
+  let of = 0;
+  for (const [x, y] of px) {
+    if (x! < 0 || y! < 0 || x! >= a.width || y! >= a.height) continue;
+    of++;
+    const i = (y! * a.width + x!) * 4;
+    if (Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 12) coloured++;
   }
-  // AE1: 0.2° apart across the date line, the grid wraps — the speeds and the temperatures differ by less than a byte step.
-  const windStep = (r.fields.wind.range[1] - r.fields.wind.range[0]) / 255;
-  const tempStep = (r.fields.temp.range[1] - r.fields.temp.range[0]) / 255;
-  expect(Math.abs(r.westOfLine.wind.speed - r.eastOfLine.wind.speed)).toBeLessThan(windStep);
-  expect(Math.abs(r.westOfLine.kelvin - r.eastOfLine.kelvin)).toBeLessThan(tempStep);
-  // Hovering fills the HUD.
-  const box = (await page.locator("ml-map canvas.maplibregl-canvas").first().boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.locator("#wind")).toContainText("m/s");
-  await expect(page.locator("#temp")).toContainText("°C");
-  expect(errors).toEqual([]);
-});
+  expect(of, "probes in view").toBeGreaterThan(points.length / 2);
+  return { coloured, of, total: diffPixels(on, off) };
+}
 
-test("6 frame-rate sample (SwiftShader floor, recorded not asserted)", async ({ page }, info) => {
+test("3 AE1: on the globe, looking at the north pole, the cap above 85° is coloured", async ({ page }, info) => {
   const errors = await open(page);
-  const fps = await page.evaluate(() => (window as any).__nullEarth.sampleFps(3000));
-  console.log(`[null-earth] ${fps.toFixed(1)} fps with particles animating (SwiftShader, software GL)`);
-  await info.attach("fps.txt", { body: `${fps.toFixed(1)} fps`, contentType: "text/plain" });
-  expect(fps).toBeGreaterThan(0);
+  await jump(page, [0, 80], 1.3);
+  const cap: Array<[number, number]> = [];
+  for (let lng = -180; lng < 180; lng += 30) for (const lat of [86, 88, 89.5]) cap.push([lng, lat]);
+  cap.push([0, 90]);
+  const r = await fieldPaints(page, cap);
+  console.log(`[null-earth] AE1 pole cap: ${r.coloured}/${r.of} probes coloured, ${r.total} px in all`);
+  expect(r.coloured).toBeGreaterThanOrEqual(Math.ceil(r.of * 0.9));
+  await keep(info, "null-earth-pole.png", await shot(page));
   expect(errors).toEqual([]);
 });
 
-test("7 the point-sprite engine (?engine=exif) still loads and moves", async ({ page }) => {
-  const errors = await open(page, "?engine=exif&overlay=off");
-  const engine = await page.evaluate(() => (window as any).__nullEarth.engine);
-  expect(engine).toBe("exif");
+test("4 the field draws in the middle of the globe-to-mercator transition and in Mercator", async ({ page }, info) => {
+  const errors = await open(page);
+  const probes: Array<[number, number]> = [];
+  for (let lng = -60; lng <= 0; lng += 10) for (let lat = -10; lat <= 50; lat += 10) probes.push([lng, lat]);
+  // Halfway: the globe eases into Mercator between zoom 2 and 4 here (the
+  // `globe` default does it between 10 and 12), drawn at zoom 3. On 5.x the
+  // transition pops instead of easing (MapLibre #8169), so this is the
+  // globe or Mercator there; either must draw.
+  await page.evaluate(() =>
+    (window as any).__nullEarth.map.setProjection({ type: ["interpolate", ["linear"], ["zoom"], 2, "vertical-perspective", 4, "mercator"] })
+  );
+  await jump(page, [-30, 20], 3);
+  const mid = await fieldPaints(page, probes);
+  console.log(`[null-earth] mid-transition: ${mid.coloured}/${mid.of} probes, ${mid.total} px`);
+  expect(mid.coloured).toBeGreaterThanOrEqual(Math.ceil(mid.of * 0.8));
+  await keep(info, "null-earth-transition.png", await shot(page));
+  await page.evaluate(() => (window as any).__nullEarth.map.setProjection({ type: "mercator" }));
+  await jump(page, [-30, 20], 1.6);
+  const merc = await fieldPaints(page, probes);
+  console.log(`[null-earth] mercator: ${merc.coloured}/${merc.of} probes, ${merc.total} px`);
+  expect(merc.coloured).toBeGreaterThanOrEqual(Math.ceil(merc.of * 0.8));
+  await setVisible(page, "wind-flow", true);
+  await page.waitForTimeout(1200);
+  await keep(info, "null-earth-mercator.png", await shot(page));
+  expect(errors).toEqual([]);
+});
+
+test("5 a two-second frame gap doesn't break the flow layer", async ({ page }) => {
+  const errors = await open(page);
+  await setVisible(page, "temp-field", false);
+  // Block the main thread for 2 s: no frame is drawn, then the next one
+  // sees a 2 s gap (a background tab, a GC pause, a slow decode).
+  await page.evaluate(() => {
+    const until = performance.now() + 2000;
+    while (performance.now() < until) {
+      /* busy */
+    }
+  });
+  await page.waitForTimeout(800);
   const a = await shot(page);
   await page.waitForTimeout(700);
   const b = await shot(page);
   const moved = diffPixels(a, b);
-  console.log(`[null-earth] exif engine pixels changed: ${moved}`);
+  console.log(`[null-earth] after a 2 s gap: ${moved} particle pixels changed`);
   expect(moved).toBeGreaterThan(300);
+  // Still drawn as particles, not a smear: most of the globe is the ocean.
+  const { PNG } = await import("pngjs");
+  const png = PNG.sync.read(b);
+  let bright = 0;
+  for (let i = 0; i < png.data.length; i += 4) if (png.data[i]! + png.data[i + 1]! + png.data[i + 2]! > 450) bright++;
+  expect(bright / (png.width * png.height)).toBeLessThan(0.2);
   expect(errors).toEqual([]);
 });
 
-test("8 a time step is a document update: the old field answers until source-loaded, then the HUD changes (AE4)", async ({ page }) => {
+test("6 AE4: one time write retargets both sources, one state:change, the old fields answer until source-loaded", async ({ page }) => {
+  // Every frame file fetched, the prefetch's among them (the step may land on it).
+  const requested: string[] = [];
+  page.on("request", (r) => {
+    if (/-f00\d-/.test(r.url())) requested.push(new URL(r.url()).pathname.split("/").pop()!);
+  });
   const errors = await open(page);
+  await setVisible(page, "wind-flow", false);
+  await page.waitForTimeout(600);
+  const overlayBefore = await shot(page);
   const point = { lng: -30, lat: 25 }; // mid-Atlantic, where the wind changes between the hours
   // Everything that must be read BEFORE the swap lands is read in the same
   // task that starts it: nothing can land in between.
@@ -261,50 +261,208 @@ test("8 a time step is a document update: the old field answers until source-loa
     const el = ne.el;
     const hud = () => el.querySelector("#wind").textContent;
     ne.pin(pt);
-    const before = ne.fields().wind;
+    const before = ne.fields();
     const hudBefore = hud();
-    const speedBefore = before.sample(pt).speed;
-    const framesBefore = ne.windFrames.length;
-    const events: string[] = [];
-    el.addEventListener("ml-map:source-loaded", (e: CustomEvent<{ sourceId: string }>) => events.push(e.detail.sourceId));
-    const swapped = ne.setFrame(ne.frameIndex + 1); // the #next button's handler
-    // Synchronously after the update was asked for: the old field, the old HUD value.
+    const speedBefore = before.wind.sample(pt).speed;
+    const stateChanges: unknown[] = [];
+    const loaded: string[] = [];
+    el.addEventListener("ml-map:state-change", (e: CustomEvent) => stateChanges.push(e.detail));
+    el.addEventListener("ml-map:source-loaded", (e: CustomEvent<{ sourceId: string }>) => loaded.push(e.detail.sourceId));
+    const both = Promise.all(
+      ["wind", "temp"].map(
+        (id) =>
+          new Promise<void>((resolve) => {
+            const on = (e: CustomEvent<{ sourceId: string }>) => {
+              if (e.detail.sourceId !== id) return;
+              el.removeEventListener("ml-map:source-loaded", on);
+              resolve();
+            };
+            el.addEventListener("ml-map:source-loaded", on);
+          })
+      )
+    );
+    el.setState({ time: "f003" });
+    // Synchronously after the write: the old fields, the old readout.
     const during = {
-      sameField: ne.fields().wind === before,
+      sameWind: ne.fields().wind === before.wind,
+      sameTemp: ne.fields().temp === before.temp,
       hud: hud(),
-      speed: ne.fields().wind.sample(pt).speed,
-      events: [...events],
-      windFramesGrew: ne.windFrames.length > framesBefore,
-      valid: el.querySelector("#valid").textContent,
+      loaded: [...loaded],
+      state: el.getState().time,
     };
-    await swapped;
-    const after = ne.fields().wind;
+    await both;
+    await new Promise((r) => setTimeout(r, 300));
+    const after = ne.fields();
     return {
       hudBefore,
       speedBefore,
       during,
-      after: { sameField: after === before, hud: hud(), speed: after.sample(pt).speed, events: [...events], oldStillAnswers: before.sample(pt).speed },
-      windFrames: [...ne.windFrames],
-      url: el.getDocument().sources.wind.url,
+      after: {
+        newWind: after.wind !== before.wind,
+        newTemp: after.temp !== before.temp,
+        hud: hud(),
+        speed: after.wind.sample(pt).speed,
+        oldStillAnswers: before.wind.sample(pt).speed,
+      },
+      loaded,
+      stateChanges,
+      templates: [el.getDocument().sources.wind.url, el.getDocument().sources.temp.url],
     };
   }, point);
-  // While the swap is in flight: nothing changed, and the HUD still answers.
-  expect(r.during.sameField).toBe(true);
-  expect(r.during.hud).toBe(r.hudBefore);
-  expect(r.during.speed).toBe(r.speedBefore);
-  expect(r.during.events).toEqual([]);
-  expect(r.during.windFramesGrew).toBe(false);
-  expect(r.during.valid).toContain("+3 h");
-  // After source-loaded: a new field object, a new value, the old field untouched.
-  expect(r.after.sameField).toBe(false);
-  expect(r.after.events).toContain("wind");
-  expect(r.after.events).toContain("temp");
+  // While the frame is in flight: nothing changed, and the readout still answers.
+  expect(r.during).toEqual({ sameWind: true, sameTemp: true, hud: r.hudBefore, loaded: [], state: "f003" });
+  // One write, one state:change, naming the key.
+  expect(r.stateChanges).toHaveLength(1);
+  expect((r.stateChanges[0] as { changed: string[] }).changed).toEqual(["time"]);
+  // Both sources swapped once each, to new field objects with new values.
+  expect([...r.loaded].sort()).toEqual(["temp", "wind"]);
+  expect(r.after.newWind).toBe(true);
+  expect(r.after.newTemp).toBe(true);
   expect(r.after.speed).not.toBe(r.speedBefore);
   expect(r.after.hud).not.toBe(r.hudBefore);
   expect(r.after.oldStillAnswers).toBe(r.speedBefore);
-  // The engine was handed the new frame (the document's URL for it).
-  expect(r.url).toContain("f003-wind-10m.png");
-  expect(r.windFrames.at(-1)).toContain("f003-wind-10m.png");
+  // The document keeps its template; the filled URLs were fetched.
+  expect(r.templates.every((u) => u.includes("{time}"))).toBe(true);
+  expect(requested).toEqual(expect.arrayContaining(["2026111400-f003-wind-10m.png", "2026111400-f003-temp-2m.png"]));
+  // The overlay draws the new frame.
+  await page.waitForTimeout(600);
+  const overlayAfter = await shot(page);
+  const swapped = diffPixels(overlayBefore, overlayAfter, 8);
+  console.log(`[null-earth] overlay pixels changed by the step: ${swapped}`);
+  expect(swapped).toBeGreaterThan(500);
+  expect(errors).toEqual([]);
+});
+
+test("7 AE2: a step that lands while the previous frame loads keeps the old field until the newest frame; the intermediate one never shows", async ({ page }) => {
+  // Hold the f003 and f006 frames on the network until released (the
+  // prefetches of each wait too), so the order they arrive in is the
+  // spec's: the intermediate frame first, the newest last.
+  const held = { f003: [] as Array<() => Promise<void>>, f006: [] as Array<() => Promise<void>> };
+  const errors = await guard(page);
+  await editDocument(page, [flowCount(SPEC_COUNT)]);
+  await page.route(/-f00[36]-.*\.png$/, (route) => {
+    held[/-f003-/.test(route.request().url()) ? "f003" : "f006"].push(() => route.continue());
+  });
+  await page.goto(`${ORIGIN}${PAGE}`);
+  await waitReady(page);
+  await waitLayers(page);
+  // A field's fingerprint: its values at a few places, as `getGrid` answers now.
+  await page.evaluate(() => {
+    const ne = (window as any).__nullEarth;
+    const w = window as any;
+    const pts = [{ lng: -30, lat: 25 }, { lng: 100, lat: 40 }, { lng: -100, lat: 40 }, { lng: 20, lat: -20 }];
+    w.__fp = (id: "wind" | "temp") => {
+      const field = ne.fields()[id];
+      return JSON.stringify(pts.map((p) => (id === "wind" ? field.sample(p).speed : field.sample(p))));
+    };
+    w.__seen = [];
+    ne.el.addEventListener("ml-map:source-loaded", (e: CustomEvent<{ sourceId: "wind" | "temp" }>) =>
+      w.__seen.push([e.detail.sourceId, w.__fp(e.detail.sourceId)])
+    );
+  });
+  const fp = () =>
+    page.evaluate(() => ({ wind: (window as any).__fp("wind") as string, temp: (window as any).__fp("temp") as string, seen: (window as any).__seen as Array<[string, string]> }));
+  const f000 = await fp();
+  // Step to f003: its frames are stuck, the old fields keep answering.
+  await page.evaluate(() => (window as any).__nullEarth.el.setState({ time: "f003" }));
+  await expect.poll(() => held.f003.length).toBeGreaterThan(0);
+  // The next step lands while f003 is still loading.
+  await page.evaluate(() => (window as any).__nullEarth.el.setState({ time: "f006" }));
+  await expect.poll(() => held.f006.length).toBeGreaterThan(0);
+  // The intermediate frame arrives first: it must not show.
+  for (const release of held.f003.splice(0)) await release();
+  await page.waitForTimeout(1000);
+  const between = await fp();
+  expect(between).toEqual({ ...f000, seen: [] });
+  // The newest frame arrives: both fields swap to it, once each.
+  const settled = page.evaluate(() => (window as any).__nullEarth.el.getRenderer().timeSettled());
+  for (const release of held.f006.splice(0)) await release();
+  await settled;
   await page.waitForTimeout(500);
+  // Anything requested since (a prefetch) goes through too.
+  for (const release of [...held.f003.splice(0), ...held.f006.splice(0)]) await release();
+  await page.waitForTimeout(300);
+  const end = await fp();
+  console.log(`[null-earth] AE2 source-loaded after the writes: ${JSON.stringify(end.seen.map(([id]) => id))}`);
+  expect(await page.evaluate(() => (window as any).__nullEarth.el.getState().time)).toBe("f006");
+  expect(end.wind).not.toBe(f000.wind);
+  expect(end.temp).not.toBe(f000.temp);
+  expect([...end.seen.map(([id]) => id)].sort()).toEqual(["temp", "wind"]);
+  for (const [id, seen] of end.seen) expect(seen, `${id}: only the newest frame shows`).toBe(end[id as "wind" | "temp"]);
+  expect(errors).toEqual([]);
+});
+
+test("8 the playback control: named buttons, a label per value, Play advances and loops, the panel follows", async ({ page }, info) => {
+  const errors = await open(page);
+  const control = page.locator(".ml-map-playback");
+  const label = control.locator(".ml-map-params-value");
+  await expect(label).toHaveText("14 Nov 00:00Z (+0 h)");
+  const play = control.getByRole("button", { name: "Play" });
+  await expect(play).toBeEnabled();
+  await expect(control.getByRole("button", { name: "Step back" })).toBeVisible();
+  await expect(control.getByRole("button", { name: "Step forward" })).toBeVisible();
+  await expect(control.getByRole("combobox", { name: "Speed" })).toBeVisible();
+  // A step forward: the label, the state and the panel's dropdown move together.
+  await control.getByRole("button", { name: "Step forward" }).click();
+  await expect(label).toHaveText("14 Nov 03:00Z (+3 h)");
+  expect(await page.evaluate(() => (window as any).__nullEarth.el.getState().time)).toBe("f003");
+  await expect
+    .poll(() => page.getByRole("combobox", { name: "Forecast hour" }).evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent))
+    .toBe("14 Nov 03:00Z (+3 h)");
+  await keep(info, "null-earth-playback.png", await page.screenshot());
+  // Play: +6 h, then (loop: true) back to +0 h, each after its frame is in.
+  await control.getByRole("combobox", { name: "Speed" }).selectOption({ label: "4×" });
+  const seen = new Set<string>();
+  await play.click();
+  await expect(control.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        seen.add((await label.textContent())!);
+        return seen.has("14 Nov 06:00Z (+6 h)") && seen.has("14 Nov 00:00Z (+0 h)");
+      },
+      { timeout: 20_000, intervals: [100] }
+    )
+    .toBe(true);
+  await control.getByRole("button", { name: "Pause" }).click();
+  await expect(control.getByRole("button", { name: "Play" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("9 the readout reads core's fields (plausible values, number vs vector, date-line wrap)", async ({ page }) => {
+  const errors = await open(page);
+  const r = await page.evaluate(async () => {
+    const ne = (window as any).__nullEarth;
+    const { wind, temp } = ne.fields();
+    const at = (p: { lng: number; lat: number }) => ({ kelvin: temp.sample(p), wind: wind.sample(p), readout: ne.readout(p) });
+    return {
+      fields: { wind: { kind: wind.kind, units: wind.units, wraps: wind.wraps, range: [...wind.range] }, temp: { kind: temp.kind, units: temp.units, wraps: temp.wraps, range: [...temp.range] } },
+      sahara: at({ lng: 10, lat: 25 }),
+      antarctica: at({ lng: 90, lat: -80 }),
+      westOfLine: at({ lng: 179.9, lat: 0 }),
+      eastOfLine: at({ lng: -179.9, lat: 0 }),
+    };
+  });
+  expect(r.fields).toEqual({
+    wind: { kind: "vector", units: "m/s", wraps: true, range: [-40, 40] },
+    temp: { kind: "scalar", units: "K", wraps: true, range: [193, 328] },
+  });
+  // Mid-November, the Sahara is warmer than the Antarctic plateau by a wide margin.
+  expect(r.sahara.kelvin).toBeGreaterThan(280);
+  expect(r.antarctica.kelvin).toBeLessThan(265);
+  for (const v of [r.sahara, r.antarctica, r.westOfLine, r.eastOfLine]) {
+    expect(Object.keys(v.wind).sort()).toEqual(["speed", "u", "v"]);
+    expect(v.wind.speed).toBeCloseTo(Math.hypot(v.wind.u, v.wind.v), 9);
+    expect(v.readout.kelvin).toBe(v.kelvin);
+    expect(v.readout.speed).toBe(v.wind.speed);
+  }
+  // 0.2° apart across the date line, the grid wraps: within a byte step.
+  expect(Math.abs(r.westOfLine.wind.speed - r.eastOfLine.wind.speed)).toBeLessThan(80 / 255);
+  expect(Math.abs(r.westOfLine.kelvin - r.eastOfLine.kelvin)).toBeLessThan(135 / 255);
+  // Hovering fills the readout.
+  const box = (await page.locator("ml-map canvas.maplibregl-canvas").first().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator("#wind")).toContainText("m/s");
+  await expect(page.locator("#temp")).toContainText("°C");
   expect(errors).toEqual([]);
 });

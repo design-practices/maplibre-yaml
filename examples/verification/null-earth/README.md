@@ -1,14 +1,17 @@
-# null.earth replica (spike, beads ml-nb1.1 / ml-nb1.6; grid source, ml-nb1.2)
+# null.earth replica (beads ml-nb1.1 spike, ml-nb1.2 grid source, ml-nb1.3 flow and field layers, ml-nb1.4 time)
 
-A globe of GFS wind particles and 2 m temperature after
-[earth.nullschool.net](https://earth.nullschool.net), built from YAML for
-everything the library declares today and page JavaScript for the rest.
-`index.html` says which half each piece is in. The e2e spec
-`e2e/null-earth.spec.ts` drives this page, so it is both the demo and the
-regression test. It is one demonstration of the `type: grid` source, not its
-specification: the general, flat demo of a grid and of what a student sees
-when one doesn't load is `examples/verification/grid-sources.html`
-(`e2e/grid-sources.spec.ts`), which runs on maplibre-gl 4, 5 and 6.
+A globe of GFS wind particles over 2 m temperature after
+[earth.nullschool.net](https://earth.nullschool.net), stepping through three
+forecast hours — declared in `null-earth.yaml`. The particles, the overlay
+and the time stepping are the library's (`type: flow`, `type: field`, a
+`type: time` parameter and `controls.playback`); the page's JavaScript is
+the readout under the pointer and the colour bar, which have no key yet
+(bead ml-nb1.5). It is the demo and the regression test at once:
+`e2e/null-earth.spec.ts` drives it on maplibre-gl 5 and 6,
+`e2e/flow-field-absence.spec.ts` on every leg (on 4.x, where the two layers
+are declared absent), and `e2e/flow-perf.spec.ts` measures it. The flat
+demo of a grid source and of what a student sees when one doesn't load is
+`examples/verification/grid-sources.html` (`e2e/grid-sources.spec.ts`).
 
 ## What is YAML, what is JS
 
@@ -16,30 +19,23 @@ when one doesn't load is `examples/verification/grid-sources.html`
 |---|---|---|
 | globe, sky and atmosphere, Natural Earth coastlines and lakes, the globe/mercator toggle | `null-earth.yaml` | the library's own keys |
 | the two data fields | `null-earth.yaml`, `sources:` | `type: grid` sources (`encoding: rg-uv` for u/v in the red and green bytes, `scalar-r` for the temperature in the red byte), with `grid:` node geometry, `range:`, `units:` and a `nodata:` rule each; core fetches and decodes each PNG once |
+| the temperature overlay | `null-earth.yaml`, layer `temp-field` | `type: field` under the coastlines: `field-color` is null.earth's temperature scale as an `interpolate` ramp over `["field-value"]` in kelvin, `field-opacity: 0.55` |
+| the wind particles | `null-earth.yaml`, layer `wind-flow` | `type: flow` on top: `flow-count`, `flow-trail`, `flow-size`, `flow-max-age`, and `flow-color` as a ramp over `["flow-speed"]` in m/s |
+| the forecast hour | `null-earth.yaml`, `state:` + `parameters:` | a `type: time` parameter, `time`, over `f000`, `f003`, `f006` with a label each; both source URLs carry `{time}`, so one state write retargets both (one `state:change`; the document keeps the template). The next frame is prefetched, and the old fields keep drawing and answering until the new frame is decoded |
+| play, pause, step, speed | `null-earth.yaml`, `controls.playback` | `parameter: time`, `loop: true`; playback waits for each frame before the next step |
+| the panel: the hour as a dropdown, "Temperature" and "Wind" checkboxes | `null-earth.yaml` | from `parameters:` and the layers' `label:` |
 | sampling, the date-line wrap, no-data | core | `el.getGrid(id).sample(lngLat)`: bilinear over the four nodes, wrapping in longitude, `null` where a node has no data |
-| the readout (wind speed and direction, temperature) | `index.html` | a few lines over the two samples — speed and direction from `{ u, v }`, °C from kelvin |
-| the wind particles | `index.html` | custom layers through `getMap()`: the Deltares engine is handed the wind field's `values()` (u, v floats on `field.grid`; no second decode), the exif engine decodes the PNG itself from the frame URL |
-| the temperature overlay | `index.html` | `mapbox-exif-layer`'s `SmoothRaster`, which decodes the PNG itself |
-| stepping through forecast hours | `index.html` | a document update: the next frame's URLs in the two sources, `el.update(doc)`; the old fields keep answering until `ml-map:source-loaded` fires, then the HUD and the engine read the new ones |
+| the readout (wind speed and direction, temperature) | `index.html` | a few lines over the two samples — speed and direction from `{ u, v }`, °C from kelvin; it follows `ml-map:source-loaded` |
+| the colour bar | `index.html` | drawn from the `temp-field` layer's own `field-color` stops, read from `el.getDocument()` |
 
-What `index.html` exposes for the spec (`window.__nullEarth`): `el`, `map`,
-`frames`, `fields()` (the two current fields), `readout(lngLat)`, `pin`,
-`setFrame(i)` (resolves when both fields have swapped), `sampleFps`,
-`engine`, `windFrames` (every wind URL handed to the engine).
+What `index.html` exposes for the specs (`window.__nullEarth`): `el`, `map`,
+`fields()` (the two fields as decoded now), `readout(lngLat)`, `pin(lngLat)`.
 
-Two particle engines are wired in, switched with `?engine=`:
-
-| engine | package | trails | globe |
-|---|---|---|---|
-| `dsv` (default) | `@deltares/webgl-streamline-visualizer` 5.2.0, `GeographicStreamlineLayer` | particles accumulate in a fading trail texture, the technique null.earth uses | yes, and the globe/mercator transition |
-| `exif` | `mapbox-exif-layer` 1.5.0, `NewParticleMotion` | each particle plus point-sprite copies at its previous positions | yes |
-
-The first gives the null.earth look (continuous streaks, coherent
-circulation); the second reads as dashes however long its trail. Tuning
-knobs for the default engine are query params: `count`, `fade` (amount per
-second), `speed`, `size`, `age`. Note that under software GL the default
-engine's cost grows with particle count because a slow frame widens its
-time step and multiplies sub-steps; measure it on a GPU before judging.
+The flow and field layers need maplibre-gl 5 or later; on 4.x each is
+skipped with one warning naming the floor and the rest of the page —
+coastlines, the grid sources, the readout and the time control — works.
+On 5.x the globe/mercator transition pops instead of easing (MapLibre
+#8169, fixed in 6.4.1).
 
 ```bash
 pnpm --filter @maplibre-yaml/core build
@@ -59,6 +55,12 @@ cd examples/verification/null-earth
 uv run tools/gfs-to-grid.py --date 20261114 --cycle 00 --hours 0 3 6 --res 1p00 --out data
 ```
 
+The files are named `<run>-f<hour>-<field>.png`; the `f<hour>` part is
+the time parameter's value. To add an hour, bake it and add its value and
+label to `parameters.time` in `null-earth.yaml` (another run date means
+changing the fixed `2026111400` part of both URLs). Nothing reads
+`manifest.json` at run time; it records what the converter wrote.
+
 Encodings (`data/manifest.json` carries the exact ranges and bounds):
 
 | file | channels | range |
@@ -68,7 +70,7 @@ Encodings (`data/manifest.json` carries the exact ranges and bounds):
 
 The blue channel is the no-data flag, with opposite conventions per file:
 B < 128 marks a wind cell with no data, B > 153 a temperature cell — the
-conventions the GPU layers' shaders read, declared to core as each source's
+conventions the converter writes, declared to core as each source's
 `nodata:` rule (`{ channel: b, below: 128 }` and `{ channel: b, above: 153 }`
 in `null-earth.yaml`).
 
