@@ -154,6 +154,28 @@ describe("MapRenderer: Protomaps' hosted basemap (key:)", () => {
     expect(said(onError)).not.toContain(KEY);
   });
 
+  it("a hosted tile that fails (e.tile set) stays off the notice (no context), and what reaches onError carries no key", async () => {
+    const { map, onError } = render({ key: KEY });
+    await until(() => map.setStyle.mock.calls.length > 0);
+    map.emit("style.load");
+    const tileUrl = `https://api.protomaps.com/tiles/v4/14/4823/6160.mvt?key=${KEY}`;
+    map.emit("error", {
+      sourceId: "protomaps",
+      tile: { tileID: { canonical: { z: 14, x: 4823, y: 6160 } } },
+      error: Object.assign(new Error(`AJAXError: Forbidden (403): ${tileUrl}`), { status: 403, url: tileUrl }),
+    });
+    const [error, fatal, context] = onError.mock.calls.at(-1)!;
+    // Not the map's notice: <ml-map> logs it (console.error) and fires ml-map:error with this error.
+    expect(context).toBeUndefined();
+    expect(fatal).toBe(false);
+    expect(error.message).toContain("key=…");
+    expect(error.message).not.toContain(KEY);
+    // Nothing the console would print alongside it carries the key either.
+    expect(error.cause).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain(KEY);
+    expect(said(onError)).not.toContain(KEY);
+  });
+
   it("allowedOrigins without api.protomaps.com: the hosted URL is never requested, refused in the existing words, key redacted", () => {
     const policy = { trust: "untrusted" as const, allowedOrigins: ["https://data.test"] };
     const { map, onError } = render({ key: KEY }, { capabilities: policy, protomapsKey: PAGE_KEY });

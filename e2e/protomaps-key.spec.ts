@@ -37,7 +37,7 @@ interface Seen {
 }
 
 /** Fail on page errors and off-origin requests; api.protomaps.com and Protomaps' asset host answered locally. */
-async function guard(page: Page): Promise<Seen> {
+async function guard(page: Page, refuse: { tilejson?: string[]; tiles?: string[] } = {}): Promise<Seen> {
   const seen: Seen = { errors: [], console: [], keys: { tilejson: [], tiles: [] } };
   page.on("pageerror", (e) => seen.errors.push(e.message));
   page.on("console", (m) => seen.console.push(m.text()));
@@ -75,6 +75,7 @@ async function guard(page: Page): Promise<Seen> {
     const key = url.searchParams.get("key") ?? "";
     if (url.pathname === "/tiles/v4.json") {
       seen.keys.tilejson.push(key);
+      if (refuse.tilejson?.includes(key)) return route.fulfill({ status: 403, body: "Forbidden", headers: cors });
       const header = await archive.getHeader();
       const metadata = (await archive.getMetadata()) as { vector_layers?: unknown };
       const tilejson = {
@@ -91,6 +92,7 @@ async function guard(page: Page): Promise<Seen> {
     const m = /^\/tiles\/v4\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(url.pathname);
     if (!m) return route.fulfill({ status: 404, body: "not found", headers: cors });
     seen.keys.tiles.push(key);
+    if (refuse.tiles?.includes(key)) return route.fulfill({ status: 403, body: "Forbidden", headers: cors });
     const tile = await archive.getZxy(Number(m[1]), Number(m[2]), Number(m[3]));
     if (!tile) return route.fulfill({ status: 204, headers: cors });
     const data = new Uint8Array(tile.data);
@@ -183,6 +185,49 @@ test.describe("Protomaps' hosted basemap with key:", () => {
     await expect(page.locator("#no-key .ml-map-notice")).toHaveCount(0);
     await expect.poll(() => drawn(page, "no-key"), { timeout: 45_000 }).toBeGreaterThan(0);
     expect(seen.keys.tilejson).toContain("demo-late-key");
+    expect(seen.errors).toEqual([]);
+  });
+
+  test("a refused key, on the TileJSON or on a tile: worded, and the key never printed — console, notice, ml-map:error, page", async ({ page }) => {
+    // The document's key is refused at the TileJSON (the whole basemap); the page's at its tiles.
+    const seen = await guard(page, { tilejson: [DOC_KEY], tiles: [PAGE_KEY] });
+    await page.addInitScript(() => {
+      (window as any).__mlErrors = [];
+      document.addEventListener("ml-map:error", (e) => {
+        const detail = (e as CustomEvent).detail ?? {};
+        const error = detail.error ?? {};
+        (window as any).__mlErrors.push(
+          [String(error.message), String(error.stack), String(error.cause ?? ""), JSON.stringify(detail)].join("\n")
+        );
+      });
+    });
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => typeof (document.getElementById("doc-key") as any)?.mapReady === "function");
+    await Promise.all(["doc-key", "page-key"].map((id) => ready(page, id)));
+
+    // The refused TileJSON: the map's notice, in the existing words.
+    await expect(page.locator("#doc-key .ml-map-notice")).toContainText("Protomaps refused the key", { timeout: 30_000 });
+    // A refused tile: off the notice, as other basemap tiles' errors are; the console says it, key redacted.
+    await expect.poll(() => seen.keys.tiles.filter((k) => k === PAGE_KEY).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() => seen.console.some((line) => /v4\/\d+\/\d+\/\d+\.mvt\?key=…/.test(line) && line.includes("refused the key")), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+
+    const errors: string[] = await page.evaluate(() => (window as any).__mlErrors);
+    expect(errors.some((e) => e.includes("refused the key"))).toBe(true);
+    const notices = await page.locator(".ml-map-notice").allTextContents();
+    // The page itself, less where the author wrote the keys: the attribute and the inline document.
+    const html = (await page.content())
+      .replace(/protomaps-key="[^"]*"/g, "")
+      .replace(/<script type="text\/yaml">[^]*?<\/script>/g, "");
+    for (const key of [DOC_KEY, PAGE_KEY]) {
+      expect(seen.console.filter((line) => line.includes(key))).toEqual([]);
+      expect(notices.filter((text) => text.includes(key))).toEqual([]);
+      expect(errors.filter((text) => text.includes(key))).toEqual([]);
+      expect(html).not.toContain(key);
+    }
     expect(seen.errors).toEqual([]);
   });
 });
