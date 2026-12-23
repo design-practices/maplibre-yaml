@@ -86,6 +86,7 @@ const {
   quiet = false,
   debug = false,
   trust = false,
+  allowHtml = false,
   allowedOrigins,
 } = Astro.props;
 
@@ -141,7 +142,8 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
     camera={camera}
     quiet={quiet ? "" : undefined}
     debug={debug ? "" : undefined}
-    trust={trust ? "" : undefined}
+    trust={trust === true ? "" : undefined}
+    allow-html={allowHtml === true ? "" : undefined}
     allowed-origins={allowedOriginsAttribute(allowedOrigins)}
   >
     {/*

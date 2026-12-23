@@ -101,13 +101,21 @@ export interface MapProps {
   debug?: boolean;
   /**
    * The page trusts the document (`<ml-map trust>`, core 0.12): its
-   * `click.emit` / `hover.emit` fire as `ml-map:emit` events on the element,
-   * and its `!html` popup values render as markup. Set it only for documents
-   * your own site authors -- never for a document someone else wrote (a
-   * collection users submit to, an editor's room). Default `false`: emit
-   * does nothing and `!html` is escaped.
+   * `click.emit` / `hover.emit` fire as `ml-map:emit` events on the element.
+   * Set it only for documents your own site authors -- never for a document
+   * someone else wrote (a collection users submit to, an editor's room).
+   * Default `false`: emit does nothing. Only `true` sets it (the string
+   * `"false"` does not). It does not render `!html`: see {@link allowHtml}.
    */
   trust?: boolean;
+  /**
+   * The document's `!html` popup values render as markup
+   * (`<ml-map allow-html>`, core 0.12). Its own opt-in, apart from `trust`:
+   * markup from the document can run script on your page, and
+   * `allowedOrigins` can't contain that. Default `false`: `!html` is
+   * escaped. Only `true` sets it.
+   */
+  allowHtml?: boolean;
   /**
    * The origins the document's URLs may point at (`<ml-map allowed-origins>`,
    * core 0.12): sources, the basemap, images, marker icons and popup images
