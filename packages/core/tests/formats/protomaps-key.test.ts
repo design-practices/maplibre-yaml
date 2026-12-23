@@ -126,6 +126,15 @@ chapters:
     expect(story.warnings.some(isProtomapsKeyWarning)).toBe(true);
   });
 
+  it("an empty shorthand ({}, or only x- keys) is an error naming key:, pmtiles: and the page key — not the note", () => {
+    for (const value of ["{}", "{ x-note: hi }"]) {
+      const empty = parse(v1(value));
+      expect(empty.ok, value).toBe(false);
+      expect(empty.errors.join("\n"), value).toMatch(/is empty.*key:.*pmtiles:.*protomaps-key/);
+      expect(empty.warnings.filter(isProtomapsKeyWarning), value).toEqual([]);
+    }
+  });
+
   it("a misspelt key: or pmtiles: is one did-you-mean error, not also the neither-warning", () => {
     const keyTypo = parse(v1(`kye: ${KEY}`));
     expect(keyTypo.ok).toBe(false);

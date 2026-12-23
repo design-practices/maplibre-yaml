@@ -144,6 +144,11 @@ const PAGE_KEY = "protomaps-key on <ml-map>, protomapsKey on the Astro component
 /** The two sources, as messages name them. */
 const SOURCES = "key: for Protomaps' hosted tiles (your Protomaps API key) or pmtiles: for a .pmtiles file";
 
+/** The words for an empty shorthand (`mapStyle: {}`): an error, unlike one that leaves only the key out. */
+const PROTOMAPS_EMPTY_MESSAGE =
+  `This Protomaps basemap is empty. Add ${SOURCES} — or leave both to the page's key (${PAGE_KEY}) ` +
+  "and give the basemap an option, such as flavor: light.";
+
 /**
  * The check `key:` gets: the key alone, as text — not empty, not a URL
  * (the basemap builds the tiles URL itself). Its value is never quoted
@@ -178,9 +183,13 @@ function checkShorthand(value: Record<string, unknown>, ctx: z.RefinementCtx): v
     });
   }
   if (hasKey) checkKey(value["key"], ctx);
-  // Neither is valid: the page may supply the key. The parser warns instead
-  // (protomapsKeyWarning), and the element refuses the map when the page
-  // has no key either.
+  // Neither is valid: the page may supply the key. The parser notes it
+  // instead (protomapsKeyWarning), and the renderer refuses the map when the
+  // page has no key either. An empty shorthand (`{}`, or only `x-` keys)
+  // says nothing at all: still an error.
+  if (!hasKey && !hasPmtiles && Object.keys(value).every((name) => name.startsWith("x-"))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [], message: PROTOMAPS_EMPTY_MESSAGE });
+  }
 
   if (!hasPmtiles) {
     // Nothing more to check.
@@ -394,7 +403,9 @@ export function needsPageProtomapsKey(value: unknown): boolean {
     isProtomapsBasemap(value) &&
     value.key === undefined &&
     value.pmtiles === undefined &&
-    Object.keys(value).every((name) => known.includes(name) || name.startsWith("x-"))
+    Object.keys(value).every((name) => known.includes(name) || name.startsWith("x-")) &&
+    // An empty one (`{}`) is an error, not a basemap waiting for a key.
+    Object.keys(value).some((name) => !name.startsWith("x-"))
   );
 }
 

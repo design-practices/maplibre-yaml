@@ -191,7 +191,8 @@ config:
   ([Astro › Component API](/integrations/astro/#map-component-api)).
 - **`mlym preview --protomaps-key <key>`** previews such a document.
 - **`mlym validate`** notes that the document draws only on a page that
-  supplies the key; it is not a warning, so `--strict` (CI) passes. On a page
+  supplies the key; it is not a warning, so `--strict` (CI) passes. An empty
+  `mapStyle: {}` says nothing at all and stays an error. On a page
   with no key the map draws on a plain background, with a notice saying to add
   `key:`, `pmtiles:` or the attribute.
 

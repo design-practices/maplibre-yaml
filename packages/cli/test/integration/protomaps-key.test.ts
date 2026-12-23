@@ -97,6 +97,22 @@ describe('Protomaps hosted basemap (key:) at the command line', () => {
     expect(r.stderr).not.toContain(KEY);
   });
 
+  it('validate --strict: an empty shorthand ({}, or only x- keys) is an error naming key:, pmtiles: and the page key; { flavor } alone stays a note', async () => {
+    for (const value of ['{}', '{ x-note: hi }']) {
+      const r = await run(`validate --strict "${await write(doc(value))}"`);
+      expect(r.code, value).not.toBe(0);
+      const out = r.stdout + r.stderr;
+      expect(out, value).toMatch(/key:/);
+      expect(out, value).toMatch(/pmtiles:/);
+      expect(out, value).toMatch(/protomaps-key/);
+      // An error, not the note a { flavor: … } shorthand gets.
+      expect(out, value).not.toMatch(/neither key: nor pmtiles:, so it needs the page's key/);
+    }
+    const note = await run(`validate --strict "${await write(doc('{ flavor: dark }'))}"`);
+    expect(note.code).toBe(0);
+    expect(note.stdout + note.stderr).toMatch(/neither key: nor pmtiles:/);
+  });
+
   it('preview --protomaps-key gives the page the key: the <ml-map> (or <ml-scrollytelling>) itself carries protomaps-key', async () => {
     const { createPreviewHTML } = await import('../../src/preview/server.js');
     const base = {
