@@ -49,11 +49,11 @@ vi.mock("../../src/formats/pmtiles", async (load) => ({
 }));
 vi.mock("../../src/formats/decoders", async (load) => {
   const actual = await load<typeof import("../../src/formats/decoders")>();
-  return { ...actual, prefetchDecoder: vi.fn(actual.prefetchDecoder) };
+  return { ...actual, prefetchDecoder: vi.fn(actual.prefetchDecoder), getDecoder: vi.fn(actual.getDecoder) };
 });
 
 import { MapRenderer } from "../../src/renderer/map-renderer";
-import { prefetchDecoder } from "../../src/formats/decoders";
+import { getDecoder, prefetchDecoder } from "../../src/formats/decoders";
 
 const KEY = "pk_doc_0123456789abcdef";
 const PAGE_KEY = "pk_page_fedcba9876543210";
@@ -174,6 +174,28 @@ describe("MapRenderer: Protomaps' hosted basemap (key:)", () => {
     expect(error.cause).toBeUndefined();
     expect(JSON.stringify(error)).not.toContain(KEY);
     expect(said(onError)).not.toContain(KEY);
+  });
+
+  it("the basemap chunk failed to load, then a hosted source error: a generic message, no URL, no key, no throw", async () => {
+    const actual = vi.mocked(getDecoder).getMockImplementation()!;
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      name === "protomaps-basemap" ? Promise.reject(new Error("chunk failed")) : actual(name as never)) as never);
+    try {
+      const { map, onError } = render({ key: KEY });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(() =>
+        map.emit("error", {
+          sourceId: "protomaps",
+          error: Object.assign(new Error(`AJAXError: Forbidden (403): ${HOSTED}?key=${KEY}`), { status: 403 }),
+        })
+      ).not.toThrow();
+      const hosted = onError.mock.calls.find(([error]) => /Protomaps/.test(error.message) && !/chunk failed/.test(error.message));
+      expect(hosted).toBeDefined();
+      expect(hosted![0].message).not.toContain("api.protomaps.com");
+      expect(said(onError)).not.toContain(KEY);
+    } finally {
+      vi.mocked(getDecoder).mockImplementation(actual);
+    }
   });
 
   it("allowedOrigins without api.protomaps.com: the hosted URL is never requested, refused in the existing words, key redacted", () => {

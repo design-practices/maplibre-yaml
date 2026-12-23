@@ -1769,8 +1769,11 @@ export class MapRenderer {
       // all. The key is redacted (no `cause` carries it on), and a refused
       // key says what to check.
       if (hostedKey && failed === PROTOMAPS_SOURCE_ID) {
-        // Worded by the basemap's chunk, which built the source (so it is here).
-        error = new Error(this.hostedFailure!(error.message, hostedKey, (raw as { status?: unknown } | undefined)?.status));
+        // Worded by the basemap's chunk; without it (it failed to load), no URL to redact.
+        error = new Error(
+          this.hostedFailure?.(error.message, hostedKey, (raw as { status?: unknown } | undefined)?.status) ??
+            "Protomaps' hosted basemap didn't load."
+        );
       }
       const context = classify(e as never, error.message);
       // A document tile or image source whose TileJSON or image request
