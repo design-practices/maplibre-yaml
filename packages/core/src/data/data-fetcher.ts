@@ -395,7 +395,8 @@ export class DataFetcher {
       () => this.performFetch(url, options),
       {
         onRetry: options.onRetry,
-        isRetryable: (error) => this.isRetryableError(error),
+        // A caller that aborted wants no further attempt (ml-r89).
+        isRetryable: (error) => !options.signal?.aborted && this.isRetryableError(error),
       }
     );
   }

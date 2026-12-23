@@ -898,6 +898,45 @@ describe("LayerManager", () => {
       // Verify no errors thrown
       expect(true).toBe(true);
     });
+
+    it("a first-render layer whose url: is still downloading never reaches the map, and its download is aborted (ml-r89)", async () => {
+      let signal: AbortSignal | undefined;
+      let respond!: () => void;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+          signal = init?.signal;
+          return new Promise((resolve, reject) => {
+            respond = () =>
+              resolve({
+                ok: true,
+                status: 200,
+                statusText: "OK",
+                headers: { get: () => null },
+                json: async () => ({ type: "FeatureCollection", features: [] }),
+              });
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          });
+        })
+      );
+      try {
+        const added = manager.addLayer({
+          id: "late",
+          type: "circle",
+          source: { type: "geojson", url: "https://example.com/late.geojson" },
+        } as any);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(signal).toBeDefined();
+        manager.destroy();
+        expect(signal!.aborted).toBe(true);
+        respond();
+        await added;
+        expect(mockMap.addLayer).not.toHaveBeenCalled();
+        expect(callbacks.onDataError).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   describe("duplicate layer ids (review F3)", () => {

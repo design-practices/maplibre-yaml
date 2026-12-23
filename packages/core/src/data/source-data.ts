@@ -28,6 +28,8 @@ import type { DataFetcher } from "./data-fetcher";
 export interface SourceDataContext {
   /** The fetcher (and cache) of the map the data is for. */
   fetcher: DataFetcher;
+  /** Aborts the read: the map it was for was torn down (ml-r89). */
+  signal?: AbortSignal;
 }
 
 /**
@@ -92,6 +94,6 @@ export function loadSourceData(
   }
   const cache = source["cache"] as { enabled?: boolean; ttl?: number } | undefined;
   return context.fetcher
-    .fetch(source.url, { skipCache: !(cache?.enabled ?? true), ttl: cache?.ttl })
+    .fetch(source.url, { skipCache: !(cache?.enabled ?? true), ttl: cache?.ttl, signal: context.signal })
     .then((result) => result.data);
 }

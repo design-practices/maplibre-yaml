@@ -388,6 +388,8 @@ export class LayerManager {
   private live: LiveData | null = null;
   /** `destroy()` ran: a pipeline whose chunk arrives afterwards never starts. */
   private destroyed = false;
+  /** Aborted by `destroy()`: the GeoJSON `url:` downloads still in flight stop (ml-r89). */
+  private readonly teardown = new AbortController();
   /** `pause()` ran and `resume()` has not: a pipeline that starts meanwhile starts paused. */
   private paused = false;
   /**
@@ -1395,7 +1397,7 @@ export class LayerManager {
     const generation = this.nextGeneration(sourceId);
     for (const target of this.layersForPipeline(sourceId, layerId)) this.callbacks.onDataLoading?.(target);
     try {
-      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher });
+      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal });
       if (!this.isCurrent(sourceId, generation)) return;
       this.deliverSourceData(sourceId, layerId, data);
     } catch (error) {
@@ -1667,6 +1669,8 @@ export class LayerManager {
         }
       } else {
         await this.addSource(sourceId, layer, awaitData);
+        // Torn down while its data downloaded: the map is gone (ml-r89).
+        if (this.destroyed) return;
       }
     }
 
@@ -1962,7 +1966,7 @@ export class LayerManager {
         const pending = this.pendingData.get(sourceId);
         this.pendingData.delete(sourceId);
         const data = await (pending ??
-          loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher }));
+          loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal }));
         if (!this.isCurrent(sourceId, generation)) return;
         this.sourceData.set(sourceId, data);
         this.failed.delete(sourceId);
@@ -1975,7 +1979,7 @@ export class LayerManager {
 
         this.callbacks.onDataLoaded?.(layerId, data.features.length);
       } catch (error: any) {
-        if (!this.isCurrent(sourceId, generation)) return;
+        if (this.destroyed || !this.isCurrent(sourceId, generation)) return;
         this.failed.add(sourceId);
         this.callbacks.onDataError?.(layerId, error);
       }
@@ -2621,6 +2625,7 @@ export class LayerManager {
     // Clean up all data management components (a live chunk still
     // downloading starts nothing: `destroyed`).
     this.destroyed = true;
+    this.teardown.abort();
     this.pausedStreams.clear();
     this.live?.polling.destroy();
     this.live?.streams.destroy();
