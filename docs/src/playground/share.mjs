@@ -99,11 +99,14 @@ export function hostsOf(doc) {
 }
 
 /**
- * A `?src=` value the playground will load: only same-origin docs configs,
+ * A `?src=` value the playground will load: only same-origin docs configs
+ * (`/configs/…`) and the Mapzen classics' documents (`/classics/<name>.yaml`),
  * so a link can't make the page fetch from anywhere else on load.
  */
 export function safeSrc(src) {
   if (typeof src !== "string") return null;
-  if (!/^\/configs\/[\w./-]+\.ya?ml$/.test(src) || src.includes("..")) return null;
+  const config = /^\/configs\/[\w./-]+\.ya?ml$/.test(src);
+  const classic = /^\/classics\/[\w-]+\.ya?ml$/.test(src);
+  if (!(config || classic) || src.includes("..")) return null;
   return src;
 }
