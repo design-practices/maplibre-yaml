@@ -67,6 +67,31 @@ export interface PlaybackOptions {
 const ICON_PLAY = "▶";
 const ICON_PAUSE = "❚❚";
 
+/**
+ * The step icons, drawn: U+23EE/U+23ED (⏮ ⏭) are missing from many system
+ * fonts (a stock Linux desktop, headless Chromium), where the buttons showed
+ * empty boxes. A bar and a triangle in the button's text colour.
+ */
+function stepIcon(direction: "back" | "forward"): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "currentColor");
+  svg.style.verticalAlign = "-1px";
+  const bar = document.createElementNS(NS, "rect");
+  bar.setAttribute("y", "1.5");
+  bar.setAttribute("width", "2");
+  bar.setAttribute("height", "9");
+  bar.setAttribute("x", direction === "back" ? "1.5" : "8.5");
+  const triangle = document.createElementNS(NS, "path");
+  triangle.setAttribute("d", direction === "back" ? "M10.5 1.5v9L3.5 6z" : "M1.5 1.5v9L8.5 6z");
+  svg.append(bar, triangle);
+  return svg;
+}
+
 export class PlaybackControl {
   /** The control's root, in the page once mounted. */
   readonly element: HTMLElement = document.createElement("div");
@@ -115,15 +140,15 @@ export class PlaybackControl {
       "font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;" +
       "display:flex;flex-wrap:wrap;align-items:center;gap:4px;";
 
-    const buttons: Array<[HTMLButtonElement, string, string, () => void]> = [
-      [this.back, "back", "⏮", () => this.step(-1)],
+    const buttons: Array<[HTMLButtonElement, string, string | SVGSVGElement, () => void]> = [
+      [this.back, "back", stepIcon("back"), () => this.step(-1)],
       [this.toggle, "toggle", ICON_PLAY, () => (this.playing ? this.pause() : this.play())],
-      [this.forward, "forward", "⏭", () => this.step(1)],
+      [this.forward, "forward", stepIcon("forward"), () => this.step(1)],
     ];
     for (const [button, name, icon, act] of buttons) {
       button.type = "button";
       button.dataset["playback"] = name;
-      button.textContent = icon;
+      button.replaceChildren(icon);
       button.style.cssText = "min-width:28px;min-height:24px;cursor:pointer;";
       button.addEventListener("click", act);
       el.appendChild(button);

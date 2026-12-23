@@ -155,6 +155,20 @@ describe("PlaybackControl", () => {
     expect(toggle.textContent).toBe(icon);
   });
 
+  it("the step buttons draw their icons (no ⏮/⏭ glyph a system font may lack) and are named for assistive tech", async () => {
+    const fake = fakeHost();
+    const control = create(fake.host);
+    await flush();
+    for (const [which, name] of [["back", "Step back"], ["forward", "Step forward"]] as const) {
+      const b = button(control.element, which);
+      expect(b.getAttribute("aria-label")).toBe(name);
+      expect(b.textContent).toBe("");
+      const svg = b.querySelector("svg")!;
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("fill")).toBe("currentColor");
+    }
+  });
+
   it("step back at the first value stays there (disabled), or wraps with loop", async () => {
     const fake = fakeHost({ current: "a" });
     const control = create(fake.host);
