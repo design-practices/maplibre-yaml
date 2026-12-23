@@ -161,6 +161,10 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "a grid image must be an 8-bit PNG",
     "The declared grid must match the",
   ],
+  // The flow and field layers' GL core (formats/lib/flow; flow and field
+  // layers U2): the shared field sampler's GLSL, the ramp's named-colour
+  // table and the layers' absence wording — the entry carries none of it.
+  flow: ["flow_field_fetch(", "lightgoldenrodyellow:", "the rest of the map renders"],
   // Reprojection (formats/lib/proj, ml-cnv.8): proj4's projection names and
   // its own error, wkt-parser's, and a datum shift from the bundled table.
   proj: [
@@ -276,6 +280,7 @@ describe("the seam", () => {
         "convert",
         "extras",
         "flatgeobuf",
+        "flow",
         "geoparquet",
         "geoparquet-brotli",
         "grid",
@@ -494,6 +499,24 @@ describe("the seam", () => {
     // The package entry's `decodeGrid` (formats/grid.ts, U4) reaches the chunk through the seam only: no static or dynamic import of lib/grid.
     expect(valueImports("formats/grid.ts")).not.toContain("./lib/grid");
     expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", "formats/grid.ts"), "utf8"))).toEqual([]);
+  });
+
+  it("the flow chunk's sources import core as types only, and never maplibre-gl (flow and field layers U2, KTD1)", () => {
+    const dir = join(PKG_ROOT, "src/formats/lib/flow");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+    expect(files.sort()).toEqual(expect.arrayContaining(["host.ts", "index.ts", "programs.ts", "ramp.ts", "textures.ts"]));
+    for (const file of files) {
+      const source = readFileSync(join(dir, file), "utf8");
+      const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const values = [...code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
+      // Value imports stay among the chunk's own files.
+      expect(values.filter((s) => !(s.startsWith("./") && files.includes(`${s.slice(2)}.ts`))), file).toEqual([]);
+      // Not even a type import of maplibre-gl: the chunk's types are its own (KTD1).
+      expect(/from\s*["']maplibre-gl["']/.test(code), `${file} imports maplibre-gl`).toBe(false);
+      expect(dynamicImports(source), file).toEqual([]);
+    }
+    // The host's module is types only.
+    expect([...readFileSync(join(dir, "host.ts"), "utf8").matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)]).toEqual([]);
   });
 
   it("the proj chunk's sources import core as types only, and only the proj4 files it registers (ml-cnv.8)", () => {
@@ -732,6 +755,13 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     // fflate's inflater travels with it; geotiff.js does not (it is in chunks/cog.js).
     expect(code.includes("GDAL_NODATA")).toBe(false);
     expect(read("chunks/cog.js").includes("GDAL_NODATA")).toBe(true);
+  });
+
+  it("the flow chunk is self-contained: no import at all, maplibre-gl included (flow and field layers U2, KTD1)", () => {
+    const code = read("chunks/flow.js");
+    expect(staticImports(code)).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    expect(code).not.toMatch(/from\s*["']maplibre-gl["']|import\(\s*["']maplibre-gl["']\s*\)/);
   });
 
   it("the proj chunk is self-contained, asks for no other chunk, and leaves MGRS and the other projections out (ml-cnv.8)", () => {

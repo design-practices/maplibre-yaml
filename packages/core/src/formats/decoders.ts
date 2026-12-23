@@ -182,6 +182,10 @@ const LOADERS = {
   // nullschool JSON, and GeoTIFF through the `cog` chunk's band reader,
   // awaited by the renderer for the first `type: grid` source on a page.
   grid: () => import("./lib/grid"),
+  // The `flow` and `field` layers (formats/lib/flow, flow and field layers
+  // U2): both custom layers, their shaders, the ramp and field textures,
+  // awaited by the renderer for the first such layer on a page.
+  flow: () => import("./lib/flow/index"),
   // Reprojection (formats/lib/proj, ml-cnv.8): a custom proj4 build and the
   // bundled EPSG table. The reader chunks ask for it through their host's
   // `getDecoder("proj")` (renderer/cloud-host) for a file in a projected CRS.
