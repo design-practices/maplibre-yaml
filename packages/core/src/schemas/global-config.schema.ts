@@ -39,7 +39,7 @@ export const GlobalConfigSchema = z
     title: z.string().optional().describe("Application title"),
     description: z.string().optional().describe("Application description"),
     defaultMapStyle: MapStyleSchema.optional().describe(
-      "Default map style: a style URL, a style object, or a Protomaps basemap ({ pmtiles, flavor, lang })",
+      "Default map style: a style URL, a style object, or a Protomaps basemap ({ key or pmtiles, flavor, lang })",
     ),
     defaultZoom: z
       .number()

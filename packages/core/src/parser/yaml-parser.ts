@@ -647,7 +647,7 @@ import {
   type ValidationWarning,
 } from "./validation-utils";
 import { isLikelyMisspelling } from "../utils/suggest";
-import { checkDocument, chapterLabel, checkLocaleKeys, mapOptionsWarnings, missingBasemapWarning, pmtilesBasemapNote } from "./document-checks";
+import { checkDocument, chapterLabel, checkLocaleKeys, mapOptionsWarnings, missingBasemapWarning, pmtilesBasemapNote, protomapsKeyWarning } from "./document-checks";
 import { SOURCE_RUNTIME_KEYS } from "../model/normalize";
 import { reservedPrefixWarnings } from "./reserved-prefix";
 import { boundsProblem } from "../utils/bounds";
@@ -1289,6 +1289,13 @@ export class YAMLParser {
       positioned ? { doc: m.doc, lineCounter: m.lineCounter } : undefined
     );
     if (pmtilesNote) sourceRefWarnings.push(pmtilesNote);
+    // A Protomaps basemap waiting for the page's key (ml-wvt).
+    const keyless = protomapsKeyWarning(
+      m.value,
+      detected.version === 2 ? 2 : 1,
+      positioned ? { doc: m.doc, lineCounter: m.lineCounter } : undefined
+    );
+    if (keyless) sourceRefWarnings.push(keyless);
     const withSourceRefWarnings = <T>(result: ParseResult<T>): ParseResult<T> =>
       sourceRefWarnings.length === 0
         ? result
