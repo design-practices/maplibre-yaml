@@ -1,0 +1,132 @@
+/**
+ * The embedder's capability policy on `<ml-map>` (ml-1lz, ml-wzd) — browser
+ * verification, which is also the demo
+ * (examples/verification/embedder-trust.html).
+ *
+ * @remarks
+ * One document with `click.emit` and `hover.emit`, on a trusted and an
+ * untrusted `<ml-map>`: the trusted map's click and hover arrive as
+ * `ml-map:emit` events with the projected payload; the untrusted map's do not
+ * (its `ml-map:layer-click` still fires, so the click did reach it) until the
+ * page sets `trust`, which rebuilds the map trusted. A third map's
+ * `allowed-origins` names 127.0.0.1 only: its sources on this page's origin
+ * and on 127.0.0.1 draw, and the one on https://refused.example is never
+ * requested and is named on the map's notice.
+ */
+import { test, expect, type Page } from "@playwright/test";
+
+const PAGE = "/examples/verification/embedder-trust.html";
+
+/** Wait until an `<ml-map>`'s layer has hit-testable features at the centre. */
+async function waitForHittable(page: Page, mapId: string, layerId: string) {
+  await page.waitForFunction(
+    ({ mapId, layerId }) => {
+      const map = (document.getElementById(mapId) as any)?.getMap?.();
+      if (!map || !map.isStyleLoaded?.() || !map.getLayer?.(layerId)) return false;
+      return map.queryRenderedFeatures(map.project(map.getCenter()), { layers: [layerId] }).length > 0;
+    },
+    { mapId, layerId },
+    { timeout: 60_000 }
+  );
+}
+
+/** Fire a map event at the feature under an `<ml-map>`'s centre. */
+async function fireAtCentre(page: Page, mapId: string, type: "click" | "mousemove") {
+  await page.evaluate(
+    ({ mapId, type }) => {
+      const map = (document.getElementById(mapId) as any).getMap();
+      const c = map.getCenter();
+      map.fire(type, { lngLat: c, point: map.project(c) });
+    },
+    { mapId, type }
+  );
+}
+
+const emits = (page: Page) => page.evaluate(() => (window as any).__emits as { map: string; event: string; payload: unknown }[]);
+
+test.describe("<ml-map trust> and allowed-origins: the page decides what a document may do", () => {
+  test("trusted: click.emit and hover.emit arrive as ml-map:emit; untrusted: inert until the page sets trust", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) return route.continue();
+      if (!url.startsWith("https://refused.example/")) errors.push(`external request (suite must stay hermetic): ${url}`);
+      return route.abort();
+    });
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    await waitForHittable(page, "trusted", "sites");
+    await waitForHittable(page, "untrusted", "sites");
+
+    await fireAtCentre(page, "trusted", "click");
+    await fireAtCentre(page, "trusted", "mousemove");
+    await fireAtCentre(page, "trusted", "mousemove");
+    await expect.poll(() => emits(page)).toEqual([
+      { map: "trusted", event: "select-site", payload: { name: "Mill Creek" } },
+      // Once per feature entered, not once per mousemove.
+      { map: "trusted", event: "hover-site", payload: { name: "Mill Creek" } },
+    ]);
+    await expect(page.locator("#log li")).toHaveCount(2);
+
+    // The untrusted map got the click (layer-click) but emitted nothing.
+    await fireAtCentre(page, "untrusted", "click");
+    await fireAtCentre(page, "untrusted", "mousemove");
+    await expect.poll(() => page.evaluate(() => (window as any).__clicks)).toContain("untrusted");
+    await page.waitForTimeout(250);
+    expect((await emits(page)).filter((e) => e.map === "untrusted")).toEqual([]);
+
+    // The page trusts it: the map is rebuilt with the new policy, and a click emits.
+    await page.evaluate(() => {
+      const el = document.getElementById("untrusted") as any;
+      (window as any).__oldMap = el.getMap();
+    });
+    await page.click("#trust-it");
+    await page.waitForFunction(() => {
+      const el = document.getElementById("untrusted") as any;
+      return el.hasAttribute("trust") && el.getMap() !== (window as any).__oldMap;
+    }, undefined, { timeout: 60_000 });
+    await waitForHittable(page, "untrusted", "sites");
+    await fireAtCentre(page, "untrusted", "click");
+    await expect
+      .poll(async () => (await emits(page)).filter((e) => e.map === "untrusted"))
+      .toEqual([{ map: "untrusted", event: "select-site", payload: { name: "Mill Creek" } }]);
+    expect(errors).toEqual([]);
+  });
+
+  test("allowed-origins: the listed and own-origin sources draw; the off-list one is never requested and is on the notice", async ({ page }) => {
+    const errors: string[] = [];
+    const refused: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) return route.continue();
+      if (url.startsWith("https://refused.example/")) refused.push(url);
+      else errors.push(`external request (suite must stay hermetic): ${url}`);
+      return route.abort();
+    });
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(
+      () => {
+        const map = (document.getElementById("limited") as any)?.getMap?.();
+        return map?.isStyleLoaded?.() && ["own", "listed"].every((id) => map.getLayer(id) && map.queryRenderedFeatures({ layers: [id] }).length > 0);
+      },
+      undefined,
+      { timeout: 60_000 }
+    );
+    const drawn = await page.evaluate(() => {
+      const map = (document.getElementById("limited") as any).getMap();
+      return Object.fromEntries(["own", "listed", "refused"].map((id) => [id, map.queryRenderedFeatures({ layers: [id] }).length]));
+    });
+    expect(drawn.own).toBeGreaterThan(0);
+    expect(drawn.listed).toBeGreaterThan(0);
+    expect(drawn.refused).toBe(0);
+    await expect(page.locator("#limited .ml-map-notice")).toContainText("https://refused.example/quakes.geojson");
+    await expect(page.locator("#limited .ml-map-notice")).toContainText("allowedOrigins");
+    // The element's property reads the attribute back as origins.
+    const port = new URL(page.url()).port;
+    expect(await page.evaluate(() => (document.getElementById("limited") as any).allowedOrigins)).toEqual([`http://127.0.0.1:${port}`]);
+    await page.waitForTimeout(1000);
+    expect(refused).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
