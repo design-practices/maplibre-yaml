@@ -350,6 +350,19 @@ export interface LayerManagerDataOptions {
    * manager; `undefined` for any other word. Absent: nothing is filled.
    */
   timeValue?: (key: string) => string | undefined;
+  /** The value after a time key's current one, wrapping (U7): its frame is fetched ahead. Absent: nothing is. */
+  timeNext?: (key: string) => string | undefined;
+}
+
+/** Load `url` through a detached image, so the browser holds it before MapLibre asks for it (ml-nb1.4 U7, R15). */
+function preloadImage(url: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = resolve;
+    image.onerror = reject;
+    image.src = url;
+  });
 }
 
 /**
@@ -424,6 +437,8 @@ export class LayerManager {
   private formatLoaders = new Map<string, FormatLoader>();
   /** The document's `type: grid` sources (grid source, U3), null until the first one: they never reach MapLibre. */
   private grids: GridSourceManager | null = null;
+  /** The latest time frame re-targeting each source (U7): an older image preload landing late is not applied. */
+  private imageFrames = new Map<string, object>();
   /**
    * The `flow` and `field` layers (flow and field layers U5), and the grid
    * sources one couldn't draw for want of the `flow` chunk (among
@@ -510,7 +525,15 @@ export class LayerManager {
     this.namedSourcesNeedingIds = data.namedSourcesNeedingIds ?? new Set();
     this.policy = data.capabilities;
     this.timeValue = data.timeValue ?? (() => undefined);
-    this.time = timeSources(this.timeValue, (sourceId, template) => this.retime(sourceId, template));
+    this.time = timeSources(
+      this.timeValue,
+      (sourceId, template) => this.retime(sourceId, template),
+      data.timeNext,
+      // The next frame of a grid, into the decode cache — unless allowedOrigins refuse it: then nothing is requested.
+      (_sourceId, spec) => {
+        if (isGridSource(spec) && !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec))) this.gridSources().prefetch(spec);
+      }
+    );
     this.sourceData = new Map();
     this.layerToSource = new Map();
     this.namedSources = new Map();
@@ -622,16 +645,61 @@ export class LayerManager {
     this.time.changed(key);
   }
 
-  /** Point a templated source at its URLs for the time keys' current values, through the setters an update uses. */
-  private retime(sourceId: string, template: Record<string, unknown>): void {
-    if (this.destroyed) return;
-    const report = (error: unknown) => this.callbacks.onSourceError?.(sourceId, error as Error);
+  /**
+   * Resolves once every source the latest time write re-targeted has
+   * settled (ml-nb1.4 U7), with the ids whose frame failed or was refused
+   * (each reported as a source error): what playback awaits before a step.
+   */
+  timeSettled(): Promise<string[]> {
+    return this.time.whenSettled();
+  }
+
+  /**
+   * Point a templated source at its URLs for the time keys' current values,
+   * through the setters an update uses; resolves once the frame has settled,
+   * false when it failed or was refused. A grid settles on its load or
+   * error (the field in place draws until the newest frame is in). An image
+   * is preloaded through a detached `Image` before `updateImage`, so the old
+   * one draws until the new one is in, and settles then; a newer frame's
+   * preload that lands first wins. A tile template settles at once: `setTiles`
+   * drops the tiles MapLibre holds and fetches the new ones, so the layer may
+   * flash empty while they load (a tile set has no single URL to warm).
+   */
+  private async retime(sourceId: string, template: Record<string, unknown>): Promise<boolean> {
+    if (this.destroyed) return true;
+    const spec = fillTemplates(template, this.timeValue);
+    // A refused frame is reported by the setter and leaves the source as it was: settled at once.
+    const ok = !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec));
+    const frame = {};
+    this.imageFrames.set(sourceId, frame);
     try {
-      if (Array.isArray(template["tiles"])) this.setSourceTiles(sourceId, template);
-      else this.setSourceUrl(sourceId, template).catch(report);
+      if (Array.isArray(template["tiles"])) {
+        this.setSourceTiles(sourceId, template);
+        return ok;
+      }
+      if (ok && spec["type"] === "image") {
+        const url = String(this.resolvedTileSpec(spec)["url"]);
+        const loaded = await preloadImage(url).then(
+          () => true,
+          () => false
+        );
+        // A newer frame owns the source now: it settles, and reports, for itself.
+        if (this.imageFrames.get(sourceId) !== frame || this.destroyed) return true;
+        if (!loaded) throw new Error(`"${url}" could not be loaded.`);
+      }
+      await this.setSourceUrl(sourceId, template);
     } catch (error) {
-      report(error);
+      this.callbacks.onSourceError?.(sourceId, error as Error);
+      return false;
     }
+    return ok && isGridSource(spec)
+      ? this.gridSources()
+          .ready(sourceId)
+          .then(
+            () => true,
+            () => false
+          )
+      : ok;
   }
 
   /**

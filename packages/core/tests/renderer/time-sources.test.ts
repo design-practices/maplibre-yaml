@@ -161,6 +161,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("the template engine", () => {
@@ -218,6 +219,16 @@ describe("a key change", () => {
   });
 
   it("a tile source gets setTiles with {time} filled and {z}/{x}/{y} kept; a TileJSON url gets setUrl; an image updateImage", async () => {
+    // The image is preloaded through a detached Image before updateImage (U7): this one loads at once.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        set src(_url: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+    );
     const { renderer, map } = await loaded(
       doc(
         {

@@ -1248,6 +1248,12 @@ export class MapRenderer {
       // `allowedOrigins` (ml-k8l): a source naming a refused URL is never fetched.
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       timeValue: (key) => this.timeValue(key),
+      timeNext: (key) => {
+        // The value after the current one, wrapping: the frame fetched ahead (ml-nb1.4 U7).
+        const values = this.timeParams.get(key)?.map(String);
+        const at = values?.indexOf(this.timeValue(key)!) ?? -1;
+        return at < 0 ? undefined : values![(at + 1) % values!.length];
+      },
     });
     this.classify = this.createClassify(layers, sources);
     this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
@@ -2891,6 +2897,19 @@ export class MapRenderer {
       if (this.destroyed) throw destroyed();
     }
     return this.layerManager.gridReady(sourceId);
+  }
+
+  /**
+   * Resolves once every source the latest time-parameter write re-targeted
+   * has settled (ml-nb1.4 U7): a grid on its frame's load or error, an
+   * image on its preload, a tile template at once, a refused frame at once.
+   * The value is the ids whose frame failed or was refused (each reported
+   * through `onError`); at once, empty, when nothing is in flight.
+   *
+   * @internal Playback (U8) awaits it before its next step.
+   */
+  timeSettled(): Promise<string[]> {
+    return this.layerManager.timeSettled();
   }
 
   /** Stop this map's pipelines (polling, by-view loaders): a fallback rebuild is replacing it (KTD8). */

@@ -17,6 +17,12 @@
  * microtask later, with the last value (the live-documents rule: the
  * newest write wins). A playback tick therefore costs one state write.
  *
+ * After a source is filled with a new value, the next value's spec (in
+ * the parameter's order, wrapping) goes to `prefetch` (U7, KTD10), which
+ * warms the grid cache, so a step usually lands on a decoded frame. Each
+ * re-target reports when it has settled, and {@link TimeSources.whenSettled}
+ * answers for the latest write (what playback awaits before its next step).
+ *
  * Only a declared time key fills; any other `{word}` — MapLibre's `{z}`,
  * `{x}`, `{y}` and the rest, or an author's typo, which the parser warned
  * about — stays as written. The value goes in verbatim, not URL-encoded:
@@ -84,18 +90,28 @@ export interface TimeSources {
   changed(key: string): void;
   /** A source left the map (removed, or about to be registered anew). */
   forget(sourceId: string): void;
+  /**
+   * Resolves once every source the latest write re-targeted has settled
+   * (loaded, failed or been refused), with the ids of those whose frame
+   * failed or was refused; at once when nothing is in flight.
+   */
+  whenSettled(): Promise<string[]>;
 }
 
 /**
  * The layer manager's {@link TimeSources} (see the file comment): `value`
  * answers a time key's current value (`undefined` for any other word),
  * `retarget` hands a source's template back to the manager's setters,
- * which fill it again. (A closure rather than a class: the entry carries
+ * which fill it again, and resolves once it has settled (false: the frame
+ * failed or was refused); `next` answers the value after the current one,
+ * and `prefetch` is handed a source's spec filled with it. (A closure rather than a class: the entry carries
  * it, and a closure's names minify.)
  */
 export function timeSources(
   value: (key: string) => string | undefined,
-  retarget: (sourceId: string, template: Spec) => void
+  retarget: (sourceId: string, template: Spec) => Promise<boolean>,
+  next: (key: string) => string | undefined = () => undefined,
+  prefetch: (sourceId: string, spec: Spec) => void = () => undefined
 ): TimeSources {
   /** Sources whose `url`/`tiles` name a time key: the template, the keys it names, its URLs as last filled. */
   const templates = new Map<string, { spec: Spec; keys: string[]; urls: string }>();
@@ -103,14 +119,27 @@ export function timeSources(
   const made = new WeakSet<object>();
   /** Keys written since the last re-target; non-empty while one is scheduled. */
   let dirty = new Set<string>();
+  /** The latest write's re-targets, settled: the ids whose frame failed or was refused. */
+  let settled: Promise<string[]> = Promise.resolve([]);
   const flush = () => {
     const keys = dirty;
     dirty = new Set();
+    const round: Array<Promise<string | false>> = [];
     for (const [sourceId, template] of templates) {
       // The same URLs (a write of the current value, a default landing on the seed it was filled with): nothing to fetch.
       if (template.keys.some((key) => keys.has(key)) && urlsKey(fillTemplates(template.spec, value)) !== template.urls) {
-        retarget(sourceId, template.spec);
+        round.push(retarget(sourceId, template.spec).then((ok) => !ok && sourceId, () => sourceId));
       }
+    }
+    return Promise.all(round).then((ids) => ids.filter((id): id is string => id !== false));
+  };
+  /** Each of `template`'s keys one value ahead (the others as they are), unless that is the frame it shows. */
+  const ahead = (sourceId: string, template: Spec, keys: string[]) => {
+    const now = urlsKey(fillTemplates(template, value));
+    for (const key of keys) {
+      const to = next(key);
+      const spec = to === undefined ? undefined : fillTemplates(template, (k) => (k === key ? to : value(k)));
+      if (spec && urlsKey(spec) !== now) prefetch(sourceId, spec);
     }
   };
   return {
@@ -118,17 +147,22 @@ export function timeSources(
       if (typeof spec !== "object" || spec === null || made.has(spec)) return spec;
       const out = fillTemplates(spec, value);
       const keys = [...templateKeys(spec as Spec)].filter((key) => value(key) !== undefined);
+      const before = templates.get(sourceId)?.urls;
       templates.delete(sourceId);
       if (out !== spec) {
         made.add(out as object);
-        templates.set(sourceId, { spec: spec as Spec, keys, urls: urlsKey(out as Spec) });
+        const urls = urlsKey(out as Spec);
+        templates.set(sourceId, { spec: spec as Spec, keys, urls });
+        // A new frame: the next one is fetched ahead, once this frame's own load has started.
+        if (urls !== before) queueMicrotask(() => ahead(sourceId, spec as Spec, keys));
       }
       return out;
     },
     changed(key) {
-      if (dirty.size === 0) queueMicrotask(flush);
+      if (dirty.size === 0) settled = new Promise((resolve) => queueMicrotask(() => resolve(flush())));
       dirty.add(key);
     },
+    whenSettled: () => settled,
     forget(sourceId) {
       templates.delete(sourceId);
     },
