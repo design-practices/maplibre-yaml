@@ -2000,7 +2000,7 @@ export class MLMap extends BaseElement {
     // reach it. A trusted map's emitted events become `ml-map:emit`, while
     // this renderer is the one showing.
     const policy = this.capabilityPolicy();
-    let built: MapRenderer | undefined;
+    let built: MapRenderer | null = null;
     const hostHandlers =
       policy.trust === "trusted"
         ? emitBridge((event, payload) => {
