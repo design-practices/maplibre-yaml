@@ -261,8 +261,12 @@ How it behaves:
 - **GeoJSON sources** (`url:` with a time key) download the new frame's file
   and swap its features in once it arrives; the old features stay until
   then, a file that fails to load keeps them (reported as the layer's data
-  error), and an older frame that arrives late is discarded. Playback waits
-  for each frame's data. The next frame is not fetched ahead.
+  error), and an older frame still downloading when a newer one is asked
+  for is cancelled. Playback waits for each frame's data. The next frame is
+  not fetched ahead. One limit: a templated source read by a format loader
+  (a FlatGeobuf or GeoParquet file) counts as settled as soon as it is
+  pointed at the new frame, not when its data arrives, so playback may step
+  on before that frame draws.
 - **Raster and vector tile templates** (`tiles:` with a time key) swap
   through MapLibre's `setTiles`, which may briefly show empty tiles while
   the new ones load. Flicker-free tile swaps are planned.

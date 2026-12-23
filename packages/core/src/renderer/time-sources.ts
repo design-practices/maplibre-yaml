@@ -92,6 +92,13 @@ export interface TimeSources {
   /** A source left the map (removed, or about to be registered anew). */
   forget(sourceId: string): void;
   /**
+   * The templates as they are now, put back by the function returned: an
+   * update that is not applied (it threw, or fell back to a rebuild) leaves
+   * the applied document's templates, though its operations filled some
+   * sources from the next document's (ml-91wu).
+   */
+  save(): () => void;
+  /**
    * Resolves once every source the latest write re-targeted has settled
    * (loaded, failed or been refused), and every templated source's first
    * frame asked for before it, with the ids of those whose re-targeted
@@ -183,6 +190,13 @@ export function timeSources(
     whenSettled: () => settled,
     forget(sourceId) {
       templates.delete(sourceId);
+    },
+    save() {
+      const saved = new Map(templates);
+      return () => {
+        templates.clear();
+        for (const [sourceId, template] of saved) templates.set(sourceId, template);
+      };
     },
   };
 }

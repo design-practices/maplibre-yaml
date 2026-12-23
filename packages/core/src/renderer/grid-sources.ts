@@ -106,12 +106,13 @@ export class GridSourceManager {
   private destroyed = false;
   /**
    * Loads whose result was dropped because the source had moved on, counted
-   * as each settles: the browser specs' signal that a superseded frame's
-   * decode finished without showing (ml-v308).
+   * as each settles, by `"<sourceId> <url>"`: the browser specs' signal that
+   * a superseded frame's decode finished without showing, for the very
+   * frame they superseded (ml-v308). One entry per source and file.
    *
    * @internal
    */
-  dropped = 0;
+  readonly dropped = new Map<string, number>();
   /** The chunk once it has loaded: what refits a field without a round trip through the seam. */
   private chunk: Decoders["grid"] | undefined;
 
@@ -164,6 +165,10 @@ export class GridSourceManager {
     current.abort?.abort();
     const controller = (current.abort = new AbortController());
     const live = () => !this.destroyed && this.entries.get(sourceId) === current && current.generation === generation;
+    const drop = () => {
+      const key = `${sourceId} ${String(spec.url)}`;
+      this.dropped.set(key, (this.dropped.get(key) ?? 0) + 1);
+    };
     getDecoder("grid")
       .then((chunk) => {
         this.chunk = chunk;
@@ -171,7 +176,7 @@ export class GridSourceManager {
       })
       .then(
         (field) => {
-          if (!live()) return void this.dropped++;
+          if (!live()) return drop();
           current.pending = undefined;
           current.failure = undefined;
           current.field = field;
@@ -179,7 +184,7 @@ export class GridSourceManager {
           this.callbacks.onLoaded(sourceId);
         },
         (error: unknown) => {
-          if (!live()) return void this.dropped++;
+          if (!live()) return drop();
           const failure = error instanceof Error ? error : new Error(String(error));
           current.pending = undefined;
           current.failure = failure;

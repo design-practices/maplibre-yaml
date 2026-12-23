@@ -98,8 +98,12 @@ vi.mock("maplibre-gl", () => {
   };
 });
 
-/** The update engine, real unless a test makes it answer with a rebuild (ml-91wu). */
-const engine = vi.hoisted(() => ({ forceRebuild: false }));
+/**
+ * The update engine, real unless a test makes it answer with a rebuild
+ * (ml-91wu), or run for real and then answer with a rebuild or throw
+ * (`afterReal`: it has touched the sources by then).
+ */
+const engine = vi.hoisted(() => ({ forceRebuild: false, afterReal: undefined as undefined | "rebuild" | "throw" }));
 vi.mock("../../src/renderer/update/index", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/renderer/update/index")>();
   const { emptySummary } = await import("../../src/renderer/update/rebuild");
@@ -107,8 +111,12 @@ vi.mock("../../src/renderer/update/index", async (importOriginal) => {
     ...real,
     // Read by the chunk loader; the real module has none.
     describeFailure: undefined,
-    runUpdate: (host: Parameters<typeof real.runUpdate>[0], request: Parameters<typeof real.runUpdate>[1]) =>
-      engine.forceRebuild ? Promise.resolve({ changed: true, summary: emptySummary(true) }) : real.runUpdate(host, request),
+    runUpdate: async (host: Parameters<typeof real.runUpdate>[0], request: Parameters<typeof real.runUpdate>[1]) => {
+      if (engine.forceRebuild) return { changed: true, summary: emptySummary(true) };
+      const result = await real.runUpdate(host, request);
+      if (engine.afterReal === "throw") throw new Error("the engine failed partway");
+      return engine.afterReal === "rebuild" ? { changed: true, summary: emptySummary(true) } : result;
+    },
   };
 });
 
@@ -174,6 +182,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   engine.forceRebuild = false;
+  engine.afterReal = undefined;
   document.body.innerHTML = "";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -525,6 +534,21 @@ describe("review fixes (ml-nb1.4)", () => {
     expect(() => renderer.setState({ time: "u1" })).toThrow(/"time" is not one of its values/);
   });
 
+  for (const answer of ["rebuild", "throw"] as const) {
+    it(`an update whose engine touched a source and then ${answer === "rebuild" ? "answered with a rebuild" : "threw"} leaves the applied document's template to fill a later step (ml-91wu)`, async () => {
+      const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }));
+      engine.afterReal = answer;
+      const update = renderer.update(doc({ wind: grid("data/gust-{time}.png") }));
+      if (answer === "throw") await expect(update).rejects.toThrow("the engine failed partway");
+      else expect((await update).outcome).toBe("fallback");
+      // The engine re-targeted the source to the next document's template before it gave up.
+      expect(gridUrls("wind")).toContain("data/gust-t0.png");
+      renderer.setState({ time: "t2" });
+      await flush();
+      expect(gridUrls("wind").at(-1)).toBe("data/wind-t2.png");
+    });
+  }
+
   it("an image preload still in flight when an update fixes the url never applies its old frame (ml-ic6y)", async () => {
     const pending: Array<() => void> = [];
     vi.stubGlobal(
@@ -553,6 +577,35 @@ describe("review fixes (ml-nb1.4)", () => {
     expect(updateImage).toHaveBeenLastCalledWith({ url: "https://img.test/fixed.png" });
     expect(updateImage).not.toHaveBeenCalledWith({ url: "https://img.test/t2.png" });
   });
+
+  for (const setter of ["setSourceTiles", "retargetPipeline"] as const) {
+    it(`a re-target through ${setter} owns the source: an image preload still in flight never applies its old frame (ml-ic6y)`, async () => {
+      const pending: Array<() => void> = [];
+      vi.stubGlobal(
+        "Image",
+        class {
+          onload: (() => void) | null = null;
+          set src(_url: string) {
+            pending.push(() => this.onload?.());
+          }
+        }
+      );
+      const coordinates = [[0, 1], [1, 1], [1, 0], [0, 0]];
+      const { renderer, map } = await loaded(
+        doc({ img: { type: "image", url: "https://img.test/{time}.png", coordinates } }, [raster("c", "img")])
+      );
+      renderer.setState({ time: "t2" });
+      await flush();
+      expect(pending.length).toBeGreaterThan(0);
+      const layers = (renderer as any).layerManager;
+      // The update's own re-target of the source, through this setter, before the preload lands.
+      if (setter === "setSourceTiles") layers.setSourceTiles("img", { type: "raster", tiles: ["https://img.test/{z}/{x}/{y}.png"] });
+      else await layers.retargetPipeline("img", { type: "image", url: "https://img.test/fixed.png", coordinates });
+      for (const land of pending.splice(0)) land();
+      await flush();
+      expect(map.getSource("img").updateImage).not.toHaveBeenCalledWith({ url: "https://img.test/t2.png" });
+    });
+  }
 
   it("setState refuses a time value its parameter does not declare, writing nothing", async () => {
     const d = doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { ...TIME.state, year: { default: 2010 } } });
@@ -675,6 +728,42 @@ describe("a GeoJSON url: with a time key (ml-tfyn)", () => {
     await renderer.timeSettled();
     await drain();
     expect(lastData(map)).toBe("https://data.test/quakes-t2.geojson");
+  });
+
+  it("a newer frame aborts the older frame's download, which reports no error (review ml-tfyn)", async () => {
+    const net = gatedFetch();
+    const { renderer, map } = await started(net);
+    // From here, each request's signal, and a download that rejects when it is aborted, as fetch does.
+    const signals = new Map<string, AbortSignal>();
+    const answers = new Map<string, () => void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+        signals.set(url, init!.signal!);
+        return new Promise((resolve, reject) => {
+          init!.signal!.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+          answers.set(url, () =>
+            resolve({ ok: true, status: 200, statusText: "OK", headers: { get: () => null }, json: async () => fc(url) })
+          );
+        });
+      })
+    );
+    const onError = vi.fn();
+    renderer.on("layer:data-error", onError);
+    renderer.setState({ time: "t1" });
+    await drain();
+    renderer.setState({ time: "t2" });
+    await drain();
+    const t1 = "https://data.test/quakes-t1.geojson";
+    const t2 = "https://data.test/quakes-t2.geojson";
+    expect([...signals.keys()]).toEqual([t1, t2]);
+    expect(signals.get(t1)!.aborted).toBe(true);
+    expect(signals.get(t2)!.aborted).toBe(false);
+    answers.get(t2)!();
+    expect(await renderer.timeSettled()).toEqual([]);
+    await drain();
+    expect(onError).not.toHaveBeenCalled();
+    expect(lastData(map)).toBe(t2);
   });
 
   it("allowedOrigins is checked per frame: a refused frame is reported, never fetched, and the data stays", async () => {

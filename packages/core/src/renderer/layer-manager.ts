@@ -450,6 +450,8 @@ export class LayerManager {
   private imageFrames = new Map<string, object>();
   /** The GeoJSON `url:` read a source's last re-target started (ml-tfyn): a time step settles on it. */
   private geojsonReads = new Map<string, Promise<boolean>>();
+  /** The download of each source's re-read in flight (ml-tfyn): aborted once the source's generation moves on. */
+  private rereads = new Map<string, AbortController>();
   /**
    * The `flow` and `field` layers (flow and field layers U5), and the grid
    * sources one couldn't draw for want of the `flow` chunk (among
@@ -666,6 +668,11 @@ export class LayerManager {
     this.time.changed(key);
   }
 
+  /** The time templates as they are now, put back by the function returned (see `TimeSources.save`, ml-91wu). */
+  saveTimeTemplates(): () => void {
+    return this.time.save();
+  }
+
   /**
    * Resolves once every source the latest time write re-targeted has
    * settled (ml-nb1.4 U7), with the ids whose frame failed or was refused
@@ -684,7 +691,7 @@ export class LayerManager {
    * one draws until the new one is in, and settles then; a newer frame's
    * preload that lands first wins. A GeoJSON `url:` is read again and settles
    * once the frame's data is set (false when the read failed); a frame
-   * superseded by a newer one is dropped (ml-tfyn). A tile template settles at once: `setTiles`
+   * superseded by a newer one has its download aborted and is dropped (ml-tfyn). A tile template settles at once: `setTiles`
    * drops the tiles MapLibre holds and fetches the new ones, so the layer may
    * flash empty while they load (a tile set has no single URL to warm).
    */
@@ -1122,6 +1129,9 @@ export class LayerManager {
 
   /** The next generation for a source's loads (see `sourceGenerations`). */
   private nextGeneration(sourceId: string): number {
+    // A re-read still downloading would be dropped when it lands: stop it now (ml-tfyn).
+    this.rereads.get(sourceId)?.abort();
+    this.rereads.delete(sourceId);
     const generation = (this.sourceGenerations.get(sourceId) ?? 0) + 1;
     this.sourceGenerations.set(sourceId, generation);
     return generation;
@@ -1408,15 +1418,22 @@ export class LayerManager {
   /**
    * Fetch a GeoJSON `url:` again and `setData` the response, dropping it
    * when the source moved on meanwhile (KTD5). Failures are reported as on
-   * first load and remembered for `hints.failedSources`. Resolves false
+   * first load and remembered for `hints.failedSources`; a newer read aborts
+   * this one's download, which reports nothing. Resolves false
    * when this read failed, true otherwise (applied, or the source moved on).
    */
   private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig): Promise<boolean> {
     if (!this.allows(config.url)) return false;
     const generation = this.nextGeneration(sourceId);
+    // Its own download, aborted by the source's next generation (a newer frame) or the map's teardown.
+    const read = new AbortController();
+    const stop = () => read.abort();
+    if (this.teardown.signal.aborted) read.abort();
+    else this.teardown.signal.addEventListener("abort", stop, { once: true });
+    this.rereads.set(sourceId, read);
     for (const target of this.layersForPipeline(sourceId, layerId)) this.callbacks.onDataLoading?.(target);
     try {
-      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal });
+      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: read.signal });
       if (!this.isCurrent(sourceId, generation)) return true;
       this.deliverSourceData(sourceId, layerId, data);
       return true;
@@ -1425,6 +1442,9 @@ export class LayerManager {
       this.failed.add(sourceId);
       this.callbacks.onDataError?.(layerId, error as Error);
       return false;
+    } finally {
+      this.teardown.signal.removeEventListener("abort", stop);
+      if (this.rereads.get(sourceId) === read) this.rereads.delete(sourceId);
     }
   }
 
@@ -2671,5 +2691,6 @@ export class LayerManager {
     this.firstLoads.clear();
     this.parkedAnchors.clear();
     this.geojsonReads.clear();
+    this.rereads.clear();
   }
 }
