@@ -178,6 +178,8 @@ describe("a source still carrying stac (R17)", () => {
     expect(spec.stac).toBeUndefined();
     expect(spec.url).toBeUndefined();
     expect(Array.isArray(spec.tiles)).toBe(true);
+    // A vector source MapLibre accepts: its tileSize must be 512 (ml-11b).
+    expect(spec.tileSize === undefined || spec.tileSize === 512).toBe(true);
     // The layer over it still draws (nothing), and the source is retried by reload().
     expect(map.addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: "outlines", source: "cat" }), undefined);
     expect([...renderer.failedSources()]).toEqual(["cat"]);

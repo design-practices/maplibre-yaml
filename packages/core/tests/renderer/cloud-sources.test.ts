@@ -33,7 +33,7 @@ vi.mock("maplibre-gl", () => {
 });
 
 import { install } from "../../src/formats/pmtiles";
-import { toMapLibreTileSpec, withoutFormatKeys } from "../../src/renderer/cloud-sources";
+import { placeholderTileSpec, toMapLibreTileSpec, withoutFormatKeys } from "../../src/renderer/cloud-sources";
 import "../helpers/cloud-host";
 import { FlatGeobufLoader } from "../../src/formats/lib/flatgeobuf";
 import { isProtocolRegistered, prepareProtocols } from "../../src/renderer/cloud-protocols";
@@ -244,6 +244,19 @@ describe("toMapLibreTileSpec", () => {
     } finally {
       removeProtocol("cog");
     }
+  });
+
+  it("a vector placeholder is one MapLibre accepts: an empty MVT tile, never the raster placeholder's tileSize 256 (ml-11b)", () => {
+    // MapLibre's VectorTileSource throws "vector tile sources must have a
+    // tileSize of 512" for any other tileSize, refusing the whole style.
+    const vector = placeholderTileSpec("vector");
+    expect(vector["type"]).toBe("vector");
+    expect(vector["tileSize"] === undefined || vector["tileSize"] === 512).toBe(true);
+    expect(vector["tiles"]).toEqual(["data:application/x-protobuf;base64,"]);
+    // Raster kinds keep the transparent-pixel placeholder.
+    const raster = placeholderTileSpec("raster");
+    expect(raster["tileSize"]).toBe(256);
+    expect(String((raster["tiles"] as string[])[0])).toMatch(/^data:image\/png/);
   });
 
   it("withoutFormatKeys returns the same object when there is nothing to strip", () => {

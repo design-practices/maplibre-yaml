@@ -733,10 +733,7 @@ export class LayerManager {
       sourceId,
       type === "geojson"
         ? { type, data: emptyCollection() }
-        : type === "vector"
-          ? // An empty tile (zero bytes is a valid MVT); MapLibre refuses a vector source with the raster placeholder's tileSize.
-            { type, tiles: ["data:application/x-protobuf;base64,"], maxzoom: 0 }
-          : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
+        : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
     );
   }
 
