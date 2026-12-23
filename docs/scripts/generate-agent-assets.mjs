@@ -503,7 +503,11 @@ ${htmlPage(version)}
   \`breaks:\` from a whole file): ${SITE}/guides/large-data/
 - A whole basemap from one Protomaps \`.pmtiles\` file, no API key:
   \`mapStyle: data/city.pmtiles\`, or \`mapStyle: { pmtiles: data/city.pmtiles,
-  flavor: dark }\`. ${SITE}/guides/host-your-own-basemap/
+  flavor: dark }\`. The same basemap from Protomaps' hosted API:
+  \`mapStyle: { key: <API key>, flavor: dark }\` — or leave \`key:\` out and
+  give the page the key (\`<ml-map protomaps-key>\`, Astro \`protomapsKey\`);
+  \`mlym emit\` writes a placeholder for the key unless \`--include-key\`.
+  ${SITE}/guides/host-your-own-basemap/
 - Story maps: chapters that move the camera, show and hide layers and run
   actions (\`onChapterEnter\`, \`onChapterExit\`) as the reader scrolls, with a
   legend and a chapter rail. ${SITE}/schema/scrollytelling/

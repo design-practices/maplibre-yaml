@@ -52,13 +52,15 @@ with `config.mapStyle`, in one of four forms:
 
 | Form | Example | Use it for |
 |---|---|---|
-| A style URL | `mapStyle: "https://tiles.openfreemap.org/styles/liberty"` | A hosted basemap (OpenFreeMap, MapTiler, Stadia, [Protomaps' API](/guides/host-your-own-basemap/#hosted) …) or a `style.json` on your site |
+| A style URL | `mapStyle: "https://tiles.openfreemap.org/styles/liberty"` | A hosted basemap (OpenFreeMap, MapTiler, Stadia …) or a `style.json` on your site |
 | A style object | `mapStyle: { version: 8, sources: {…}, layers: […] }` | A small style written in the document |
 | A Protomaps basemap | `mapStyle: { pmtiles: data/nyc.pmtiles, flavor: dark }` | A full basemap from one `.pmtiles` file, with no API key or tile server |
+| A Protomaps basemap, hosted | `mapStyle: { key: YOUR_PROTOMAPS_KEY, flavor: dark }` | The same basemap from [Protomaps' API](/guides/host-your-own-basemap/#hosted), with an API key — which the page can supply instead ([Keep the key out of the YAML](/guides/host-your-own-basemap/#page-key)) |
 | A `.pmtiles` path | `mapStyle: data/nyc.pmtiles` | The same, with the default light flavor |
 
 An object with `version`, `sources` or `layers` is a style object; any other
-object is the Protomaps form. Making and hosting the `.pmtiles` file, and the
+object is the Protomaps form, with exactly one of `key:` and `pmtiles:` (or
+neither, when the page supplies the key). Making and hosting the `.pmtiles` file, and the
 flavors and label languages, are in
 [Host your own basemap](/guides/host-your-own-basemap/).
 

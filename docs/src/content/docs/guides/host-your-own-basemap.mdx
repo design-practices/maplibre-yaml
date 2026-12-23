@@ -1,6 +1,6 @@
 ---
 title: Host your own basemap
-description: Serve a whole Protomaps basemap from one .pmtiles file next to your site — no tile server, no API key — with one line of YAML.
+description: Serve a whole Protomaps basemap from one .pmtiles file next to your site — no tile server, no API key — with one line of YAML; or the same basemap from Protomaps' hosted API with key:.
 ---
 
 import LiveMap from "../../../components/LiveMap.astro";
@@ -140,25 +140,79 @@ Relative URLs inside the style resolve against the style
 ## Protomaps' hosted basemap instead \{#hosted}
 
 You don't have to host the file. [Protomaps' API](https://protomaps.com/api)
-serves the same basemap from its CDN, with an API key, as a complete style.
-`mapStyle:` takes it like any style URL, with the flavor and the label
-language in the path:
+serves the same basemap from its CDN, with an API key. Write `key:` in place
+of `pmtiles:`:
 
 ```yaml
 config:
-  mapStyle: "https://api.protomaps.com/styles/v5/light/en.json?key=YOUR_KEY"
+  center: [-73.99, 40.70]
+  zoom: 13
+  mapStyle:
+    key: YOUR_PROTOMAPS_KEY
+    flavor: dark
 ```
 
-The key is in the page anyone can read, as with every browser map key. When
-you create it, restrict it to your site's domain on the Protomaps dashboard.
+maplibre-yaml builds the same style as for a file, with its tiles from
+Protomaps' hosted TileJSON (`https://api.protomaps.com/tiles/v4.json?key=…`,
+the v4 tile schema the bundled `@protomaps/basemaps` draws). Everything above
+applies: `flavor:`, `lang:` (labels follow the page's language when unset),
+`glyphs:` and `sprite:`, the right-to-left text plugin on older maplibre-gl,
+attribution, and the notices when fonts or icons don't load. Write one of
+`key:` and `pmtiles:`, not both.
 
-A hosted style is a plain style URL, so it doesn't get what the shorthand
-above does for you:
-- `lang:` following the page's language;
-- the right-to-left text plugin on older maplibre-gl;
-- the notices when fonts, icons or the file itself don't load.
+### Keep the key out of the YAML \{#page-key}
 
-Write the language you want into the URL.
+A key in the document travels wherever the document does: a shared YAML
+file, a repository, an exported style. Give it to the page instead, and leave
+it out of the document:
+
+```yaml
+config:
+  center: [-73.99, 40.70]
+  zoom: 13
+  mapStyle: { flavor: dark }   # neither key: nor pmtiles: — the page supplies the key
+```
+
+```html
+<ml-map src="map.yaml" protomaps-key="YOUR_PROTOMAPS_KEY"></ml-map>
+```
+
+- **The page's key wins** over a `key:` in the document. A `pmtiles:`
+  basemap keeps its file and ignores it.
+- **Set it once for many maps**: `<ml-map>` reads `protomaps-key` from itself
+  or its nearest ancestor, so it can go on `<ml-scrollytelling>` (its map
+  uses it) or on `<body>`.
+- **Astro**: the `Map`, `FullPageMap` and `Scrollytelling` components take
+  `protomapsKey`. Read it from an environment variable rather than writing it
+  in the page:
+  `<Map src="/configs/map.yaml" protomapsKey={import.meta.env.PUBLIC_PROTOMAPS_KEY} />`
+  ([Astro › Component API](/integrations/astro/#map-component-api)).
+- **`mlym preview --protomaps-key <key>`** previews such a document.
+- **`mlym validate`** notes that the document draws only on a page that
+  supplies the key; it is not a warning, so `--strict` (CI) passes. On a page
+  with no key the map draws on a plain background, with a notice saying to add
+  `key:`, `pmtiles:` or the attribute.
+
+### The key in the page \{#key-exposure}
+
+Wherever you write it, the key reaches every visitor's browser, as every
+browser map key does. When you create it, restrict it to your site's domains
+on the Protomaps dashboard, so a copied key is useless elsewhere. A key
+Protomaps refuses shows a notice: "Protomaps refused the key", with the
+page's origin to add to the key's allowed domains. maplibre-yaml never prints
+the key in a notice, an error or the console.
+
+A page with [`allowedOrigins`](/integrations/vanilla-js/#allowed-origins) must list
+`https://api.protomaps.com` (and `https://protomaps.github.io`, for the
+default fonts and icons); without it the basemap is refused like any other
+URL, and the map draws on a plain background with the notice.
+
+### Exporting \{#hosted-export}
+
+`mlym emit` writes `key=YOUR_PROTOMAPS_KEY` into the style in place of the
+key, with a warning saying so: replace it in the file you deploy, with a key
+restricted to the domains that serve it. `mlym emit --include-key` writes the
+document's key instead ([CLI › emit](/cli/reference/#emit)).
 
 ## Troubleshooting
 
@@ -174,6 +228,11 @@ When something is wrong the map shows a notice instead of a blank basemap:
 - **No labels or icons**, and the notice names the fonts or icons: the
   Protomaps asset host isn't reachable from the page; host the assets
   yourself (above).
+- **"…has neither key: nor pmtiles:"**: the document leaves the key to the
+  page, and the page has none. Add `protomaps-key` to the page
+  ([above](#page-key)), or `key:` or `pmtiles:` to the document.
+- **"Protomaps refused the key"**: the key is wrong, or the page's origin
+  isn't among its allowed domains on the Protomaps dashboard.
 
 In a [format v2](/guides/format-v2/) document the same forms go in
 `style.basemap:`. Exporting this basemap to a `style.json`:

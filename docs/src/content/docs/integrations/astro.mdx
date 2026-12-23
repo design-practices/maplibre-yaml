@@ -753,6 +753,7 @@ interface MapProps {
   trust?: boolean;        // The site wrote this document: click.emit fires ml-map:emit (default false)
   allowHtml?: boolean;    // The document's !html popup values render as markup (default false)
   allowedOrigins?: string[]; // Where the document's URLs may point; your site's own origin always may
+  protomapsKey?: string;  // Protomaps API key for a hosted Protomaps basemap (protomaps-key)
 }
 ```
 
@@ -796,9 +797,20 @@ and no `trust` stays untrusted. Both need `@maplibre-yaml/astro` 0.9 and
 <Map src="/maps/sites.yaml" trust allowedOrigins={["https://tiles.example.com"]} />
 ```
 
+**`protomapsKey`** gives a [Protomaps basemap on the hosted tiles](/guides/host-your-own-basemap/#page-key)
+its API key from the page, as `protomaps-key` on the element, so the YAML can
+say only `mapStyle: { flavor: dark }` and be shared without the key. It wins
+over a `key:` in the document. Read it from an environment variable, and
+restrict the key to your site's domains on the Protomaps dashboard: it reaches
+the browser either way.
+
+```astro
+<Map src="/configs/map.yaml" protomapsKey={import.meta.env.PUBLIC_PROTOMAPS_KEY} />
+```
+
 `FullPageMap` and `Scrollytelling` take the same `src`, `config`, `base`,
-`quiet` and `debug`; `FullPageMap` takes `id`, `camera`, `trust`,
-`allowHtml` and `allowedOrigins` too.
+`quiet`, `debug` and `protomapsKey`; `FullPageMap` takes `id`, `camera`,
+`trust`, `allowHtml` and `allowedOrigins` too.
 
 ### FullPageMap component API
 
@@ -817,6 +829,7 @@ interface FullPageMapProps {
   base?: string | false;
   quiet?: boolean;
   debug?: boolean;
+  protomapsKey?: string;
 }
 ```
 

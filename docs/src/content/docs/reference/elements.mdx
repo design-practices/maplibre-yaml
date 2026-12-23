@@ -38,6 +38,7 @@ Draws one `type: map` document.
 | `trust` | boolean | The page trusts the document: its `click.emit` and `hover.emit` fire as [`ml-map:emit`](#host-events-clickemit-under-ml-map) events. Set it only for documents your own site authors. Without it, `emit` does nothing. It does not render `!html`: that is `allow-html`. Changing it rebuilds the map; removing it holds at once ([Trust and allowed origins](#trust-and-allowed-origins)) |
 | `allow-html` | boolean | The document's `!html` popup values render as markup. Markup from the document can run script on your page, so set it only for documents your own site authors; `allowed-origins` can't contain it. Without it, `!html` is escaped, trusted or not. Changing it rebuilds the map; removing it holds at once ([Trust and allowed origins](#trust-and-allowed-origins)) |
 | `allowed-origins` | origins, space-separated | The origins the document's URLs may point at (`"https://tiles.example.com https://data.example.org"`). A source, basemap, image, marker icon or popup image elsewhere is refused before it is requested, and the notice names it; the page's own origin is always allowed. Changing it rebuilds the map ([Trust and allowed origins](#trust-and-allowed-origins)) |
+| `protomaps-key` | string | A Protomaps API key for a [Protomaps basemap on the hosted tiles](/guides/host-your-own-basemap/#page-key), so the document can leave it out (`mapStyle: { flavor: dark }`). It wins over the document's `key:`; a `pmtiles:` basemap ignores it. Read from the element or its nearest ancestor (a `<ml-scrollytelling>`, `<body>`). Never printed in a notice or the console. Changing it builds the map again |
 
 The element reads its document from the first of these it finds: the
 `config` property, an inline `<script type="text/yaml">` child, the `src`
@@ -94,6 +95,7 @@ legend, and for the label language of a Protomaps basemap
 | `trust` | boolean | Reflects the `trust` attribute |
 | `allowHtml` | boolean | Reflects the `allow-html` attribute |
 | `allowedOrigins` | `string[]` or `null` | The `allowed-origins` attribute, each entry as its origin (`https://a.org/tiles` reads `https://a.org`), or `null` when it is absent. Setting an array, or a space-separated string, writes the attribute; `null` removes it |
+| `protomapsKey` | string or `null` | Reflects the element's own `protomaps-key` attribute (an ancestor's applies too, but isn't reflected); setting it builds the map again with the key |
 | `MLMap.fitToWaitMs` (static) | number | How long a map with `fitTo` on a `url:` source waits for the data before its first paint, so it opens already framed. Default `1500` (ms); `0` turns the wait off. Set it before maps render |
 
 ### `<ml-map>` methods
@@ -384,6 +386,7 @@ an `<ml-map>` inside it, with the chapters scrolling past.
 | `base` | path | Where the story's own paths start, for a site under a subpath: `src`, every path in its map document and chapter `image` / `video` paths ([Sites under a subpath](/guides/publishing/#sites-under-a-subpath-github-pages)). Passed on to the story's map |
 | `debug` | boolean | Outline each chapter (green when active), and show the story's author hints (a chapter naming a layer that doesn't exist, a key under `config:` that belongs at the top level) wherever the page is served. Without it, hints show only while you develop (`localhost`, a `file://` page, a bundler dev build); failures always show. Passed on to the story's map |
 | `quiet` | boolean | Hide the on-page notes for a finished site: the map's "Part of this map couldn't load" notice and a chapter's "image didn't load" note. Every message stays in the browser console; a story that can't load at all still shows its error card, and a slow map still shows "Loading map…". Passed on to the story's map |
+| `protomaps-key` | string | The Protomaps API key the story's map uses for a [hosted Protomaps basemap](/guides/host-your-own-basemap/#page-key) (its `<ml-map>` reads it from the story) |
 
 The element reads its story from the first of these it finds: the `story` (or
 `config`) property, an inline `<script type="text/yaml">` child, the `src`
