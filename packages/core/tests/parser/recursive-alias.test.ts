@@ -211,6 +211,25 @@ describe("a value that contains itself (ml-e4i)", () => {
     expect(result.success).toBe(true);
   });
 
+  it("one object shared by 150 layers validates: a program's sharing is not an alias budget (ml-poh)", () => {
+    const paint = { "circle-color": "#f00", "circle-radius": 4 };
+    const source = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
+    const layers = Array.from({ length: 150 }, (_, i) => ({ id: `l${i}`, type: "circle", source: "a", paint }));
+    const map = YAMLParser.safeParseMapBlockValue({ type: "map", id: "m", config: CONFIG, sources: { a: source }, layers });
+    expect(map.errors).toEqual([]);
+    expect(map.success).toBe(true);
+    const chapters = Array.from({ length: 150 }, (_, i) => ({ id: `c${i}`, title: "C", center: [0, 0], zoom: 2, layers: { show: [] }, style: paint }));
+    const story = YAMLParser.safeParseScrollytellingBlockValue({ type: "scrollytelling", id: "s", config: CONFIG, chapters });
+    expect(story.errors.filter((e) => /alias|expanded/i.test(e.message))).toEqual([]);
+    // Text keeps yaml's budget and the recursive-alias refusal (ml-e4i).
+    expect(YAMLParser.safeParseMapBlock(ALIAS_BOMB).errors[0]).toMatchObject({
+      code: "yaml-expansion",
+      message: "YAML could not be expanded: Excessive alias count indicates a resource exhaustion attack",
+    });
+    const recursive = RECURSIVE_ALIAS_CASES[0]!;
+    expect(YAMLParser.safeParseMapBlock(recursive.text).errors[0]).toMatchObject({ code: "yaml-expansion", path: recursive.path });
+  });
+
   it("a Map or a Set that holds itself gets the value's wording, not an anchor the author never wrote (review P3-b)", () => {
     const map = new Map<string, unknown>([["zoom", 3]]);
     map.set("self", map);

@@ -336,7 +336,12 @@ function keysAsWritten(doc: Document, text?: string): void {
  * function, which the writer refused, is refused in its words.
  */
 function valueDocument(value: unknown, merge: boolean): Document {
-  const doc = new Document(value, { ...YAML_PARSE_OPTIONS, merge });
+  // An object the program shares (one paint for 150 layers) is written out
+  // each time, not anchored once and aliased: as aliases it spent yaml's
+  // alias budget, which guards text, and a config sharing one object ~100
+  // times was refused as an attack (ml-poh). A value that contains itself
+  // now overflows here, and the callers word it as its cycle (ml-e4i).
+  const doc = new Document(value, { ...YAML_PARSE_OPTIONS, merge, aliasDuplicateObjects: false });
   visit(doc, {
     Scalar(_, node) {
       const v: unknown = node.value;
