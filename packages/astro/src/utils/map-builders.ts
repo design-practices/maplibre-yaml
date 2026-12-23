@@ -67,7 +67,7 @@ const DEFAULT_LINE_WIDTH = 3;
 export interface PointMapOptions {
   /** Location data with coordinates and optional metadata */
   location: LocationPoint;
-  /** MapLibre style URL, or a Protomaps basemap `{ pmtiles, flavor?, lang? }` (required if no global default) */
+  /** MapLibre style URL, or a Protomaps basemap `{ key or pmtiles, flavor?, lang? }` (required if no global default) */
   mapStyle?: string | ProtomapsBasemap;
   /** Override zoom level (defaults to location.zoom, then globalConfig.defaultZoom, then 12) */
   zoom?: number;
@@ -83,7 +83,7 @@ export interface PointMapOptions {
 export interface MultiPointMapOptions {
   /** Array of location points */
   locations: LocationPoint[];
-  /** MapLibre style URL, or a Protomaps basemap `{ pmtiles, flavor?, lang? }` (required if no global default) */
+  /** MapLibre style URL, or a Protomaps basemap `{ key or pmtiles, flavor?, lang? }` (required if no global default) */
   mapStyle?: string | ProtomapsBasemap;
   /** Padding in pixels between the fitted bounds and the map edge, on every side (default 50) */
   padding?: number;
@@ -99,7 +99,7 @@ export interface MultiPointMapOptions {
 export interface PolygonMapOptions {
   /** Polygon region data */
   region: RegionPolygon;
-  /** MapLibre style URL, or a Protomaps basemap `{ pmtiles, flavor?, lang? }` (required if no global default) */
+  /** MapLibre style URL, or a Protomaps basemap `{ key or pmtiles, flavor?, lang? }` (required if no global default) */
   mapStyle?: string | ProtomapsBasemap;
   /** Override zoom level */
   zoom?: number;
@@ -115,7 +115,7 @@ export interface PolygonMapOptions {
 export interface RouteMapOptions {
   /** Route line data */
   route: RouteLine;
-  /** MapLibre style URL, or a Protomaps basemap `{ pmtiles, flavor?, lang? }` (required if no global default) */
+  /** MapLibre style URL, or a Protomaps basemap `{ key or pmtiles, flavor?, lang? }` (required if no global default) */
   mapStyle?: string | ProtomapsBasemap;
   /** Padding in pixels between the fitted bounds and the map edge, on every side (default 50) */
   padding?: number;

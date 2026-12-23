@@ -88,6 +88,7 @@ const {
   trust = false,
   allowHtml = false,
   allowedOrigins,
+  protomapsKey,
 } = Astro.props;
 
 // Validate that either src or config is provided
@@ -142,6 +143,7 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
     camera={camera}
     quiet={quiet ? "" : undefined}
     debug={debug ? "" : undefined}
+    protomaps-key={protomapsKey || undefined}
     trust={trust === true ? "" : undefined}
     allow-html={allowHtml === true ? "" : undefined}
     allowed-origins={allowedOriginsAttribute(allowedOrigins)}

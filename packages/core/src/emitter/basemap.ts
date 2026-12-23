@@ -20,7 +20,7 @@
 
 import type { EmitResult, EmitWarning } from "./project";
 import { EmitError, sanitizeEmittedAttribution } from "./project";
-import { protomapsBasemapOf } from "../schemas/basemap.schema";
+import { PROTOMAPS_KEY_PLACEHOLDER, protomapsBasemapOf } from "../schemas/basemap.schema";
 import { protomapsStyle } from "../formats/protomaps-style";
 
 /**
@@ -280,6 +280,17 @@ const defaultFetcher: BasemapFetcher = async (url) => {
   return response.json();
 };
 
+/** How {@link resolveBasemap} writes what it resolves. */
+export interface ResolveBasemapOptions {
+  /**
+   * Write a Protomaps basemap's `key:` into the style (ml-wvt; `mlym emit
+   * --include-key`). Default `false`: the hosted tiles URL reads
+   * `key=YOUR_PROTOMAPS_KEY` instead, so a style.json shared or committed
+   * never carries the credential.
+   */
+  includeProtomapsKey?: boolean;
+}
+
 /**
  * Resolve a `basemap` declaration to a style object.
  *
@@ -295,13 +306,27 @@ const defaultFetcher: BasemapFetcher = async (url) => {
  */
 export async function resolveBasemap(
   basemap: unknown,
-  fetcher: BasemapFetcher = defaultFetcher
+  fetcher: BasemapFetcher = defaultFetcher,
+  options: ResolveBasemapOptions = {}
 ): Promise<unknown> {
   // A Protomaps basemap (`{ pmtiles, flavor, lang }`, ml-cnv.7) is generated,
   // not fetched: the full style, layers expanded, its file as `pmtiles://`
   // written as the document gave it (projectStyle says what that needs).
-  const protomaps = protomapsBasemapOf(basemap);
+  let protomaps = protomapsBasemapOf(basemap);
   if (protomaps) {
+    // Protomaps' hosted tiles (key:, ml-wvt): the key is a credential, so
+    // the style reads a placeholder in its place unless asked to carry it
+    // (projectStyle's warning says which).
+    if (protomaps.pmtiles === undefined) {
+      if (!options.includeProtomapsKey) protomaps = { ...protomaps, key: PROTOMAPS_KEY_PLACEHOLDER };
+      else if (!protomaps.key) {
+        throw new EmitError(
+          "The Protomaps basemap has no key: to include (--include-key): its key comes from the page " +
+            "(protomaps-key). Add key: to the document, or emit without --include-key to write the " +
+            `placeholder ${PROTOMAPS_KEY_PLACEHOLDER} in its place.`
+        );
+      }
+    }
     try {
       return await protomapsStyle(protomaps);
     } catch (e) {

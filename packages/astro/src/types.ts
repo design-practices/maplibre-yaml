@@ -91,6 +91,16 @@ export interface MapProps {
    */
   quiet?: boolean;
   /**
+   * The page's Protomaps API key, for a Protomaps basemap on Protomaps'
+   * hosted tiles (`<ml-map protomaps-key>`, ml-wvt). It keeps the key out of
+   * the document: a `mapStyle: { flavor: dark }` with neither `key:` nor
+   * `pmtiles:` draws with it, and it wins over the document's own `key:`.
+   * The key reaches the browser either way — restrict it to your site's
+   * domains in your Protomaps account. Read it from an environment variable
+   * (`import.meta.env.PUBLIC_PROTOMAPS_KEY`) rather than writing it here.
+   */
+  protomapsKey?: string;
+  /**
    * Show author hints on the page wherever it is served (`<ml-map debug>`).
    * The notice always lists failures; hints — did-you-mean suggestions, a
    * key nested under `config:`, coordinates that look swapped, a string
@@ -217,6 +227,16 @@ export interface ScrollytellingProps {
    * still shows its error card.
    */
   quiet?: boolean;
+  /**
+   * The page's Protomaps API key, for a Protomaps basemap on Protomaps'
+   * hosted tiles (`<ml-scrollytelling protomaps-key>`, which its map reads; ml-wvt). It keeps the key out of
+   * the document: a `mapStyle: { flavor: dark }` with neither `key:` nor
+   * `pmtiles:` draws with it, and it wins over the document's own `key:`.
+   * The key reaches the browser either way — restrict it to your site's
+   * domains in your Protomaps account. Read it from an environment variable
+   * (`import.meta.env.PUBLIC_PROTOMAPS_KEY`) rather than writing it here.
+   */
+  protomapsKey?: string;
 }
 
 /**

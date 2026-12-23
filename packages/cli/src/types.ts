@@ -36,6 +36,8 @@ export interface PreviewOptions {
   port?: number;
   open?: boolean;
   debug?: boolean;
+  /** The page's Protomaps key (`--protomaps-key`, ml-wvt), as `protomaps-key` on the map's container. */
+  protomapsKey?: string;
 }
 
 export type ExitCode = 0 | 1 | 2 | 3 | 4;

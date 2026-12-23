@@ -42,7 +42,7 @@ import {
   layerOverGridWarning,
   lowerGridSource,
 } from "./lower-grid";
-import { isProtomapsBasemap } from "../schemas/basemap.schema";
+import { isProtomapsBasemap, PROTOMAPS_KEY_PLACEHOLDER, PROTOMAPS_TILEJSON } from "../schemas/basemap.schema";
 import { needsFeatureIds, withGeneratedIds } from "../interactions/feature-ids";
 
 /**
@@ -114,6 +114,17 @@ export interface LayerPlacement {
   id: string;
   /** Layer id this one is inserted ahead of; may name a basemap layer. */
   before?: string;
+}
+
+/** How {@link projectStyle} words what depends on the caller. */
+export interface ProjectStyleOptions {
+  /**
+   * The caller writes a Protomaps basemap's `key:` into the style
+   * (`resolveBasemap`'s `includeProtomapsKey`, `mlym emit --include-key`;
+   * ml-wvt): the warning then says the style carries it. Default: the
+   * placeholder's warning.
+   */
+  includeProtomapsKey?: boolean;
 }
 
 export interface EmitResult {
@@ -535,7 +546,8 @@ function hasGeoJSONUrl(spec: Record<string, unknown>): boolean {
 
 export function projectStyle(
   model: MapModel,
-  mode: EmitMode = "with-fallbacks"
+  mode: EmitMode = "with-fallbacks",
+  options: ProjectStyleOptions = {}
 ): EmitResult {
   // A time parameter's `{key}` in a source URL exports as its default frame (ml-nb1.4 U6).
   const timed = fillTimeTemplates(model);
@@ -831,6 +843,36 @@ export function projectStyle(
   // renderer of the emitted style must support, and a relative file path
   // resolves against whichever page loads that style.
   const basemap = model.style.basemap;
+  // Protomaps' hosted tiles (key:, ml-wvt): the key is a credential. It is
+  // never quoted here, written or not.
+  if (isProtomapsBasemap(basemap) && basemap.pmtiles === undefined) {
+    const hosted = `${PROTOMAPS_TILEJSON}?key=`;
+    warnings.push(
+      options.includeProtomapsKey
+        ? {
+            path: "basemap.key",
+            kind: "contract",
+            construct: "basemap.key",
+            exportClass: "exports",
+            message:
+              `The Protomaps basemap exports on Protomaps' hosted tiles (${hosted}…), and the style carries the ` +
+              "document's Protomaps key (--include-key): anyone who can read the style can use the key. " +
+              "Restrict it to the allowed domains that serve the style, in your Protomaps account.",
+          }
+        : {
+            path: "basemap.key",
+            kind: "contract",
+            construct: "basemap.key",
+            exportClass: "exports-with-fallback",
+            message:
+              `The Protomaps basemap exports on Protomaps' hosted tiles, ${
+                typeof basemap.key === "string" ? "with its key left out" : "and the document has no key: (the page supplies it)"
+              }: the style reads ${hosted}${PROTOMAPS_KEY_PLACEHOLDER}. Replace ${PROTOMAPS_KEY_PLACEHOLDER} with a ` +
+              "Protomaps key restricted to the domains that serve the style" +
+              (typeof basemap.key === "string" ? ", or emit with --include-key to write the document's key." : "."),
+          }
+    );
+  }
   if (isProtomapsBasemap(basemap) && typeof basemap.pmtiles === "string") {
     const file = basemap.pmtiles.replace(/^pmtiles:\/\//i, "");
     const relative = !/^[a-z][a-z0-9+.-]*:/i.test(file) && !file.startsWith("//");

@@ -236,6 +236,13 @@ export interface PreviewPageInput {
   maplibre: Pick<MaplibreSource, 'moduleUrl' | 'cssUrl'>;
   /** Show the debug panel */
   debug?: boolean;
+  /**
+   * The page's Protomaps key (`--protomaps-key`, ml-wvt): set as
+   * `protomaps-key` on the map's (or story's) container, which `<ml-map>`
+   * reads from its nearest ancestor — for a document whose Protomaps
+   * basemap leaves the key to the page.
+   */
+  protomapsKey?: string;
 }
 
 /**
@@ -268,7 +275,8 @@ export function createPreviewHTML(input: PreviewPageInput): string {
   const render = story
     ? 'const el = document.createElement(\'ml-scrollytelling\');el.config = config;document.getElementById(\'story\').appendChild(el);el.addEventListener(\'ml-scrollytelling:error\', (e) => console.error(\'[preview] Story error:\', e.detail));el.mapReady().then(() => console.log(\'[preview] Story loaded\'), () => {});'
     : 'const mapEl = document.createElement(\'ml-map\');mapEl.style.cssText = \'width: 100%; height: 100%;\';mapEl.config = config;document.getElementById(\'map\').appendChild(mapEl);mapEl.addEventListener(\'ml-map:load\', () => console.log(\'[preview] Map loaded\'));mapEl.addEventListener(\'ml-map:error\', (e) => console.error(\'[preview] Map error:\', e.detail));';
-  const container = story ? '<div id="story"></div>' : '<div id="map"></div>';
+  const keyAttr = input.protomapsKey ? ' protomaps-key="' + escapeHtml(input.protomapsKey) + '"' : '';
+  const container = story ? '<div id="story"' + keyAttr + '></div>' : '<div id="map"' + keyAttr + '></div>';
   // The status bar (32px, fixed at the bottom) sits BELOW the map rather
   // than over it, so MapLibre's attribution and bottom controls stay visible
   // (ml-aot.54): #map is the viewport minus the bar, and so is a story's
@@ -410,6 +418,7 @@ export async function createPreviewServer(
                   coreUrl: coreRegister.importUrl,
                   maplibre,
                   debug: options.debug,
+                  ...(options.protomapsKey ? { protomapsKey: options.protomapsKey } : {}),
                 }));
                 return;
               }

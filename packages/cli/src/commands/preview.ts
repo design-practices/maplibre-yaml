@@ -32,6 +32,11 @@ const PREVIEW_ARGS = {
     default: false,
     description: 'Show debug panel',
   },
+  'protomaps-key': {
+    type: 'string',
+    description:
+      "Protomaps API key for a basemap that leaves it to the page (mapStyle: { flavor: … } with neither key: nor pmtiles:)",
+  },
 } satisfies ArgsDef;
 
 export const previewCommand = defineCommand({
@@ -76,6 +81,7 @@ export const previewCommand = defineCommand({
         port: parseInt(port, 10),
         open,
         debug,
+        ...(args['protomaps-key'] ? { protomapsKey: args['protomaps-key'] } : {}),
       });
 
       await server.start();
