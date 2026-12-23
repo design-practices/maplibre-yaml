@@ -1,5 +1,0 @@
----
-"@maplibre-yaml/core": patch
----
-
-Stepping a `type: time` parameter no longer flashes or goes backwards. After each frame is applied, the next value's `grid` frame (wrapping to the first) is fetched into the decode cache, so the step to it is served without a second download; a prefetch is never aborted by a later step, never requests a URL `allowedOrigins` refuses, and is skipped for a source with `cache: { enabled: false }`. When steps outrun decoding, the drawn field stays until the newest requested frame lands and an older frame arriving late is discarded. An `image` source preloads its next frame before `updateImage`, so the old image draws until the new one is in (a failed frame keeps the old image and is reported); a raster `tiles` template still swaps through `setTiles` and may briefly show empty tiles while the new ones load. A grid's `values()` arrays now count against the grid cache's memory budget, so playing through many frames evicts older ones instead of growing past it.
