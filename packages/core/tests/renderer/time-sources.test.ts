@@ -386,3 +386,93 @@ describe("updates and the document", () => {
     expect((renderer.getDocument().sources["wind"] as { url: string }).url).toBe("data/wind-{time}.png");
   });
 });
+
+describe("review fixes (ml-nb1.4)", () => {
+  const PLAYBACK = { ...TIME, controls: { playback: { parameter: "time" } } } as AppliedDocument["options"];
+  /** The params panel's time dropdown (the playback control is an `.ml-map-params` too). */
+  const panelSelect = () => container.querySelector(".ml-map-params:not(.ml-map-playback) select") as HTMLSelectElement;
+
+  it("an update adding a time parameter and controls.playback together shows the control", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { renderer } = await loaded(doc({ wind: grid("data/wind.png") }, [], {}));
+    const result = await renderer.update(doc({ wind: grid("data/wind-{time}.png") }, [], PLAYBACK));
+    expect(result.outcome).toBe("applied");
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/not a type: time/));
+    const control = container.querySelector(".ml-map-playback");
+    expect(control).not.toBeNull();
+    expect(control!.querySelector("[data-playback=value]")!.textContent).toBe("Zero");
+  });
+
+  it("a playback step updates the panel in place: focus stays on its dropdown, which shows the new value", async () => {
+    await loaded(doc({ wind: grid("data/wind-{time}.png") }, [], PLAYBACK));
+    const select = panelSelect();
+    select.focus();
+    expect(document.activeElement).toBe(select);
+    const forward = container.querySelector('[data-playback="forward"]') as HTMLButtonElement;
+    expect(forward.disabled).toBe(false);
+    forward.click();
+    await flush();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t1.png"]);
+    expect(select.isConnected).toBe(true);
+    expect(document.activeElement).toBe(select);
+    expect(select.options[select.selectedIndex]!.textContent).toBe("One");
+  });
+
+  it("a source without the setter it needs is reported once, and its write settles naming it", async () => {
+    const onError = vi.fn();
+    const { renderer, map } = await loaded(
+      doc(
+        {
+          sat: { type: "raster", tiles: ["https://tiles.test/{time}/{z}/{x}/{y}.png"] },
+          tj: { type: "raster", url: "https://tiles.test/{time}.json" },
+        },
+        [raster("a", "sat"), raster("b", "tj")]
+      ),
+      { onError }
+    );
+    // As maplibre-gl 3.x: a raster source without setUrl / setTiles.
+    delete map.getSource("sat").setTiles;
+    delete map.getSource("tj").setUrl;
+    renderer.setState({ time: "t1" });
+    expect((await renderer.timeSettled()).sort()).toEqual(["sat", "tj"]);
+    renderer.setState({ time: "t2" });
+    expect((await renderer.timeSettled()).sort()).toEqual(["sat", "tj"]);
+    const reported = onError.mock.calls.map(([, , context]) => context?.sourceId).filter(Boolean).sort();
+    expect(reported).toEqual(["sat", "tj"]);
+  });
+
+  it("below 5.6, a write queued before load names only the keys it recorded in state:change", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const d = doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { ...TIME.state, mode: { default: "x" } } });
+    const renderer = new MapRenderer(container, d.config, d.layers, d.options, d.sources);
+    const map = renderer.getMap() as any;
+    delete map.setGlobalStateProperty;
+    const state: Array<{ values: Record<string, unknown>; changed: string[] }> = [];
+    renderer.on("state:change", (e) => state.push(e));
+    renderer.setState({ time: "t2", mode: "y" });
+    const ready = new Promise<void>((resolve) => renderer.on("load", resolve));
+    map.emit("load");
+    await ready;
+    await flush();
+    expect(state.map((e) => e.changed)).toEqual([["time"]]);
+    expect(renderer.getState()).toEqual({ time: "t2" });
+  });
+
+  it("setState refuses a time value its parameter does not declare, writing nothing", async () => {
+    const d = doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { ...TIME.state, year: { default: 2010 } } });
+    const { renderer, map, state } = await loaded(d);
+    map.setGlobalStateProperty.mockClear();
+    expect(() => renderer.setState({ year: 2020, time: "t9" })).toThrow(/"time" is not one of its values/);
+    expect(() => renderer.setState({ time: 1 })).toThrow(/"time"/);
+    expect(() => renderer.setState({ time: "../../etc" })).toThrow(/"time"/);
+    await flush();
+    expect(renderer.getState()).toEqual({ time: "t0", year: 2010 });
+    expect(state).toEqual([]);
+    expect(map.setGlobalStateProperty).not.toHaveBeenCalled();
+    expect(gridUrls("wind")).toEqual(["data/wind-t0.png"]);
+    // Before load too: nothing is queued.
+    const early = new MapRenderer(container, d.config, d.layers, d.options, d.sources);
+    expect(() => early.setState({ time: "t9" })).toThrow(/"time"/);
+    early.destroy();
+  });
+});

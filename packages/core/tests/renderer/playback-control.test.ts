@@ -28,13 +28,11 @@ function fakeHost(options: { labels?: string[]; current?: string; manual?: boole
     timeSettled: vi.fn(() =>
       options.manual ? new Promise<string[]>((resolve) => pending.push(resolve)) : Promise.resolve([] as string[])
     ),
-    getDocument: () => ({
-      options: {
-        parameters: options.parameters ?? {
-          t: { type: "time", values: VALUES, ...(options.labels ? { labels: options.labels } : {}) },
-        },
+    /** The renderer's `parameters:` (a PlaybackOptions read, kept beside the fake host's state). */
+    parameters: () =>
+      options.parameters ?? {
+        t: { type: "time", values: VALUES, ...(options.labels ? { labels: options.labels } : {}) },
       },
-    }),
     on: (_event: "state:change", cb: Listener) => void listeners.add(cb),
     off: (_event: "state:change", cb: Listener) => void listeners.delete(cb),
   };
@@ -49,6 +47,7 @@ let mounted: HTMLElement[] = [];
 function create(host: ReturnType<typeof fakeHost>["host"], config: Partial<PlaybackConfig> = {}, strings = createStrings()) {
   const control = new PlaybackControl(host, { parameter: "t", ...config }, {
     strings,
+    parameters: host.parameters,
     mount: (_corner, el) => {
       document.body.appendChild(el);
       mounted.push(el);
@@ -302,6 +301,14 @@ describe("PlaybackControl", () => {
     const raw = create(fakeHost({ current: "b" }).host);
     await flush();
     expect(valueText(raw.element)).toBe("b");
+  });
+
+  it("the current value is a polite live region, so a step is announced", async () => {
+    const control = create(fakeHost().host);
+    await flush();
+    const value = control.element.querySelector<HTMLElement>("[data-playback=value]")!;
+    expect(value.getAttribute("role")).toBe("status");
+    expect(value.getAttribute("aria-live")).toBe("polite");
   });
 
   it("a parameter that is not a time parameter mounts nothing and warns", () => {

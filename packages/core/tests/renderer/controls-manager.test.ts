@@ -223,16 +223,20 @@ describe("ControlsManager", () => {
     it("mounts in the renderer's chrome corner, not as a MapLibre control, and goes with removeAllControls", async () => {
       const mount = vi.fn((_corner: string, el: HTMLElement) => document.body.appendChild(el));
       const host = {
-        strings: (key: string) => key,
-        chromeLayout: () => ({ mount }),
         setState: vi.fn(),
         getState: () => ({ t: "a" }),
         timeSettled: () => Promise.resolve([]),
-        getDocument: () => ({ options: { parameters: { t: { type: "time", values: ["a", "b"] } } } }),
         on: vi.fn(),
         off: vi.fn(),
       };
-      const withHost = new ControlsManager(mockMap, { host: host as never });
+      const withHost = new ControlsManager(mockMap, {
+        playback: {
+          host,
+          strings: ((key: string) => key) as never,
+          parameters: () => ({ t: { type: "time", values: ["a", "b"] } }),
+          mount,
+        },
+      });
       withHost.addControls({ playback: { parameter: "t", position: "top-left" } });
       expect(mount).toHaveBeenCalledWith("top-left", expect.any(HTMLElement));
       expect(mockMap.addControl).not.toHaveBeenCalled();

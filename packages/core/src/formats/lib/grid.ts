@@ -575,15 +575,19 @@ const cache = new Map<string, CacheEntry>();
 let cacheBytes = 0;
 /** The cache entry a decode came from, so a field's `values()` arrays count against it. */
 const OWNERS = new WeakMap<Decoded, CacheEntry>();
+/** The decodes whose `values()` arrays are counted already: a refit field's (a `range:` edit) are the same size again, once. */
+const COUNTED = new WeakSet<Decoded>();
 
 /**
  * Count `made` — a field's `values()` arrays — against the cache entry `d`
- * came from, if it is still held: the entry becomes the most recently used,
- * and older ones go while the cache is over budget.
+ * came from, if it is still held and no field over `d` was counted yet:
+ * the entry becomes the most recently used, and older ones go while the
+ * cache is over budget.
  */
 function retain<T extends Record<string, ArrayBufferView>>(d: Decoded, made: T): T {
   const entry = OWNERS.get(d);
-  if (entry && cache.get(entry.key) === entry) {
+  if (entry && cache.get(entry.key) === entry && !COUNTED.has(d)) {
+    COUNTED.add(d);
     const bytes = Object.values(made).reduce((n, a) => n + a.byteLength, 0);
     entry.bytes += bytes;
     cacheBytes += bytes;

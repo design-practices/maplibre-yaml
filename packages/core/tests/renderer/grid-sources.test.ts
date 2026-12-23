@@ -74,7 +74,7 @@ import type { AppliedDocument, DiffHints } from "../../src/renderer/update/types
 import type { GridField, VectorGridField } from "../../src/renderer/grid-host";
 import { WHOLE_FILE_MAX_BYTES } from "../../src/renderer/cloud-sources";
 import { FETCH_KEYS } from "../../src/renderer/grid-sources";
-import { clearGridCache, GRID_CACHE_MAX_BYTES, GRID_DECODE_KEYS, setGridCacheLimits } from "../../src/formats/lib/grid";
+import { clearGridCache, GRID_CACHE_MAX_BYTES, GRID_DECODE_KEYS, refitGrid, setGridCacheLimits } from "../../src/formats/lib/grid";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "../../../../examples/verification/null-earth/data");
 const F000 = "2026111400-f000-wind-10m.png";
@@ -503,6 +503,29 @@ describe("the byte cache (R7): one fetch per file", () => {
     await Promise.all([again.renderer.gridReady("a"), again.renderer.gridReady("b")]);
     expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith(`/${run}/0/${F000}`))).toHaveLength(1);
     expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith(`/${run}/1/${F000}`))).toHaveLength(2);
+  });
+  it("a refit field's values() over the same decode is counted once: range edits don't inflate the budget", async () => {
+    clearGridCache();
+    // Room for two RGBA fields and one materialization, not two.
+    const retained = 360 * 181 * 5;
+    const materialized = 360 * 181 * 9;
+    setGridCacheLimits({ bytes: 2 * retained + materialized + 1000 });
+    fetchSpy = serve();
+    const at = (i: number) => wind(F000, { url: `data/${run}/${i}/${F000}` });
+    const h = up(render({ a: at(0), b: at(1) }));
+    const a = (await h.renderer.gridReady("a")) as VectorGridField;
+    await h.renderer.gridReady("b");
+    a.values();
+    // A range: edit refits the field over the same decoded bytes; its values() are the same bytes again.
+    const refit = refitGrid(a, { ...at(0), range: [-10, 10] } as GridSource) as VectorGridField;
+    expect(refit).not.toBe(a);
+    refit.values();
+    h.renderer.destroy();
+    const again = up(render({ a: at(0), b: at(1) }));
+    await Promise.all([again.renderer.gridReady("a"), again.renderer.gridReady("b")]);
+    // Neither went: both are served from the cache.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    setGridCacheLimits();
   });
 });
 

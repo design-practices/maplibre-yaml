@@ -54,7 +54,9 @@ vi.mock("maplibre-gl", () => {
       const setters = spec.type === "image" ? { updateImage: vi.fn() } : { setTiles: vi.fn(), setUrl: vi.fn() };
       this.sources[id] = { ...spec, setData: vi.fn(), ...setters };
     });
-    removeSource = vi.fn();
+    removeSource = vi.fn((id: string) => {
+      delete this.sources[id];
+    });
     getSource = (id: string) => this.sources[id];
     setPaintProperty = vi.fn();
     setLayoutProperty = vi.fn();
@@ -275,11 +277,24 @@ describe("AE2: steps faster than decode", () => {
 describe("images", () => {
   const image = () => ({ type: "image", url: `https://img.test/${run}/{time}.png`, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
   const layer = { id: "img-layer", type: "raster", source: "img" } as Layer;
+  /** The first frame, preloaded at registration (timeSettled waits for it): loaded. */
+  const firstFrame = () => FakeImage.made.find((img) => img.src === `https://img.test/${run}/f000.png`)!.onload!();
+
+  it("the first frame is preloaded, and the load's settle waits for it", async () => {
+    serve();
+    const { renderer } = await loaded({ img: image() }, {}, [layer]);
+    const settled = renderer.timeSettled();
+    expect(await isDone(settled)).toBe(false);
+    firstFrame();
+    expect(await settled).toEqual([]);
+  });
+
 
   it("an image retargeted by time preloads the new URL; updateImage waits until it loads, and the write settles then", async () => {
     serve();
     const { renderer, map } = await loaded({ img: image() }, {}, [layer]);
     await settle();
+    firstFrame();
     const updateImage = map.getSource("img").updateImage;
     renderer.setState({ time: "f003" });
     const settled = renderer.timeSettled();
@@ -297,6 +312,7 @@ describe("images", () => {
     serve();
     const { renderer, map, onError } = await loaded({ img: image() }, {}, [layer]);
     await settle();
+    firstFrame();
     renderer.setState({ time: "f003" });
     const settled = renderer.timeSettled();
     await settle();
@@ -310,6 +326,7 @@ describe("images", () => {
     serve();
     const { renderer, map } = await loaded({ img: image() }, {}, [layer]);
     await settle();
+    firstFrame();
     renderer.setState({ time: "f003" });
     await settle();
     renderer.setState({ time: "f006" });
@@ -320,6 +337,68 @@ describe("images", () => {
     FakeImage.made.find((img) => img.src.endsWith("/f003.png"))!.onload!();
     await settle();
     expect(map.getSource("img").updateImage.mock.calls).toEqual([[{ url: `https://img.test/${run}/f006.png` }]]);
+  });
+  it("A→B→A within one preload: the newest requested frame wins; the unwanted one is neither applied nor reported", async () => {
+    serve();
+    const { renderer, map, onError } = await loaded({ img: image() }, {}, [layer]);
+    await settle();
+    firstFrame();
+    renderer.setState({ time: "f003" });
+    await settle();
+    renderer.setState({ time: "f000" });
+    expect(await renderer.timeSettled()).toEqual([]);
+    FakeImage.made.find((img) => img.src.endsWith("/f003.png"))!.onerror!();
+    await settle();
+    expect(map.getSource("img").updateImage).not.toHaveBeenCalled();
+    expect(onError.mock.calls.filter(([, , context]) => context?.sourceId === "img")).toEqual([]);
+    // The same again, the unwanted frame loading this time: still not applied, and B can be stepped to after.
+    renderer.setState({ time: "f003" });
+    await settle();
+    renderer.setState({ time: "f000" });
+    await settle();
+    FakeImage.made.filter((img) => img.src.endsWith("/f003.png")).at(-1)!.onload!();
+    await settle();
+    expect(map.getSource("img").updateImage).not.toHaveBeenCalled();
+    renderer.setState({ time: "f003" });
+    const settled = renderer.timeSettled();
+    await settle();
+    FakeImage.made.filter((img) => img.src.endsWith("/f003.png")).at(-1)!.onload!();
+    expect(await settled).toEqual([]);
+    expect(map.getSource("img").updateImage.mock.calls).toEqual([[{ url: `https://img.test/${run}/f003.png` }]]);
+  });
+
+  it("a source removed and added again under its id is not retargeted by the old source's preload", async () => {
+    serve();
+    const { renderer, map } = await loaded({ img: image() });
+    await settle();
+    firstFrame();
+    renderer.setState({ time: "f003" });
+    await settle();
+    const first = renderer.getDocument();
+    expect((await renderer.update({ ...first, sources: {} })).outcome).toBe("applied");
+    expect(map.getSource("img")).toBeUndefined();
+    const fixed = { ...image(), url: `https://img.test/${run}/fixed.png` };
+    expect((await renderer.update({ ...first, sources: { img: fixed } })).outcome).toBe("applied");
+    const replaced = map.getSource("img");
+    expect(replaced.url).toBe(`https://img.test/${run}/fixed.png`);
+    FakeImage.made.find((img) => img.src.endsWith("/f003.png"))!.onload!();
+    await settle();
+    expect(replaced.updateImage).not.toHaveBeenCalled();
+  });
+});
+
+describe("playback's first frame", () => {
+  it("autoplay waits until frame 0 has loaded before it steps", async () => {
+    clearGridCache();
+    const g0 = gate();
+    serve({ gate: { "2026111400-f000-wind-10m.png": g0 } });
+    const { renderer } = await loaded({ wind: wind() }, { controls: { playback: { parameter: "time", autoplay: true, interval: 10 } } } as MapRendererOptions);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(renderer.getState()["time"]).toBe("f000");
+    g0.open();
+    await renderer.gridReady("wind");
+    await new Promise((r) => setTimeout(r, 120));
+    expect(renderer.getState()["time"]).not.toBe("f000");
   });
 });
 

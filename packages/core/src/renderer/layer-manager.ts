@@ -354,15 +354,22 @@ export interface LayerManagerDataOptions {
   timeNext?: (key: string) => string | undefined;
 }
 
-/** Load `url` through a detached image, so the browser holds it before MapLibre asks for it (ml-nb1.4 U7, R15). */
-function preloadImage(url: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
+/** A promise's outcome as a boolean: `.then(yes, no)`. */
+const yes = () => true;
+const no = () => false;
+
+/**
+ * Load `url` through a detached image, so the browser holds it before
+ * MapLibre asks for it (ml-nb1.4 U7, R15); resolves whether it loaded.
+ */
+function preloadImage(url: string): Promise<boolean> {
+  return new Promise<unknown>((resolve, reject) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
     image.onload = resolve;
     image.onerror = reject;
     image.src = url;
-  });
+  }).then(yes, no);
 }
 
 /**
@@ -532,7 +539,15 @@ export class LayerManager {
       // The next frame of a grid, into the decode cache — unless allowedOrigins refuse it: then nothing is requested.
       (_sourceId, spec) => {
         if (isGridSource(spec) && !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec))) this.gridSources().prefetch(spec);
-      }
+      },
+      // A templated source's first frame (playback's first step waits for it): a grid's field; an image
+      // through the browser's cache, as a step preloads one (retime); the rest at once.
+      (sourceId, spec) =>
+        this.grids?.has(sourceId)
+          ? this.grids.ready(sourceId)
+          : // On the map as an image: not a refused frame's stand-in.
+            (this.map.getSource(sourceId) as { type?: string } | undefined)?.type === "image" &&
+            preloadImage(String(this.resolvedTileSpec(spec)["url"]))
     );
     this.sourceData = new Map();
     this.layerToSource = new Map();
@@ -672,22 +687,23 @@ export class LayerManager {
     const ok = !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec));
     const frame = {};
     this.imageFrames.set(sourceId, frame);
+    const tiles = Array.isArray(template["tiles"]);
     try {
-      if (Array.isArray(template["tiles"])) {
-        this.setSourceTiles(sourceId, template);
-        return ok;
-      }
-      if (ok && spec["type"] === "image") {
+      if (!tiles && ok && spec["type"] === "image") {
         const url = String(this.resolvedTileSpec(spec)["url"]);
-        const loaded = await preloadImage(url).then(
-          () => true,
-          () => false
-        );
-        // A newer frame owns the source now: it settles, and reports, for itself.
-        if (this.imageFrames.get(sourceId) !== frame || this.destroyed) return true;
+        const loaded = await preloadImage(url);
+        // A newer frame owns the source now, or the value moved back to the one it shows (A→B→A): that settles, and reports, for itself.
+        if (this.imageFrames.get(sourceId) !== frame || this.destroyed || fillTemplates(template, this.timeValue)["url"] !== spec["url"]) return true;
         if (!loaded) throw new Error(`"${url}" could not be loaded.`);
       }
-      await this.setSourceUrl(sourceId, template);
+      // No setter on this source (a raster's `setUrl` before maplibre-gl 4.0, `setTiles` before 3.5, a
+      // refused source's stand-in): it stays on the frame it shows, said once (the key no refusal URL makes).
+      if (!(tiles ? this.setSourceTiles(sourceId, template) : await this.setSourceUrl(sourceId, template))) {
+        if (this.reportedRefusals.has(`${sourceId}\0`)) return false;
+        this.reportedRefusals.add(`${sourceId}\0`);
+        throw new Error(`Source "${sourceId}": this maplibre-gl has no setter to step it.`);
+      }
+      if (tiles) return ok;
     } catch (error) {
       this.callbacks.onSourceError?.(sourceId, error as Error);
       return false;
@@ -695,10 +711,7 @@ export class LayerManager {
     return ok && isGridSource(spec)
       ? this.gridSources()
           .ready(sourceId)
-          .then(
-            () => true,
-            () => false
-          )
+          .then(yes, no)
       : ok;
   }
 
@@ -1042,6 +1055,7 @@ export class LayerManager {
   private forgetSource(sourceId: string, keepGrid = false): void {
     this.nextGeneration(sourceId);
     this.time.forget(sourceId);
+    this.imageFrames.delete(sourceId);
     if (!keepGrid) this.grids?.remove(sourceId);
     this.formatLoaders.get(sourceId)?.destroy();
     this.formatLoaders.delete(sourceId);

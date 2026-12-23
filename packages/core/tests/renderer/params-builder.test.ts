@@ -121,6 +121,23 @@ describe("ParamsBuilder", () => {
     expect(notice.textContent).toContain("5.6");
   });
 
+  it("below the state floor, a time parameter keeps its dropdown beside one notice for the others (ml-nb1.4)", () => {
+    const container = build({
+      stateSupported: false,
+      parameters: {
+        minPop: { type: "range", min: 0, max: 20 },
+        time: { type: "time", values: ["t0", "t1"], labels: ["Zero", "One"] },
+        maxPop: { type: "range", min: 0, max: 20 },
+      },
+      state: { minPop: { default: 5 }, time: { default: "t1" }, maxPop: { default: 9 } },
+    });
+    const selects = container.querySelectorAll("select");
+    expect(selects).toHaveLength(1);
+    expect(selects[0]!.options[selects[0]!.selectedIndex]!.textContent).toBe("One");
+    expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelectorAll(".ml-map-params-notice")).toHaveLength(1);
+  });
+
   it("layer toggles keep working below the state floor — they are plain visibility", () => {
     const toggles: Array<[string, boolean]> = [];
     const container = build(

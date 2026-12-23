@@ -92,8 +92,9 @@ export interface TimeSources {
   forget(sourceId: string): void;
   /**
    * Resolves once every source the latest write re-targeted has settled
-   * (loaded, failed or been refused), with the ids of those whose frame
-   * failed or was refused; at once when nothing is in flight.
+   * (loaded, failed or been refused), and every templated source's first
+   * frame asked for before it, with the ids of those whose re-targeted
+   * frame failed or was refused; at once when nothing is in flight.
    */
   whenSettled(): Promise<string[]>;
 }
@@ -104,14 +105,17 @@ export interface TimeSources {
  * `retarget` hands a source's template back to the manager's setters,
  * which fill it again, and resolves once it has settled (false: the frame
  * failed or was refused); `next` answers the value after the current one,
- * and `prefetch` is handed a source's spec filled with it. (A closure rather than a class: the entry carries
- * it, and a closure's names minify.)
+ * and `prefetch` is handed a source's spec filled with it; `loaded`
+ * answers when a source first filled has its first frame (settled either
+ * way), which {@link TimeSources.whenSettled} waits for too. (A closure
+ * rather than a class: the entry carries it, and a closure's names minify.)
  */
 export function timeSources(
   value: (key: string) => string | undefined,
   retarget: (sourceId: string, template: Spec) => Promise<boolean>,
   next: (key: string) => string | undefined = () => undefined,
-  prefetch: (sourceId: string, spec: Spec) => void = () => undefined
+  prefetch: (sourceId: string, spec: Spec) => void = () => undefined,
+  loaded: (sourceId: string, spec: Spec) => unknown = () => undefined
 ): TimeSources {
   /** Sources whose `url`/`tiles` name a time key: the template, the keys it names, its URLs as last filled. */
   const templates = new Map<string, { spec: Spec; keys: string[]; urls: string }>();
@@ -121,10 +125,16 @@ export function timeSources(
   let dirty = new Set<string>();
   /** The latest write's re-targets, settled: the ids whose frame failed or was refused. */
   let settled: Promise<string[]> = Promise.resolve([]);
+  /**
+   * The first frames of the sources first filled so far, settled either
+   * way: every re-target round waits for them too, so playback's first
+   * step (after the load's default write) waits for the first frame.
+   */
+  let first: Promise<false> = Promise.resolve(false);
   const flush = () => {
     const keys = dirty;
     dirty = new Set();
-    const round: Array<Promise<string | false>> = [];
+    const round: Array<Promise<string | false>> = [first];
     for (const [sourceId, template] of templates) {
       // The same URLs (a write of the current value, a default landing on the seed it was filled with): nothing to fetch.
       if (template.keys.some((key) => keys.has(key)) && urlsKey(fillTemplates(template.spec, value)) !== template.urls) {
@@ -155,6 +165,13 @@ export function timeSources(
         templates.set(sourceId, { spec: spec as Spec, keys, urls });
         // A new frame: the next one is fetched ahead, once this frame's own load has started.
         if (urls !== before) queueMicrotask(() => ahead(sourceId, spec as Spec, keys));
+        // A source new to the map: its first frame (asked for once the caller has added it) is waited for.
+        if (before === undefined) {
+          const prev = first;
+          first = Promise.resolve()
+            .then(() => loaded(sourceId, out as Spec))
+            .then(() => prev, () => prev);
+        }
       }
       return out;
     },

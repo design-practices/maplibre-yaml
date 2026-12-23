@@ -115,10 +115,23 @@ function sliderText(raw: string, language: string | undefined): string {
 export class ParamsBuilder {
   private readonly strings: Strings;
   private readonly language: () => string | undefined;
+  /** The last built panel's controls, by key: each shows a value in place, or answers false when it can't. */
+  private setters = new Map<string, (value: unknown) => boolean>();
 
   constructor(options: ParamsBuilderOptions = {}) {
     this.strings = options.strings ?? defaultStrings;
     this.language = options.language ?? (() => undefined);
+  }
+
+  /**
+   * Show `values` in the built panel's controls in place, so a write from
+   * elsewhere (a playback step, a host's `setState`) keeps a reader's focus,
+   * open menu or slider drag. False when a key has no control that can
+   * show its value (none built, a notice, a read-only row, a value outside
+   * a dropdown's list): the caller rebuilds the panel then.
+   */
+  setValues(values: Record<string, unknown>): boolean {
+    return Object.keys(values).every((key) => this.setters.get(key)?.(values[key]) === true);
   }
 
   /** Build the panel into `container`. No content → container left empty. */
@@ -127,6 +140,7 @@ export class ParamsBuilder {
     config: ParamsPanelConfig,
     callbacks: ParamsPanelCallbacks = {}
   ): void {
+    this.setters.clear();
     if (!hasPanelContent(config)) return;
 
     const panel = document.createElement("div");
@@ -221,6 +235,12 @@ export class ParamsBuilder {
           value.textContent = sliderText(input.value, this.language());
           callbacks.onStateChange?.(key, Number(input.value));
         });
+        this.setters.set(key, (next) => {
+          if (typeof next !== "number") return false;
+          input.value = String(next);
+          value.textContent = sliderText(input.value, this.language());
+          return true;
+        });
         // No state entry: the browser seeds the slider at its midpoint —
         // write that once so the displayed value IS the applied state,
         // instead of the panel showing a number global-state never saw.
@@ -261,6 +281,14 @@ export class ParamsBuilder {
         select.addEventListener("change", () => {
           callbacks.onStateChange?.(key, values[Number(select.value)]);
         });
+        this.setters.set(key, (next) => {
+          const index = values.indexOf(next);
+          if (index < 0) return false;
+          // A value the list has now: the placeholder for one it lacked goes.
+          select.querySelector('option[value=""]')?.remove();
+          select.value = String(index);
+          return true;
+        });
         row.appendChild(select);
         break;
       }
@@ -270,6 +298,10 @@ export class ParamsBuilder {
         input.checked = current === true;
         input.addEventListener("change", () => {
           callbacks.onStateChange?.(key, input.checked);
+        });
+        this.setters.set(key, (next) => {
+          input.checked = next === true;
+          return true;
         });
         // No state entry: the unchecked box must MEAN false to the map.
         if (current === undefined) callbacks.onStateChange?.(key, false, true);

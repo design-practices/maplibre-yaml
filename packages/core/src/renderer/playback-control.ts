@@ -41,12 +41,11 @@ export interface PlaybackConfig {
 
 type StateListener = (data: { changed: string[] }) => void;
 
-/** What the control reads from and writes to: the renderer. */
+/** What the control reads from and writes to: the renderer's state, through its public methods. */
 export interface PlaybackHost {
   setState(values: Record<string, unknown>): void;
   getState(): Record<string, unknown>;
   timeSettled(): Promise<string[]>;
-  getDocument(): { options: { parameters?: Record<string, unknown> } };
   on(event: "state:change", callback: StateListener): void;
   off(event: "state:change", callback: StateListener): void;
 }
@@ -57,6 +56,12 @@ export interface PlaybackOptions {
   language?: () => string | undefined;
   /** Mounts the control in a chrome corner. */
   mount: (corner: ControlPosition, el: HTMLElement) => void;
+  /**
+   * The document's `parameters:`, read each time: the renderer's, which an
+   * update moves to the next document's before its controls are added, so
+   * a parameter added with the control is found.
+   */
+  parameters: () => Record<string, unknown> | undefined;
 }
 
 const ICON_PLAY = "▶";
@@ -87,7 +92,7 @@ export class PlaybackControl {
   constructor(
     private readonly host: PlaybackHost,
     private readonly config: PlaybackConfig,
-    options: PlaybackOptions
+    private readonly options: PlaybackOptions
   ) {
     this.strings = options.strings ?? defaultStrings;
     this.speeds = config.speeds?.length ? config.speeds : [0.5, 1, 2, 4];
@@ -147,6 +152,9 @@ export class PlaybackControl {
     el.appendChild(this.speed);
 
     this.value.dataset["playback"] = "value";
+    // Announced as it steps, without focus (as components/map-notice.ts).
+    this.value.setAttribute("role", "status");
+    this.value.setAttribute("aria-live", "polite");
     this.value.className = "ml-map-params-value";
     this.value.style.cssText = "margin-left:4px;font-variant-numeric:tabular-nums;";
     el.appendChild(this.value);
@@ -181,7 +189,7 @@ export class PlaybackControl {
   }
 
   private meta(): Record<string, unknown> | undefined {
-    const meta = this.host.getDocument().options.parameters?.[this.config.parameter];
+    const meta = this.options.parameters()?.[this.config.parameter];
     return meta && typeof meta === "object" ? (meta as Record<string, unknown>) : undefined;
   }
 
