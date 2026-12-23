@@ -254,6 +254,7 @@ export default defineConfig({
             { label: "Interactive points", link: "/examples/interactive-points/" },
             { label: "Thematic maps", link: "/examples/thematic-maps/" },
             { label: "Earthquake tracker", link: "/examples/earthquake-tracker/" },
+            { label: "Wind and temperature", link: "/examples/wind-and-temperature/" },
             { label: "MapLibre examples in YAML", link: "/examples/gallery/" },
             { label: "Mapzen classics", link: "/examples/classics/" },
           ],

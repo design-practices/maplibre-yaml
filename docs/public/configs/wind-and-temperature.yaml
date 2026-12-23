@@ -1,0 +1,156 @@
+# Wind and temperature on a globe, after earth.nullschool.net. The whole map
+# is this document: two NOAA GFS fields as `type: grid` sources, temperature
+# as a `field` layer, wind as moving particles in a `flow` layer, and the
+# forecast hour as a `type: time` parameter whose value fills `{time}` in
+# both source URLs, played by `controls.playback`.
+type: map
+id: null-earth
+title: GFS wind and 2 m temperature
+description: >-
+  A globe of NOAA GFS 10 m wind as moving particles over 2 m air temperature,
+  purple and blue where it is below freezing, green, yellow and red above,
+  for three forecast hours from 14 November 2026 00Z.
+config:
+  center: [-30, 25]
+  zoom: 1.4
+  mapStyle: { version: 8, sources: {}, layers: [] }
+
+# The forecast hour. Its value fills `{time}` in both grid sources' `url:`,
+# so one state write steps both (one `state:change`); the files are baked by
+# examples/verification/null-earth/tools/gfs-to-grid.py as <run>-f<hour>-<field>.png, and the value is the
+# part that varies, f000..f006.
+state:
+  time:
+    default: f000
+parameters:
+  time:
+    type: time
+    label: Forecast hour
+    values: [f000, f003, f006]
+    labels: ["14 Nov 00:00Z (+0 h)", "14 Nov 03:00Z (+3 h)", "14 Nov 06:00Z (+6 h)"]
+
+sources:
+  # 10 m wind: u in the red byte, v in the green, both over -40..40 m/s.
+  # Pixel centres are the 1° nodes, row 0 at 90° N, 360 columns from 180° W,
+  # so the grid wraps in longitude. The converter writes B = 255 for every
+  # valid cell; a lower blue byte marks a cell with no data.
+  wind:
+    type: grid
+    url: /data/null-earth/2026111400-{time}-wind-10m.png
+    encoding: rg-uv
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [-40, 40]
+    units: m/s
+    nodata: { channel: b, below: 128 }
+    attribution: "NOAA GFS (public domain)"
+  # 2 m temperature: the red byte over 193..328 K; a blue byte above 153
+  # marks a cell with no data (the converter writes 0).
+  temp:
+    type: grid
+    url: /data/null-earth/2026111400-{time}-temp-2m.png
+    encoding: scalar-r
+    grid: { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 }
+    range: [193, 328]
+    units: K
+    nodata: { channel: b, above: 153 }
+    attribution: "NOAA GFS (public domain)"
+
+projection:
+  type: globe
+sky:
+  sky-color: "#03050b"
+  horizon-color: "#0a1226"
+  fog-color: "#03050b"
+  atmosphere-blend: 0.7
+controls:
+  navigation: true
+  globe: true
+  attribution:
+    compact: true
+  playback:
+    parameter: time
+    loop: true
+    interval: 1500
+
+layers:
+  - id: ocean
+    type: background
+    paint:
+      background-color: "#0c1118"
+  # The temperature overlay, under the coastlines: null.earth's temperature
+  # scale (its products.js), kelvin to colour.
+  - id: temp-field
+    type: field
+    source: temp
+    label: Temperature
+    paint:
+      field-opacity: 0.55
+      field-color:
+        - interpolate
+        - ["linear"]
+        - ["field-value"]
+        - 193
+        - "rgb(37, 4, 42)"
+        - 206
+        - "rgb(41, 10, 130)"
+        - 219
+        - "rgb(81, 40, 40)"
+        - 233.15
+        - "rgb(192, 37, 149)"
+        - 255.65
+        - "rgb(70, 215, 215)"
+        - 273.15
+        - "rgb(21, 84, 187)"
+        - 275.15
+        - "rgb(24, 132, 14)"
+        - 291
+        - "rgb(247, 251, 59)"
+        - 298
+        - "rgb(235, 167, 21)"
+        - 311
+        - "rgb(230, 71, 39)"
+        - 328
+        - "rgb(88, 27, 67)"
+  - id: coastline
+    type: line
+    source:
+      type: geojson
+      data: /data/null-earth/ne_110m_coastline.geojson
+      attribution: "Coastlines: Natural Earth (public domain)"
+    paint:
+      line-color: "#a7b0c2"
+      line-width: 0.9
+      line-opacity: 0.85
+  - id: lakes
+    type: line
+    source:
+      type: geojson
+      data: /data/null-earth/ne_110m_lakes.geojson
+    paint:
+      line-color: "#a7b0c2"
+      line-width: 0.6
+      line-opacity: 0.6
+  # The wind particles, on top of everything: brightness by speed (m/s),
+  # dim slate for calm, white for gales. A fading trail, as null.earth's
+  # canvas that never clears.
+  - id: wind-flow
+    type: flow
+    source: wind
+    label: Wind
+    paint:
+      flow-count: 3000
+      flow-trail: 0.9
+      flow-size: 1.3
+      flow-max-age: 3
+      flow-color:
+        - interpolate
+        - ["linear"]
+        - ["flow-speed"]
+        - 0
+        - "rgb(110, 128, 160)"
+        - 8
+        - "rgb(170, 186, 210)"
+        - 16
+        - "rgb(225, 232, 245)"
+        - 30
+        - "rgb(255, 255, 255)"
