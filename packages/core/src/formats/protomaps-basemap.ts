@@ -7,8 +7,10 @@
  * the style the Protomaps documentation builds by hand:
  *
  * - one vector source, `protomaps`, reading the file through `pmtiles://`
- *   (registered by core for every map), with the OpenStreetMap and Protomaps
- *   attribution;
+ *   (registered by core for every map) — or, for `key:` (ml-wvt), Protomaps'
+ *   hosted TileJSON (`api.protomaps.com/tiles/v4.json?key=…`, the v4 tile
+ *   schema the bundled `@protomaps/basemaps` draws) — with the OpenStreetMap
+ *   and Protomaps attribution;
  * - the flavor's layers, from `@protomaps/basemaps`;
  * - glyphs and sprite from Protomaps' hosted assets, unless `glyphs:` /
  *   `sprite:` point elsewhere (full self-hosting). Labels need the glyph
@@ -30,7 +32,12 @@
 import { layers as basemapLayers, namedFlavor } from "@protomaps/basemaps";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { ProtomapsBasemap } from "../schemas/basemap.schema";
-import { PROTOMAPS_FLAVORS, PROTOMAPS_LANGUAGES } from "../schemas/basemap.schema";
+import {
+  PROTOMAPS_FLAVORS,
+  PROTOMAPS_LANGUAGES,
+  PROTOMAPS_KEYLESS_MESSAGE,
+  PROTOMAPS_TILEJSON,
+} from "../schemas/basemap.schema";
 import { absolutizeTileTemplate } from "../utils/tile-url";
 import { consoleText } from "../utils/console-text";
 import { elementLanguage } from "../i18n/strings";
@@ -49,6 +56,11 @@ import {
   PROTOMAPS_SOURCE_ID,
   type ProtomapsStyleOptions,
 } from "./protomaps-style";
+
+/** Protomaps' hosted TileJSON for a key (the key URL-encoded; ml-wvt). */
+export function protomapsTileJsonUrl(key: string): string {
+  return `${PROTOMAPS_TILEJSON}?key=${encodeURIComponent(key)}`;
+}
 
 /** Default sprite for a flavor. */
 export function protomapsSprite(flavor: string): string {
@@ -104,8 +116,8 @@ function fileOf(url: string): string {
  * Build the full style for a Protomaps basemap shorthand.
  *
  * @throws Error for a flavor this version doesn't have (validation refuses
- *   it first; this guards a programmatic config), or a shorthand with no
- *   `pmtiles:` file.
+ *   it first; this guards a programmatic config), or a shorthand with
+ *   neither `key:` nor `pmtiles:` (or both).
  */
 export function buildProtomapsStyle(
   spec: ProtomapsBasemap,
@@ -118,8 +130,16 @@ export function buildProtomapsStyle(
       `The Protomaps basemap has no flavor "${String(flavor)}"; use one of ${PROTOMAPS_FLAVORS.join(", ")}.`
     );
   }
-  if (typeof spec.pmtiles !== "string" || spec.pmtiles === "") {
-    throw new Error("The Protomaps basemap needs pmtiles: (the path or URL of a .pmtiles file).");
+  const key = typeof spec.key === "string" && spec.key.trim() !== "" ? spec.key.trim() : undefined;
+  const file = typeof spec.pmtiles === "string" && spec.pmtiles !== "" ? spec.pmtiles : undefined;
+  if (key !== undefined && file !== undefined) {
+    throw new Error(
+      "The Protomaps basemap has both key: and pmtiles:. Use key: for Protomaps' hosted tiles, " +
+        "or pmtiles: for a .pmtiles file — not both."
+    );
+  }
+  if (key === undefined && file === undefined) {
+    throw new Error(PROTOMAPS_KEYLESS_MESSAGE);
   }
   const resolve = (url: string) => (options.pageUrl ? absolutizeTileTemplate(url, options.pageUrl) : url);
   return {
@@ -129,7 +149,7 @@ export function buildProtomapsStyle(
     sources: {
       [PROTOMAPS_SOURCE_ID]: {
         type: "vector",
-        url: protomapsTilesUrl(spec.pmtiles, options.pageUrl),
+        url: key !== undefined ? protomapsTileJsonUrl(key) : protomapsTilesUrl(file!, options.pageUrl),
         attribution: PROTOMAPS_ATTRIBUTION,
       },
     },
@@ -137,6 +157,41 @@ export function buildProtomapsStyle(
       lang: basemapLanguage(spec, options.pageLanguage),
     }),
   };
+}
+
+/**
+ * `text` with every Protomaps key in it replaced by `…`: the `key=` query
+ * parameter of a hosted URL, and `key` itself wherever it appears (MapLibre
+ * quotes the URL it failed on). (In this chunk, not the entry: only a map on the hosted tiles needs it.) For every message, warning and error that
+ * could carry a key: a key is never logged.
+ */
+export function redactProtomapsKey(text: string, key?: string): string {
+  let out = text.replace(/(api\.protomaps\.com\/[^\s"'`)]*?[?&]key=)[^&#\s"'`)]+/gi, "$1…");
+  if (key) {
+    for (const form of new Set([key, encodeURIComponent(key)])) {
+      if (form.length >= 4) out = out.split(form).join("…");
+    }
+  }
+  return out;
+}
+
+/**
+ * A request for Protomaps' hosted tiles failed (key:, ml-wvt): MapLibre's
+ * words with the key redacted (it quotes the URL), and for a refused key
+ * (HTTP 401/403) what to check. The key is never in the result.
+ *
+ * @param status - The HTTP status MapLibre reported, when it did.
+ */
+export function hostedBasemapFailure(message: string, key: string | undefined, status?: unknown): string {
+  const text = redactProtomapsKey(message, key).replace(/\s+$/, "");
+  const code = typeof status === "number" ? status : Number(/\((40[13])\)/.exec(text)?.[1]);
+  if (code !== 401 && code !== 403) return text;
+  const origin = typeof location !== "undefined" && /^https?:$/.test(location.protocol) ? location.origin : undefined;
+  return (
+    `${text} — Protomaps refused the key (HTTP ${code}). Check the key, and that ` +
+    (origin ? `this page's origin, ${origin}, is` : "this page's origin is") +
+    " among the key's allowed domains in your Protomaps account."
+  );
 }
 
 /**
@@ -248,6 +303,10 @@ export interface ProtomapsBasemapHost {
  */
 export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
   const { map, spec } = host;
+  // Protomaps' hosted tiles (key:, ml-wvt) are always a current Protomaps
+  // basemap read over HTTP: the file checks and the PMTiles notice are the
+  // .pmtiles file's alone.
+  const hosted = spec.pmtiles === undefined;
   let pageLanguage: string | undefined;
   try {
     pageLanguage = elementLanguage(map.getContainer());
@@ -256,7 +315,7 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
   }
   let checked = false;
   map.on("sourcedata", (e: { sourceId?: unknown; sourceDataType?: unknown }) => {
-    if (checked || e.sourceId !== PROTOMAPS_SOURCE_ID || e.sourceDataType !== "metadata") return;
+    if (hosted || checked || e.sourceId !== PROTOMAPS_SOURCE_ID || e.sourceDataType !== "metadata") return;
     checked = true;
     const source = map.getSource(PROTOMAPS_SOURCE_ID) as
       | { vectorLayerIds?: string[]; url?: string; loaded?: () => boolean }
@@ -349,7 +408,7 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
   });
   map.on("idle", checkAssets); // checkAssets runs once
   // maplibre-gl 3 cannot read pmtiles:// (cloud-protocols).
-  const problem = pmtilesUnavailable();
+  const problem = hosted ? undefined : pmtilesUnavailable();
   if (problem) {
     console.warn(`[maplibre-yaml] the basemap uses PMTiles: ${problem.message}`);
     host.report(problem, { kind: "source", sourceId: PROTOMAPS_SOURCE_ID, basemap: true });

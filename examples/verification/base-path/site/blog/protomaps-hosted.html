@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Base path: Protomaps' hosted basemap with key:</title>
+  <!--
+    ml-wvt — mapStyle: { key: … } builds the Protomaps basemap on Protomaps'
+    hosted tiles (https://api.protomaps.com/tiles/v4.json?key=…), with no
+    page JavaScript. The keys here are placeholders: e2e/protomaps-key.spec.ts
+    answers api.protomaps.com from a local Protomaps extract, so the page is
+    hermetic there. Opened by hand (pnpm verify:serve), the hosted API
+    refuses the placeholder keys — put a real key in to see the live tiles.
+    PASS:
+      1 (top left)  the key in the document (v1 mapStyle: { key }), light.
+      2 (top right) the key on the page (protomaps-key attribute); the
+                    document (format v2) writes basemap: { flavor: dark }.
+      3 (bottom left)  both: the page's key wins over the document's.
+      4 (bottom right) neither key: nor pmtiles:, and no page key: a plain
+                       background and the map's notice saying to add key:
+                       or the protomaps-key attribute.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/my-repo/blog/protomaps-hosted.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
+    ml-map { display: block; height: 380px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = a light basemap (document key); a dark one (page key); the page key winning; a notice on a map with no key.</header>
+  <main>
+    <ml-map id="doc-key" base="/my-repo/">
+      <script type="text/yaml">
+type: map
+id: protomaps-hosted-doc-key
+config:
+  center: [-73.9935, 40.6985]
+  zoom: 14.6
+  mapStyle:
+    key: demo-document-key
+layers:
+  - id: pier-dot
+    type: circle
+    source: { type: geojson, data: { type: Point, coordinates: [-73.9935, 40.6985] } }
+    paint: { circle-radius: 9, circle-color: "#e63946", circle-stroke-color: "#ffffff", circle-stroke-width: 2 }
+      </script>
+    </ml-map>
+    <ml-map id="page-key" base="/my-repo/" protomaps-key="demo-page-key">
+      <script type="text/yaml">
+version: 2
+type: map
+id: protomaps-hosted-page-key
+style:
+  basemap: { flavor: dark }
+  center: [-73.9935, 40.6985]
+  zoom: 14.6
+  layers: []
+      </script>
+    </ml-map>
+    <ml-map id="override" base="/my-repo/" protomaps-key="demo-page-key">
+      <script type="text/yaml">
+type: map
+id: protomaps-hosted-override
+config:
+  center: [-73.9935, 40.6985]
+  zoom: 14.6
+  mapStyle: { key: demo-document-key, flavor: dark }
+layers: []
+      </script>
+    </ml-map>
+    <ml-map id="no-key" base="/my-repo/">
+      <script type="text/yaml">
+type: map
+id: protomaps-hosted-no-key
+config:
+  center: [-73.9935, 40.6985]
+  zoom: 14.6
+  mapStyle: { flavor: dark }
+layers: []
+      </script>
+    </ml-map>
+  </main>
+  <script type="module" src="/packages/core/register.js"></script>
+</body>
+</html>

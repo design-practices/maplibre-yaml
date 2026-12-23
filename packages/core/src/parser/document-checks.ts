@@ -24,7 +24,7 @@ import { suggest, spellingVariantOf } from "../utils/suggest";
 import { boundsOfPoints, swappedCenter as swappedPair } from "../utils/swapped-center";
 import { toFlatBounds } from "../utils/bounds";
 import { MapBlockSchema, MapConfigSchema } from "../schemas/map.schema";
-import { isPmtilesBasemapString, needsPageProtomapsKey, protomapsKeyWarningMessage } from "../schemas/basemap.schema";
+import { isPmtilesBasemapString, needsPageProtomapsKey, PROTOMAPS_KEYLESS_MESSAGE } from "../schemas/basemap.schema";
 import { ScrollytellingBlockSchema } from "../schemas/scrollytelling.schema";
 import { DEFAULT_STRINGS, STRINGS_PREFIX } from "../i18n/strings";
 import { localeOrigin } from "./normalize";
@@ -651,8 +651,9 @@ export function pmtilesBasemapNote(
  * A Protomaps basemap with neither `key:` nor `pmtiles:` (ml-wvt): valid on
  * a page that supplies the key (`protomaps-key` on `<ml-map>`,
  * `protomapsKey` on the Astro components), which keeps the key out of
- * shared YAML — so a warning, not an error. The element checks the rule
- * again once its key is applied and refuses the map without one.
+ * shared YAML — so a warning, not an error. The renderer checks the rule
+ * again once the page's key is applied, and without one the map gets the
+ * same words as its notice.
  *
  * @param version - 1 (`config.mapStyle`, maps and stories) or 2 (`style.basemap`).
  */
@@ -668,7 +669,7 @@ export function protomapsKeyWarning(
   if (!isObject(parent) || !needsPageProtomapsKey(parent[key])) return undefined;
   return {
     path: `${parentKey}.${key}`,
-    message: protomapsKeyWarningMessage(key),
+    message: PROTOMAPS_KEYLESS_MESSAGE,
     ...atKey(positions, [parentKey], key),
   };
 }

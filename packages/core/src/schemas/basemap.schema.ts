@@ -27,11 +27,11 @@
  *   schema the bundled `@protomaps/basemaps` draws), with a Protomaps API key.
  *
  * Exactly one of the two. A shorthand with neither is valid but warned
- * ({@link protomapsKeyWarning}): the page may supply the key — the
+ ({@link PROTOMAPS_KEYLESS_MESSAGE}): the page may supply the key — the
  * `protomaps-key` attribute on `<ml-map>`, `protomapsKey` on the Astro
- * components — so the key stays out of shared YAML. The element checks the
- * rule again once that key is applied ({@link withPageProtomapsKey}); a page
- * with no key refuses the map then. The key itself is never written into a
+ * components — so the key stays out of shared YAML. The renderer checks the
+ * rule again once that key is applied ({@link withPageProtomapsKey}); with
+ * no key there either, the map draws on a plain background with the notice. The key itself is never written into a
  * message.
  *
  * ```yaml
@@ -137,51 +137,24 @@ export const PROTOMAPS_TILEJSON = "https://api.protomaps.com/tiles/v4.json";
 /** What `mlym emit` writes in place of the key unless asked to include it. */
 export const PROTOMAPS_KEY_PLACEHOLDER = "YOUR_PROTOMAPS_KEY";
 
-/** The hosted TileJSON URL for a key (the key URL-encoded). */
-export function protomapsTileJsonUrl(key: string): string {
-  return `${PROTOMAPS_TILEJSON}?key=${encodeURIComponent(key)}`;
-}
+
+/** Where a page supplies the key (ml-wvt), as messages name it. */
+const PAGE_KEY = "protomaps-key on <ml-map>, protomapsKey on the Astro components";
+
+/** The two sources, as messages name them. */
+const SOURCES = "key: for Protomaps' hosted tiles (your Protomaps API key) or pmtiles: for a .pmtiles file";
 
 /**
- * `text` with every Protomaps key in it replaced by `…`: the `key=` query
- * parameter of a hosted URL, and `key` itself wherever it appears (MapLibre
- * quotes the URL it failed on). For every message, warning and error that
- * could carry a key: a key is never logged.
+ * The check `key:` gets: the key alone, as text — not empty, not a URL
+ * (the basemap builds the tiles URL itself). Its value is never quoted
+ * back: it is a credential.
  */
-export function redactProtomapsKey(text: string, key?: string): string {
-  let out = text.replace(/(api\.protomaps\.com\/[^\s"'`)]*?[?&]key=)[^&#\s"'`)]+/gi, "$1…");
-  if (key) {
-    for (const form of new Set([key, encodeURIComponent(key)])) {
-      if (form.length >= 4) out = out.split(form).join("…");
-    }
-  }
-  return out;
-}
-
-/** The checks `key:` gets. Its value is never quoted back: it is a credential. */
 function checkKey(key: unknown, ctx: z.RefinementCtx): void {
-  if (typeof key !== "string") {
-    const got = Array.isArray(key) ? "a list" : typeof key === "object" ? "an object" : `a ${typeof key}`;
+  if (typeof key !== "string" || !/^[^\s/?&=]+$/.test(key)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["key"],
-      message: `key: expected your Protomaps API key, as text (got ${got}).`,
-    });
-  } else if (key.trim() === "") {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["key"],
-      message:
-        "key: is empty. Give your Protomaps API key, or leave key: out when the page supplies it " +
-        "(the protomaps-key attribute on <ml-map>, protomapsKey on the Astro components).",
-    });
-  } else if (/^[a-z][a-z0-9+.-]*:\/\/|[/?&=\s]/i.test(key)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["key"],
-      message:
-        "key: takes the key alone, not a URL: the basemap builds the tiles URL " +
-        `(${PROTOMAPS_TILEJSON}?key=…) itself. A style URL is written in place of the whole block instead.`,
+      message: "key: takes your Protomaps API key alone, as text — not empty, not a URL.",
     });
   }
 }
@@ -201,9 +174,7 @@ function checkShorthand(value: Record<string, unknown>, ctx: z.RefinementCtx): v
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: [],
-      message:
-        "This Protomaps basemap has both key: and pmtiles:. Use key: for Protomaps' hosted tiles " +
-        "(your Protomaps API key), or pmtiles: for a .pmtiles file — not both.",
+      message: `This Protomaps basemap has both key: and pmtiles:. Use ${SOURCES}, not both.`,
     });
   }
   if (hasKey) checkKey(value["key"], ctx);
@@ -349,12 +320,11 @@ export const MapStyleSchema = z
   .union([z.string().url(), ProtomapsBasemapSchema.refine((value) => !isInlineStyle(value)), z.any()])
   .superRefine((value, ctx) => {
     if (isInlineStyle(value)) {
-      const shorthand = (["key", "pmtiles"] as const).find((key) => key in value);
-      if (shorthand) {
+      if ("pmtiles" in value || "key" in value) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message:
-            `This basemap has both MapLibre style keys (version:, sources:, layers:) and ${shorthand}:. ` +
+            "This basemap has both MapLibre style keys (version:, sources:, layers:) and key: or pmtiles:. " +
             "Use a style object, or the Protomaps basemap shorthand (key: or pmtiles:, flavor:, lang:), not both.",
         });
       }
@@ -380,63 +350,48 @@ export const MapStyleSchema = z
  * and fills in one a shorthand without `pmtiles:` leaves out. A `pmtiles:`
  * shorthand keeps its file (the page key is for maps on the hosted tiles),
  * so a site-wide key never breaks a map on a file. The rule that the
- * shorthand has exactly one of `key:`/`pmtiles:` is checked on the result
- * ({@link protomapsSourceMissing}).
+ * shorthand has exactly one of `key:`/`pmtiles:` is checked on the result,
+ * by the renderer (the style builder refuses neither with
+ * {@link PROTOMAPS_KEYLESS_MESSAGE}).
  */
 export function withPageProtomapsKey(
   spec: ProtomapsBasemap,
   pageKey: string | null | undefined
 ): ProtomapsBasemap {
-  const key = typeof pageKey === "string" ? pageKey.trim() : "";
-  if (key === "" || spec.pmtiles !== undefined) return spec;
-  return { ...spec, key };
+  const key = pageKey?.trim();
+  return key && spec.pmtiles === undefined ? { ...spec, key } : spec;
 }
 
 /**
- * The message for a shorthand that has neither `key:` nor `pmtiles:` once
- * the page's key is applied (the element's error card); `undefined` when it
- * has one. `name` is `mapStyle` (v1) or `basemap` (v2).
+ * The words for a shorthand with neither `key:` nor `pmtiles:` (ml-wvt): the
+ * parser's validation warning (`mlym validate`), and the map's notice where
+ * the page supplies no key either (the renderer's check, with the page's key
+ * applied: formats/protomaps-basemap.ts).
  */
-export function protomapsSourceMissing(spec: ProtomapsBasemap, name = "mapStyle"): string | undefined {
-  if (spec.key !== undefined || spec.pmtiles !== undefined) return undefined;
-  return (
-    `The Protomaps basemap (${name}:) has neither key: nor pmtiles:, and this page supplies no key. ` +
-    "Add key: (your Protomaps API key, for Protomaps' hosted tiles) or pmtiles: (the path or URL of a " +
-    ".pmtiles file) to it, or give the page the key: the protomaps-key attribute on <ml-map>, or " +
-    "protomapsKey on the Astro components."
-  );
-}
-
-/** Words of {@link protomapsKeyWarningMessage} that {@link isProtomapsKeyWarning} reads. */
-const KEYLESS = "Protomaps basemap has neither key: nor pmtiles:, so it draws only on a page";
-
-/**
- * The validation warning for a shorthand with neither `key:` nor `pmtiles:`
- * (`mlym validate`, the parser): valid where the page supplies the key,
- * refused anywhere else. `name` is `mapStyle` (v1) or `basemap` (v2).
- */
-export function protomapsKeyWarningMessage(name: string): string {
-  return (
-    `${name}: this ${KEYLESS} that supplies the key — the protomaps-key attribute on <ml-map>, ` +
-    "or protomapsKey on the Astro components. Anywhere else, add key: (your Protomaps API key, " +
-    "for Protomaps' hosted tiles) or pmtiles: (the path or URL of a .pmtiles file)."
-  );
-}
+export const PROTOMAPS_KEYLESS_MESSAGE =
+  `This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (${PAGE_KEY}). ` +
+  `Without one, add ${SOURCES}.`;
 
 /**
  * Whether a basemap value is a shorthand that needs the page's key: neither
- * `key:` nor `pmtiles:`, and no misspelling of either (that is an error
- * already, with its did-you-mean).
+ * `key:` nor `pmtiles:`, and no unknown key (a misspelt `key:` or
+ * `pmtiles:` is an error already, with its did-you-mean).
  */
 export function needsPageProtomapsKey(value: unknown): boolean {
-  if (!isProtomapsBasemap(value)) return false;
-  const record = value as Record<string, unknown>;
-  if (record["key"] !== undefined || record["pmtiles"] !== undefined) return false;
   const known: readonly string[] = PROTOMAPS_BASEMAP_KEYS;
-  return !Object.keys(record).some((name) => !known.includes(name) && suggest(name, ["key", "pmtiles"]) !== undefined);
+  return (
+    isProtomapsBasemap(value) &&
+    value.key === undefined &&
+    value.pmtiles === undefined &&
+    Object.keys(value).every((name) => known.includes(name) || name.startsWith("x-"))
+  );
 }
 
-/** Whether a validation warning is {@link protomapsKeyWarningMessage}'s (an element drops it: it checks the rule itself). */
+/**
+ * Whether a validation warning is the one for a shorthand waiting for the
+ * page's key: an element drops it, since its renderer checks the rule with
+ * the page's key applied.
+ */
 export function isProtomapsKeyWarning(warning: { message: string }): boolean {
-  return warning.message.includes(KEYLESS);
+  return warning.message === PROTOMAPS_KEYLESS_MESSAGE;
 }

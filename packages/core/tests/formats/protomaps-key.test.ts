@@ -143,19 +143,19 @@ chapters:
     expect(number.errors.join("\n")).toMatch(/key: .*Protomaps API key/);
     const empty = parse(v1('key: ""'));
     expect(empty.ok).toBe(false);
-    expect(empty.errors.join("\n")).toMatch(/key: is empty/);
+    expect(empty.errors.join("\n")).toMatch(/not empty/);
     const url = `https://api.protomaps.com/tiles/v4.json?key=${KEY}`;
     const asUrl = parse(v1(`key: "${url}"`));
     expect(asUrl.ok).toBe(false);
     const text = asUrl.errors.join("\n");
-    expect(text).toMatch(/the key alone/);
+    expect(text).toMatch(/key alone.*not a URL/);
     expect(text).not.toContain(KEY);
   });
 
   it("style keys AND key: is refused rather than guessed at", () => {
     const r = MapStyleSchema.safeParse({ version: 8, sources: {}, layers: [], key: KEY });
     expect(r.success).toBe(false);
-    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* and key:/);
+    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* key: or pmtiles:/);
     expect(r.error!.issues[0]!.message).not.toContain(KEY);
   });
 
@@ -176,5 +176,51 @@ chapters:
     const { GlobalConfigSchema } = await import("../../src/schemas/global-config.schema");
     expect(GlobalConfigSchema.safeParse({ defaultMapStyle: { key: KEY, flavor: "dark" } }).success).toBe(true);
     expect(GlobalConfigSchema.safeParse({ defaultMapStyle: { key: KEY, pmtiles: "x.pmtiles" } }).success).toBe(false);
+  });
+});
+
+describe("style builder: the hosted TileJSON source for key: (ml-wvt.2)", () => {
+  it("one vector source on api.protomaps.com's v4 TileJSON with the key, the same style otherwise", async () => {
+    const { protomapsStyle, PROTOMAPS_GLYPHS } = await import("../../src/formats/protomaps-style");
+    const { PROTOMAPS_ATTRIBUTION } = await import("../../src/formats/protomaps-basemap");
+    const hosted = await protomapsStyle({ key: KEY, flavor: "dark", lang: "es" });
+    expect(hosted["sources"]).toEqual({
+      protomaps: {
+        type: "vector",
+        url: `https://api.protomaps.com/tiles/v4.json?key=${KEY}`,
+        attribution: PROTOMAPS_ATTRIBUTION,
+      },
+    });
+    expect(hosted["glyphs"]).toBe(PROTOMAPS_GLYPHS);
+    expect(hosted["sprite"]).toBe("https://protomaps.github.io/basemaps-assets/sprites/v4/dark");
+    const file = await protomapsStyle({ pmtiles: "https://example.org/nyc.pmtiles", flavor: "dark", lang: "es" });
+    expect(hosted["layers"]).toEqual(file["layers"]);
+    // A key with URL-significant characters is encoded; a page URL changes nothing.
+    const odd = await protomapsStyle({ key: "a+b c" }, { pageUrl: "https://u.github.io/my-repo/" });
+    expect((odd["sources"] as any).protomaps.url).toBe("https://api.protomaps.com/tiles/v4.json?key=a%2Bb%20c");
+  });
+
+  it("a shorthand with neither key: nor pmtiles: is refused plainly, naming the page-level key", async () => {
+    const { protomapsStyle } = await import("../../src/formats/protomaps-style");
+    await expect(protomapsStyle({ flavor: "dark" })).rejects.toThrow(/neither key: nor pmtiles:.*protomaps-key/);
+  });
+
+  it("the page's key wins over the document's, fills a keyless shorthand, and leaves a pmtiles: one alone", async () => {
+    const { withPageProtomapsKey } = await import("../../src/schemas/basemap.schema");
+    expect(withPageProtomapsKey({ key: KEY, flavor: "dark" }, "page")).toEqual({ key: "page", flavor: "dark" });
+    expect(withPageProtomapsKey({ flavor: "dark" }, " page ")).toEqual({ key: "page", flavor: "dark" });
+    expect(withPageProtomapsKey({ pmtiles: "x.pmtiles" }, "page")).toEqual({ pmtiles: "x.pmtiles" });
+    expect(withPageProtomapsKey({ key: KEY }, "")).toEqual({ key: KEY });
+    expect(withPageProtomapsKey({ key: KEY }, null)).toEqual({ key: KEY });
+  });
+
+  it("redaction: a hosted URL's key= and the key itself never reach a message", async () => {
+    const { redactProtomapsKey } = await import("../../src/formats/protomaps-basemap");
+    const message = `AJAXError: Forbidden (403): https://api.protomaps.com/tiles/v4.json?key=${KEY}`;
+    expect(redactProtomapsKey(message)).toBe("AJAXError: Forbidden (403): https://api.protomaps.com/tiles/v4.json?key=…");
+    expect(redactProtomapsKey(`https://api.protomaps.com/tiles/v4/1/2/3.mvt?key=${KEY}&x=1`)).toBe(
+      "https://api.protomaps.com/tiles/v4/1/2/3.mvt?key=…&x=1"
+    );
+    expect(redactProtomapsKey(`key ${KEY} quoted`, KEY)).toBe("key … quoted");
   });
 });

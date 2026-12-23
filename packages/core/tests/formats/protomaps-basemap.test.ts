@@ -177,7 +177,7 @@ chapters:
   it("style keys AND pmtiles: is refused rather than guessed at", () => {
     const r = MapStyleSchema.safeParse({ version: 8, sources: {}, layers: [], pmtiles: "x.pmtiles" });
     expect(r.success).toBe(false);
-    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* and pmtiles:/);
+    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* key: or pmtiles:/);
   });
 
   it("defaultMapStyle (the Astro site-wide defaults) takes the shorthand too", async () => {

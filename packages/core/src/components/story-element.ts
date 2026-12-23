@@ -53,6 +53,7 @@ import { injectScrollytellingStyles } from "../scrollytelling/styles";
 import { normalizeDocumentBase } from "../utils/document-base.js";
 import { serializeDocument } from "../parser/serialize-document.js";
 import { displayPath } from "../parser/validation-utils.js";
+import { isProtomapsKeyWarning } from "../schemas/basemap.schema.js";
 import { noteStoryImageRefs } from "../utils/image-refs.js";
 import { EXTRAS_NOTICE, ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
 import { defaultStrings } from "../i18n/strings.js";
@@ -523,6 +524,9 @@ export class StoryElement {
         warning.line !== undefined
           ? ` (line ${warning.line}${warning.column !== undefined ? `, column ${warning.column}` : ""})`
           : "";
+      // A Protomaps basemap waiting for the page's key (ml-wvt): the story's
+      // map checks that itself, with the story's protomaps-key applied.
+      if (isProtomapsKeyWarning(warning)) continue;
       if (warning.onPage) this.pageWarnings.push(`${warning.message}${where}`);
       (warning.kind === "note" ? console.info : console.warn)(
         `[ml-scrollytelling] ${source ? `${source}: ` : ""}${displayPath(warning) ? `${displayPath(warning)}: ` : ""}${warning.message}${where}`

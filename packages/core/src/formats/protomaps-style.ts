@@ -3,8 +3,9 @@
  * @module @maplibre-yaml/core/formats/protomaps-style
  *
  * @description
- * `mapStyle: { pmtiles: data/nyc.pmtiles, flavor: dark, lang: es }` becomes
- * a full MapLibre style, built by the `protomaps-basemap` chunk
+ * `mapStyle: { pmtiles: data/nyc.pmtiles, flavor: dark, lang: es }` (or
+ * `{ key: … }` for Protomaps' hosted tiles, ml-wvt) becomes a full MapLibre
+ * style, built by the `protomaps-basemap` chunk
  * (formats/protomaps-basemap.ts: the `@protomaps/basemaps` generator, the
  * style, the file checks and the renderer's loader), reached only through
  * `getDecoder("protomaps-basemap")`. What stays here is what the entry
@@ -58,15 +59,17 @@ export async function protomapsStyle(
 }
 
 /**
- * Start downloading what a Protomaps basemap needs (the style generator and
- * the PMTiles reader) when `basemap` is one, as soon as the document is
- * known: the basemap is on the critical path to the first frame. Never
- * rejects; the renderer reports a failure when it awaits them.
+ * Start downloading what a Protomaps basemap needs (the style generator, and
+ * the PMTiles reader for a `.pmtiles` file — not for Protomaps' hosted
+ * tiles) when `basemap` is one, as soon as the document is known: the
+ * basemap is on the critical path to the first frame. Never rejects; the
+ * renderer reports a failure when it awaits them.
  */
 export function prefetchProtomapsBasemap(basemap: unknown): void {
-  if (!protomapsBasemapOf(basemap)) return;
+  const spec = protomapsBasemapOf(basemap);
+  if (!spec) return;
   prefetchDecoder("protomaps-basemap");
-  prefetchDecoder("pmtiles");
+  if (spec.pmtiles !== undefined) prefetchDecoder("pmtiles");
 }
 
 /**

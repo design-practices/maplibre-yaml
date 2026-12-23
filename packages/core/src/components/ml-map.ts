@@ -39,6 +39,7 @@
 
 import { consoleText } from "../utils/console-text";
 import { prefetchProtomapsBasemap } from "../formats/protomaps-style";
+import { isProtomapsKeyWarning } from "../schemas/basemap.schema";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import {
   YAMLParser,
@@ -759,7 +760,7 @@ export class MLMap extends BaseElement {
    * Observed attributes that trigger attributeChangedCallback
    */
   static get observedAttributes(): string[] {
-    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html"];
+    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html", "protomaps-key"];
   }
 
   /**
@@ -834,6 +835,31 @@ export class MLMap extends BaseElement {
     if (value === null || value === undefined) this.removeAttribute("allowed-origins");
     // A string is the attribute's own form: space-separated, never split into characters.
     else this.setAttribute("allowed-origins", typeof value === "string" ? value : Array.from(value).join(" "));
+  }
+
+  /**
+   * The page's Protomaps API key, for a Protomaps basemap on Protomaps'
+   * hosted tiles (ml-wvt). Reflects the `protomaps-key` attribute; `null`
+   * when unset.
+   *
+   * @remarks
+   * Keeps the key out of the document, which can then be shared: a
+   * `mapStyle: { flavor: dark }` with neither `key:` nor `pmtiles:` draws on
+   * the hosted tiles with this key. It wins over the document's own `key:`;
+   * a `pmtiles:` basemap keeps its file. A document with neither on a page
+   * without this key draws on a plain background, with the map's notice
+   * saying what to add. The key is never logged. A key in
+   * a page is visible to its visitors, as every browser key is: restrict it
+   * to your site's domains in your Protomaps account. The Astro components
+   * set it from their `protomapsKey` prop. Changing it builds the map again.
+   */
+  get protomapsKey(): string | null {
+    return this.getAttribute("protomaps-key");
+  }
+
+  set protomapsKey(value: string | null) {
+    if (!value) this.removeAttribute("protomaps-key");
+    else this.setAttribute("protomaps-key", String(value));
   }
 
   /**
@@ -1174,6 +1200,14 @@ export class MLMap extends BaseElement {
 
     // Only process changes after initialization
     if (!this.initialized) return;
+
+    if (name === "protomaps-key") {
+      // The basemap is a constructor-only option: the map is built again
+      // with the new key.
+      const current = this.swap?.mapBlock ?? this._config;
+      if (current) this.renderMap(current);
+      return;
+    }
 
     if (name === "base") {
       // Every URL in the document may move: re-fetch `src` (its own path
@@ -2093,12 +2127,17 @@ export class MLMap extends BaseElement {
             );
           })
         : undefined;
+    // The page's Protomaps key (ml-wvt): this element's `protomaps-key`, else
+    // the nearest ancestor's — a story's, or one set once for a whole page.
+    const pageKey = this.closest("[protomaps-key]")?.getAttribute("protomaps-key");
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),
       layers,
       {
         ...denormalizeOptions(model),
+        // The page's Protomaps key (ml-wvt): the renderer applies it.
+        ...(pageKey ? { protomapsKey: pageKey } : {}),
         chrome: slots.chrome,
         legendElement: slots.legendElement,
         ...(sourceData ? { sourceData } : {}),
@@ -2261,6 +2300,9 @@ export class MLMap extends BaseElement {
     this.documentNotices = [];
     if (!warnings || warnings.length === 0) return;
     for (const warning of warnings) {
+      // A Protomaps basemap waiting for the page's key (ml-wvt): the
+      // renderer checks that, with this element's key applied.
+      if (isProtomapsKeyWarning(warning)) continue;
       const location =
         warning.line !== undefined
           ? ` (line ${warning.line}${
