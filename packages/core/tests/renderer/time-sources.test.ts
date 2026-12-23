@@ -525,6 +525,35 @@ describe("review fixes (ml-nb1.4)", () => {
     expect(() => renderer.setState({ time: "u1" })).toThrow(/"time" is not one of its values/);
   });
 
+  it("an image preload still in flight when an update fixes the url never applies its old frame (ml-ic6y)", async () => {
+    const pending: Array<() => void> = [];
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        set src(_url: string) {
+          pending.push(() => this.onload?.());
+        }
+      }
+    );
+    const coordinates = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    const { renderer, map } = await loaded(
+      doc({ img: { type: "image", url: "https://img.test/{time}.png", coordinates } }, [raster("c", "img")])
+    );
+    renderer.setState({ time: "t2" });
+    await flush();
+    // The t2 frame's preload (and the next frame's warm-up) are still out.
+    expect(pending.length).toBeGreaterThan(0);
+    const result = await renderer.update(doc({ img: { type: "image", url: "https://img.test/fixed.png", coordinates } }, [raster("c", "img")]));
+    expect(result.outcome).toBe("applied");
+    const updateImage = map.getSource("img").updateImage;
+    expect(updateImage).toHaveBeenLastCalledWith({ url: "https://img.test/fixed.png" });
+    for (const land of pending.splice(0)) land();
+    await flush();
+    expect(updateImage).toHaveBeenLastCalledWith({ url: "https://img.test/fixed.png" });
+    expect(updateImage).not.toHaveBeenCalledWith({ url: "https://img.test/t2.png" });
+  });
+
   it("setState refuses a time value its parameter does not declare, writing nothing", async () => {
     const d = doc({ wind: grid("data/wind-{time}.png") }, [], { ...TIME, state: { ...TIME.state, year: { default: 2010 } } });
     const { renderer, map, state } = await loaded(d);

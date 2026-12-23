@@ -1193,6 +1193,10 @@ export class LayerManager {
    *   the source instead.
    */
   async setSourceUrl(sourceId: string, next: Record<string, unknown>): Promise<boolean> {
+    // Any re-target owns the source now: a time frame's preload still out
+    // never applies over it (ml-ic6y). A frame's own re-target comes here
+    // after its preload was checked current.
+    this.imageFrames.delete(sourceId);
     next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l) leaves the source as it was; a GeoJSON source's is checked by retargetPipeline.
     if (next["type"] !== "geojson" && this.refused(sourceId, next)) return true;
@@ -1239,6 +1243,7 @@ export class LayerManager {
    *   source instead.
    */
   setSourceTiles(sourceId: string, next: Record<string, unknown>): boolean {
+    this.imageFrames.delete(sourceId);
     next = this.time.fill(sourceId, next);
     const source = this.map.getSource(sourceId) as { setTiles?: (tiles: string[]) => unknown } | undefined;
     if (!source) throw new Error(`Source "${sourceId}" is not on the map, so its tiles cannot be set.`);
@@ -1266,6 +1271,7 @@ export class LayerManager {
    *   last load failed) and `setData` the response if it is still current.
    */
   async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean } = {}): Promise<void> {
+    this.imageFrames.delete(sourceId);
     next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l): the poll, stream or reader runs on as it was, and the data stays.
     if (this.refused(sourceId, next)) return;
