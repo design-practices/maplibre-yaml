@@ -403,19 +403,55 @@ describe("review fixes (ml-nb1.4)", () => {
     expect(control!.querySelector("[data-playback=value]")!.textContent).toBe("Zero");
   });
 
-  it("a playback step updates the panel in place: focus stays on its dropdown, which shows the new value", async () => {
+  it("playback owns its time parameter: the panel omits it, and a step keeps focus on playback's jump menu, which shows the new value", async () => {
     await loaded(doc({ wind: grid("data/wind-{time}.png") }, [], PLAYBACK));
-    const select = panelSelect();
-    select.focus();
-    expect(document.activeElement).toBe(select);
+    // One control for the key on the page: playback's, not a second dropdown in the panel.
+    expect(panelSelect()).toBeNull();
+    expect(container.querySelectorAll(".ml-map-params:not(.ml-map-playback)")).toHaveLength(0);
+    const jump = container.querySelector('[data-playback="jump"]') as HTMLSelectElement;
+    jump.focus();
     const forward = container.querySelector('[data-playback="forward"]') as HTMLButtonElement;
     expect(forward.disabled).toBe(false);
     forward.click();
     await flush();
     expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t1.png"]);
-    expect(select.isConnected).toBe(true);
-    expect(document.activeElement).toBe(select);
-    expect(select.options[select.selectedIndex]!.textContent).toBe("One");
+    expect(document.activeElement).toBe(jump);
+    expect(jump.options[jump.selectedIndex]!.textContent).toBe("One");
+  });
+
+  it("with playback owning the time key the panel keeps the document's other parameters, and stays in step when either writes", async () => {
+    const options = {
+      ...PLAYBACK,
+      state: { ...TIME.state, mode: { default: "a" } },
+      parameters: { ...TIME.parameters, mode: { type: "select", values: ["a", "b"] } },
+    } as AppliedDocument["options"];
+    const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }, [], options));
+    const panel = container.querySelector(".ml-map-params:not(.ml-map-playback)")!;
+    expect(panel.querySelectorAll("select")).toHaveLength(1);
+    const mode = panel.querySelector("select") as HTMLSelectElement;
+    mode.focus();
+    // The jump menu writes the time key: the panel is not rebuilt (focus stays), playback follows.
+    const jump = container.querySelector('[data-playback="jump"]') as HTMLSelectElement;
+    jump.value = "3";
+    jump.dispatchEvent(new Event("change"));
+    await flush();
+    expect(renderer.getState()["time"]).toBe("t3");
+    expect(mode.isConnected).toBe(true);
+    expect(document.activeElement).toBe(mode);
+    // A panel write leaves playback where it is.
+    mode.value = "1";
+    mode.dispatchEvent(new Event("change"));
+    expect(renderer.getState()).toEqual({ time: "t3", mode: "b" });
+    expect(jump.options[jump.selectedIndex]!.textContent).toBe("Three");
+  });
+
+  it("an update removing controls.playback gives the time parameter its panel dropdown back", async () => {
+    const { renderer } = await loaded(doc({ wind: grid("data/wind-{time}.png") }, [], PLAYBACK));
+    expect(panelSelect()).toBeNull();
+    await renderer.update(doc({ wind: grid("data/wind-{time}.png") }));
+    expect(container.querySelector(".ml-map-playback")).toBeNull();
+    expect(panelSelect()).not.toBeNull();
+    expect(panelSelect().options[panelSelect().selectedIndex]!.textContent).toBe("Zero");
   });
 
   it("a source without the setter it needs is reported once, and its write settles naming it", async () => {

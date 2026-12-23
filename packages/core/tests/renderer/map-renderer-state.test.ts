@@ -350,6 +350,66 @@ describe("provenance across update() (KTD6)", () => {
   });
 });
 
+describe("the params panel's corner (controls.parameters)", () => {
+  const panelCorner = () => container.querySelector(".ml-map-params")?.closest(".ml-map-chrome")?.className;
+
+  it("defaults to top-left, and controls.parameters.position puts it in any of MapLibre's four corners", async () => {
+    const { renderer } = await loaded(years());
+    expect(panelCorner()).toContain("ml-map-chrome-top-left");
+    renderer.destroy();
+    for (const position of ["top-right", "bottom-left", "bottom-right"] as const) {
+      const { renderer: r } = await loaded(years({ controls: { parameters: { position } } }));
+      expect(panelCorner()).toContain(`ml-map-chrome-${position}`);
+      r.destroy();
+    }
+  });
+
+  it("true and { enabled: true } keep the default corner; false or { enabled: false } hides the panel", async () => {
+    for (const parameters of [true, { enabled: true }]) {
+      const { renderer } = await loaded(years({ controls: { parameters } }));
+      expect(panelCorner()).toContain("ml-map-chrome-top-left");
+      renderer.destroy();
+    }
+    for (const parameters of [false, { enabled: false, position: "bottom-right" as const }]) {
+      const { renderer } = await loaded(years({ controls: { parameters } }));
+      expect(container.querySelector(".ml-map-params")).toBeNull();
+      expect(container.querySelector(".ml-map-chrome")).toBeNull();
+      // The values still apply: hiding the panel hides the UI, not the state.
+      expect(renderer.getState()).toEqual({ year: 2010 });
+      renderer.destroy();
+    }
+  });
+
+  it("an update moving controls.parameters.position moves the panel, keeping the reader's values, and leaves no empty slot behind", async () => {
+    const { renderer } = await loaded(years());
+    renderer.setState({ year: 2020 });
+    const result = await renderer.update(years({ controls: { parameters: { position: "bottom-right" } } }));
+    expect(result.outcome).toBe("applied");
+    expect(panelCorner()).toContain("ml-map-chrome-bottom-right");
+    expect(container.querySelectorAll(".ml-map-params")).toHaveLength(1);
+    expect(container.querySelector(".ml-map-chrome-top-left")?.childElementCount ?? 0).toBe(0);
+    expect(slider().value).toBe("2020");
+    await renderer.update(years({ controls: { parameters: false } }));
+    expect(container.querySelector(".ml-map-params")).toBeNull();
+    await renderer.update(years());
+    expect(panelCorner()).toContain("ml-map-chrome-top-left");
+  });
+
+  it("sharing a corner with the legend, the legend keeps the corner's edge and the panel stacks under it, across updates", async () => {
+    const legendOf = () => Array.from(container.querySelector(".ml-map-chrome-bottom-left")!.children);
+    const withLegend = (position: "top-left" | "bottom-left") =>
+      years({ legend: { title: "Key", position }, controls: { parameters: { position: "bottom-left" } } });
+    const { renderer } = await loaded(withLegend("bottom-left"));
+    const order = () => legendOf().map((el) => (el.classList.contains("ml-map-legend") ? "legend" : el.querySelector(".ml-map-params") ? "panel" : "other"));
+    expect(order()).toEqual(["legend", "panel"]);
+    // The legend leaves and comes back (rebuilt after the panel): still at the edge.
+    await renderer.update(withLegend("top-left"));
+    expect(order()).toEqual(["panel"]);
+    await renderer.update(withLegend("bottom-left"));
+    expect(order()).toEqual(["legend", "panel"]);
+  });
+});
+
 describe("initialState, initialVisibility and writes before load", () => {
   it("a renderer constructed with initialState and initialVisibility applies them after the document defaults", async () => {
     const { renderer, map, events } = await loaded(years(), { initialState: { year: 2020, ghost: 1 }, initialVisibility: { a: false } });

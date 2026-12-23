@@ -51,12 +51,47 @@ export interface ExtrasHost {
   legendSlot?: boolean;
 }
 
-/** Whether a `controls:` block turns on a control the extras draw (every one but the attribution, which the entry adds). */
+/**
+ * Whether a `controls:` block turns on a control the extras draw (every one
+ * but the attribution, which the entry adds, and `parameters`, which places
+ * the params panel rather than adding a control).
+ */
 export function hasExtrasControls(controls: unknown): boolean {
   return (
     isObject(controls) &&
-    Object.entries(controls).some(([key, v]) => key !== "attribution" && v !== undefined && v !== null && v !== false)
+    Object.entries(controls).some(
+      ([key, v]) => key !== "attribution" && key !== "parameters" && v !== undefined && v !== null && v !== false
+    )
   );
+}
+
+/** A corner of the map, as `ControlPosition` names it. */
+type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+/**
+ * The params panel's corner from `controls.parameters` (`true`, `{ enabled,
+ * position }`), `top-left` by default; `null` when the block hides it
+ * (`false`, `{ enabled: false }`).
+ */
+export function paramsPanelCorner(controls: unknown): Corner | null {
+  const setting = isObject(controls) ? controls["parameters"] : undefined;
+  if (setting === false) return null;
+  if (!isObject(setting)) return "top-left";
+  if (setting["enabled"] === false) return null;
+  return (setting["position"] as Corner | undefined) ?? "top-left";
+}
+
+/**
+ * The parameter `controls.playback` plays, when it is a `type: time` one:
+ * playback owns it, so the params panel leaves it out (one control per key).
+ * A parameter playback cannot play keeps its panel control.
+ */
+export function playbackParameter(controls: unknown, parameters: unknown): string | undefined {
+  const playback = isObject(controls) ? controls["playback"] : undefined;
+  const key = isObject(playback) ? playback["parameter"] : undefined;
+  if (typeof key !== "string" || !isObject(parameters)) return undefined;
+  const meta = parameters[key];
+  return isObject(meta) && meta["type"] === "time" ? key : undefined;
 }
 
 /**
@@ -75,9 +110,11 @@ export function extrasNeeds(doc: ExtrasDocument, host: ExtrasHost = {}): string[
   if (!host.legendSlot && effectiveLegend(legend, layers, {})) needs.push(legend ? "legend:" : "a legend");
   // Any control the block turns on but the attribution (ControlsManager adds each truthy one).
   if (hasExtrasControls(options["controls"])) needs.push("controls:");
-  // The params panel: declared parameters, or a layer it can toggle.
+  // The params panel: declared parameters, or a layer it can toggle — unless `controls.parameters` hides it.
   const parameters = options["parameters"];
-  if (isObject(parameters) && Object.keys(parameters).length > 0) needs.push("parameters:");
+  if (paramsPanelCorner(options["controls"]) === null) {
+    // No panel.
+  } else if (isObject(parameters) && Object.keys(parameters).length > 0) needs.push("parameters:");
   else if (layers.some(isToggleableLayer)) needs.push("a layer with label:");
   const markers = options["markers"];
   if (Array.isArray(markers) && markers.length > 0) needs.push("markers:");

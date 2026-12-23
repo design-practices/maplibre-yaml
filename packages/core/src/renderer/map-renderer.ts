@@ -25,7 +25,7 @@ import type { LegendBuilder } from './legend-builder';
 import type { ClassifyRuntime } from './classify-runtime';
 import { ExtensionPending, extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
 import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
-import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed } from './extras-needs';
+import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed, paramsPanelCorner, playbackParameter } from './extras-needs';
 import { timeParameters } from './time-sources';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
@@ -41,7 +41,7 @@ import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRef
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
-import { ChromeLayout, type ChromeCorner } from './chrome-layout';
+import { CHROME_RANK, ChromeLayout, type ChromeCorner } from './chrome-layout';
 import type { ParamsBuilder, ParamsPanelConfig, ParameterMeta } from './params-builder';
 import type {
   ImageConfig,
@@ -779,6 +779,8 @@ export class MapRenderer {
   private fitTarget: { fitTo: FitToConfig; fit: FitResolution } | null = null;
   /** The params panel's mount and builder, kept so an update rebuilds into the same corner slot. */
   private paramsMount: HTMLElement | null = null;
+  /** The corner `paramsMount` is in. */
+  private paramsCorner: ChromeCorner | null = null;
   private paramsBuilder: ParamsBuilder | null = null;
   /** The `description:` element the canvas points at, replaced by an update. */
   private descriptionEl: HTMLElement | null = null;
@@ -2173,7 +2175,7 @@ export class MapRenderer {
         host: this,
         strings: this.strings,
         parameters: () => this.timeOptions.parameters as Record<string, unknown> | undefined,
-        mount: (corner, el) => this.chromeLayout().mount(corner, el),
+        mount: (corner, el) => this.chromeLayout().mount(corner, el, CHROME_RANK.playback),
       },
     }));
   }
@@ -2265,11 +2267,15 @@ export class MapRenderer {
    * deliberate — `toggleable` defaults to true on every layer, so listing
    * all toggleable layers would put chrome on every map ever written; an
    * authored display label is the document saying "this layer is
-   * user-facing". Registered top-right in the corner system (KTD10).
+   * user-facing". Registered in the corner system (KTD10) at
+   * `controls.parameters.position` (top-left), under a legend sharing it;
+   * `controls.parameters: false` hides it. A time parameter that
+   * `controls.playback` plays is playback's: the panel leaves it out, so a
+   * key never has two controls.
    */
   private buildParamsPanel(
     layers: Layer[],
-    options: Pick<MapRendererOptions, 'parameters' | 'state'>,
+    options: Pick<MapRendererOptions, 'parameters' | 'state' | 'controls'>,
     setState: ((name: string, value: unknown) => void) | undefined
   ): void {
     if (this.paramsBuilt) return;
@@ -2292,25 +2298,35 @@ export class MapRenderer {
         },
       ];
     });
+    // Playback's parameter is playback's control (one control per key).
+    const owned = playbackParameter(options.controls, options.parameters);
+    const parameters = Object.fromEntries(
+      Object.entries((options.parameters ?? {}) as Record<string, ParameterMeta>).filter(([key]) => key !== owned)
+    );
+    const corner = paramsPanelCorner(options.controls);
     const panelConfig: ParamsPanelConfig = {
-      ...(options.parameters
-        ? { parameters: options.parameters as Record<string, ParameterMeta> }
-        : {}),
+      ...(options.parameters ? { parameters } : {}),
       ...(options.state ? { state: options.state } : {}),
       values: this.getState(),
       toggleableLayers,
       stateSupported: typeof setState === 'function',
     };
-    // A rebuild with nothing left to show empties the slot it had.
+    // A rebuild with nothing left to show (or a hidden panel) takes its slot
+    // out of the corner — an empty slot would still take a gap there — and
+    // one moved to another corner (a live update) is mounted again there.
+    if (this.paramsMount && (!corner || !hasPanelContent(panelConfig) || corner !== this.paramsCorner)) {
+      this.chromeLayout().unmount(this.paramsMount);
+      this.paramsMount = null;
+    }
     this.paramsMount?.replaceChildren();
-    if (!hasPanelContent(panelConfig)) return;
+    if (!corner || !hasPanelContent(panelConfig)) return;
     // The panel's builder is the `extras` slot's (ml-7qa.5 U3): here for a
     // document with panel content, unless its chunk failed (reported).
     const extras = extensionSlot('extras');
     if (!extras) return;
 
     this.paramsBuilt = true;
-    const mount = (this.paramsMount ??= this.mountParams());
+    const mount = (this.paramsMount ??= this.mountParams(corner));
     (this.paramsBuilder ??= new extras.ParamsBuilder({
       strings: this.strings,
       language: mapLanguage(this.map),
@@ -2349,10 +2365,11 @@ export class MapRenderer {
     }
   }
 
-  /** The params panel's slot in the corner system, created once. */
-  private mountParams(): HTMLElement {
+  /** The params panel's slot in the corner system, at `corner`: after a legend there, before playback and author slots. */
+  private mountParams(corner: ChromeCorner): HTMLElement {
     const mount = document.createElement('div');
-    this.chromeLayout().mount('top-right', mount);
+    this.chromeLayout().mount(corner, mount, CHROME_RANK.parameters);
+    this.paramsCorner = corner;
     return mount;
   }
 
@@ -3162,7 +3179,8 @@ export class MapRenderer {
   private createLegendContainer(config: LegendConfig): HTMLElement {
     const el = document.createElement('div');
     el.className = 'ml-map-legend';
-    this.chromeLayout().mount(config.position ?? 'top-left', el);
+    // At the corner's edge, ahead of the panel and playback, however late it is (re)built.
+    this.chromeLayout().mount(config.position ?? 'top-left', el, CHROME_RANK.legend);
     this.autoLegendContainer = el;
     return el;
   }

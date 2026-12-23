@@ -8,8 +8,9 @@ import { Aside } from "@astrojs/starlight/components";
 Many datasets come as a series: a weather forecast every three hours, a
 satellite image a day, a raster a year. A `type: time` parameter declares
 the series once, and every source whose URL names it steps through it
-together. The reader steps with the parameter's dropdown or a play button,
-and page code with `setState`. No JavaScript is needed in the page.
+together. The reader steps with the parameter's dropdown, or with a play
+button and a menu of frames when the map has `controls.playback`, and page
+code with `setState`. No JavaScript is needed in the page.
 
 ## Quick start
 
@@ -158,7 +159,7 @@ layers:
 
 The time key is an ordinary `state:` key, so page code reads and writes it
 with the element's `getState()` and `setState()`, and the parameter's
-dropdown in the params panel follows:
+control (the params panel's dropdown, or playback's menu) follows:
 
 ```js
 const el = document.querySelector("ml-map");
@@ -185,7 +186,8 @@ el.addEventListener("ml-map:state-change", (e) => {
 ## Play it: `controls.playback` \{#playback}
 
 `controls.playback` adds a play/pause button, step back and step forward
-buttons, a speed menu and the current frame's label in a corner of the map:
+buttons, a speed menu and a menu of every frame (showing the current one's
+label) in a corner of the map:
 
 ```yaml no-validate
 controls:
@@ -218,25 +220,33 @@ How it behaves:
   as it draws, and playback doesn't wait for them.
 - **A frame that fails** to load, or that `allowedOrigins` refuses, is
   reported in the map's notice, and playback goes on.
-- **It follows the value**: a choice in the params panel or a `setState`
-  from page code moves the control's label and buttons with it. Stepping
-  updates the panel's dropdown in place, so a reader using the panel keeps
-  their focus there.
+- **It owns its parameter.** The params panel leaves the parameter
+  playback plays out, so the page has one control for it; the panel keeps
+  the document's other parameters and layer checkboxes. A `type: time`
+  parameter without `controls.playback` keeps its dropdown in the panel.
+- **Jump to any frame**: the current frame's label is a menu of every
+  frame. Choosing one pauses playback, as a step does, and moves there,
+  through the same wait for the frame.
+- **It follows the value**: a `setState` from page code moves the menu and
+  buttons with it, and a step or a jump leaves the panel's other controls,
+  and a reader's focus there, alone.
 - At a non-looping end, the step buttons that lead past it are disabled.
 - **The step buttons pause playback**: a step while playing stops it, then
   moves one frame.
 - **Reduced motion.** Under `prefers-reduced-motion: reduce`, `autoplay`
   doesn't start (one console warning says so); the Play button still plays
   when the reader presses it.
-- **Keyboard and screen readers.** The buttons and the speed menu are
-  ordinary buttons and a select, reachable with Tab, each with an accessible
-  name (Play, Pause, Step back, Step forward, Speed) that `config.locale`
-  translates under the keys `maplibre-yaml.Playback.Play`,
+- **Keyboard and screen readers.** The buttons and the two menus are
+  ordinary buttons and selects, reachable with Tab, each with an accessible
+  name (Play, Pause, Step back, Step forward, Speed, Jump to) that
+  `config.locale` translates under the keys `maplibre-yaml.Playback.Play`,
   `maplibre-yaml.Playback.Pause`, `maplibre-yaml.Playback.StepBack`,
-  `maplibre-yaml.Playback.StepForward` and `maplibre-yaml.Playback.Speed`
+  `maplibre-yaml.Playback.StepForward`, `maplibre-yaml.Playback.Speed` and
+  `maplibre-yaml.Playback.Value`
   ([Accessibility & languages](/guides/accessibility-languages/#show-the-map-in-another-language)).
-  The group is named by the parameter's `label:`, and the current frame's
-  label is a polite live region, so each step is announced.
+  The group is named by the parameter's `label:`. A hidden polite live
+  region announces each frame reached by playing, stepping or page code; a
+  jump made with the menu is announced by the menu itself, not twice.
 
 ## No flicker between frames
 

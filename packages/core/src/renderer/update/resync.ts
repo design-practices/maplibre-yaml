@@ -52,12 +52,15 @@ function legendInputs(doc: AppliedDocument): unknown {
   return [doc.options.legend, doc.layers.map(legendInputOf)];
 }
 
-/** What the params panel is built from: the metadata, the state keys and the labelled toggleable layers. */
+/** What the params panel is built from: the metadata, the state keys, the labelled toggleable layers and its placement. */
 function panelInputs(doc: AppliedDocument): unknown {
   const toggles = doc.layers
     .filter((layer) => typeof (layer as Obj)["label"] === "string" && (layer as Obj)["toggleable"] !== false)
     .map((layer) => [layer.id, (layer as Obj)["label"]]);
-  return [doc.options.parameters, Object.keys(doc.options.state ?? {}).sort(), toggles];
+  // The panel's corner, and the time parameter playback takes out of it.
+  const controls = asObject(doc.options.controls);
+  const placement = [controls["parameters"], asObject(controls["playback"])["parameter"]];
+  return [doc.options.parameters, Object.keys(doc.options.state ?? {}).sort(), toggles, placement];
 }
 
 /** The layers whose classify record changed, was added or came with a replaced layer. */

@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/core": minor
+---
+
+New `controls.parameters` places the parameters panel (the `parameters:` controls and the labelled-layer checkboxes) like any other control: `controls: { parameters: { position: bottom-right } }` puts it in any of MapLibre's four corners, `true` / `{ enabled: true }` keep the default, and `false` / `{ enabled: false }` hide it (the `state:` values still apply). The panel still appears only when the document has something for it to show, and a live `update()` that changes the position moves it, keeping the reader's values. **The panel's default corner moves from top-right to top-left:** an existing map with `parameters:` or labelled layers now shows its panel top-left, under the legend when the legend is top-left too (add `controls: { parameters: { position: top-right } }` to keep the old place). Pieces sharing a corner now stack in a fixed order, the legend at the corner's edge, then the panel, then playback, then your own corner slots, including after a live update rebuilds one of them.
