@@ -385,6 +385,8 @@ describe("the seam", () => {
       "formats/lib/flatgeobuf.ts",
       "formats/lib/geoparquet.ts",
       "formats/lib/cloud-reader.ts",
+      // The decode worker's two halves (ml-37r.18 U4): the worker is the chunk itself.
+      "formats/lib/decode-worker.ts",
       // Their own failures' and hints' wording (ml-7qa.5 U4), a copy in each.
       "formats/wording/large-data.ts",
       "formats/wording/reader.ts",

@@ -72,6 +72,7 @@ import {
   type AsyncBuffer,
   type BBox,
 } from "./cloud-reader";
+import { decodeWorker, needsInline, serve, type DecodeClient, type JobContext, type PortLike } from "./decode-worker";
 
 export { deserialize };
 export { useHost, viewAround, VIEWPORT_DEBOUNCE_MS } from "./cloud-reader";
@@ -489,10 +490,21 @@ export async function decodeStream(
     maxBytes?: number;
   } = {}
 ): Promise<FeatureCollection | null> {
-  const body = opened.response.body;
+  let body = opened.response.body;
   // The file's first bytes, kept to name a compressed file if decoding fails.
   let head: Uint8Array | undefined;
   try {
+    // Decoded in the worker when there is one (ml-37r.18 U4): the header is
+    // read here first, and a file the worker shouldn't read (projected, a
+    // malformed index, not FlatGeobuf at all) is read here, as before.
+    const worker = body ? await workerClient() : undefined;
+    if (worker && body) {
+      const peeked = await peekHeader(body);
+      head = peeked.head;
+      if (peeked.raw && workerReads(peeked.raw)) return await decodeStreamInWorker(worker, peeked, url, options);
+      body = peeked.replay() as typeof body;
+      head = undefined;
+    }
     let input: ReadableStream<Uint8Array> | Uint8Array;
     if (body) {
       let streamed = 0;
@@ -734,8 +746,21 @@ export function readIndexLevel(url: string, header: FlatGeobufHeader): Promise<F
 export async function readBbox(
   url: string,
   bbox: BBox,
-  options: { isCurrent?: () => boolean; onHeader?: (header: FlatGeobufHeader) => void } = {}
+  options: {
+    isCurrent?: () => boolean;
+    onHeader?: (header: FlatGeobufHeader) => void;
+    /** false: read here, not in the decode worker (the reader knows the file is projected). */
+    worker?: boolean;
+  } = {}
 ): Promise<FeatureCollection | null> {
+  // Read in the worker when there is one (ml-37r.18 U4), unless the caller
+  // knows the file is projected; the worker hands back a header it
+  // shouldn't read (projected, a malformed index) and it is read here.
+  const worker = bbox !== HEADER_ONLY && options.worker !== false ? await workerClient() : undefined;
+  if (worker) {
+    const data = await readBboxInWorker(worker, url, bbox, options);
+    if (data !== INLINE) return data;
+  }
   // Searched with nothing until the header has been read: the hook sets
   // it, in the file's CRS (the library reads the rectangle only after).
   const rect = { ...NOTHING };
@@ -757,6 +782,273 @@ export async function readBbox(
   // empty. Read again, now with the view in the file's CRS (synchronously).
   if (data && reprojection.pending && bbox !== HEADER_ONLY) return readBbox(url, bbox, options);
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// The decode worker (ml-37r.18 U4, ./decode-worker)
+// ---------------------------------------------------------------------------
+
+/** This chunk's decode worker, or `undefined` when reads happen here. */
+function workerClient(): Promise<DecodeClient | undefined> | undefined {
+  return decodeWorker(import.meta.url, serveDecodeWorker);
+}
+
+/** A job's "read it here instead". */
+const INLINE = Symbol("inline");
+
+/** Whether the worker reads a file with this header: longitude/latitude, and an index readers accept (KTD8). */
+function workerReads(raw: RawHeader): boolean {
+  const header = toHeader(raw);
+  return !(header.indexed && !validNodeSize(header.nodeSize)) && isLonLat(header, raw);
+}
+
+/** What the header hook reads of the library's header: what crosses to the page. */
+function wireHeader(raw: RawHeader): RawHeader {
+  return {
+    ...(raw.featuresCount !== undefined ? { featuresCount: raw.featuresCount } : {}),
+    ...(raw.indexNodeSize !== undefined ? { indexNodeSize: raw.indexNodeSize } : {}),
+    envelope: raw.envelope ? Array.from(raw.envelope) : null,
+    crs: raw.crs
+      ? {
+          org: raw.crs.org ?? null,
+          ...(raw.crs.code !== undefined ? { code: raw.crs.code } : {}),
+          name: raw.crs.name ?? null,
+          description: raw.crs.description ?? null,
+          wkt: raw.crs.wkt ?? null,
+          code_string: raw.crs.code_string ?? null,
+        }
+      : null,
+  };
+}
+
+/** A response's first bytes, read until its header is complete, and the response again from its start. */
+interface Peeked {
+  /** The library's header, when the bytes are a FlatGeobuf header it parses. */
+  raw?: RawHeader;
+  /** The first four bytes (what names a compressed file). */
+  head?: Uint8Array;
+  /** The whole body again — the bytes already read, then the rest — through `onChunk`, which may throw to stop it. */
+  replay(onChunk?: (chunk: Uint8Array) => void): ReadableStream<Uint8Array>;
+}
+
+/**
+ * Read the start of a whole-file response until its header is complete (or
+ * it is clearly no FlatGeobuf header: then whoever reads the replay says
+ * so), and parse the header with the library — what decides where the
+ * features are decoded.
+ */
+async function peekHeader(body: ReadableStream<Uint8Array>): Promise<Peeked> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let have = 0;
+  const upTo = async (n: number) => {
+    while (have < n) {
+      const { done, value } = await reader.read();
+      if (done) return false;
+      chunks.push(value);
+      have += value.byteLength;
+    }
+    return true;
+  };
+  const bytes = () => {
+    const all = new Uint8Array(have);
+    let at = 0;
+    for (const chunk of chunks) {
+      all.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return all;
+  };
+  let raw: RawHeader | undefined;
+  let head: Uint8Array | undefined;
+  if (await upTo(12)) {
+    const start = bytes();
+    head = start.slice(0, 4);
+    const length = new DataView(start.buffer, 0, 12).getUint32(8, true);
+    const magic = start[0] === 0x66 && start[1] === 0x67 && start[2] === 0x62;
+    if (magic && length >= 8 && length <= HEADER_MAX_BYTES && (await upTo(12 + length))) {
+      const stop = new Error("header read");
+      try {
+        const features = deserialize(bytes().subarray(0, 12 + length), {
+          headerMetaFn: ((header: RawHeader) => {
+            raw = header;
+            throw stop;
+          }) as never,
+        });
+        await features.next();
+      } catch {
+        // Parsed (stopped), or not parseable: the replay's reader says what.
+      }
+    }
+  } else if (have > 0) {
+    head = bytes().slice(0, 4);
+  }
+  return {
+    ...(raw ? { raw } : {}),
+    ...(head ? { head } : {}),
+    replay(onChunk) {
+      let next = 0;
+      return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            let chunk: Uint8Array;
+            if (next < chunks.length) chunk = chunks[next++]!;
+            else {
+              const { done, value } = await reader.read();
+              if (done) {
+                controller.close();
+                return;
+              }
+              chunk = value;
+            }
+            onChunk?.(chunk);
+            controller.enqueue(chunk);
+          } catch (error) {
+            controller.error(error);
+            void reader.cancel().catch(() => undefined);
+          }
+        },
+        cancel(reason) {
+          return reader.cancel(reason);
+        },
+      });
+    },
+  };
+}
+
+/** An abort, as the readers recognize one. */
+function superseded(): Error {
+  return Object.assign(new Error("The read was superseded (aborted)"), { name: "AbortError" });
+}
+
+/**
+ * A whole file, decoded in the worker: the header (already read here) goes
+ * to the reader's hook here, as on the page; then the response, from its
+ * first byte, is transferred as a stream — or, where a stream can't be
+ * transferred, read here into one buffer that is. The size guard counts
+ * the bytes here as they go.
+ */
+async function decodeStreamInWorker(
+  worker: DecodeClient,
+  peeked: Peeked,
+  url: string,
+  options: { isCurrent?: () => boolean; onHeader?: (header: FlatGeobufHeader) => void; maxBytes?: number }
+): Promise<FeatureCollection | null> {
+  const isCurrent = options.isCurrent ?? (() => true);
+  // The reader's own checks (the feature limit), before any feature is decoded.
+  try {
+    headerCheck(url, options.onHeader, {})(peeked.raw!);
+  } catch (error) {
+    void peeked.replay().cancel().catch(() => undefined);
+    throw error;
+  }
+  // The job, once started: the guard ends it when it trips.
+  const started: { job?: { fail(error: unknown): void; supersede(): void } } = {};
+  let streamed = 0;
+  let stop: unknown;
+  const guard = (chunk: Uint8Array) => {
+    streamed += chunk.byteLength;
+    if (options.maxBytes !== undefined && streamed > options.maxBytes) stop = new (host().BodyTooLarge)(streamed);
+    else if (!isCurrent()) stop = superseded();
+    if (stop === undefined) return;
+    if (stop instanceof host().BodyTooLarge) started.job?.fail(stop);
+    else started.job?.supersede();
+    throw stop;
+  };
+  const hooks = { isCurrent };
+  const stream = peeked.replay(guard);
+  let running;
+  try {
+    running = worker.run<FeatureCollection | null>("fgb-stream", { input: stream }, [stream as unknown as Transferable], hooks);
+  } catch {
+    // This browser can't transfer a stream: the bytes, read here, in one buffer.
+    const reader = stream.getReader();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await reader.read();
+      } catch (error) {
+        if (isAbortError(error)) return null;
+        throw error;
+      }
+      if (next.done) break;
+      parts.push(next.value);
+      total += next.value.byteLength;
+    }
+    const buffer = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      buffer.set(part, at);
+      at += part.byteLength;
+    }
+    running = worker.run<FeatureCollection | null>("fgb-stream", { input: buffer.buffer }, [buffer.buffer], hooks);
+  }
+  started.job = running;
+  const outcome = await running.outcome;
+  if (outcome.kind === "done") return outcome.value;
+  if (outcome.kind === "superseded") return null;
+  // The worker stopped mid-read (the stream went with it): a read failure.
+  throw new Error("the background decoder stopped before the file was read");
+}
+
+/** A view, read in the worker; {@link INLINE} when it hands the read back. */
+async function readBboxInWorker(
+  worker: DecodeClient,
+  url: string,
+  bbox: BBox,
+  options: { isCurrent?: () => boolean; onHeader?: (header: FlatGeobufHeader) => void }
+): Promise<FeatureCollection | null | typeof INLINE> {
+  try {
+    const job = worker.run<FeatureCollection>("fgb-bbox", { url, view: bbox }, [], {
+      isCurrent: options.isCurrent ?? (() => true),
+      onEvent: (name, data) => {
+        if (name === "header") headerCheck(url, options.onHeader, {}, { view: bbox, rect: { ...NOTHING } })(data as RawHeader);
+      },
+    });
+    const outcome = await job.outcome;
+    if (outcome.kind === "done") return outcome.value;
+    return outcome.kind === "superseded" ? null : INLINE;
+  } catch (error) {
+    throw readFailure(error, url);
+  }
+}
+
+/** The jobs this chunk's worker does. */
+const JOBS = {
+  /** A whole file, from a stream (or one buffer) of its bytes. */
+  "fgb-stream": async ({ input }: { input: ReadableStream<Uint8Array> | ArrayBuffer }, context: JobContext) =>
+    collect(deserialize((input instanceof ArrayBuffer ? new Uint8Array(input) : input) as never, {}), context.isCurrent),
+  /**
+   * The features in a view, through the file's index: the library's range
+   * reads go out from the page (the worker's `fetch`). A header this worker
+   * shouldn't read goes back to the page.
+   */
+  "fgb-bbox": async ({ url, view }: { url: string; view: BBox }, context: JobContext) => {
+    const rect = { ...NOTHING };
+    return collect(
+      deserialize(url, {
+        rect,
+        headerMetaFn: ((raw: RawHeader) => {
+          if (!workerReads(raw)) throw needsInline();
+          Object.assign(rect, { minX: view[0], minY: view[1], maxX: view[2], maxY: view[3] });
+          context.emit("header", wireHeader(raw));
+        }) as never,
+      }),
+      context.isCurrent
+    );
+  },
+};
+
+/**
+ * Serve this chunk's decode jobs (./decode-worker): the worker's module
+ * calls it with its own scope, where `fetch` then goes out from the page.
+ *
+ * @internal
+ */
+export function serveDecodeWorker(port: PortLike, scope?: { fetch: typeof fetch }): void {
+  serve(port, JOBS, scope);
 }
 
 // ---------------------------------------------------------------------------
@@ -979,6 +1271,11 @@ export class FlatGeobufLoader extends ViewLoader<StartedOpen> {
   }
 
   protected readView(view: BBox, isCurrent: () => boolean): Promise<FeatureCollection | null> {
-    return readBbox(this.url, view, { isCurrent, onHeader: (h) => (this.header = h) });
+    return readBbox(this.url, view, {
+      isCurrent,
+      onHeader: (h) => (this.header = h),
+      // A projected file is transformed here, as it is read (KTD8).
+      ...(this.header?.projection ? { worker: false } : {}),
+    });
   }
 }

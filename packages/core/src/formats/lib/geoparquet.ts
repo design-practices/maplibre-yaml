@@ -74,6 +74,7 @@ import { TAIL_BYTES } from "../geoparquet";
 import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
 // The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
 import * as messages from "../wording/large-data";
+import { decodeWorker, serve, type JobContext, type PortLike } from "./decode-worker";
 import {
   costLimits,
   host,
@@ -105,6 +106,8 @@ export const compressors: Compressors = {
   LZ4: decompressLz4,
   LZ4_RAW: decompressLz4Raw,
 };
+/** {@link compressors}, by a name `read` can't shadow. */
+const COMPRESSORS = compressors;
 
 // ---------------------------------------------------------------------------
 // Rows → GeoJSON features
@@ -316,7 +319,7 @@ function rangeReader(
   ranges: boolean,
   signal?: AbortSignal
 ): AsyncBuffer {
-  return {
+  return ownReader({
     byteLength,
     async slice(start: number, end: number = byteLength): Promise<ArrayBuffer> {
       if (start >= held.start && end <= held.start + held.bytes.byteLength) {
@@ -343,7 +346,18 @@ function rangeReader(
       }
       return response.arrayBuffer();
     },
-  };
+  });
+}
+
+/**
+ * The range readers this module made: every slice they return is a new
+ * buffer, which the decode worker may take over (transfer) rather than copy.
+ */
+const ownReaders = new WeakSet<AsyncBuffer>();
+
+function ownReader(reader: AsyncBuffer): AsyncBuffer {
+  ownReaders.add(reader);
+  return reader;
 }
 
 /** Options for {@link open}. */
@@ -1258,6 +1272,38 @@ async function read(
       band
     );
     if (options.isCurrent && !options.isCurrent()) return null;
+    // Decoded in the worker when there is one (ml-37r.18 U4): a file in
+    // longitude/latitude, read by range, without brotli (KTD8).
+    const worker =
+      !source.info.projection && source.ranges && compressors === COMPRESSORS ? await workerClient() : undefined;
+    if (worker) {
+      const job = worker.run<FeatureCollection>(
+        "gpq-read",
+        {
+          metadata: source.metadata,
+          byteLength: source.file.byteLength,
+          columns,
+          geometryColumn: source.info.geometryColumn,
+          ...(band ? { rowStart: band.rowStart, rowEnd: band.rowEnd } : {}),
+          ...(filter ? { filter } : {}),
+        } satisfies ReadJob,
+        [],
+        {
+          isCurrent: options.isCurrent ?? (() => true),
+          // The bytes are read here, through the page's range reader (KTD7).
+          io: async (_op, [start, end]) => {
+            const value = await source.file.slice(start as number, end as number);
+            return { value, transfer: ownReaders.has(source.file) ? [value] : [] };
+          },
+        }
+      );
+      const outcome = await job.outcome;
+      if (outcome.kind === "superseded") return null;
+      if (outcome.kind === "done") {
+        host().recordPropertyNames(outcome.value, source.info.columns);
+        return outcome.value;
+      }
+    }
     const rows = (await parquetReadObjects({
       file: source.file,
       metadata: source.metadata,
@@ -1281,6 +1327,60 @@ async function read(
   } catch (error) {
     throw readFailure(error, source.url);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The decode worker (ml-37r.18 U4, ./decode-worker)
+// ---------------------------------------------------------------------------
+
+/** This chunk's decode worker, or `undefined` when reads happen here. */
+function workerClient(): ReturnType<typeof decodeWorker> {
+  return decodeWorker(import.meta.url, serveDecodeWorker);
+}
+
+/** A read, as the worker is asked for it. */
+interface ReadJob {
+  metadata: FileMetaData;
+  byteLength: number;
+  columns: string[];
+  geometryColumn: string;
+  rowStart?: number;
+  rowEnd?: number;
+  filter?: Record<string, unknown>;
+}
+
+/** The jobs this chunk's worker does. */
+const JOBS = {
+  /**
+   * Rows to features, in the worker: the file's bytes are asked of the page
+   * (its range reader), a range at a time, as hyparquet plans them.
+   */
+  "gpq-read": async (job: ReadJob, context: JobContext): Promise<FeatureCollection | null> => {
+    const file: AsyncBuffer = {
+      byteLength: job.byteLength,
+      slice: (start, end) => context.io<ArrayBuffer>("slice", [start, end ?? job.byteLength]),
+    };
+    const rows = (await parquetReadObjects({
+      file,
+      metadata: job.metadata,
+      columns: job.columns,
+      compressors,
+      ...(job.rowStart !== undefined ? { rowStart: job.rowStart, rowEnd: job.rowEnd } : {}),
+      ...(job.filter ? { filter: job.filter as never } : {}),
+    })) as Obj[];
+    if (!context.isCurrent()) return null;
+    return { type: "FeatureCollection", features: toFeatures(rows, job.geometryColumn, job.columns) };
+  },
+};
+
+/**
+ * Serve this chunk's decode jobs (./decode-worker): the worker's module
+ * calls it with its own scope.
+ *
+ * @internal
+ */
+export function serveDecodeWorker(port: PortLike, scope?: { fetch: typeof fetch }): void {
+  serve(port, JOBS, scope);
 }
 
 /** Read every row (the projected columns; an overview file's canonical level) as features. */
