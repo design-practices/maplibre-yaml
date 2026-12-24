@@ -1,0 +1,50 @@
+# The line backend (ml-3mwb U9) on real base data: the roads of Lower
+# Manhattan from the vendored OpenMapTiles fixture (OpenStreetMap, ODbL —
+# see ../data/omt/README.md), centred where the z14 tiles 4823/6159,
+# 4824/6159, 4823/6160 and 4824/6160 meet, so two tile seams cross the map.
+#
+# Spike S3 (width, join and cap parity): `line-solid` paints the static
+# layer's own colour, and e2e/effects-lines.spec.ts compares its strokes
+# with the static line's at zooms 14, 15.9 and 17. The widths are a zoom
+# ramp per road class (MapLibre's composite expression), joins and caps
+# round — the usual road styling.
+type: map
+id: roads
+config:
+  center: [-74.00390625, 40.71395582628604]
+  zoom: 15.9
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  omt:
+    type: vector
+    tiles: ["{{origin}}/examples/verification/data/omt/{z}/{x}/{y}.pbf"]
+    minzoom: 13
+    maxzoom: 14
+    bounds: [-74.035, 40.695, -73.985, 40.735]
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#101418"
+  - id: roads
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#e8f4ff"
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 2, 1]
+        - 18
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 26, ["secondary", "tertiary"], 18, 10]
+    effect:
+      type: line-solid
+      color: "#e8f4ff"

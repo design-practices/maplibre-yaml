@@ -10,7 +10,9 @@ import { defineConfig } from "tsup";
  *   dynamic-imports it on the first fill effect. `backends/extrusions.js`
  *   is the extrusions backend's, the same way: the `backends.extrusions`
  *   stub (which the built-ins import) loads it on the first extrusion
- *   effect or shadow-only caster.
+ *   effect or shadow-only caster. `backends/lines.js` is the line backend's
+ *   (ml-3mwb U9), loaded by the `backends.lines` stub on the first line
+ *   effect.
  * - `mesh-worker.js`: the tile-mesh worker every backend shares (it
  *   dispatches on the request's `kind`), fully self-contained (the tile
  *   decoder, earcut and MapLibre's style-spec expression evaluator all run
@@ -50,6 +52,7 @@ export default defineConfig([
       "backends/extrusions-shadows": "src/backends/extrusions/shadow-layer.ts",
       "backends/screen": "src/backends/screen/impl.ts",
       "backends/fills": "src/backends/fills/impl.ts",
+      "backends/lines": "src/backends/lines/impl.ts",
     },
     format: ["esm"],
     // Declarations for the public entries only: the lazy backends' types
@@ -90,6 +93,7 @@ export default defineConfig([
       "backends/extrusions-shadows.browser": "src/backends/extrusions/shadow-layer.ts",
       "backends/screen.browser": "src/backends/screen/impl.ts",
       "backends/fills.browser": "src/backends/fills/impl.ts",
+      "backends/lines.browser": "src/backends/lines/impl.ts",
     },
     format: ["esm"],
     platform: "browser",

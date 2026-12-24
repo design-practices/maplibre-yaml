@@ -273,6 +273,9 @@ export function fragmentPrelude(layout?: AttributeLayout | null): string {
   float feature;
   vec3 camera;
   float edge;
+  float along;
+  float across;
+  float width;
 ${attrs ? "  EffectAttributes attr;\n  EffectPresence has;\n" : ""}};
 
 float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -394,6 +397,9 @@ void main() {
   i.feature = ${texels ? "fx_v_t0.x" : "0.0"};
   i.camera = u_fx_camera;
   i.edge = fx_v_roof > 0.5 ? min(min(fx_v_edge.x, fx_v_edge.y), fx_v_edge.z) : 0.0;
+  i.along = 0.0;
+  i.across = 0.0;
+  i.width = 0.0;
 ${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i);
 }
 #line 1

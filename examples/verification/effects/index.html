@@ -9,7 +9,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
@@ -17,6 +17,8 @@
       probe = feature | edge | attr | camera | additive | additive-opaque   (attributes, overture)
       bind=bad, promote=0                (attributes: a binding that does not compile; overture: no promoteId)
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
+      paint  = <json>                  merged into every effect layer's paint (e.g. {"line-dasharray":[2,1]})
+      mapopt = <json>                  MapLibre map options merged into config (e.g. {"zoomLevelsToOverscale":22})
       effect = <json>                  replaces every layer's effect block, e.g.
                                        {"type":"fill-world"} on doc=park (e2e/effects-fills.spec.ts)
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
@@ -48,7 +50,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -208,6 +210,45 @@ vec4 effect_color(EffectInput i) {
         fragment: `vec4 effect_color(EffectInput i) { return vec4(fract(i.world.xy / u_period), 0.0, 1.0); }`,
         fallback: (_p, layer) => layer,
       });
+      // --- line effects (ml-3mwb U9): backends.lines, i.along / i.across.
+      // lines.yaml / roads.yaml: e2e/effects-lines.spec.ts probes.
+      //   line-solid  a flat colour (S3 parity against the static line)
+      //   line-glow   a flat grey ADDED (an additive joint must not double)
+      //   line-along  fract(i.along / period) in red, i.across in green
+      //   line-pulse  animated (R19's repaint rules)
+      fx.registerEffect({
+        type: "line-solid",
+        backend: fx.backends.lines,
+        params: fx.z.object({ color: fx.z.string().default("#ffffff"), alpha: fx.z.number().min(0).max(1).default(1) }).strict(),
+        uniforms: (p) => ({ u_color: p.color, u_alpha: p.alpha }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * u_alpha, u_alpha); }`,
+        fallback: (_p, layer) => layer,
+      });
+      fx.registerEffect({
+        type: "line-glow",
+        backend: fx.backends.lines,
+        blend: "additive",
+        params: fx.z.object({ level: fx.z.number().min(0).max(1).default(0.2) }).strict(),
+        uniforms: (p) => ({ u_level: p.level }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(u_level), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+      fx.registerEffect({
+        type: "line-along",
+        backend: fx.backends.lines,
+        params: fx.z.object({ period: fx.z.number().positive().default(100) }).strict(),
+        uniforms: (p) => ({ u_period: p.period }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(fract(i.along / u_period), 0.5 + 0.5 * i.across, 0.0, 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+      fx.registerEffect({
+        type: "line-pulse",
+        backend: fx.backends.lines,
+        animated: true,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(0.5 + 0.5 * sin(i.time * 4.0 - i.along * 0.05)), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
       fx.registerEffect({
         type: "fill-pulse",
         backend: fx.backends.fills,
@@ -233,6 +274,15 @@ vec4 effect_color(EffectInput i) {
       const block = JSON.parse(q.get("effect"));
       for (const l of doc.layers) if (l.effect) l.effect = block;
     }
+    // paint=<json>: merged into every effect layer's paint (e.g. a line-dasharray
+    // the line backend does not draw: e2e/effects-lines.spec.ts)
+    if (q.has("paint")) {
+      for (const l of doc.layers) if (l.effect) l.paint = { ...l.paint, ...JSON.parse(q.get("paint")) };
+    }
+    // mapopt=<json>: MapLibre map options merged into config, e.g.
+    // {"zoomLevelsToOverscale":22}: maplibre-gl 6 then overscales the source's
+    // maxzoom tile instead of slicing re-encoded tiles past it (S3 parity)
+    if (q.has("mapopt")) Object.assign(doc.config, JSON.parse(q.get("mapopt")));
     if (tiles === "live" && doc.sources?.omt) {
       doc.sources.omt = {
         type: "vector",

@@ -109,13 +109,29 @@ const EXTRUSION_SPEC = {
  * @throws with the style-spec's own message when the expression is invalid.
  */
 export function compileExtrusionValue(value: unknown, rootKey: string): CompiledNumber {
+  return compileNumberProperty(value, rootKey, EXTRUSION_SPEC, 0);
+}
+
+/**
+ * Compile a numeric paint or layout property against its style-spec
+ * property spec (the line backend: `line-width`, `line-blur`,
+ * `line-miter-limit`…). An absent value is the spec default `fallback`.
+ *
+ * @throws with the style-spec's own message when the expression is invalid.
+ */
+export function compileNumberProperty(
+  value: unknown,
+  rootKey: string,
+  spec: StylePropertySpecification,
+  fallback: number
+): CompiledNumber {
   if (value === undefined || value === null) {
-    return { evaluate: () => 0, interp: { zoomDependent: false } };
+    return { evaluate: () => fallback, interp: { zoomDependent: false } };
   }
   const expr = normalizePropertyExpression(
     value as never,
     rootKey,
-    EXTRUSION_SPEC
+    spec
   ) as unknown as {
     kind: string;
     interpolationType?: { name: string; base?: number; controlPoints?: number[] } | null;
@@ -133,9 +149,39 @@ export function compileExtrusionValue(value: unknown, rootKey: string): Compiled
   return {
     evaluate(zoom, feature, canonical) {
       const v = Number(expr.evaluate({ zoom }, feature, undefined, canonical));
-      return Number.isFinite(v) ? v : 0;
+      return Number.isFinite(v) ? v : fallback;
     },
     interp: { zoomDependent, ...(type ? { type } : {}) },
+  };
+}
+
+/**
+ * Compile an enum layout property (`line-join`, `line-cap`); evaluates to
+ * one of `values`, the spec default `fallback` for anything else.
+ *
+ * @throws with the style-spec's own message when the expression is invalid.
+ */
+export function compileEnumProperty<T extends string>(
+  value: unknown,
+  rootKey: string,
+  values: readonly T[],
+  fallback: T,
+  dataDriven: boolean
+): (zoom: number, feature: unknown, canonical?: CanonicalTile) => T {
+  if (value === undefined || value === null) return () => fallback;
+  const spec = {
+    type: "enum",
+    values: Object.fromEntries(values.map((v) => [v, {}])),
+    default: fallback,
+    "property-type": dataDriven ? "data-driven" : "data-constant",
+    expression: { interpolated: false, parameters: dataDriven ? ["zoom", "feature"] : ["zoom"] },
+  } as unknown as StylePropertySpecification;
+  const expr = normalizePropertyExpression(value as never, rootKey, spec) as unknown as {
+    evaluate(globals: { zoom: number }, feature?: unknown, featureState?: unknown, canonical?: CanonicalTile): unknown;
+  };
+  return (zoom, feature, canonical) => {
+    const v = expr.evaluate({ zoom }, feature, undefined, canonical);
+    return (values as readonly unknown[]).includes(v) ? (v as T) : fallback;
   };
 }
 

@@ -70,7 +70,9 @@ layers:
       line-width: 1
       line-opacity: 0.9
   # Roads as light: a wide blurred halo under a thin bright core. Arterials
-  # run orange, everything else cyan.
+  # run orange, everything else cyan. Live, the halo carries datastreams:
+  # pulses of light running along each road (the page's `datastream` line
+  # effect); exported, it is the steady blurred glow authored here.
   - id: roads-glow
     type: line
     source: omt
@@ -98,6 +100,17 @@ layers:
         - 3
         - 18
         - 16
+    # The runtime upgrade: datastreams in the halo the paint above draws (its
+    # width and blur), lit additively. `arterial` binds the road classes that
+    # run in the accent colour — an attribute, so the shader names no schema.
+    effect:
+      type: datastream
+      color: "#2ef2ff"    # the streams' light
+      accent: "#ff7a1a"   # the arterials' light
+      spacing: 140        # metres between pulses on one road
+      length: 36          # a pulse's tail, metres
+      speed: 45           # metres per second
+      arterial: ["match", ["get", "class"], ["motorway", "trunk", "primary"], 1, 0]
   - id: roads
     type: line
     source: omt

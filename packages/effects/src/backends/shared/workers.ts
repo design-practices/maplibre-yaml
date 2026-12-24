@@ -24,7 +24,7 @@
 export interface MeshRequest {
   raw: ArrayBuffer | Uint8Array;
   /** The builder: absent = an extrusion mesh (the pre-U10 protocol), `"fill"` = a fill mesh. */
-  kind?: "fill";
+  kind?: "fill" | "line";
 }
 
 export interface BuildResult<Out = unknown> {

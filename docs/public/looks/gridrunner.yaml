@@ -7,18 +7,20 @@
 # Every layer is plain style spec, so the document is its own static
 # fallback: a near-black ground, dark water with a glowing shoreline, roads
 # as blurred light (`line-blur`), dark extruded buildings shaded by `light:`.
-# One statement of intent upgrades the buildings: `effect: gridrunner`.
+# Two statements of intent upgrade it: `effect: gridrunner` on the
+# buildings and `effect: datastream` on the roads' glow.
 #
-#  - The `gridrunner` effect is NOT a built-in. The page registers it from
+#  - Neither effect is a built-in. The page registers both from
 #    /looks/gridrunner/effect.js with `registerEffect()` after it loads
-#    @maplibre-yaml/effects (documents never carry shader code). It draws
-#    glowing wall edges and banded windows, cyan with orange accents.
-#  - Without the effect — no effects package, no effect.js, or where it
+#    @maplibre-yaml/effects (documents never carry shader code).
+#    `gridrunner` draws glowing wall edges and banded windows, cyan with
+#    orange accents; `datastream` runs pulses of light along the roads.
+#  - Without the effects — no effects package, no effect.js, or where they
 #    cannot run (globe, terrain, no WebGL2, maplibre-gl 4) — the buildings
-#    render exactly as authored below: the static fallback.
-#  - `mlym emit` (--with-fallbacks, the default) ships that static layer
-#    with one lossy warning; `--strict` refuses, because the exported map is
-#    not the map the effect draws.
+#    and roads render exactly as authored below: the static fallback.
+#  - `mlym emit` (--with-fallbacks, the default) ships those static layers
+#    with one lossy warning each; `--strict` refuses, because the exported
+#    map is not the map the effects draw.
 #
 # Base data: OpenMapTiles via OpenFreeMap. The look reads only `render_height`
 # and `render_min_height` (the OpenMapTiles binding profile); on another
@@ -84,7 +86,9 @@ layers:
       line-width: 1
       line-opacity: 0.9
   # Roads as light: a wide blurred halo under a thin bright core. Arterials
-  # run orange, everything else cyan.
+  # run orange, everything else cyan. Live, the halo carries datastreams:
+  # pulses of light running along each road (the page's `datastream` line
+  # effect); exported, it is the steady blurred glow authored here.
   - id: roads-glow
     type: line
     source: omt
@@ -112,6 +116,17 @@ layers:
         - 3
         - 18
         - 16
+    # The runtime upgrade: datastreams in the halo the paint above draws (its
+    # width and blur), lit additively. `arterial` binds the road classes that
+    # run in the accent colour — an attribute, so the shader names no schema.
+    effect:
+      type: datastream
+      color: "#2ef2ff"    # the streams' light
+      accent: "#ff7a1a"   # the arterials' light
+      spacing: 140        # metres between pulses on one road
+      length: 36          # a pulse's tail, metres
+      speed: 45           # metres per second
+      arterial: ["match", ["get", "class"], ["motorway", "trunk", "primary"], 1, 0]
   - id: roads
     type: line
     source: omt

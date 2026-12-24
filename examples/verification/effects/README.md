@@ -25,8 +25,13 @@ unpack state dirty) — e2e/effects-attributes.spec.ts;
 without it; `park`: the
 fills backend — a procedural `canopy` inside a GeoJSON park laid over a tile
 corner, probed by e2e/effects-fills.spec.ts; `fills`: `canopy` and an
-animated `ripple` on the OpenMapTiles fixture's parks and water), `effect=<json>`
-(replace every layer's effect block, e.g. `{"type":"fill-world"}`), `fx=0` (no effects package: the
+animated `ripple` on the OpenMapTiles fixture's parks and water; `lines`: the
+line backend — GeoJSON lines across two tile seams and a zigzag, probed by
+e2e/effects-lines.spec.ts with `line-solid`, `line-glow` (additive),
+`line-along` (`i.along`/`i.across` as colour) and `line-pulse` (animated);
+`roads`: the fixture's roads, for the S3 stroke-parity check), `effect=<json>`
+(replace every layer's effect block, e.g. `{"type":"fill-world"}`), `paint=<json>` (merged into
+every effect layer's paint), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
 `z`, `b`, `p`, `lng`, `lat` camera overrides. `doc=screen` is the screen
 backend's scene (a dark ground, two opaque patches, a bright lamp, a

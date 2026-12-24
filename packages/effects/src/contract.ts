@@ -109,6 +109,9 @@ export type LayerSpec = Record<string, unknown>;
  *   float feature;   // a per-building hash in [0, 1), identical across tile seams
  *   vec3  camera;    // the camera position, in the same metre frame as world
  *   float edge;      // roofs: metres to the nearest true roof edge; walls: 0
+ *   float along;     // lines: metres along the line (continuous across tile seams); else 0
+ *   float across;    // lines: -1 on the right of the line's direction .. +1 on its left; else 0
+ *   float width;     // lines: the stroke's width, CSS px; else 0
  *   EffectAttributes attr;  // the declared attributes (only when the effect declares some)
  *   EffectPresence   has;   // per attribute: does this feature have a value?
  * };
@@ -150,6 +153,9 @@ export interface EffectInputDoc {
   feature: number;
   camera: [number, number, number];
   edge: number;
+  along: number;
+  across: number;
+  width: number;
   attr: Record<string, number | [number, number, number, number]>;
   has: Record<string, boolean>;
 }

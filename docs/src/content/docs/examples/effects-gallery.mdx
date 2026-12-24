@@ -33,23 +33,36 @@ Mapzen). Live, the `gridrunner` effect lights every wall's edges, the corners
 and the roofline, in cyan, with about one building in five in orange. It
 bands each wall with windows a fixed number of metres per floor: lit ribbons
 on some buildings, a window grid on others. Roofs carry a faint metre grid.
-Exported, the buildings are dark blocks shaded by the document's `light:`,
-and the roads and shoreline glow the same in both panes, because they are
-plain `line-blur` lines.
+Along the roads, the `datastream` effect runs pulses of light through each
+road's glow, cyan on most streets and orange on the arterials. Exported, the
+buildings are dark blocks shaded by the document's `light:`, and the roads
+glow steadily as plain `line-blur` lines.
 
 <ClassicViewer name="gridrunner" effect="gridrunner" dir="looks" register="/looks/gridrunner/effect.js" />
 
 ### What it runs on
 
-Gridrunner is built on the effect contract as it is today:
+The buildings' `gridrunner` effect is built on the base effect contract:
 
 - The effect is opaque.
 - Edges come from the wall's `uv`.
 - Window bands come from `uv × faceSize`, in metres.
 - Each building's pattern and colour are seeded from its wall height, the
-  one value every wall of a building shares today.
+  one value every wall of a building shares.
 
-Coming contract additions will upgrade it:
+The roads' `datastream` effect is a [line effect](/guides/effects/#lines):
+
+- Pulses run along `i.along`, metres along each road, which carries on
+  across tile seams.
+- The stream is brightest on the centre line, from `i.across`.
+- Each road gets its own phase, speed and direction from `i.feature`.
+- Arterials run orange through an attribute: the document binds `arterial`
+  to its road classes, so the shader names no schema.
+- It's additive, so the pulses brighten the glow, and animated under the
+  library's animation rules: no frames in a hidden tab or off screen, and a
+  still frame under reduced motion.
+
+Contract additions will upgrade the buildings further:
 
 - **Per-feature identity and attributes.** A seam-stable feature hash will
   vary the look building by building, and attributes such as colour will
@@ -57,17 +70,16 @@ Coming contract additions will upgrade it:
 - **Additive blending** for light that adds up instead of covering.
 - **Roof outlines**, from the distance to the roof edge.
 - **Bloom**, from a whole-frame screen pass.
-- **Animated datastreams** along the roads, from a line backend.
 
 ### Base data
 
 Gridrunner runs on OpenMapTiles vector tiles, served by OpenFreeMap. It reads
-only `render_height` and `render_min_height`, the binding profile for
-OpenMapTiles, and only through the building layer's own
-`fill-extrusion-height` and `fill-extrusion-base`. On another schema, such as
-the Protomaps basemap or Overture buildings, point those two expressions at
-that schema's height properties. The effect follows them, because it stands
-at the heights the static layer draws.
+only `render_height` and `render_min_height`, through the building layer's
+own `fill-extrusion-height` and `fill-extrusion-base`, and the roads' `class`,
+through the road layers' filters and the `arterial` binding. That is the
+binding profile for OpenMapTiles. On another schema, such as the Protomaps
+basemap or Overture, point those expressions at that schema's properties.
+The effects follow them, because they draw what the static layers draw.
 
 ## Register a look's effect
 
@@ -83,7 +95,10 @@ register({ registerEffect, backends, z });
 await import("@maplibre-yaml/effects/register");
 ```
 
-Register the look before `@maplibre-yaml/effects/register` runs. Once the
+Register the look before `@maplibre-yaml/effects/register` runs, and before
+the page's `<ml-map>` loads its document. The first `registerEffect()`
+installs the effects package, and a map that has already loaded attaches its
+effects right then, before a look's other effects are registered. Once the
 effects package is installed, a document that names an unregistered effect
 fails validation. If the look's file can't load, leave the package
 uninstalled, and the document renders as its static fallback. The live pane
@@ -92,9 +107,10 @@ above does exactly this, and its badge says which one you're looking at.
 ## Make it yours
 
 YAML is the source. Download the document, change the `edge` or `accent`
-colour, the share of lit windows (`lit`) or the floor height (`floor`), and
-open it in a page that registers the effect as shown above. Run `mlym emit`
-on your copy to get your own exported style.
+colour, the share of lit windows (`lit`) or the floor height (`floor`), or
+the datastreams' `spacing`, `length` and `speed`, and open it in a page that
+registers the effects as shown above. Run `mlym emit` on your copy to get
+your own exported style.
 
 <details>
 <summary><code>gridrunner.yaml</code></summary>

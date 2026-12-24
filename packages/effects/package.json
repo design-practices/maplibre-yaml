@@ -1,7 +1,7 @@
 {
   "name": "@maplibre-yaml/effects",
   "version": "0.1.3",
-  "description": "EXPERIMENTAL shader effects for maplibre-yaml documents: registerEffect(), the extrusions and screen backends, the tonal-hatch and blueprint built-ins, and the bloom, grain, vignette, palette and edges screen passes",
+  "description": "EXPERIMENTAL shader effects for maplibre-yaml documents: registerEffect(), the extrusions, fills, lines and screen backends, the tonal-hatch and blueprint built-ins, and the bloom, grain, vignette, palette and edges screen passes",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

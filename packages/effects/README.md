@@ -18,6 +18,12 @@ document's `runtime.screen` (v1 `screen:`): **`bloom`**, **`grain`**,
 load their GL code as a separate file (`backends/screen.js`), and are dropped
 on export.
 
+Backends: `backends.extrusions` (`fill-extrusion` layers), `backends.fills`
+(`fill` layers) and `backends.lines` (`line` layers: `i.along`, metres along
+the line and continuous across tile seams, and `i.across`, −1 … +1 across the
+stroke — datastreams and streaks). The fill and line backends load their code
+on first use (`backends/fills.js`, `backends/lines.js`).
+
 ## Use
 
 ```bash

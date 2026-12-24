@@ -3,7 +3,7 @@
  * @module @maplibre-yaml/effects/backends/shared
  *
  * @description
- * One implementation for every custom-layer backend (extrusions, fills):
+ * One implementation for every custom-layer backend (extrusions, fills, lines):
  *
  * - **Slot:** the effect's custom layer goes directly above the static
  *   layer, below whatever was above it.
@@ -43,7 +43,7 @@ export class StaticLayer {
   private hidden = false;
 
   /**
-   * @param opacity the static layer's opacity paint property (`fill-opacity`, `fill-extrusion-opacity`)
+   * @param opacity the static layer's opacity paint property (`fill-opacity`, `fill-extrusion-opacity`, `line-opacity`)
    * @param label `<effect type> on "<layer>"`, for warnings
    * @param placed called after each install with whether the slot was taken
    */
@@ -51,7 +51,7 @@ export class StaticLayer {
     private readonly map: MapLibreMap,
     private readonly layerId: string,
     private readonly custom: CustomLayerInterface,
-    private readonly opacity: "fill-opacity" | "fill-extrusion-opacity",
+    private readonly opacity: "fill-opacity" | "fill-extrusion-opacity" | "line-opacity",
     private readonly label: string,
     private readonly placed: (ok: boolean) => void
   ) {}

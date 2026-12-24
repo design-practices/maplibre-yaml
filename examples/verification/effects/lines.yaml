@@ -1,0 +1,60 @@
+# The line backend (ml-3mwb U9, R16): effects on a `line` layer, with
+# `i.along` (metres along the line) and `i.across` (−1 right … +1 left).
+#
+# Hermetic GeoJSON over the local background style, laid around the
+# north-west corner of tile 16/19296/24642 (park.yaml's corner), so at zoom
+# 16.5 a vertical and a horizontal tile seam cross the map's centre:
+#
+#  - `avenue` runs straight across the vertical seam, south of the centre:
+#    e2e/effects-lines.spec.ts reads `i.along` either side of it (AE11);
+#  - `zigzag` bends four times, clear of both seams: an additive effect
+#    must not double at its joints;
+#  - `cross` runs north across the horizontal seam, east of the centre.
+#
+# The effect is registered by the demo page (index.html). The static line
+# underneath is its fallback: without the effects package, on maplibre-gl 4,
+# or exported, the lines render as the plain white strokes below.
+type: map
+id: lines
+config:
+  center: [-74.00390625, 40.7056279382059]
+  zoom: 16.5
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  lines:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { name: avenue }
+          geometry:
+            type: LineString
+            coordinates: [[-74.0064, 40.7040], [-74.0016, 40.7050]]
+        - type: Feature
+          properties: { name: zigzag }
+          geometry:
+            type: LineString
+            coordinates: [[-74.0064, 40.7066], [-74.0058, 40.7060], [-74.0052, 40.7067], [-74.0047, 40.7061], [-74.0043, 40.7066]]
+        - type: Feature
+          properties: { name: cross }
+          geometry:
+            type: LineString
+            coordinates: [[-74.0026, 40.7044], [-74.0022, 40.7068]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#1c1c1c"
+  - id: lines
+    type: line
+    source: lines
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ffffff"
+      line-width: 14
+    effect:
+      type: line-solid
+      color: "#ffffff"

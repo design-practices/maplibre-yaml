@@ -1,18 +1,20 @@
 /**
- * The effects gallery's looks (ml-3mwb U1) — browser verification, which is
+ * The effects gallery's looks (ml-3mwb U1, U9) — browser verification, which is
  * also the demo (examples/verification/looks/index.html), plus the BUILT
  * docs page (/examples/effects-gallery/).
  *
  * @remarks
- * Each look is a document whose buildings carry an effect that is not a
- * built-in: the PAGE registers it from the look's own effect.js
+ * Each look is a document whose layers carry effects that are not
+ * built-ins: the PAGE registers them from the look's own effect.js
  * (docs/public/looks/<look>/effect.js) with `registerEffect()`. What only a
  * real map proves, per look:
  *
- *  1. it attaches: the `::fx-` layer sits directly above its static layer,
+ *  1. it attaches: each `::fx-` layer sits directly above its static layer,
  *     draws tiles, and the frame is not the static fallback — and, for
  *     Gridrunner, reads as its look (a near-black frame lit cyan and orange);
- *  2. an idle map schedules no repaint and no frame (the look is static);
+ *  2. Gridrunner's datastreams (a line effect on the roads' glow) move:
+ *     frames while the map is visible, none in a hidden tab, and none at
+ *     all under reduced motion (one animation policy, R19);
  *  3. a look whose effect.js fails to load shows the static fallback, with
  *     one warning from the page and no error;
  *  4. export: `mlym emit --strict` refuses, `--with-fallbacks` ships the
@@ -24,8 +26,8 @@
  * Hermetic: the demo runs on the vendored lower-Manhattan fixture
  * (OpenStreetMap, ODbL) and the e2e server's empty glyphs; the docs page's
  * OpenFreeMap requests are answered from the same fixture. Any other
- * off-origin request fails the test. On a maplibre-gl 4 leg the extrusions
- * backend declares absence and the static map renders (test 6). Test 5
+ * off-origin request fails the test. On a maplibre-gl 4 leg the effect
+ * backends declare absence and the static map renders (test 6). Test 5
  * needs the docs build (`pnpm --filter @maplibre-yaml/docs build`).
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
@@ -40,7 +42,8 @@ const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 const ORIGIN = `http://localhost:${PORT}`;
 const PAGE = "/examples/verification/looks/index.html";
 const VENDOR_MAJOR = Number(
-  JSON.parse(readFileSync(join(ROOT, "node_modules/maplibre-gl/package.json"), "utf8")).version.split(".")[0]
+  // e2e/server.mjs serves VERIFY_MAPLIBRE_DIR when set (another major, locally)
+  JSON.parse(readFileSync(join(process.env.VERIFY_MAPLIBRE_DIR ?? join(ROOT, "node_modules/maplibre-gl"), "package.json"), "utf8")).version.split(".")[0]
 );
 const V5 = VENDOR_MAJOR >= 5;
 /** The maplibre-gl the docs build bundled (the CI matrix overrides it). */
@@ -135,6 +138,7 @@ const state = (page: Page) =>
     return {
       order: s.map.getLayersOrder() as string[],
       opacity: s.map.getPaintProperty("buildings", "fill-extrusion-opacity"),
+      glowOpacity: s.map.getPaintProperty("roads-glow", "line-opacity"),
       buildings: s.map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length as number,
       effects: s.effects().map((e: any) => ({
         layerId: e.layerId,
@@ -150,17 +154,21 @@ const state = (page: Page) =>
 test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () => {
   test.skip(!V5, `the extrusions backend needs maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
 
-  test("1. gridrunner attaches above its static layer and reads as its look, not the fallback", async ({ page }) => {
+  test("1. gridrunner attaches above its static layers and reads as its look, not the fallback", async ({ page }) => {
     const { errors } = await guard(page);
     await open(page, "look=gridrunner");
     const s = await state(page);
+    const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
     expect(s.effects).toEqual([
-      { layerId: "buildings", type: "gridrunner", active: true, reason: undefined, customLayerId: expect.any(String), tilesDrawn: expect.any(Number) },
+      { layerId: "roads-glow", type: "datastream", active: true, reason: undefined, ...any },
+      { layerId: "buildings", type: "gridrunner", active: true, reason: undefined, ...any },
     ]);
-    const fx = s.effects[0]!;
-    expect(fx.tilesDrawn).toBeGreaterThan(0);
-    expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe("buildings");
+    for (const fx of s.effects) {
+      expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+      expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
+    }
     expect(s.opacity).toBe(0);
+    expect(s.glowOpacity).toBe(0);
     const effect = await shot(page);
 
     await open(page, "look=gridrunner&fx=0");
@@ -169,7 +177,7 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
     const look = palette(effect), plain = palette(fallback);
     console.log(`[looks] gridrunner: ${(changed * 100).toFixed(1)}% px differ from the fallback; effect ${JSON.stringify(look)} vs static ${JSON.stringify(plain)}`);
     expect(changed).toBeGreaterThan(0.15);
-    // A near-black city lit in cyan, with orange accents: the effect adds the light.
+    // A near-black city lit in cyan, with orange accents: the effects add the light.
     expect(look.dark).toBeGreaterThan(0.25);
     expect(look.cyan).toBeGreaterThan(0.08);
     expect(look.cyan).toBeGreaterThan(3 * plain.cyan);
@@ -177,18 +185,45 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("2. an idle map with the look schedules no repaint and no frame", async ({ page }) => {
+  test("2. the datastreams move: frames while visible, none in a hidden tab, and none at all under reduced motion", async ({ page }) => {
     const { errors } = await guard(page);
+    const countFor = (ms: number) =>
+      page.evaluate(async (dt) => {
+        const s = (window as any).__look;
+        s.counters.reset();
+        await new Promise((r) => setTimeout(r, dt));
+        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+      }, ms);
     await open(page, "look=gridrunner");
-    const idle = await page.evaluate(async () => {
-      const s = (window as any).__look;
-      s.counters.reset();
-      await new Promise((r) => setTimeout(r, 2000));
-      return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+    const moving = await countFor(1000);
+    // the roads' pulses at two moments differ; the buildings do not move
+    const a = await shot(page);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    const b = await shot(page);
+    const moved = differingPixels(a, b);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
     });
-    console.log(`[looks] gridrunner idle 2 s: ${JSON.stringify(idle)}`);
-    expect(idle.triggerRepaint).toBe(0);
-    expect(idle.raf).toBeLessThanOrEqual(2);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    const hidden = await countFor(2000);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "look=gridrunner");
+    const still = await countFor(2000);
+    const c = await shot(page);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    const d = await shot(page);
+    console.log(
+      `[looks] gridrunner datastreams: visible 1 s ${JSON.stringify(moving)}, ${moved} px moved in 0.4 s; hidden 2 s ${JSON.stringify(hidden)}; reduced motion 2 s ${JSON.stringify(still)}, ${differingPixels(c, d)} px moved`
+    );
+    expect(moving.triggerRepaint).toBeGreaterThan(3);
+    expect(moved).toBeGreaterThan(200);
+    expect(hidden.triggerRepaint).toBe(0);
+    expect(hidden.raf).toBeLessThanOrEqual(2);
+    expect(still.triggerRepaint).toBe(0);
+    expect(still.raf).toBeLessThanOrEqual(2);
+    expect(differingPixels(c, d)).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -277,6 +312,7 @@ test.describe("the built effects gallery page", () => {
     if (DOCS_V5) {
       await expect(status(page)).toHaveAttribute("data-state", "on", { timeout: 60_000 });
       await expect(status(page)).toContainText("gridrunner");
+      await expect(status(page)).toContainText("datastream");
     } else {
       await expect(status(page)).toHaveAttribute("data-state", "static", { timeout: 60_000 });
       await expect(page.locator('section.classic[data-classic="gridrunner"] [data-fx-notice]')).toContainText("maplibre-gl 5");
@@ -310,10 +346,13 @@ test("6. maplibre-gl 4: the look declares absence and the static map renders", a
   const { errors } = await guard(page);
   await open(page, "look=gridrunner");
   const s = await state(page);
-  expect(s.effects).toHaveLength(1);
-  expect(s.effects[0].active).toBe(false);
-  expect(s.effects[0].reason).toMatch(/maplibre-gl 5/);
+  expect(s.effects.map((e: any) => e.layerId)).toEqual(["roads-glow", "buildings"]);
+  for (const e of s.effects) {
+    expect(e.active, e.layerId).toBe(false);
+    expect(e.reason, e.layerId).toMatch(/maplibre-gl 5/);
+  }
   expect(s.opacity).toBeUndefined();
+  expect(s.glowOpacity).toBe(0.4);
   expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
   expect(s.buildings).toBeGreaterThan(100);
   expect(errors, errors.join("\n")).toEqual([]);

@@ -10,15 +10,17 @@
  *
  * One worker for every backend (ml-3mwb U10, KTD14), dispatching on the
  * request's `kind`: absent = an extrusion mesh (the pre-U10 protocol),
- * `"fill"` = a fill mesh (backends/fills/mesh-build.ts). Every reply echoes
+ * `"fill"` = a fill mesh (backends/fills/mesh-build.ts), `"line"` = a line
+ * mesh (backends/lines/mesh-build.ts, ml-3mwb U9). Every reply echoes
  * the request's `kind`, so the pool can tell a stale worker file (one that
  * ignores `kind`) from this one.
  */
 
 import { buildTileMesh, type BuildInput } from "./mesh-build";
 import { buildFillMesh, type FillBuildInput } from "../fills/mesh-build";
+import { buildLineMesh, type LineBuildInput } from "../lines/mesh-build";
 
-type Request = ((BuildInput & { kind?: undefined }) | FillBuildInput) & { id: number };
+type Request = ((BuildInput & { kind?: undefined }) | FillBuildInput | LineBuildInput) & { id: number };
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<Request>) => void) | null;
@@ -30,6 +32,14 @@ scope.onmessage = (e) => {
   const kind = input.kind;
   try {
     const t0 = performance.now();
+    if (input.kind === "line") {
+      const mesh = buildLineMesh(input);
+      const ms = performance.now() - t0;
+      if (mesh) {
+        scope.postMessage({ id, kind, mesh, ms }, [mesh.instances, mesh.pieces.buffer, mesh.crossings.buffer]);
+      } else scope.postMessage({ id, kind, mesh: null, ms });
+      return;
+    }
     if (input.kind === "fill") {
       const mesh = buildFillMesh(input);
       const ms = performance.now() - t0;
