@@ -24,7 +24,11 @@
  *  7. the tile-seam fix: walls crossing a tile edge share one
  *     parametrisation in every tile that draws them;
  *  9. WebGL context loss: after restore the effect draws again and the
- *     frame matches the pre-loss frame (ml-o6il).
+ *     frame matches the pre-loss frame (ml-o6il);
+ * 10. allowedOrigins (ml-vhbt): an effect's texture URL on an origin the
+ *     host's policy refuses is never requested — the effect declares absence
+ *     in core's words and the buildings draw their static fallback — while
+ *     a listed one is fetched and draws.
  *
  * On a maplibre-gl 4 matrix leg the backend's feature check fails (no v5
  * custom-layer projection data) and every effect must declare absence with
@@ -507,6 +511,74 @@ test.describe("effects (maplibre-gl 5+)", () => {
       };
     });
     expect(detached).toEqual({ opacity: null, fxLayers: [] });
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10. allowedOrigins: a refused texture URL is never requested, the buildings draw their static fallback; a listed one draws (ml-vhbt)", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    const refused: string[] = [];
+    const requested: string[] = [];
+    const warnings: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(`console: ${m.text()}`);
+      if (m.type() === "warning") warnings.push(m.text());
+    });
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      requested.push(url);
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) return route.continue();
+      if (url.startsWith("https://refused.example/")) refused.push(url);
+      else errors.push(`external request (suite must stay hermetic): ${url}`);
+      return route.abort();
+    });
+    const listed = `http://127.0.0.1:${PORT}`;
+    const allow = `allow=${encodeURIComponent(listed)}`;
+    const stateOf = () =>
+      page.evaluate(() => {
+        const s = (window as any).__fx;
+        return {
+          effects: s.effects().map((e: any) => ({ active: e.active, reason: e.reason })),
+          opacity: s.map.getPaintProperty("buildings", "fill-extrusion-opacity"),
+          fxLayers: (s.map.getLayersOrder() as string[]).filter((id) => id.includes("::fx-")).length,
+        };
+      });
+
+    // Refused: off the list, never requested; one notice in core's words.
+    const off = "https://refused.example/hatch-atlas.png";
+    await open(page, `doc=crosshatch&texture=${encodeURIComponent(off)}&${allow}`);
+    const reason =
+      "texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: " +
+      "its origin, https://refused.example, isn't in the page's allowedOrigins.";
+    const refusedState = await stateOf();
+    expect(refusedState.effects).toEqual([{ active: false, reason }]);
+    // The static fallback: the layer's own opacity restored, no effect layer.
+    expect(refusedState.opacity).toBeUndefined();
+    expect(refusedState.fxLayers).toBe(0);
+    expect(warnings.filter((w) => w.includes(reason))).toHaveLength(1);
+    const refusedShot = await shot(page);
+    await page.waitForTimeout(500);
+    expect(refused).toEqual([]);
+
+    // The static page (no effects package) draws the same buildings.
+    await open(page, "doc=crosshatch&fx=0");
+    const fallback = await shot(page);
+    expect(differingPixels(refusedShot, fallback)).toBeLessThan(fallback.width * fallback.height * 0.01);
+
+    // Listed: requested, and the hatch draws.
+    const on = `${listed}/examples/verification/effects/crosshatch/hatch-atlas.png`;
+    requested.length = 0;
+    await open(page, `doc=crosshatch&texture=${encodeURIComponent(on)}&${allow}`);
+    const listedState = await stateOf();
+    expect(listedState.effects).toEqual([{ active: true }]);
+    expect(listedState.opacity).toBe(0);
+    expect(listedState.fxLayers).toBe(1);
+    expect(requested).toContain(on);
+    expect(differingPixels(await shot(page), fallback)).toBeGreaterThan(fallback.width * fallback.height * 0.1);
+
+    expect(refused).toEqual([]);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

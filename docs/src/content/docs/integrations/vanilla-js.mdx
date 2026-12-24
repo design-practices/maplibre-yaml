@@ -298,7 +298,13 @@ first request, and again whenever `update()` points a source somewhere new
   `//`, `\\` or `/\`, and any string with a backslash or a control
   character. Plain text such as `Roads: main` is left alone. A key nested
   more than 64 levels deep refuses the basemap;
-- `images:`, marker `icon:` URLs and popup images (`src:`).
+- `images:`, marker `icon:` URLs and popup images (`src:`);
+- an effect's texture URLs (`@maplibre-yaml/effects`, such as tonal-hatch's
+  `atlas:`), when the page attaches its effects with the same check:
+  `attachEffects(map, layers, { refuseUrl: (url) => originRefusal(policy, [url]) })`,
+  or the same third argument to `getEffectsHost().attach`. A refused texture
+  is never requested; the effect warns once with the refusal and its layer
+  draws as its static self.
 
 How a URL is checked:
 

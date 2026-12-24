@@ -26,7 +26,8 @@
  * - **Robustness:** WebGL context loss re-adds the layer after restore;
  *   globe projection, 3D terrain, a missing internal, a worker that cannot
  *   load, a shader that does not compile, or a texture that never arrives
- *   each declare absence — one warning, static layer visible.
+ *   (or whose URL the host's `refuseUrl` refuses, never requested) each
+ *   declare absence — one warning, static layer visible.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -136,7 +137,20 @@ function waitForImage(map: MapLibreMap, name: string, ms: number): Promise<boole
   });
 }
 
-async function resolveTexture(map: MapLibreMap, name: string, src: TextureSource): Promise<Exclude<TextureSource, string>> {
+/**
+ * A texture's pixels: as given, from the map's images, or — a string with a
+ * `/` — fetched, once the host's `refuseUrl` (the page's `allowedOrigins`)
+ * allows it. A refused URL is never requested; it throws, and the effect
+ * declares absence with the refusal's wording.
+ *
+ * @internal exported for tests
+ */
+export async function resolveTexture(
+  map: MapLibreMap,
+  name: string,
+  src: TextureSource,
+  refuseUrl?: (url: string) => Error | undefined
+): Promise<Exclude<TextureSource, string>> {
   if (typeof src !== "string") return src;
   if (await waitForImage(map, src, src.includes("/") ? 0 : 10_000)) {
     const image = map.getImage(src) as unknown as {
@@ -145,6 +159,14 @@ async function resolveTexture(map: MapLibreMap, name: string, src: TextureSource
     if (image?.data?.data) return image.data;
   }
   if (src.includes("/")) {
+    let refused: Error | undefined;
+    try {
+      refused = refuseUrl?.(src);
+    } catch (err) {
+      // A check that throws refuses: fail closed.
+      refused = err instanceof Error ? err : new Error(String(err));
+    }
+    if (refused) throw new Error(`texture "${name}": ${refused.message}`);
     const res = await fetch(src);
     if (!res.ok) throw new Error(`texture "${name}" (${src}) failed to load: HTTP ${res.status}`);
     return createImageBitmap(await res.blob());
@@ -185,6 +207,7 @@ class ExtrusionEffect {
   private readonly prepass: boolean;
   private readonly budget: number;
   private readonly workerUrl: string | URL | undefined;
+  private readonly refuseUrl: ((url: string) => Error | undefined) | undefined;
 
   private tiles!: TileView;
   private sourceId = "";
@@ -235,6 +258,7 @@ class ExtrusionEffect {
     this.prepass = ctx.options.prepass ?? true;
     this.budget = ctx.options.buildBudgetMs ?? 12;
     this.workerUrl = ctx.options.workerUrl;
+    this.refuseUrl = ctx.options.refuseUrl;
     this.stitch = ctx.options.seams ?? true;
     this.dedupe = ctx.options.dedupeTiles ?? true;
     this.customLayerId = `${ctx.layerId}::fx-${ctx.definition.type}`;
@@ -333,7 +357,7 @@ class ExtrusionEffect {
     }
     const textures = this.def.textures?.(this.params) ?? {};
     for (const [name, src] of Object.entries(textures)) {
-      this.textures.push({ name, source: await resolveTexture(map, name, src), tex: null });
+      this.textures.push({ name, source: await resolveTexture(map, name, src, this.refuseUrl), tex: null });
     }
     if (this.status !== "pending") return; // detached meanwhile
     this.pool = acquirePool(this.workerUrl);

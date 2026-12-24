@@ -52,7 +52,7 @@ export {
   type AttachedEffect,
   type EffectsHandle,
 } from "./attach";
-export { createEffectsHost, installEffectsHost, type EffectsHostV1 } from "./host";
+export { createEffectsHost, installEffectsHost, type EffectsHostV1, type EffectsHostAttachOptions } from "./host";
 export {
   tonalHatch,
   TonalHatchParams,

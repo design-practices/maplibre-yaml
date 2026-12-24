@@ -14,6 +14,7 @@
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
       seams=0, overlap=0                diagnostic A/Bs (see below)
+      texture=<url>, allow=<origin>     allowedOrigins for an effect's texture (see below)
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
   <style>
@@ -100,6 +101,25 @@
       const refs = fx.getAttachedEffects(map).map((e) => ({ layerId: e.layerId, effect: doc.layers.find((l) => l.id === e.layerId).effect }));
       for (const e of fx.getAttachedEffects(map)) e.detach();
       fx.attachEffects(map, refs, diag);
+    }
+
+    // allowedOrigins for an effect's texture URL (ml-vhbt), as a host that
+    // holds a CapabilityPolicy wires it: re-attach the effects through core's
+    // host with the hatch atlas at `texture=<url>` and a URL check built from
+    // `allowedOrigins: [allow=<origin>, ...]`. A refused URL is never
+    // requested — the effect declares absence in core's words and the
+    // buildings draw their static fallback; an allowed one draws the hatch.
+    //   ?doc=crosshatch&texture=https://refused.example/hatch-atlas.png
+    //   ?doc=crosshatch&texture=./crosshatch/hatch-atlas.png
+    if (fx && q.has("texture")) {
+      const core = await import("/packages/core/dist/index.browser.js");
+      const policy = { trust: "untrusted", allowedOrigins: q.getAll("allow") };
+      const refs = fx.getAttachedEffects(map).map((e) => ({
+        layerId: e.layerId,
+        effect: { ...doc.layers.find((l) => l.id === e.layerId).effect, atlas: q.get("texture") },
+      }));
+      for (const e of fx.getAttachedEffects(map)) e.detach();
+      core.getEffectsHost().attach(map, refs, { refuseUrl: (url) => core.originRefusal(policy, [url]) });
     }
 
     // --- counters: KTD7's static clause (no repaint, no rAF while idle) ----
