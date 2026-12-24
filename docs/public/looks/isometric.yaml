@@ -20,15 +20,18 @@
 #  - `effect: iso-canopy` on the lawns and the woods: grass in two tones and
 #    dithered tree canopies with their shadows;
 #  - `effect: iso-water` on the water: pixel glints;
-#  - the built-in `palette` screen pass over the whole frame: every pixel
-#    one of sixteen colours, with ordered dither.
+#  - the built-in `pixelate` and `palette` screen passes over the whole
+#    frame: square pixels, then every pixel one of sixteen colours, with
+#    ordered dither.
 #
-# The pixels are the map's own: `pixelRatio: 0.5` draws one map pixel per two
-# CSS pixels. A page shows them square with `image-rendering: pixelated` on
-# the canvas and narrows the camera's field of view toward an isometric
-# projection with `map.setVerticalFieldOfView()` — page decisions, since a
-# document can set neither (CSS is the page's, and MapLibre has no field-of-
-# view map option). The camera is near-isometric: pitch 60 (the 2:1 pixel-art
+# The pixel size follows the zoom: `pixelate`'s `size` is a MapLibre zoom
+# expression, one CSS pixel at z12 and below (the streets and parks keep
+# their detail) and two from z13 (the blocks' pixel-art pitch). The effects
+# draw their outlines, windows and glints on the same pitch (`i.block`), and
+# the palette dithers per pixel of it. A page narrows the camera's field of
+# view toward an isometric projection with `map.setVerticalFieldOfView()` — a
+# page decision, since MapLibre has no field-of-view map option. The camera
+# is near-isometric: pitch 60 (the 2:1 pixel-art
 # angle), the bearing turning Manhattan's grid to the diagonals, and both
 # held: `minPitch`/`maxPitch` pin the pitch and `dragRotate`/`touchPitch`
 # are off.
@@ -39,7 +42,7 @@
 # they cannot run (globe, terrain, no WebGL2, maplibre-gl 4) — the map
 # renders exactly as authored below. `mlym emit` (--with-fallbacks, the
 # default) ships the static layers with one lossy warning per effect, one for
-# the screen pass and one for the map options; `--strict` refuses.
+# the screen passes and one for the map options; `--strict` refuses.
 #
 # Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height` and
 # `render_min_height` (the heights, and the `tall` binding), `colour` (the
@@ -59,8 +62,6 @@ config:
   maxPitch: 60
   dragRotate: false
   touchPitch: false
-  # One map pixel per two CSS pixels: the pixel art's pitch.
-  pixelRatio: 0.5
   # Inline base style: OpenFreeMap's glyphs for the labels; the document
   # owns every layer.
   mapStyle:
@@ -195,8 +196,11 @@ layers:
       text-color: "#14141e"
       text-halo-color: "#e8e6dc"
       text-halo-width: 2
-# Over the whole frame, the labels too: the fixed palette, with ordered dither.
+# Over the whole frame, the labels too: square pixels — one CSS pixel up to
+# z12, two from z13 — then the fixed palette, with ordered dither per pixel.
 screen:
+  - type: pixelate
+    size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]
   - type: palette
     colors:
       - "#14141e"

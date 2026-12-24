@@ -47,13 +47,16 @@
  *     an idle map schedules no frames; export ships the static layers.
  *
  * 10. the Isometric look: its block, canopy and water effects and the
- *     built-in palette pass attach, on the page's narrow field of view and
- *     the document's pixel ratio, the canvas scaled up square; every pixel
- *     of the frame is one of the palette's sixteen colours (the static map's
- *     are not); the faces take three tones — roof, lit side, shaded side —
- *     and turning the light behind the visible walls turns their lit tone
- *     to the shaded one while the roofs keep theirs; fx=0 is the static map;
- *     an idle map schedules no frames; export ships the static layers.
+ *     built-in pixelate and palette passes attach, on the page's narrow
+ *     field of view at the screen's own pixel ratio; every pixel of the
+ *     frame is one of the palette's sixteen colours (the static map's are
+ *     not); the faces take three tones — roof, lit side, shaded side — and
+ *     turning the light behind the visible walls turns their lit tone to the
+ *     shaded one while the roofs keep theirs; fx=0 is the static map; an
+ *     idle map schedules no frames; export ships the static layers; and the
+ *     pixel follows the zoom (ml-5ya9): blocks of two CSS pixels from z13,
+ *     one at z12 (measured from the frame), palette-exact at both, with more
+ *     detail at z12 than the old fixed two-pixel pitch drew there.
  *
  * 11. binding profiles (U11, KTD10): every look, with each effect binding
  *     removed, still attaches and reads as itself (screenshots of the
@@ -966,6 +969,51 @@ function isoPalette(img: PNG): { off: number; shares: number[] } {
   return { off: off / n, shares: counts.map((c) => c / n) };
 }
 
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * The pixel size Isometric's frame is drawn in, measured from it, minus the
+ * bottom strip (the attribution): the greatest common divisor of every run
+ * of one colour along its rows and columns, the first and last run of each
+ * line left out (cut by an edge). 2 for two-CSS-pixel blocks, 1 for none.
+ */
+function isoRunBlock(img: PNG): number {
+  const h = img.height - 40;
+  const at = (x: number, y: number) => {
+    const i = (y * img.width + x) * 4;
+    return (img.data[i]! << 16) | (img.data[i + 1]! << 8) | img.data[i + 2]!;
+  };
+  let g = 0;
+  const line = (n: number, get: (k: number) => number) => {
+    let run = 1;
+    let first = true;
+    for (let k = 1; k < n; k++) {
+      if (get(k) === get(k - 1)) run++;
+      else {
+        if (!first) g = gcd(g, run);
+        first = false;
+        run = 1;
+      }
+    }
+  };
+  for (let y = 0; y < h; y++) line(img.width, (x) => at(x, y));
+  for (let x = 0; x < img.width; x++) line(h, (y) => at(x, y));
+  return g;
+}
+
+/** Colour changes between neighbouring pixels per 1,000 pixels (rows and columns), minus the bottom strip: how much detail a frame draws. */
+function isoEdges(img: PNG): number {
+  const h = img.height - 40;
+  const at = (x: number, y: number) => {
+    const i = (y * img.width + x) * 4;
+    return (img.data[i]! << 16) | (img.data[i + 1]! << 8) | img.data[i + 2]!;
+  };
+  let n = 0;
+  for (let y = 0; y < h; y++) for (let x = 1; x < img.width; x++) if (at(x, y) !== at(x - 1, y)) n++;
+  for (let x = 0; x < img.width; x++) for (let y = 1; y < h; y++) if (at(x, y) !== at(x, y - 1)) n++;
+  return (n / (img.width * h)) * 1000;
+}
+
 /** Isometric's limestone and brick tones, by palette index: shaded side, lit side, roof. */
 const ISO_TONES = { limestone: [9, 10, 11], brick: [6, 7, 8] } as const;
 
@@ -988,10 +1036,10 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
       expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
       expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
     }
-    // one pass over everything, the labels included
-    expect(s.screen).toEqual([{ types: ["palette"], active: true, reason: undefined }]);
+    // one placement over everything, the labels included: square pixels, then the palette
+    expect(s.screen).toEqual([{ types: ["pixelate", "palette"], active: true, reason: undefined }]);
     expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill|Could not parse/.test(w)), warnings.join("\n")).toEqual([]);
-    // the pixels: the document's pixel ratio; the page's narrow field of view and square scaling
+    // the map draws at the screen's own pixel ratio (the pixels are the pass's); the page's narrow field of view
     const host = await page.evaluate(() => {
       const map = (window as any).__look.map;
       const canvas = map.getCanvas() as HTMLCanvasElement;
@@ -1003,7 +1051,9 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
         buffer: canvas.width / canvas.clientWidth,
       };
     });
-    expect(host).toEqual({ pixelRatio: 0.5, fov: 10, pitch: 60, rendering: "pixelated", buffer: 0.5 });
+    expect(host).toEqual({ pixelRatio: 1, fov: 10, pitch: 60, rendering: "auto", buffer: 1 });
+    // at z16.2 the pixel is two CSS pixels
+    expect(isoRunBlock(await shot(page))).toBe(2);
     const effect = await shot(page);
 
     await open(page, "look=isometric&fx=0");
@@ -1041,8 +1091,11 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     for (const [material, [dark, lit, roof]] of Object.entries(ISO_TONES)) {
       // three tones, each a real share of the frame
       for (const k of [dark, lit, roof]) expect(a[k], `${material} tone ${k}`).toBeGreaterThan(0.003);
-      // the light behind the walls: the lit side goes to the shaded tone ...
-      expect(b[lit]!).toBeLessThan(a[lit]! * 0.25);
+      // the light behind the walls: the lit side goes to the shaded tone
+      // (what is left is the roofs' parapet shadows, drawn in the lit tone:
+      // about a quarter of brick's lit share, at the old fixed pitch too —
+      // 2.59 → 0.64% then, 2.57 → 0.66% with pixelate, ml-5ya9) ...
+      expect(b[lit]!).toBeLessThan(a[lit]! * 0.3);
       expect(b[dark]!).toBeGreaterThan(a[dark]! + 0.5 * a[lit]!);
       // ... and the roofs keep theirs
       expect(Math.abs(b[roof]! - a[roof]!)).toBeLessThan(0.15 * a[roof]! + 0.002);
@@ -1057,9 +1110,59 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     expect(s.effects).toEqual([]);
     expect(s.screen).toEqual([]);
     expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
-    // the map's own pixels stay: they are the document's
-    expect(await page.evaluate(() => (window as any).__look.map.getPixelRatio())).toBe(0.5);
+    // no pixelate pass, no pixel art: the screen's own pixels
+    expect(await page.evaluate(() => (window as any).__look.map.getPixelRatio())).toBe(1);
+    expect(isoRunBlock(await shot(page))).toBe(1);
     expect(s.buildings).toBeGreaterThan(100);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10f. isometric: the pixel follows the zoom — two CSS pixels from z13, one at z12 — palette-exact at both, and z12 keeps its detail (ml-5ya9)", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { errors } = await guard(page);
+    const at = async (z: number) => {
+      await page.evaluate(async (zoom) => {
+        const s = (window as any).__look;
+        s.map.jumpTo({ zoom });
+        await s.whenEffectsReady();
+        await s.idle();
+      }, z);
+      return shot(page);
+    };
+    await open(page, "look=isometric&z=14");
+    const frames: Record<string, PNG> = {};
+    for (const z of [14, 13, 12.4, 12]) frames[z] = await at(z);
+    const report = Object.entries(frames).map(([z, img]) => {
+      const p = isoPalette(img);
+      return `z${z}: block ${isoRunBlock(img)}, off-palette ${(p.off * 100).toFixed(3)}%, ${isoEdges(img).toFixed(0)} edges/1000 px`;
+    });
+    console.log(`[looks] isometric by zoom: ${report.join("; ")}`);
+    // the stops: 1 CSS pixel at z12, 2 from z13 (1.4 at z12.4 rounds to 1 at DPR 1)
+    expect(isoRunBlock(frames[14]!)).toBe(2);
+    expect(isoRunBlock(frames[13]!)).toBe(2);
+    expect(isoRunBlock(frames[12.4]!)).toBe(1);
+    expect(isoRunBlock(frames[12]!)).toBe(1);
+    for (const img of Object.values(frames)) expect(isoPalette(img).off).toBeLessThan(0.0005);
+
+    // Before ml-5ya9 the look drew every zoom at a fixed two-CSS-pixel pitch
+    // (config.pixelRatio 0.5, the canvas scaled up square): the same frame at
+    // z12 that way has far fewer edges — the streets and parks melt.
+    const old = await page.evaluate(async () => {
+      const s = (window as any).__look;
+      const passes = s.doc.screen ?? s.doc.runtime?.screen;
+      const palette = passes.find((p: any) => p.type === "palette");
+      s.map.setPixelRatio(0.5);
+      s.map.getCanvas().style.imageRendering = "pixelated";
+      await s.fx.attachScene(s.map, { screen: [palette] }).ready();
+      await s.idle();
+      return { ratio: s.map.getPixelRatio() };
+    });
+    expect(old.ratio).toBe(0.5);
+    const before = await shot(page);
+    const now = isoEdges(frames[12]!), then = isoEdges(before);
+    console.log(`[looks] isometric z12 detail: ${now.toFixed(0)} edges/1000 px now vs ${then.toFixed(0)} at the old fixed pitch (block ${isoRunBlock(before)})`);
+    expect(isoRunBlock(before)).toBe(2);
+    expect(now).toBeGreaterThan(then * 1.3);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -1104,8 +1207,9 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   const emitted = spawnSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { encoding: "utf8" });
   const report = `${emitted.stdout}${emitted.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
   expect(emitted.status, report).toBe(0);
-  // the map options are host decisions: reported, not shipped
-  expect(report).toMatch(/runtime\.map: Map options \([^)]*pixelRatio/);
+  // the map options are host decisions: reported, not shipped (no pixel ratio any more: the pixels are the passes')
+  expect(report).toMatch(/runtime\.map: Map options \([^)]*maxPitch/);
+  expect(report).not.toMatch(/runtime\.map: Map options \([^)]*pixelRatio/);
   const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
   const text = JSON.stringify(style);
   expect(text).not.toContain('"effect"');
@@ -1114,7 +1218,7 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   expect(style.layers.find((l: any) => l.id === "water")).toMatchObject({ type: "fill", paint: { "fill-color": "#3a6e9c" } });
   expect(style.layers.find((l: any) => l.id === "buildings").paint["fill-extrusion-color"]).toEqual(["to-color", ["get", "colour"], "#b89a6c"]);
 
-  // the page gives the exported map the look's pixel ratio and field of view (its HOST settings)
+  // the page gives the exported map the look's field of view (its HOST setting); no pixel art without the passes
   await open(page, `look=isometric&style=/e2e/generated/looks/isometric/style.json`);
   const rendered = await page.evaluate(() => {
     const map = (window as any).__look.map;
@@ -1122,7 +1226,7 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   });
   console.log(`[looks] isometric exported style renders ${rendered.n} buildings`);
   expect(rendered.n).toBeGreaterThan(100);
-  expect(rendered).toMatchObject({ pixelRatio: 0.5, fov: 10 });
+  expect(rendered).toMatchObject({ pixelRatio: 1, fov: 10 });
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
@@ -1456,7 +1560,7 @@ test.describe("the built effects gallery page", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5f. Isometric's live pane runs its effects beside its exported pane; both take the page's square pixels and field of view", async ({ page }) => {
+  test("5f. Isometric's live pane runs its effects beside its exported pane; both take the page's field of view", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="isometric"]';
@@ -1480,7 +1584,8 @@ test.describe("the built effects gallery page", () => {
       return { style: JSON.stringify(exported.getStyle()), live: pane(live), exported: pane(exported) };
     }, section);
     expect(panes.style).not.toContain('"effect"');
-    const want = { pixelRatio: 0.5, fov: 10, pitch: 60, rendering: "pixelated" };
+    // the screen's own pixels in both panes: the live pane's pixel art is its pixelate pass (ml-5ya9)
+    const want = { pixelRatio: 1, fov: 10, pitch: 60, rendering: "auto" };
     expect(panes.live).toEqual(want);
     expect(panes.exported).toEqual(want);
     expect(errors, errors.join("\n")).toEqual([]);

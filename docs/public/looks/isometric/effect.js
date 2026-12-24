@@ -35,17 +35,17 @@
  *  - `iso-water`, on the water (`backends.fills`): the water's colour with
  *    short horizontal glints, a pixel tall.
  *
- * The document puts MapLibre's own `palette` screen built-in over the whole
- * frame: every pixel becomes one of a fixed sixteen colours, with ordered
- * dither — the labels, the streets and anything else drawn included. The
- * effects draw in the palette's own colours, so they pass through it
- * unchanged.
- *
- * The pixels themselves are the map's: the document sets `config.pixelRatio`
- * below 1, so MapLibre draws fewer device pixels than the page shows, and
- * the page scales the canvas up with `image-rendering: pixelated`. The
- * near-isometric camera's narrow field of view is the page's too
- * (`map.setVerticalFieldOfView`): a document cannot set either.
+ * The document puts the library's own `pixelate` and `palette` screen
+ * built-ins over the whole frame: square pixels whose size follows the zoom
+ * (a zoom expression on `pixelate`'s `size`), then every pixel one of a fixed
+ * sixteen colours, with ordered dither per pixel — the labels, the streets
+ * and anything else drawn included. The effects draw in the palette's own
+ * colours, so they pass through it unchanged, and they measure their
+ * "pixels" in `i.block`, the pixelate pass's block in drawing-buffer pixels:
+ * a one-pixel outline, a window or a glint drawn `i.block` wide lands on
+ * exactly one of its blocks, at every zoom and on every screen. The
+ * near-isometric camera's narrow field of view is the page's
+ * (`map.setVerticalFieldOfView`): a document cannot set it.
  */
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -78,7 +78,7 @@ float iso_noise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(iso_h2(i), iso_h2(i + vec2(1.0, 0.0)), u.x), mix(iso_h2(i + vec2(0.0, 1.0)), iso_h2(i + vec2(1.0, 1.0)), u.x), u.y);
 }
-// The 4x4 Bayer threshold of a device pixel, in (0, 1).
+// The 4x4 Bayer threshold of a picture pixel (px counts them), in (0, 1).
 float iso_bayer(vec2 px) {
   ivec2 q = ivec2(floor(px)) & ivec2(3);
   int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
@@ -187,7 +187,7 @@ vec4 effect_color(EffectInput i) {
     // Roofs: the lightest tone, outlined at their true edge, a pixel of
     // parapet shadow inside it, and the clutter.
     vec2 w = i.world.xy;
-    float mpp = max(length(fwidth(w)) * 0.75, 1e-3);   // metres per pixel on the roof
+    float mpp = max(length(fwidth(w)) * 0.75 * i.block, 1e-3);   // metres per (picture) pixel on the roof
     float e = i.edge / mpp;                             // pixels to the edge
     c = iso_tone(m, 2);
     vec2 sunXY = length(i.sun.xy) > 1e-3 ? normalize(i.sun.xy) : vec2(0.0, -1.0);
@@ -218,10 +218,11 @@ vec4 effect_color(EffectInput i) {
   // Walls: the lit side or the shaded side.
   bool lit = i.lit > u_split;
   c = iso_tone(m, lit ? 1 : 0);
-  // The wall's plane in pixels: along it (screen x) and up it (screen y).
+  // The wall's plane in (picture) pixels, i.block device pixels each: along
+  // it (screen x) and up it (screen y).
   float a = i.uv.x * i.faceSize.x;
-  float mh = max(abs(dFdx(a)), 1e-4);                   // metres per pixel along the wall
-  float mv = max(abs(dFdy(i.height)), 1e-4);            // metres per pixel up the wall
+  float mh = max(abs(dFdx(a)) * i.block, 1e-4);         // metres per pixel along the wall
+  float mv = max(abs(dFdy(i.height)) * i.block, 1e-4);  // metres per pixel up the wall
   float px = a / mh, py = i.height / mv;
   float wpx = i.faceSize.x / mh;                        // the wall's width on screen, pixels
   // Window rows: a whole number of pixels, merged two or four floors to a row
@@ -284,15 +285,15 @@ function registerCanopy({ registerEffect, backends, z, tones }) {
     fragment: /* glsl */ `${COMMON}
 vec4 effect_color(EffectInput i) {
   vec2 w = i.world.xy;
-  // screen pixels <-> ground metres (columns: metres per pixel along screen x and y)
-  mat2 J = mat2(dFdx(w), dFdy(w));
+  // (picture) pixels <-> ground metres (columns: metres per pixel along screen x and y)
+  mat2 J = mat2(dFdx(w), dFdy(w)) * i.block;
   float det = determinant(J);
   if (abs(det) < 1e-9) return vec4(u_grass[0], 1.0);
   mat2 Ji = inverse(J);
   float mx = length(J[0]);                              // metres per pixel along screen x
   float cosP = clamp(mx / max(length(J[1]), 1e-6), 0.0, 1.0);
   float up = sqrt(1.0 - cosP * cosP) / mx;              // pixels per metre of height
-  float b = iso_bayer(i.screen);
+  float b = iso_bayer(floor(i.screen / i.block));
   // the grass: two tones in slow patches, dithered where they meet
   float n = iso_noise(w / 23.0) * 0.7 + iso_noise(w / 7.0) * 0.3;
   vec3 c = n + (b - 0.5) * 0.3 > 0.56 ? u_grass[0] : u_grass[1];
@@ -358,7 +359,7 @@ function registerWater({ registerEffect, backends, z, hex }) {
     fragment: /* glsl */ `${COMMON}
 vec4 effect_color(EffectInput i) {
   vec2 w = i.world.xy;
-  mat2 J = mat2(dFdx(w), dFdy(w));
+  mat2 J = mat2(dFdx(w), dFdy(w)) * i.block;            // metres per (picture) pixel
   if (abs(determinant(J)) < 1e-9) return vec4(u_water, 1.0);
   mat2 Ji = inverse(J);
   vec3 c = u_water;
@@ -368,7 +369,7 @@ vec4 effect_color(EffectInput i) {
       vec2 cc = cell + vec2(float(dx), float(dy));
       if (iso_h2(cc + 0.61) > u_density) continue;
       vec2 at = (cc + 0.5 + (vec2(iso_h2(cc + 2.3), iso_h2(cc + 5.9)) - 0.5) * 0.8) * u_spacing;
-      // in whole screen pixels, so the glint is a crisp pixel run
+      // in whole (picture) pixels, so the glint is a crisp pixel run
       vec2 d = floor(Ji * (w - at) + 0.5);
       float len = floor(mix(2.0, u_length, iso_h2(cc + 9.7)) + 0.5);
       if (d.y == 0.0 && abs(d.x) < len * 0.5) c = u_glint;

@@ -43,17 +43,15 @@
     Per-look host settings (HOST below) are this page's, not the document's: a
     document can set neither a canvas's CSS nor MapLibre's field of view (it
     has no map option; only map.setVerticalFieldOfView()). Isometric asks for
-    a narrow field of view (near-orthographic) and square pixels
-    (image-rendering: pixelated, so its config.pixelRatio below 1 scales up
-    crisp), in both the live and the exported (style=) panes.
+    a narrow field of view (near-orthographic), in both the live and the
+    exported (style=) panes; its square pixels are the document's own (the
+    pixelate screen pass).
     No controls: the page is the map (the looks build no UI of their own).
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
   <style>
     html, body { margin: 0; height: 100%; background: #020509; }
     ml-map, #map { display: block; height: 100%; }
-    /* HOST.pixelated: the map's own pixels, scaled up square (no smoothing). */
-    body[data-pixelated] canvas.maplibregl-canvas { image-rendering: pixelated; }
     #errors { position: fixed; top: 8px; left: 8px; right: 8px; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; }
   </style>
   <script type="importmap">
@@ -66,13 +64,10 @@
     const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
     // The page's own per-look decisions (see the header): a narrow field of
-    // view and square pixels for Isometric. `pixelRatio` is the exported
-    // pane's only: a style.json carries no map options, so the host gives it
-    // the document's (`config.pixelRatio`).
-    const HOST = { isometric: { fov: 10, pixelated: true, pixelRatio: 0.5 } };
+    // view for Isometric.
+    const HOST = { isometric: { fov: 10 } };
     const host = HOST[look] ?? {};
     const fov = q.has("fov") ? Number(q.get("fov")) : host.fov;
-    if (host.pixelated) document.body.dataset.pixelated = "";
     const hostMap = (map) => {
       if (fov !== undefined) map.setVerticalFieldOfView(fov);
     };
@@ -99,8 +94,6 @@
       document.body.appendChild(div);
       const map = new (maplibregl.Map ?? maplibregl.default.Map)(camera({ container: div, style }));
       await new Promise((r) => map.once("load", r));
-      // a style.json carries no map options: the host gives it the look's
-      if (host.pixelRatio) map.setPixelRatio(host.pixelRatio);
       hostMap(map);
       window.__look = { look, map, mode: "exported", counters, idle: () => settle(map), effects: () => [], async whenEffectsReady() {}, ready: true };
     } else {
@@ -229,7 +222,7 @@
       }
 
       window.__look = {
-        look, map, el, doc, mode: "live", fxOn: !!fx, counters,
+        look, map, el, doc, mode: "live", fxOn: !!fx, fx, counters,
         idle: () => settle(map),
         effects: () => (fx ? fx.getAttachedEffects(map) : []),
         scene: () => (fx ? fx.getAttachedScene(map) : undefined),

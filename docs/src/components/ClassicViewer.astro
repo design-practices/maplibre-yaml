@@ -35,12 +35,10 @@
  * than an iPhone's shared JS+GPU memory, and iOS killed the tab. A viewer
  * that comes back starts from the camera it was left at.
  *
- * Two camera and canvas decisions a document cannot make are the page's, by
- * prop (the Isometric look takes both): `fov`, the vertical field of view
- * both panes draw with (MapLibre has no map option for it, only
- * `map.setVerticalFieldOfView()`), and `pixelated`, square pixels
- * (`image-rendering: pixelated` on both canvases), so a document's
- * `config.pixelRatio` below 1 scales up crisp.
+ * A camera decision a document cannot make is the page's, by prop (the
+ * Isometric look takes it): `fov`, the vertical field of view both panes
+ * draw with (MapLibre has no map option for it, only
+ * `map.setVerticalFieldOfView()`).
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -61,11 +59,9 @@ interface Props {
   register?: string;
   /** Vertical field of view of both panes, degrees (MapLibre's default when unset) */
   fov?: number;
-  /** Scale both canvases up with square pixels (`image-rendering: pixelated`) */
-  pixelated?: boolean;
 }
 
-const { name, effect, height = "460px", dir = "classics", register, fov, pixelated = false } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, fov } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
 // The playground runs only the built-in effects (see the header).
 const playground = register ? null : playgroundHref(doc);
@@ -78,7 +74,6 @@ const style = `/${dir}/${name}/exported/style.json`;
   data-effect={effect}
   data-register={register}
   data-fov={fov}
-  data-pixelated={pixelated ? "" : undefined}
   style={`--classic-pane-height: ${height}`}
 >
   <!-- not-content: opt out of Starlight's markdown flow margins, which
@@ -558,10 +553,6 @@ const style = `/${dir}/${name}/exported/style.json`;
     background: var(--sl-color-orange-low);
     color: var(--sl-color-orange-high);
     font-size: var(--sl-text-sm);
-  }
-  /* The `pixelated` prop: the map's own pixels, scaled up square. */
-  .classic[data-pixelated] :global(canvas.maplibregl-canvas) {
-    image-rendering: pixelated;
   }
   .classic-map {
     display: block;

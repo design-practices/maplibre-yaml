@@ -7,6 +7,14 @@ z13–14 OpenMapTiles-schema vector tiles for bbox
 browser tests (`e2e/gallery.spec.ts`) render real city geometry hermetically:
 no network, no flaky external dependency in CI.
 
+The four z12 tiles are not OpenFreeMap's: `derive-z12.mjs` builds them from
+the z13 tiles here (each z12 tile is its one z13 child in the bbox, halved
+into the parent's extent), with only the transportation, landcover, water
+and place layers. They let the Isometric look's twin
+(`examples/verification/looks/isometric.yaml`, which declares `minzoom: 12`)
+be seen below z13, where its pixels follow the zoom (ml-5ya9). Regenerate
+with `node examples/gallery/fixtures/omt/derive-z12.mjs`.
+
 ## Attribution and licence
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),

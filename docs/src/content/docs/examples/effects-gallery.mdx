@@ -255,23 +255,32 @@ the parks, and the whole frame in a fixed palette of sixteen colours. The
 visual grammar follows the pixel-art city maps of the "Isometric NYC" kind.
 The shaders are original, and nothing is traced from them.
 
-The pixels are the map's own. The document sets `config.pixelRatio: 0.5`, a
-MapLibre map option, so the map draws one pixel for every two CSS pixels.
+The pixels follow the zoom. The built-in
+[`pixelate`](/guides/effects/#screen-passes) pass draws the frame in square
+blocks, and its `size` is a MapLibre zoom expression:
+
+```yaml
+screen:
+  - type: pixelate
+    size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]
+```
+
+From z13, where the blocks appear, a pixel is two CSS pixels: the pitch of
+the art. Zoomed out to z12 and below it is one, so the streets, parks and
+shoreline keep their detail instead of melting into a few coarse pixels.
 The camera is near-isometric: pitch 60, the 2:1 angle of pixel-art
 isometry, with the bearing turning Manhattan's street grid onto the
 diagonals. `minPitch` and `maxPitch` pin the pitch, and `dragRotate` and
 `touchPitch` are off, so the angle holds while you pan and zoom.
 
-Two more decisions belong to the page, because a document can't make them.
-The page scales the canvas up with square pixels
-(`image-rendering: pixelated`), since CSS is the page's. It also narrows
-the field of view to 10° (`map.setVerticalFieldOfView()`), since MapLibre
-has no map option for it. A narrow field of view puts the camera far away,
-so parallel walls stay nearly parallel, close to a true isometric
-projection. This viewer takes both as props (`fov`, `pixelated`) and gives
-them to both panes.
+One more decision belongs to the page, because a document can't make it:
+the page narrows the field of view to 10° (`map.setVerticalFieldOfView()`),
+since MapLibre has no map option for it. A narrow field of view puts the
+camera far away, so parallel walls stay nearly parallel, close to a true
+isometric projection. This viewer takes it as a prop (`fov`) and gives it
+to both panes.
 
-Live, three effects and one screen pass draw it:
+Live, three effects and two screen passes draw it:
 
 - `iso-block` on the buildings. Each face takes one of three tones of its
   material: the roof, the side the light falls on, or the side in shade.
@@ -280,7 +289,8 @@ Live, three effects and one screen pass draw it:
   where OpenMapTiles has one, bound as `tone`. Where it doesn't, the
   building's own hash (`i.feature`) picks one, weighted by its height band
   (`tall`, bound to `render_height`): towers lean to glass and limestone,
-  low blocks to brick. Window rows and columns are whole pixels. When a
+  low blocks to brick. Window rows and columns are whole pixels of the
+  pixelate pass, which the effect reads as `i.block`. When a
   floor is drawn smaller than `rowPx`, two or four floors merge into one
   row, so the grid never turns to mush. One-pixel outlines draw the roof's
   true edge (`i.edge`) and the walls' corners, roofline and ground line.
@@ -292,18 +302,18 @@ Live, three effects and one screen pass draw it:
   upper left in three dithered tones and casts a shadow on the grass. The
   woods carry their trees close together and the lawns only a few.
 - `iso-water` on the water: short glints, one pixel tall.
-- The built-in [`palette`](/guides/effects/#screen-passes) pass over the
-  whole frame, labels included. Every pixel becomes one of the sixteen
-  colours, with a light ordered dither. The effects draw in the palette's
-  own colours, so they pass through it unchanged.
+- The built-in `pixelate` and [`palette`](/guides/effects/#screen-passes)
+  passes over the whole frame, labels included: square pixels, then every
+  pixel one of the sixteen colours, with a light ordered dither per pixel.
+  The effects draw in the palette's own colours, so they pass through it
+  unchanged.
 
 Exported, the buildings take the data's own colours, shaded by the
-document's `light:`, and the parks and the water are flat fills. The
-pixels stay, because the exported pane's page takes the document's pixel
-ratio. `mlym emit` reports the effects, the pass and the map options as
-lossy.
+document's `light:`, and the parks and the water are flat fills, at the
+screen's own resolution: a style has no screen passes, so no pixelation.
+`mlym emit` reports the effects, the passes and the map options as lossy.
 
-<ClassicViewer name="isometric" effect="iso-block" dir="looks" register="/looks/isometric/effect.js" height="520px" fov={10} pixelated />
+<ClassicViewer name="isometric" effect="iso-block" dir="looks" register="/looks/isometric/effect.js" height="520px" fov={10} />
 
 ### Base data
 

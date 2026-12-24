@@ -236,9 +236,9 @@ const LOOKS = [
     },
   },
   // Isometric: pixel art. Its own block, canopy and water effects; the
-  // built-in `palette` pass over the whole frame. Besides its effects and
-  // pass, its export reports the map options (pixelRatio, the pinned pitch,
-  // the camera's locks) once.
+  // built-in `pixelate` (its size following the zoom) and `palette` passes
+  // over the whole frame. Besides its effects and passes, its export reports
+  // the map options (the pinned pitch, the camera's locks) once.
   {
     name: "isometric",
     effects: [
@@ -247,7 +247,7 @@ const LOOKS = [
       ["water", "iso-water"],
       ["buildings", "iso-block"],
     ],
-    screen: ["palette"],
+    screen: ["pixelate", "palette"],
     extra: ["runtime.map:"],
     credit: /Isometric.*maplibre-yaml.*MIT/s,
     check(registered, lines, screen, fills) {
@@ -260,11 +260,14 @@ const LOOKS = [
         assert.equal(def.backend, fills);
         assert.equal(def.animated, false);
       }
-      // the palette is the library's built-in, not the look's
-      assert.equal(registered.some((d) => d.type === "palette"), false);
-      // every colour the effects draw in is one of the palette's: they pass through it unchanged
+      // pixelate and the palette are the library's built-ins, not the look's
+      assert.equal(registered.some((d) => d.type === "palette" || d.type === "pixelate"), false);
       const doc = parseYAML(readFileSync(join(PUBLIC, "looks", "isometric.yaml"), "utf8"));
-      const palette = new Set(doc.screen[0].colors.map((c) => c.toLowerCase()));
+      // the pixels follow the zoom: one CSS pixel up to z12, two from z13 (ml-5ya9); no map pixel ratio
+      assert.deepEqual(doc.screen[0], { type: "pixelate", size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2] });
+      assert.equal(doc.config.pixelRatio, undefined);
+      // every colour the effects draw in is one of the palette's: they pass through it unchanged
+      const palette = new Set(doc.screen.find((p) => p.type === "palette").colors.map((c) => c.toLowerCase()));
       for (const def of registered) {
         const defaults = def.params.parse({});
         const colours = Object.values(defaults).flat().filter((v) => typeof v === "string");
