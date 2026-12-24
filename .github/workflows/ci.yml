@@ -276,6 +276,21 @@ jobs:
                       e2e/results
                   retention-days: 7
 
+            # The flow perf tripwire's measurement (ml-vwo0), on every leg and
+            # pass or fail: the list reporter's log is not a record, and the
+            # report above uploads only on failure. The baseline in
+            # e2e/perf-baselines/flow-swiftshader.json is recorded from this
+            # artifact: gh run download <run-id> -n 'flow-perf-^6.12.0'.
+            # (`^` is legal in artifact names; the 4.x leg skips and writes none.)
+            - name: Upload flow perf measurement
+              uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: flow-perf-${{ matrix.maplibre-version }}
+                  path: e2e/generated/flow-perf-*.json
+                  if-no-files-found: ignore
+                  retention-days: 30
+
     # examples/react (U21, Amendment A3 / D-A11): the documented React
     # integration as a real Vite + TypeScript app, on every supported React
     # major. One lockfile carries both majors (npm aliases `react-18` /
