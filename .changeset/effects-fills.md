@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/effects": minor
+---
+
+A fill backend: `backends.fills` draws a registered effect inside the polygons of a `fill` layer — procedural tree canopies in parks, dithered grass, moving water — from MapLibre's own tiles with the static layer's own `filter`. Effects on fills receive `i.world` (metres from the anchor, continuous across tile seams), `i.screen`, `i.sun`/`i.lit` and, when `animated`, `i.time` under the same repaint rules as extrusion effects (nothing scheduled in a hidden tab or off screen, still frames under reduced motion). The static fill is hidden with `fill-opacity: 0` while the effect draws and is the fallback everywhere else: below maplibre-gl 5, without WebGL2, under globe or terrain, and on export. The implementation is a lazy entry (`backends/fills.js`) that only pages with a fill effect fetch. The extrusions and fills backends now share one tile pipeline and one mesh worker, `mesh-worker.js`; `extrusions-worker.js` is still published as the same file for pages that pass it as `workerUrl`.

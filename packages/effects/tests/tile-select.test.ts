@@ -5,7 +5,7 @@
  * parent where they cover only part of it (no holes).
  */
 import { describe, it, expect } from "vitest";
-import { selectTiles, hasOverlap, type DrawTile } from "../src/backends/extrusions/tile-select";
+import { selectTiles, hasOverlap, type DrawTile } from "../src/backends/shared/tile-select";
 
 const t = (z: number, x: number, y: number, wrap = 0, overscaledZ = z): DrawTile => ({ z, x, y, wrap, overscaledZ });
 const ids = (tiles: DrawTile[]) => tiles.map((d) => `${d.z}/${d.x}/${d.y}@${d.wrap}#${d.overscaledZ}`).sort();

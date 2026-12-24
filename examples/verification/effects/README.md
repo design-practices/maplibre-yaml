@@ -22,7 +22,11 @@ swapping in a debug effect for `i.feature`, `i.edge`, `i.attr`, `i.camera` and `
 before the effect (`?extras=2` also a foreign WebGL custom layer that leaves the
 unpack state dirty) — e2e/effects-attributes.spec.ts;
 `overture`: Overture-shaped GeoJSON buildings with `promoteId: id`, `?promote=0`
-without it), `fx=0` (no effects package: the
+without it; `park`: the
+fills backend — a procedural `canopy` inside a GeoJSON park laid over a tile
+corner, probed by e2e/effects-fills.spec.ts; `fills`: `canopy` and an
+animated `ripple` on the OpenMapTiles fixture's parks and water), `effect=<json>`
+(replace every layer's effect block, e.g. `{"type":"fill-world"}`), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
 `z`, `b`, `p`, `lng`, `lat` camera overrides. `doc=screen` is the screen
 backend's scene (a dark ground, two opaque patches, a bright lamp, a

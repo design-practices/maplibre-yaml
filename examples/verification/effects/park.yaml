@@ -1,0 +1,64 @@
+# The fills backend (ml-3mwb U10, R17): a procedural tree canopy inside a park.
+#
+# A hermetic GeoJSON park (with a pond cut out as a hole) laid over the
+# north-west corner of tile 16/19296/24642, so at zoom 16.5 two tile seams
+# cross the map's centre and the park: e2e/effects-fills.spec.ts reads the
+# canopy inside versus outside the polygon, the static fill's silhouette
+# against the effect's, and an `i.world`-based texture across both seams.
+# The second feature is a car park the static layer's own filter leaves
+# out — the effect draws exactly what the static layer draws.
+#
+# `canopy` is registered by the demo page (index.html), like a gallery look:
+# crowns from cell noise in world metres (`i.world`), lit from the map's
+# light (`i.sun`), over grass dithered in screen pixels (`i.screen`). The
+# static fill underneath is its fallback: without the effects package, on
+# maplibre-gl 4, or exported, the park renders as the flat green fill.
+type: map
+id: park
+config:
+  center: [-74.00390625, 40.7056279382059]
+  zoom: 16.5
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+light:
+  anchor: map
+  position: [1.15, 225, 40]
+sources:
+  park:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { kind: park, name: Seam Park }
+          geometry:
+            type: Polygon
+            coordinates:
+              - [[-74.0061821, 40.7043629], [-74.0020097, 40.7043629], [-74.0020097, 40.7067779], [-74.0061821, 40.7067779], [-74.0061821, 40.7043629]]
+              # the pond: a hole in the north-east quadrant
+              - [[-74.0034511, 40.7059729], [-74.0034511, 40.7064904], [-74.0026925, 40.7064904], [-74.0026925, 40.7059729], [-74.0034511, 40.7059729]]
+        - type: Feature
+          properties: { kind: parking }
+          geometry:
+            type: Polygon
+            coordinates:
+              - [[-74.0068648, 40.7039029], [-74.0064096, 40.7039029], [-74.0064096, 40.7041329], [-74.0068648, 40.7041329], [-74.0068648, 40.7039029]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#1c1c1c"
+  - id: park
+    type: fill
+    source: park
+    filter: ["==", ["get", "kind"], "park"]
+    paint:
+      fill-color: "#5a8f4e"
+    effect:
+      type: canopy
+  - id: park-edge
+    type: line
+    source: park
+    filter: ["==", ["get", "kind"], "parking"]
+    paint:
+      line-color: "#888888"
+      line-width: 1

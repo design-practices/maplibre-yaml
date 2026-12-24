@@ -1,19 +1,22 @@
 /**
- * @file The extrusions mesh worker (bundled to dist/extrusions-worker.js)
+ * @file The mesh worker (bundled to dist/mesh-worker.js, alias dist/extrusions-worker.js)
  * @module @maplibre-yaml/effects/backends/extrusions
  *
  * @description
- * Receives a copy of a tile's raw bytes plus the static layer's filter and
- * height/base expressions, builds the mesh off the main thread, and
- * transfers the typed arrays back. No network access: the bytes are
- * MapLibre's own.
+ * Receives a copy of a tile's raw bytes plus the static layer's filter (and,
+ * for extrusions, height/base expressions), builds the mesh off the main
+ * thread, and transfers the typed arrays back. No network access: the bytes
+ * are MapLibre's own.
+ *
+ * One worker for every backend (ml-3mwb U10, KTD14), dispatching on the
+ * request's `kind`: absent = an extrusion mesh (the pre-U10 protocol),
+ * `"fill"` = a fill mesh (backends/fills/mesh-build.ts).
  */
 
 import { buildTileMesh, type BuildInput } from "./mesh-build";
+import { buildFillMesh, type FillBuildInput } from "../fills/mesh-build";
 
-interface Request extends BuildInput {
-  id: number;
-}
+type Request = ((BuildInput & { kind?: undefined }) | FillBuildInput) & { id: number };
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<Request>) => void) | null;
@@ -24,6 +27,13 @@ scope.onmessage = (e) => {
   const { id, ...input } = e.data;
   try {
     const t0 = performance.now();
+    if (input.kind === "fill") {
+      const mesh = buildFillMesh(input);
+      const ms = performance.now() - t0;
+      if (mesh) scope.postMessage({ id, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer]);
+      else scope.postMessage({ id, mesh: null, ms });
+      return;
+    }
     const mesh = buildTileMesh(input);
     const ms = performance.now() - t0;
     if (mesh) {

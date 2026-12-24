@@ -9,7 +9,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
@@ -17,6 +17,8 @@
       probe = feature | edge | attr | camera | additive | additive-opaque   (attributes, overture)
       bind=bad, promote=0                (attributes: a binding that does not compile; overture: no promoteId)
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
+      effect = <json>                  replaces every layer's effect block, e.g.
+                                       {"type":"fill-world"} on doc=park (e2e/effects-fills.spec.ts)
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
       shadows = <opacity>               ground shadows from the effect layers (ml-3mwb U7; see shadows.html)
@@ -46,7 +48,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -130,6 +132,90 @@
       const glow = `vec4 effect_color(EffectInput i) { return vec4(vec3(0.2), 1.0); }`;
       probe("additive-probe", glow, { blend: "additive" });
       probe("additive-opaque", glow);
+
+      // --- fill effects (ml-3mwb U10): backends.fills, procedural textures
+      // inside polygons. Like a gallery look, the shaders live in page code.
+      // park.yaml / fills.yaml: tree crowns from cell noise in world metres
+      // (i.world), each crown lit as a dome from the map's light (i.sun),
+      // over grass dithered in screen pixels (i.screen, a 4x4 Bayer matrix).
+      fx.registerEffect({
+        type: "canopy",
+        backend: fx.backends.fills,
+        params: fx.z.object({
+          leaf: fx.z.string().default("#4f8a3c"),
+          shade: fx.z.string().default("#1f3d22"),
+          grass: fx.z.string().default("#7fa860"),
+          spacing: fx.z.number().positive().default(9),
+        }).strict(),
+        uniforms: (p) => ({ u_leaf: p.leaf, u_shade: p.shade, u_grass: p.grass, u_spacing: p.spacing }),
+        fragment: `float bayer4(vec2 s) {
+  ivec2 q = ivec2(mod(s, 4.0));
+  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  return (float(m[q.y * 4 + q.x]) + 0.5) / 16.0;
+}
+vec4 effect_color(EffectInput i) {
+  vec2 p = i.world.xy / u_spacing;
+  vec2 c = floor(p);
+  float best = 1e9; vec2 rel = vec2(0.0); float tone = 0.0;
+  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+    vec2 g = c + vec2(float(dx), float(dy));
+    vec2 o = g + 0.5 + 0.6 * (vec2(fx_hash(g), fx_hash(g + 17.0)) - 0.5);
+    float r = 0.42 + 0.22 * fx_hash(g + 3.1);
+    vec2 d = (p - o) / r;
+    float k = dot(d, d);
+    if (k < best) { best = k; rel = d; tone = fx_hash(g + 7.7); }
+  }
+  float crown = 1.0 - smoothstep(0.82, 1.0, best);
+  vec3 n = normalize(vec3(rel, sqrt(max(1.0 - min(best, 1.0), 0.0)) + 0.2));
+  float lit = clamp(dot(n, normalize(i.sun + vec3(0.0, 0.0, 0.25))), 0.0, 1.0);
+  vec3 leaf = mix(u_shade, u_leaf, 0.25 + 0.75 * lit) * (0.85 + 0.3 * tone);
+  float g = fx_noise(i.world.xy * 0.35);
+  vec3 grass = mix(u_grass * 0.78, u_grass, step(bayer4(i.screen), g));
+  return vec4(mix(grass, leaf, crown), 1.0);
+}`,
+        fallback: (_p, layer) => layer,
+      });
+      // fills.yaml: water whose ripples move (animated: R19's repaint rules).
+      fx.registerEffect({
+        type: "ripple",
+        backend: fx.backends.fills,
+        animated: true,
+        params: fx.z.object({ color: fx.z.string().default("#3f6f8f") }).strict(),
+        uniforms: (p) => ({ u_color: p.color }),
+        fragment: `vec4 effect_color(EffectInput i) {
+  float w = fx_noise(i.world.xy * 0.04 + vec2(i.time * 0.15, 0.0)) * 6.2832;
+  float k = 0.88 + 0.12 * sin(i.world.x * 0.25 + i.world.y * 0.1 + w + i.time * 1.5);
+  return vec4(u_color * k, 1.0);
+}`,
+        fallback: (_p, layer) => layer,
+      });
+      // Probes for e2e/effects-fills.spec.ts: a flat colour (premultiplied,
+      // optionally translucent) for silhouette and seam checks, and i.world
+      // itself — fract(metres / period) in red (east) and green (north).
+      fx.registerEffect({
+        type: "fill-solid",
+        backend: fx.backends.fills,
+        params: fx.z.object({ color: fx.z.string().default("#5a8f4e"), alpha: fx.z.number().min(0).max(1).default(1) }).strict(),
+        uniforms: (p) => ({ u_color: p.color, u_alpha: p.alpha }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * u_alpha, u_alpha); }`,
+        fallback: (_p, layer) => layer,
+      });
+      fx.registerEffect({
+        type: "fill-world",
+        backend: fx.backends.fills,
+        params: fx.z.object({ period: fx.z.number().positive().default(400) }).strict(),
+        uniforms: (p) => ({ u_period: p.period }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(fract(i.world.xy / u_period), 0.0, 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+      fx.registerEffect({
+        type: "fill-pulse",
+        backend: fx.backends.fills,
+        animated: true,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(0.5 + 0.5 * sin(i.time * 4.0)), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
     }
 
     const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
@@ -143,6 +229,10 @@
       throw new Error(box.textContent);
     }
     const doc = parsed.data;
+    if (q.has("effect")) {
+      const block = JSON.parse(q.get("effect"));
+      for (const l of doc.layers) if (l.effect) l.effect = block;
+    }
     if (tiles === "live" && doc.sources?.omt) {
       doc.sources.omt = {
         type: "vector",

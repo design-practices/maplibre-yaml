@@ -43,9 +43,9 @@ import { PNG } from "pngjs";
 const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 const ORIGIN = `http://localhost:${PORT}`;
 const PAGE = "/examples/verification/effects/index.html";
-const VENDOR_MAJOR = Number(
-  JSON.parse(readFileSync(join(process.cwd(), "node_modules/maplibre-gl/package.json"), "utf8")).version.split(".")[0]
-);
+// e2e/server.mjs serves VERIFY_MAPLIBRE_DIR when set (another major, locally)
+const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
+const VENDOR_MAJOR = Number(JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version.split(".")[0]);
 const V5 = VENDOR_MAJOR >= 5;
 
 test.use({ viewport: { width: 1000, height: 700 } });

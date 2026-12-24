@@ -157,8 +157,9 @@ export interface EffectInputDoc {
 /** Options a host passes when attaching (all optional). @experimental */
 export interface AttachOptions {
   /**
-   * Where the extrusions backend's mesh worker lives. Defaults to
-   * `extrusions-worker.js` beside the effects bundle.
+   * Where the mesh worker lives — one worker for every backend (extrusions
+   * and fills). Defaults to `mesh-worker.js` beside the effects bundle;
+   * `extrusions-worker.js` (its pre-U10 name) is the same file.
    */
   workerUrl?: string | URL;
   /** Back-face culling (default true). */

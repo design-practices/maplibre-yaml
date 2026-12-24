@@ -44,7 +44,7 @@ import { warnOnce } from "../../log";
 import { castersOf, casterAbsence, onCasters, type PreparedFrame } from "./casters";
 import { layerOrder } from "./adapter";
 import { zoomFactor } from "./interp";
-import { link } from "./backend";
+import { link } from "../shared/gl";
 import { shadowVector, SHADOW_LAYER_ID, type ShadowDebug, type ShadowStats, type ShadowStyle } from "./shadows";
 
 /**

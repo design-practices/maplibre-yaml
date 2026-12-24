@@ -88,7 +88,7 @@ registerEffect({
 - maplibre-gl 5 or 6 (`>= 6.4.1`) with WebGL2; mercator projection only;
   vector-tile (MVT) or GeoJSON sources. Elsewhere the static layer renders.
 - Heights come from the layer's own `fill-extrusion-height` / `-base`
-  expressions, evaluated in a module worker (`extrusions-worker.js`, emitted
+  expressions, evaluated in a module worker (`mesh-worker.js`, emitted
   by Vite and webpack 5).
 - Hooks into `<ml-map>` from `@maplibre-yaml/core`; `attachEffects(map, …)`
   applies effects to a plain maplibre-gl map rendering an exported style.

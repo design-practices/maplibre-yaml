@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { originRefusal, type CapabilityPolicy } from "@maplibre-yaml/core";
-import { resolveTexture } from "../src/backends/extrusions/backend";
+import { resolveTexture } from "../src/backends/shared/gl";
 import { createEffectsHost } from "../src/host";
 import { EffectRegistry, z, backends } from "../src/index";
 

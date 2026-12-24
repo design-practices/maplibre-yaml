@@ -44,7 +44,7 @@ setOnRegister(installEffectsHost);
 
 export { z } from "zod/v3";
 export { registerEffect, effectRegistry, EffectRegistry } from "./registry";
-export { backends, extrusions, screen } from "./backends";
+export { backends, extrusions, screen, fills } from "./backends";
 export {
   attachEffects,
   validateEffect,

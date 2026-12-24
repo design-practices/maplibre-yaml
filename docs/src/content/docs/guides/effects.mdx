@@ -88,7 +88,8 @@ their params (a bad param is an error with its line, like the rest of the
 format) and attaches the effects once the map loads, detaching them on
 reload and removal. The order of the imports doesn't matter, and a document
 without effects never loads the package. The effects run their mesh building
-in a worker, `extrusions-worker.js`, loaded from beside the effects bundle;
+in a worker, `mesh-worker.js` (also published under its old name,
+`extrusions-worker.js`), loaded from beside the effects bundle;
 the CDN serves it, and bundlers that understand
 `new Worker(new URL(…, import.meta.url))` (Vite, webpack 5) emit it for you.
 
@@ -381,7 +382,7 @@ time before they load; `registerEffect()` hooks the package into
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | Kebab-case name documents use. Registering a name twice throws. |
-| `backend` | yes | `backends.extrusions` (the only backend so far). |
+| `backend` | yes | `backends.extrusions` (`fill-extrusion` layers) or `backends.fills` (`fill` layers, see [The `fills` backend](#fills)). |
 | `params` | yes | A zod schema for the flat params. Give every optional param a `.default()`. |
 | `fragment` | yes | GLSL ES 3.00 defining `vec4 effect_color(EffectInput i)` (plus your helpers). Return premultiplied RGBA. Compile errors report lines in *your* string. |
 | `fallback` | yes | `(params, layer) => layer \| null` — the export lowering. Registration throws without it. |
@@ -692,6 +693,66 @@ A document's `lighting:` and `screen:` are one scene: `<ml-map>` hands
 both to a single `attachScene(map, { lighting, screen })` call, and a map
 holds one scene at a time, so calling `attachScene` again replaces the
 last one, shadows and passes together.
+
+## The `fills` backend \{#fills}
+
+`backends.fills` draws an effect inside the polygons of a `fill` layer:
+tree canopies in parks, dithered grass, water. It shares the extrusions
+backend's tile pipeline — MapLibre's own tiles and tile selection, the
+static layer's own `filter`, the same mesh worker — and its implementation
+is a separate chunk (`backends/fills.js`), fetched only by a page with a
+fill effect.
+
+```js
+registerEffect({
+  type: "canopy",
+  backend: backends.fills,
+  params: z.object({ leaf: z.string().default("#4f8a3c") }),
+  uniforms: (p) => ({ u_leaf: p.leaf }),
+  fragment: `vec4 effect_color(EffectInput i) {
+    vec2 cell = fract(i.world.xy / 9.0) - 0.5;      // a crown every 9 m
+    float crown = 1.0 - smoothstep(0.3, 0.42, length(cell));
+    return vec4(u_leaf * (0.6 + 0.4 * crown * i.lit), 1.0);
+  }`,
+  fallback: (_p, layer) => layer,
+});
+```
+
+```yaml
+- id: parks
+  type: fill
+  source: omt
+  source-layer: landcover
+  filter: ["==", ["get", "subclass"], "park"]
+  paint:
+    fill-color: "#5a8f4e"   # the static fallback
+  effect:
+    type: canopy
+```
+
+On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
+
+| Field | On a fill |
+| --- | --- |
+| `world` | metres from the anchor, `z = 0`. Continuous across tile seams, so world-space textures never jump at a tile edge. |
+| `screen` | `gl_FragCoord.xy`, for dithering in screen pixels. |
+| `sun`, `lit` | the map's light, as above; `lit = max(sun.z, 0)`. MapLibre's `light` shades only extrusions, so the static fill has no lit equivalent. |
+| `time` | as above (`animated: true`); the same [animation rules](#animation). |
+| `isRoof` | `true`; `normal` is `(0, 0, 1)`, `uv` `(0.5, 0.5)`, `faceSize` and `height` 0, `diffuse` the roof's. |
+
+- The static layer is hidden with `fill-opacity: 0` while the effect draws,
+  and restored on detach. That hides its `fill-pattern` and outline too: the
+  effect draws instead.
+- Return premultiplied RGBA; a translucent effect blends over the layers
+  below like any MapLibre fill. Polygons are clipped to each tile's square,
+  so a translucent fill shows no seam line.
+- The effect draws in the static layer's slot; layers above it, labels
+  included, stay on top.
+- The same limits as the extrusions backend below apply: mercator only,
+  maplibre-gl 5 or 6 with WebGL2, MVT or GeoJSON sources. Elsewhere the
+  effect declares absence with one warning and the static fill renders.
+- Per-feature values (`i.feature`, `i.attr.*`) are not available on fills
+  yet.
 
 ## Limits of the `extrusions` backend
 

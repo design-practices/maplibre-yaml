@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { resolveUniform, buildFragmentShader, parseHexColor, FRAGMENT_PRELUDE, tonalHatch, blueprint } from "../src/index";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder } from "../src/backends/extrusions/adapter";
+import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder } from "../src/backends/shared/adapter";
 
 describe("uniform inference", () => {
   it("maps values to GLSL types", () => {
