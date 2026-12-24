@@ -117,9 +117,10 @@ export interface AttachOptions {
    * the error's message and the static layer renders, its fallback), or
    * `undefined` to allow. A check that throws refuses.
    *
-   * A host enforcing core's `CapabilityPolicy.allowedOrigins` passes
-   * `(url) => originRefusal(policy, [url])` from `@maplibre-yaml/core`, so
-   * the refusal reads as it does everywhere else. Absent: every URL is
+   * `<ml-map>` passes its renderer's `allowedOrigins` check; a host
+   * attaching effects itself passes `(url) => renderer.refuseUrl(url)` (or
+   * `originRefusal(policy, [url])` from `@maplibre-yaml/core`), so the
+   * refusal reads as it does everywhere else. Absent: every URL is
    * requested.
    */
   refuseUrl?: (url: string) => Error | undefined;

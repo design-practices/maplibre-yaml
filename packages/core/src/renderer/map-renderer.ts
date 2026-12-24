@@ -2967,6 +2967,18 @@ export class MapRenderer {
     this.options = { ...this.options, camera: owner };
   }
 
+  /**
+   * This map's `allowedOrigins` check for a URL requested outside the
+   * renderer — an effect's texture (ml-vhbt): the refusal, worded as the
+   * renderer's own, or `undefined` when allowed (always, with no
+   * `allowedOrigins`). Reads the policy at call time. `<ml-map>` passes it
+   * to the effects host; a host attaching effects itself passes
+   * `{ refuseUrl: (url) => renderer.refuseUrl(url) }`.
+   */
+  refuseUrl(url: string): Error | undefined {
+    return originRefusal(this.options.capabilities, [url]);
+  }
+
   /** The sources whose last load failed, for `hints.failedSources` (KTD11): `reload()` retries them. */
   failedSources(): ReadonlySet<string> {
     return this.layerManager.failedSources();

@@ -60,8 +60,9 @@ export interface EffectsAttachOptions {
    * Asked before the effects runtime requests a URL the document named (an
    * effect's texture URL). An Error refuses — the URL is never requested,
    * the effect declares absence with the error's message and the static
-   * layer renders — and `undefined` allows. To enforce
-   * `CapabilityPolicy.allowedOrigins`, pass
+   * layer renders — and `undefined` allows. `<ml-map>` passes its
+   * renderer's `allowedOrigins` check (`MapRenderer#refuseUrl`); a host
+   * attaching effects itself passes `(url) => renderer.refuseUrl(url)` or
    * `(url) => originRefusal(policy, [url])`.
    */
   refuseUrl?: (url: string) => Error | undefined;

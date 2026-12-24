@@ -153,9 +153,9 @@ export interface CapabilityPolicy {
    * or `data:`, a leading `//`, `\\` or `/\`, or any backslash or control
    * character; read 64 levels deep, the basemap refused past that) —
    * defence in depth, as MapLibre ignores such keys today; `images:`;
-   * marker icons; popup `src:` images; and an effect's texture URLs where
-   * the host attaches effects with `refuseUrl: (url) => originRefusal(policy,
-   * [url])` (`EffectsAttachOptions`). A refused URL fails only its own
+   * marker icons; popup `src:` images; and an effect's texture URLs, through
+   * `MapRenderer#refuseUrl`, which `<ml-map>` passes to the effects host
+   * (`EffectsAttachOptions.refuseUrl`). A refused URL fails only its own
    * source, through `onError` like a 404, and the rest of the map draws.
    * `resolveStacSources` takes the same policy for the catalog documents it
    * reads and the asset it picks.
