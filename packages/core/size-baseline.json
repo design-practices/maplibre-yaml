@@ -1,15 +1,15 @@
 {
   "file": "dist/register.browser.js",
-  "baselineGzip": 144223,
+  "baselineGzip": 147300,
   "allowanceGzip": 3072,
-  "recordedAt": "75e30fc0",
+  "recordedAt": "4349dfd0",
   "measuredWith": "gzip -9 -c | wc -c",
   "storyPage": {
     "files": [
       "dist/register.browser.js",
       "dist/chunks/story.js"
     ],
-    "budgetGzip": 163034,
-    "note": "0.12 interim (maintainer-approved 2026-12-23): sized for the three open 0.12 branches together (embedder trust/allowed-origins/allow-html, Protomaps key:, small fixes): entry ~146,699 + chunks/story.js ~15,311 + 1,024 = 163,034. Re-recorded exactly at the 0.12 release commit, after the large-GeoJSON memory track (ml-37r.18). Previous: 160,133 at c18786a (time dimension over flow/field: 143875 + 15234 + 1024). Two files gzip apart."
+    "budgetGzip": 166000,
+    "note": "0.12 interim (maintainer-approved 2026-12-24, \"raise to measured, now\"): sized for everything in flight for 0.12. Projected entry ~149.9 KB gzip (+9.2 KB over 0.11's 140,689): flow/field renderer side ~1.5 KB, time engine ~1.3 KB, playback/review ~0.4 KB, embedder trust/allow-html/allowed-origins ~0.9 KB, small fixes ~0.7 KB, Protomaps key ~0.9 KB, large-GeoJSON tiling gate ~1.4 KB, light.sun + time-driven sun ~0.4 KB, effects scene hooks for shadows ~0.4 KB and screen passes ~0.8 KB, other ~0.5 KB. The entry baseline (147,300) + allowance (3,072) = 150,372 covers the projection; story page = entry + chunks/story.js (~15.3 KB) + headroom. Both numbers are re-recorded exactly at the 0.12 release commit. Two files gzip apart."
   }
 }
