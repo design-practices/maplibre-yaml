@@ -11,6 +11,7 @@ import night from '../../../../public/looks/night.yaml?raw';
 import nightKodachrome from '../../../../public/looks/night-kodachrome.yaml?raw';
 import watercolour from '../../../../public/looks/watercolour.yaml?raw';
 import ink from '../../../../public/looks/ink.yaml?raw';
+import isometric from '../../../../public/looks/isometric.yaml?raw';
 
 The [Mapzen classics](/examples/classics/) use the two effects that ship in
 the experimental [effects package](/guides/effects/). The looks on this page
@@ -235,6 +236,73 @@ Ink runs on the OpenMapTiles profile too: `render_height` and
 `wood`) for the parks, the roads' `class` for the streets, and the places'
 `class` and names for the labels.
 
+## Isometric
+
+Lower Manhattan as isometric pixel art, built from open data: blocks in
+three tones, one-pixel outlines, window grids on the pixel pitch, brick,
+limestone, white stone and glass, clutter on the roofs, trees standing in
+the parks, and the whole frame in a fixed palette of sixteen colours. The
+visual grammar follows the pixel-art city maps of the "Isometric NYC" kind.
+The shaders are original, and nothing is traced from them.
+
+The pixels are the map's own. The document sets `config.pixelRatio: 0.5`, a
+MapLibre map option, so the map draws one pixel for every two CSS pixels.
+The camera is near-isometric: pitch 60, the 2:1 angle of pixel-art
+isometry, with the bearing turning Manhattan's street grid onto the
+diagonals. `minPitch` and `maxPitch` pin the pitch, and `dragRotate` and
+`touchPitch` are off, so the angle holds while you pan and zoom.
+
+Two more decisions belong to the page, because a document can't make them.
+The page scales the canvas up with square pixels
+(`image-rendering: pixelated`), since CSS is the page's. It also narrows
+the field of view to 10° (`map.setVerticalFieldOfView()`), since MapLibre
+has no map option for it. A narrow field of view puts the camera far away,
+so parallel walls stay nearly parallel, close to a true isometric
+projection. This viewer takes both as props (`fov`, `pixelated`) and gives
+them to both panes.
+
+Live, three effects and one screen pass draw it:
+
+- `iso-block` on the buildings. Each face takes one of three tones of its
+  material: the roof, the side the light falls on, or the side in shade.
+  The tone comes from the face's normal, through `i.lit`. The material
+  (brick, limestone, white or glass) comes from the building's `colour`
+  where OpenMapTiles has one, bound as `tone`. Where it doesn't, the
+  building's own hash (`i.feature`) picks one, weighted by its height band
+  (`tall`, bound to `render_height`): towers lean to glass and limestone,
+  low blocks to brick. Window rows and columns are whole pixels. When a
+  floor is drawn smaller than `rowPx`, two or four floors merge into one
+  row, so the grid never turns to mush. One-pixel outlines draw the roof's
+  true edge (`i.edge`) and the walls' corners, roofline and ground line.
+  Roofs carry plant boxes and, on mid-rise blocks, the odd water tank, each
+  with its shadow.
+- `iso-canopy` on the lawns and the woods, through the
+  [fills backend](/guides/effects/#fills): grass in two tones, with round
+  tree canopies that stand up out of it. Each canopy is shaded from the
+  upper left in three dithered tones and casts a shadow on the grass. The
+  woods carry their trees close together and the lawns only a few.
+- `iso-water` on the water: short glints, one pixel tall.
+- The built-in [`palette`](/guides/effects/#screen-passes) pass over the
+  whole frame, labels included. Every pixel becomes one of the sixteen
+  colours, with a light ordered dither. The effects draw in the palette's
+  own colours, so they pass through it unchanged.
+
+Exported, the buildings take the data's own colours, shaded by the
+document's `light:`, and the parks and the water are flat fills. The
+pixels stay, because the exported pane's page takes the document's pixel
+ratio. `mlym emit` reports the effects, the pass and the map options as
+lossy.
+
+<ClassicViewer name="isometric" effect="iso-block" dir="looks" register="/looks/isometric/effect.js" height="520px" fov={10} pixelated />
+
+### Base data
+
+Isometric runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights and the height band, `colour` for the
+material, the landcover `class` (`grass`, `wood`) for the lawns and the
+woods, the roads' `class` for the streets, and the places' `class` and
+names for the labels.
+
 ## Register a look's effect
 
 A look's effect is page JavaScript. Load the effects package, register the
@@ -282,6 +350,12 @@ For Ink, change the cells' `bay` and `floor`, how much ink the light leaves
 (`light`, `dark`), the share of white `voids`, the `columns` rhythm, the
 water's ruling `spacing`, or the paper's `skip`, `bleed` and `mottle`.
 
+For Isometric, change the materials' tones (`brick`, `limestone`, `white`,
+`glass`), the window pitch (`floor`, `bay`, `rowPx`, `colPx`), the roof
+`clutter` and `tanks`, the trees' `spacing`, `density` and `size`, or the
+palette's `colors` and `dither`. Keep every colour you use in the palette,
+or the pass snaps it to the nearest one.
+
 <details>
 <summary><code>gridrunner.yaml</code></summary>
 
@@ -317,8 +391,16 @@ water's ruling `spacing`, or the paper's `skip`, `bleed` and `mottle`.
 
 </details>
 
+<details>
+<summary><code>isometric.yaml</code></summary>
+
+<Code code={isometric} lang="yaml" title="isometric.yaml" />
+
+</details>
+
 <small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
 OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
-Mapzen); its shader is original. Night's, Watercolour's and Ink's shaders
-are original; Ink's mood follows Paolo Soleri's arcology elevations, and
-nothing is traced from them.</small>
+Mapzen); its shader is original. Night's, Watercolour's, Ink's and
+Isometric's shaders are original; Ink's mood follows Paolo Soleri's
+arcology elevations, and Isometric's the visual grammar of Isometric NYC.
+Nothing is traced from either.</small>

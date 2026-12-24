@@ -37,7 +37,7 @@ export const CLASSICS = ["crosshatch", "blueprint"];
  * public/looks/<name>/exported/ (ml-3mwb U1).
  */
 export const LOOKS_DIR = join(DOCS_ROOT, "public", "looks");
-export const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink"];
+export const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
 
 /** The exact `mlym` arguments that produce one classic's (or look's) exported pane. */
 export function emitArgs(name, outDir, dir = "classics") {

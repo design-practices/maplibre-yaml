@@ -16,7 +16,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/looks/index.html?look=gridrunner
     Query params:
-      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour | ink
+      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour | ink | isometric
       fx       = 1 (default) | 0     0 = no effects package: the static fallback
       register = <url>               the look's effect.js (default: the docs site's file);
                                      a URL that fails to load shows the static fallback
@@ -25,12 +25,22 @@
       hour     = HH:MM               the `hour` state default (Watercolour's sun)
       shadows  = 0                   drop the document's `lighting:` (no ground shadows)
       z, b, p, lng, lat              camera overrides
+      fov      = <degrees>           the vertical field of view (default: the look's HOST
+                                     setting, else MapLibre's 36.87)
+    Per-look host settings (HOST below) are this page's, not the document's: a
+    document can set neither a canvas's CSS nor MapLibre's field of view (it
+    has no map option; only map.setVerticalFieldOfView()). Isometric asks for
+    a narrow field of view (near-orthographic) and square pixels
+    (image-rendering: pixelated, so its config.pixelRatio below 1 scales up
+    crisp), in both the live and the exported (style=) panes.
     No controls: the page is the map (the looks build no UI of their own).
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
   <style>
     html, body { margin: 0; height: 100%; background: #020509; }
     ml-map, #map { display: block; height: 100%; }
+    /* HOST.pixelated: the map's own pixels, scaled up square (no smoothing). */
+    body[data-pixelated] canvas.maplibregl-canvas { image-rendering: pixelated; }
     #errors { position: fixed; top: 8px; left: 8px; right: 8px; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; }
   </style>
   <script type="importmap">
@@ -40,8 +50,19 @@
 <body>
   <script type="module">
     const q = new URLSearchParams(location.search);
-    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink"];
+    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
+    // The page's own per-look decisions (see the header): a narrow field of
+    // view and square pixels for Isometric. `pixelRatio` is the exported
+    // pane's only: a style.json carries no map options, so the host gives it
+    // the document's (`config.pixelRatio`).
+    const HOST = { isometric: { fov: 10, pixelated: true, pixelRatio: 0.5 } };
+    const host = HOST[look] ?? {};
+    const fov = q.has("fov") ? Number(q.get("fov")) : host.fov;
+    if (host.pixelated) document.body.dataset.pixelated = "";
+    const hostMap = (map) => {
+      if (fov !== undefined) map.setVerticalFieldOfView(fov);
+    };
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
         if (q.has(k)) target[key] = Number(q.get(k));
@@ -65,6 +86,9 @@
       document.body.appendChild(div);
       const map = new (maplibregl.Map ?? maplibregl.default.Map)(camera({ container: div, style }));
       await new Promise((r) => map.once("load", r));
+      // a style.json carries no map options: the host gives it the look's
+      if (host.pixelRatio) map.setPixelRatio(host.pixelRatio);
+      hostMap(map);
       window.__look = { look, map, mode: "exported", counters, idle: () => settle(map), effects: () => [], async whenEffectsReady() {}, ready: true };
     } else {
       await import("/packages/core/register.js");
@@ -91,6 +115,7 @@
       el.config = doc;
       document.body.appendChild(el);
       const map = await el.mapReady();
+      hostMap(map);
       const origRepaint = map.triggerRepaint.bind(map);
       map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
 

@@ -27,6 +27,13 @@
  * effect as it registers (ml-wyxo). If a look's file fails to load, the
  * package is not installed and every live pane shows its static fallback,
  * saying why.
+ *
+ * Two camera and canvas decisions a document cannot make are the page's, by
+ * prop (the Isometric look takes both): `fov`, the vertical field of view
+ * both panes draw with (MapLibre has no map option for it, only
+ * `map.setVerticalFieldOfView()`), and `pixelated`, square pixels
+ * (`image-rendering: pixelated` on both canvases), so a document's
+ * `config.pixelRatio` below 1 scales up crisp.
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -45,16 +52,28 @@ interface Props {
    * a built-in.
    */
   register?: string;
+  /** Vertical field of view of both panes, degrees (MapLibre's default when unset) */
+  fov?: number;
+  /** Scale both canvases up with square pixels (`image-rendering: pixelated`) */
+  pixelated?: boolean;
 }
 
-const { name, effect, height = "460px", dir = "classics", register } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, fov, pixelated = false } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
 // The playground runs only the built-in effects (see the header).
 const playground = register ? null : playgroundHref(doc);
 const style = `/${dir}/${name}/exported/style.json`;
 ---
 
-<section class="classic" data-classic={name} data-effect={effect} data-register={register} style={`--classic-pane-height: ${height}`}>
+<section
+  class="classic"
+  data-classic={name}
+  data-effect={effect}
+  data-register={register}
+  data-fov={fov}
+  data-pixelated={pixelated ? "" : undefined}
+  style={`--classic-pane-height: ${height}`}
+>
   <!-- not-content: opt out of Starlight's markdown flow margins, which
        would push each map (and the map inside <ml-map>) down 1rem. -->
   <div class="classic-panes not-content">
@@ -278,6 +297,13 @@ const style = `/${dir}/${name}/exported/style.json`;
     // exported map the live map's, or one pane would clamp the shared camera.
     exported.setMinPitch(live.getMinPitch());
     exported.setMaxPitch(live.getMaxPitch());
+    // Likewise its pixel ratio (`config.pixelRatio`), and the page's field of view.
+    if (exported.getPixelRatio() !== live.getPixelRatio()) exported.setPixelRatio(live.getPixelRatio());
+    if (section.dataset.fov) {
+      const fov = Number(section.dataset.fov);
+      live.setVerticalFieldOfView(fov);
+      exported.setVerticalFieldOfView(fov);
+    }
     // Start the exported pane on the live camera, then keep them together.
     exported.jumpTo({
       center: live.getCenter(),
@@ -364,6 +390,10 @@ const style = `/${dir}/${name}/exported/style.json`;
     background: var(--sl-color-orange-low);
     color: var(--sl-color-orange-high);
     font-size: var(--sl-text-sm);
+  }
+  /* The `pixelated` prop: the map's own pixels, scaled up square. */
+  .classic[data-pixelated] :global(canvas.maplibregl-canvas) {
+    image-rendering: pixelated;
   }
   .classic-map {
     display: block;

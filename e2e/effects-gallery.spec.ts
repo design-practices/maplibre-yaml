@@ -46,6 +46,15 @@
  *     changes the way MapLibre's own shading does); fx=0 is the static map;
  *     an idle map schedules no frames; export ships the static layers.
  *
+ * 10. the Isometric look: its block, canopy and water effects and the
+ *     built-in palette pass attach, on the page's narrow field of view and
+ *     the document's pixel ratio, the canvas scaled up square; every pixel
+ *     of the frame is one of the palette's sixteen colours (the static map's
+ *     are not); the faces take three tones — roof, lit side, shaded side —
+ *     and turning the light behind the visible walls turns their lit tone
+ *     to the shaded one while the roofs keep theirs; fx=0 is the static map;
+ *     an idle map schedules no frames; export ships the static layers.
+ *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
@@ -923,6 +932,191 @@ test("9e. ink export: --strict refuses, --with-fallbacks ships the static layers
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
+/** Isometric's fixed palette (the document's `palette` pass), as RGB triples. */
+const ISO_PALETTE = [
+  "#14141e", "#2e3450", "#4c5672", "#7a869e", "#b4bccb", "#e8e6dc", "#5c2a26", "#93412f",
+  "#c4674a", "#7d6345", "#b89a6c", "#e0c99a", "#1f4a37", "#3d7a3f", "#79b04d", "#3a6e9c",
+].map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const);
+
+/**
+ * Isometric's frame against its palette, minus the bottom strip (the
+ * attribution): `off` is the share of pixels farther than 3 (RGB units,
+ * per channel) from every palette colour; `shares[k]` the share of
+ * palette colour k (exact to within 3).
+ */
+function isoPalette(img: PNG): { off: number; shares: number[] } {
+  const n = img.width * (img.height - 40);
+  const counts = ISO_PALETTE.map(() => 0);
+  let off = 0;
+  for (let p = 0; p < n; p++) {
+    const r = img.data[p * 4]!, g = img.data[p * 4 + 1]!, b = img.data[p * 4 + 2]!;
+    const k = ISO_PALETTE.findIndex(([pr, pg, pb]) => Math.abs(r - pr) <= 3 && Math.abs(g - pg) <= 3 && Math.abs(b - pb) <= 3);
+    if (k < 0) off++;
+    else counts[k]!++;
+  }
+  return { off: off / n, shares: counts.map((c) => c / n) };
+}
+
+/** Isometric's limestone and brick tones, by palette index: shaded side, lit side, roof. */
+const ISO_TONES = { limestone: [9, 10, 11], brick: [6, 7, 8] } as const;
+
+test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => {
+  test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
+
+  test("10a. isometric: the blocks, the canopies, the water and the palette attach; every pixel is one of the palette's sixteen", async ({ page }) => {
+    test.setTimeout(150_000);
+    const { errors, warnings } = await guard(page);
+    await open(page, "look=isometric");
+    const s = await nightState(page);
+    const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
+    expect(s.effects).toEqual([
+      { layerId: "lawns", type: "iso-canopy", active: true, reason: undefined, ...any },
+      { layerId: "woods", type: "iso-canopy", active: true, reason: undefined, ...any },
+      { layerId: "water", type: "iso-water", active: true, reason: undefined, ...any },
+      { layerId: "buildings", type: "iso-block", active: true, reason: undefined, ...any },
+    ]);
+    for (const fx of s.effects) {
+      expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+      expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
+    }
+    // one pass over everything, the labels included
+    expect(s.screen).toEqual([{ types: ["palette"], active: true, reason: undefined }]);
+    expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill|Could not parse/.test(w)), warnings.join("\n")).toEqual([]);
+    // the pixels: the document's pixel ratio; the page's narrow field of view and square scaling
+    const host = await page.evaluate(() => {
+      const map = (window as any).__look.map;
+      const canvas = map.getCanvas() as HTMLCanvasElement;
+      return {
+        pixelRatio: map.getPixelRatio(),
+        fov: map.getVerticalFieldOfView(),
+        pitch: map.getPitch(),
+        rendering: getComputedStyle(canvas).imageRendering,
+        buffer: canvas.width / canvas.clientWidth,
+      };
+    });
+    expect(host).toEqual({ pixelRatio: 0.5, fov: 10, pitch: 60, rendering: "pixelated", buffer: 0.5 });
+    const effect = await shot(page);
+
+    await open(page, "look=isometric&fx=0");
+    const fallback = await shot(page);
+    const changed = differingPixels(effect, fallback) / (effect.width * effect.height);
+    const look = isoPalette(effect), plain = isoPalette(fallback);
+    const used = look.shares.filter((v) => v > 0.002).length;
+    console.log(`[looks] isometric: ${(changed * 100).toFixed(1)}% px differ from the fallback; off-palette ${(look.off * 100).toFixed(3)}% vs static ${(plain.off * 100).toFixed(1)}%; ${used} colours in use`);
+    expect(changed).toBeGreaterThan(0.2);
+    // every pixel is one of the sixteen (the static map's mostly aren't)
+    expect(look.off).toBeLessThan(0.0005);
+    expect(plain.off).toBeGreaterThan(0.2);
+    // ... and the frame uses most of them: materials, greens, water, ink
+    expect(used).toBeGreaterThanOrEqual(12);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10b. isometric: three-tone faces — roof, lit side, shaded side — and the lit side follows the light", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { errors } = await guard(page);
+    // Lit from the south-west, the south-west walls the camera sees take
+    // their material's lit tone and the south-east walls its shaded tone.
+    // Lit from the north-north-west, straight behind the city as the camera
+    // sees it (bearing -16), every wall it sees takes the shaded tone; the
+    // roofs keep theirs.
+    await open(page, "look=isometric");
+    const a = isoPalette(await lightFrom(page, 215)).shares;
+    const b = isoPalette(await lightFrom(page, 344)).shares;
+    const pc = (v: number) => (v * 100).toFixed(2);
+    const report = Object.entries(ISO_TONES).map(
+      ([material, [dark, lit, roof]]) =>
+        `${material}: shaded ${pc(a[dark]!)}→${pc(b[dark]!)}%, lit ${pc(a[lit]!)}→${pc(b[lit]!)}%, roof ${pc(a[roof]!)}→${pc(b[roof]!)}%`
+    );
+    console.log(`[looks] isometric faces vs light (215° → 344°): ${report.join("; ")}`);
+    for (const [material, [dark, lit, roof]] of Object.entries(ISO_TONES)) {
+      // three tones, each a real share of the frame
+      for (const k of [dark, lit, roof]) expect(a[k], `${material} tone ${k}`).toBeGreaterThan(0.003);
+      // the light behind the walls: the lit side goes to the shaded tone ...
+      expect(b[lit]!).toBeLessThan(a[lit]! * 0.25);
+      expect(b[dark]!).toBeGreaterThan(a[dark]! + 0.5 * a[lit]!);
+      // ... and the roofs keep theirs
+      expect(Math.abs(b[roof]! - a[roof]!)).toBeLessThan(0.15 * a[roof]! + 0.002);
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10c. isometric with fx=0: the static map, no effect layer and no screen pass", async ({ page }) => {
+    const { errors } = await guard(page);
+    await open(page, "look=isometric&fx=0");
+    const s = await nightState(page);
+    expect(s.effects).toEqual([]);
+    expect(s.screen).toEqual([]);
+    expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
+    // the map's own pixels stay: they are the document's
+    expect(await page.evaluate(() => (window as any).__look.map.getPixelRatio())).toBe(0.5);
+    expect(s.buildings).toBeGreaterThan(100);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10d. isometric is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
+    const { errors } = await guard(page);
+    const countFor = (ms: number) =>
+      page.evaluate(async (dt) => {
+        const s = (window as any).__look;
+        s.counters.reset();
+        await new Promise((r) => setTimeout(r, dt));
+        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+      }, ms);
+    await open(page, "look=isometric");
+    const idle = await countFor(1500);
+    const a = await shot(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "look=isometric");
+    const still = await countFor(1500);
+    const b = await shot(page);
+    console.log(`[looks] isometric: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    for (const c of [idle, still]) {
+      expect(c.triggerRepaint).toBe(0);
+      expect(c.raf).toBeLessThanOrEqual(2);
+    }
+    // nothing in the look moves, so reduced motion draws the same frame
+    expect(differingPixels(a, b)).toBe(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});
+
+test("10e. isometric export: --strict refuses, --with-fallbacks ships the static layers, and they render in plain maplibre-gl", async ({ page }) => {
+  const { errors } = await guard(page);
+  const out = join(ROOT, "e2e/generated/looks/isometric");
+  mkdirSync(out, { recursive: true });
+  const doc = join(out, "isometric.yaml");
+  writeFileSync(doc, readFileSync(join(ROOT, "examples/verification/looks/isometric.yaml"), "utf8").replaceAll("{{origin}}", ORIGIN));
+  const strict = spawnSync(process.execPath, [CLI, "emit", doc, "--strict", "--out", join(out, "strict.json")], { encoding: "utf8" });
+  // (the CLI colours its report when the environment forces colour)
+  const said = `${strict.stdout}${strict.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(strict.status, said).not.toBe(0);
+  expect(said).toContain('layers.buildings.effect: effect "iso-block"');
+  const emitted = spawnSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { encoding: "utf8" });
+  const report = `${emitted.stdout}${emitted.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(emitted.status, report).toBe(0);
+  // the map options are host decisions: reported, not shipped
+  expect(report).toMatch(/runtime\.map: Map options \([^)]*pixelRatio/);
+  const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
+  const text = JSON.stringify(style);
+  expect(text).not.toContain('"effect"');
+  expect(text).not.toContain('"screen"');
+  expect(text).not.toContain("pixelRatio");
+  expect(style.layers.find((l: any) => l.id === "water")).toMatchObject({ type: "fill", paint: { "fill-color": "#3a6e9c" } });
+  expect(style.layers.find((l: any) => l.id === "buildings").paint["fill-extrusion-color"]).toEqual(["to-color", ["get", "colour"], "#b89a6c"]);
+
+  // the page gives the exported map the look's pixel ratio and field of view (its HOST settings)
+  await open(page, `look=isometric&style=/e2e/generated/looks/isometric/style.json`);
+  const rendered = await page.evaluate(() => {
+    const map = (window as any).__look.map;
+    return { n: map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length, pixelRatio: map.getPixelRatio(), fov: map.getVerticalFieldOfView() };
+  });
+  console.log(`[looks] isometric exported style renders ${rendered.n} buildings`);
+  expect(rendered.n).toBeGreaterThan(100);
+  expect(rendered).toMatchObject({ pixelRatio: 0.5, fov: 10 });
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
 test.describe("the built effects gallery page", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -1035,6 +1229,36 @@ test.describe("the built effects gallery page", () => {
     }
     const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
     expect(exported).not.toContain('"effect"');
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("5f. Isometric's live pane runs its effects beside its exported pane; both take the page's square pixels and field of view", async ({ page }) => {
+    const { errors } = await guard(page);
+    await openDocs(page);
+    const section = 'section.classic[data-classic="isometric"]';
+    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    const badge = page.locator(`${section} [data-fx-status]`);
+    if (DOCS_V5) {
+      await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
+      await expect(badge).toContainText("iso-block");
+      await expect(badge).toContainText("iso-canopy");
+    } else {
+      await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+    }
+    const panes = await page.evaluate((sel) => {
+      const { live, exported } = (document.querySelector(sel) as any).__maps;
+      const pane = (m: any) => ({
+        pixelRatio: m.getPixelRatio(),
+        fov: m.getVerticalFieldOfView(),
+        pitch: m.getPitch(),
+        rendering: getComputedStyle(m.getCanvas()).imageRendering,
+      });
+      return { style: JSON.stringify(exported.getStyle()), live: pane(live), exported: pane(exported) };
+    }, section);
+    expect(panes.style).not.toContain('"effect"');
+    const want = { pixelRatio: 0.5, fov: 10, pitch: 60, rendering: "pixelated" };
+    expect(panes.live).toEqual(want);
+    expect(panes.exported).toEqual(want);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 

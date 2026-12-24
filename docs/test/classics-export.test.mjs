@@ -235,6 +235,48 @@ const LOOKS = [
       assert.equal(registered.some((d) => d.type === "edges"), false);
     },
   },
+  // Isometric: pixel art. Its own block, canopy and water effects; the
+  // built-in `palette` pass over the whole frame. Besides its effects and
+  // pass, its export reports the map options (pixelRatio, the pinned pitch,
+  // the camera's locks) once.
+  {
+    name: "isometric",
+    effects: [
+      ["lawns", "iso-canopy"],
+      ["woods", "iso-canopy"],
+      ["water", "iso-water"],
+      ["buildings", "iso-block"],
+    ],
+    screen: ["palette"],
+    extra: ["runtime.map:"],
+    credit: /Isometric.*maplibre-yaml.*MIT/s,
+    check(registered, lines, screen, fills) {
+      const block = registered.find((d) => d.type === "iso-block");
+      assert.equal(block.animated, false);
+      // the material binds to the data's colour, the height band to its height
+      assert.deepEqual(block.attributes, { tone: { type: "color" }, tall: { type: "number" } });
+      for (const type of ["iso-canopy", "iso-water"]) {
+        const def = registered.find((d) => d.type === type);
+        assert.equal(def.backend, fills);
+        assert.equal(def.animated, false);
+      }
+      // the palette is the library's built-in, not the look's
+      assert.equal(registered.some((d) => d.type === "palette"), false);
+      // every colour the effects draw in is one of the palette's: they pass through it unchanged
+      const doc = parseYAML(readFileSync(join(PUBLIC, "looks", "isometric.yaml"), "utf8"));
+      const palette = new Set(doc.screen[0].colors.map((c) => c.toLowerCase()));
+      for (const def of registered) {
+        const defaults = def.params.parse({});
+        const colours = Object.values(defaults).flat().filter((v) => typeof v === "string");
+        for (const c of colours) assert.ok(palette.has(c.toLowerCase()), `${def.type}: ${c} is not in the palette`);
+      }
+      for (const layer of doc.layers) {
+        for (const v of Object.values(layer.paint ?? {}).flat(Infinity)) {
+          if (typeof v === "string" && v.startsWith("#")) assert.ok(palette.has(v.toLowerCase()), `${layer.id}: ${v} is not in the palette`);
+        }
+      }
+    },
+  },
 ];
 
 for (const { name, effects, credit, check, script = name, screen: passes = [], extra = [] } of LOOKS) {
