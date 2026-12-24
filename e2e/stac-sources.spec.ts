@@ -87,6 +87,24 @@ async function waitForTiles(page: Page, id: string, sources: string[]) {
   );
 }
 
+/**
+ * Wait until source `source` of map `id` holds features. A source added to a
+ * running map (`el.update()`) is drawn empty first and filled once its file
+ * is read and decoded (in the decode worker, ml-37r.18): MapLibre can be
+ * idle with every tile loaded in between, so {@link waitForTiles} alone
+ * doesn't say the data is in.
+ */
+async function waitForFeatures(page: Page, id: string, source: string) {
+  await page.waitForFunction(
+    ({ id, source }) => {
+      const map = (document.getElementById(id) as any)?.getMap?.();
+      return Boolean(map?.getSource(source)) && map.querySourceFeatures(source).length > 0;
+    },
+    { id, source },
+    { timeout: 45_000 }
+  );
+}
+
 /** The pixel at a geographic point of map `id`, read from a screenshot. */
 async function pixelAt(page: Page, id: string, lngLat: [number, number]): Promise<[number, number, number]> {
   const at = await page.evaluate(
@@ -261,8 +279,7 @@ test.describe("the unhappy paths: one notice each, in the catalog's own words", 
     await page.evaluate(() => (window as any).__stac.fix());
     expect(await page.evaluate(() => (window as any).__stac.resolved.fixed)).toBe(`${CLOUD}districts.parquet`);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    await waitForTiles(page, "map", ["districts"]);
-    expect(await page.evaluate(() => (document.getElementById("map") as any).getMap().querySourceFeatures("districts").length)).toBeGreaterThan(0);
+    await waitForFeatures(page, "map", "districts");
     expect(errors).toEqual([]);
   });
 
@@ -287,8 +304,7 @@ test.describe("the unhappy paths: one notice each, in the catalog's own words", 
     await page.evaluate(() => (window as any).__stac.fix());
     expect(await page.evaluate(() => (window as any).__stac.resolved.fixed)).toBe(`${CLOUD}districts.parquet`);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    await waitForTiles(page, "map", ["districts"]);
-    expect(await page.evaluate(() => (document.getElementById("map") as any).getMap().querySourceFeatures("districts").length)).toBeGreaterThan(0);
+    await waitForFeatures(page, "map", "districts");
     expect(errors).toEqual([]);
   });
 });

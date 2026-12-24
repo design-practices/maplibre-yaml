@@ -337,8 +337,12 @@ layers:
     await page.evaluate(() => (document.getElementById("map") as any).reload());
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "districts");
-    expect(asked.length).toBe(failedAsks + 1);
-    expect(asked.at(-1)).toBe(`?retry=${failedAsks}`);
+    // One ask from the page, under `?retry=` — and the decode worker
+    // (ml-37r.18) importing that same file, the one the page got.
+    const after = asked.slice(failedAsks);
+    expect(after[0]).toBe(`?retry=${failedAsks}`);
+    expect(after.length).toBeLessThanOrEqual(2);
+    expect(after.every((query) => query === `?retry=${failedAsks}`)).toBe(true);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -676,7 +680,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(errors).toEqual([]);
   });
 
-  test("a FlatGeobuf page requests chunks/source-checks.js and chunks/flatgeobuf.js once, and no other chunk", async ({ page }) => {
+  test("a FlatGeobuf page requests chunks/source-checks.js and chunks/flatgeobuf.js (and its decode worker that file), and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("fgb", "/gallery-assets/cloud-native/districts.fgb")));
@@ -684,11 +688,17 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/flatgeobuf.js`]);
+    // The second `flatgeobuf.js` is the decode worker (ml-37r.18) importing the
+    // file the page got — from the browser's cache on a real host — not another chunk.
+    expect(chunksOf(scripts)).toEqual([
+      `${SELF}/chunks/source-checks.js`,
+      `${SELF}/chunks/flatgeobuf.js`,
+      `${SELF}/chunks/flatgeobuf.js`,
+    ]);
     expect(errors).toEqual([]);
   });
 
-  test("a GeoParquet page requests chunks/source-checks.js and chunks/geoparquet.js once, and no other chunk", async ({ page }) => {
+  test("a GeoParquet page requests chunks/source-checks.js and chunks/geoparquet.js (and its decode worker that file), and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("gp", "/gallery-assets/cloud-native/districts.parquet")));
@@ -696,7 +706,13 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/geoparquet.js`]);
+    // The second `geoparquet.js` is the decode worker (ml-37r.18) importing the
+    // file the page got — from the browser's cache on a real host — not another chunk.
+    expect(chunksOf(scripts)).toEqual([
+      `${SELF}/chunks/source-checks.js`,
+      `${SELF}/chunks/geoparquet.js`,
+      `${SELF}/chunks/geoparquet.js`,
+    ]);
     expect(errors).toEqual([]);
   });
 

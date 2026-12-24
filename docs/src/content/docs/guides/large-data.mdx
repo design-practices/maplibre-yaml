@@ -85,6 +85,30 @@ than `maxFeatures` features (default 150,000) isn't read, and readers see
 No route drops or samples features beyond MapLibre's normal simplification
 and what the file's producer wrote.
 
+## Decoding off the page \{#decoding-off-the-page}
+
+FlatGeobuf and GeoParquet files are decoded in a background worker, so the
+map keeps panning while a file, or the part of it in view, is read: on NYC's
+856,687 parcels read by view (an indexed FlatGeobuf, at borough zoom),
+panning no longer stalls the page (9.4 s of blocked time in a 7 s pan before,
+none now) and runs at 59 fps instead of 26, on a desktop. There is nothing to
+configure. The requests still go out from the page, with the same CORS and
+range-request rules, and the map gets the same features.
+
+These are still decoded on the page, as before (they draw the same, with the
+page busy while they're read):
+
+- a file in a projected CRS (it is reprojected while it is read), a
+  GeoParquet file compressed with brotli, and a file on a host without range
+  requests;
+- every file, on a page whose **Content Security Policy** doesn't allow
+  `blob:` workers. Add `worker-src 'self' blob:` to let decoding run off the
+  page ([COG images](/guides/cog/) need the same);
+- every file, where the worker can't start: a browser without module
+  workers, or a bundler that rewrites the library's own file URLs.
+
+A GeoJSON `url:` is still read on the page.
+
 ## Read a mid-size file by view
 
 For 50,000 to 250,000 features, convert the file to GeoParquet. geoparquet-io

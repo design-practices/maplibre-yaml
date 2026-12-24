@@ -64,13 +64,19 @@
  *                                  `/suffix416/`, `/noexpose/`, `/fastly/`
  *                                  hosting variants described at
  *                                  HOSTING_SEGMENT
+ *  - `/synthetic/parcels.fgb?n=<N>[&index]`  N parcel-like polygons (5–8
+ *                                  vertices, six properties) as a FlatGeobuf,
+ *                                  with `&index` a spatial index too (what
+ *                                  `load: viewport` reads by), generated on
+ *                                  first request (the decode worker's perf
+ *                                  tripwire, ml-37r.18 U7)
  */
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, join, normalize, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { buildPng } from "../scripts/lib/png-bytes.mjs";
 
@@ -307,6 +313,137 @@ function gridFixture(name) {
 
 const DEM_TILE = terrariumTile();
 const SYNTHETIC_TILES = new Map();
+
+/**
+ * Synthetic parcels as FlatGeobuf (the decode worker's perf tripwire,
+ * ml-37r.18 U7): `n` polygons of 5–8 jittered vertices in 32×32 blocks of
+ * lot-sized cells around Brooklyn, six PLUTO-named properties — the shape
+ * of the large-vector bench's `generate.mjs`, deterministic (seeded).
+ * flatgeobuf's own writer writes no spatial index; with `indexed` one is
+ * added (see {@link withIndex}). Kept per `n` for the server's life.
+ */
+const SYNTHETIC_FGB = new Map();
+async function syntheticParcels(n, indexed) {
+  const key = `${n}:${indexed}`;
+  let file = SYNTHETIC_FGB.get(key);
+  if (file) return file;
+  // flatgeobuf is a dependency of packages/core, not of the repo root.
+  const fgb = createRequire(join(ROOT, "packages", "core", "package.json")).resolve("flatgeobuf/geojson");
+  const { serialize } = await import(pathToFileURL(fgb).href);
+  let seed = n;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const CELL = 0.00025;
+  const BLOCK = 32;
+  const side = Math.ceil(Math.sqrt(n) / BLOCK) * BLOCK;
+  const x0 = -73.95 - (side * CELL) / 2;
+  const y0 = 40.7 - (side * CELL * 1.3) / 2;
+  const features = [];
+  for (let k = 0; k < n; k++) {
+    const b = Math.floor(k / (BLOCK * BLOCK));
+    const r = k % (BLOCK * BLOCK);
+    const i = (b % (side / BLOCK)) * BLOCK + (r % BLOCK);
+    const j = Math.floor(b / (side / BLOCK)) * BLOCK + Math.floor(r / BLOCK);
+    const cx = x0 + (i + 0.5) * CELL;
+    const cy = y0 + (j + 0.5) * CELL * 1.3;
+    const ring = [];
+    for (let v = 0, nv = 5 + Math.floor(rand() * 4); v < nv; v++) {
+      const a = (v / nv) * Math.PI * 2 + rand() * 0.3;
+      ring.push([cx + Math.cos(a) * CELL * (0.38 + rand() * 0.08), cy + Math.sin(a) * CELL * 1.3 * (0.38 + rand() * 0.08)]);
+    }
+    ring.push(ring[0]);
+    features.push({
+      type: "Feature",
+      properties: {
+        LandUse: String(1 + Math.floor(rand() * 11)).padStart(2, "0"),
+        NumFloors: Math.floor(rand() * 12) + 1,
+        YearBuilt: 1850 + Math.floor(rand() * 175),
+        AssessTot: Math.floor(rand() * 5_000_000),
+        BBL: 3000000000 + k,
+        Address: `${1 + Math.floor(rand() * 2000)} ATLANTIC AVENUE`,
+      },
+      geometry: { type: "Polygon", coordinates: [ring] },
+    });
+  }
+  file = Buffer.from(serialize({ type: "FeatureCollection", features }, 4326));
+  if (indexed) file = withIndex(file, features);
+  SYNTHETIC_FGB.set(key, file);
+  return file;
+}
+
+/**
+ * A FlatGeobuf written without a spatial index, with one: the header's
+ * `index_node_size` (written as 0) set to 16 in place, and a packed R-tree
+ * (FlatGeobuf's layout: levels root first, nodes of four float64s —
+ * minX, minY, maxX, maxY — and a uint64: a leaf's feature byte offset, an
+ * inner node's first child) between the header and the features, which
+ * keep their order (the generator's blocks are compact enough for it).
+ */
+function withIndex(file, features) {
+  const NODE = 16;
+  const headerEnd = 12 + file.readUInt32LE(8);
+  const table = 12 + file.readUInt32LE(12);
+  const vtable = table - file.readInt32LE(table);
+  const field = vtable + 4 + 2 * 9; // index_node_size is the header's 10th field
+  if (field + 2 > vtable + file.readUInt16LE(vtable) || file.readUInt16LE(field) === 0) {
+    throw new Error("synthetic FlatGeobuf: no index_node_size field to set");
+  }
+  file.writeUInt16LE(NODE, table + file.readUInt16LE(field));
+  // Leaves: each feature's box and its byte offset in the features section.
+  const n = features.length;
+  const levels = [n];
+  for (let k = n; k > 1; ) levels.push((k = Math.ceil(k / NODE)));
+  const total = levels.reduce((a, b) => a + b, 0);
+  const tree = Buffer.alloc(total * 40);
+  const node = (i, box, offset) => {
+    tree.writeDoubleLE(box[0], i * 40);
+    tree.writeDoubleLE(box[1], i * 40 + 8);
+    tree.writeDoubleLE(box[2], i * 40 + 16);
+    tree.writeDoubleLE(box[3], i * 40 + 24);
+    tree.writeBigUInt64LE(BigInt(offset), i * 40 + 32);
+  };
+  // Level starts, root first: the leaves are the last `n` nodes.
+  const starts = [];
+  for (let l = levels.length - 1, at = 0; l >= 0; at += levels[l--]) starts[l] = at;
+  const boxes = new Array(n);
+  let offset = 0;
+  for (let i = 0, at = headerEnd; i < n; i++) {
+    const ring = features[i].geometry.coordinates[0];
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of ring) {
+      box[0] = Math.min(box[0], x);
+      box[1] = Math.min(box[1], y);
+      box[2] = Math.max(box[2], x);
+      box[3] = Math.max(box[3], y);
+    }
+    boxes[i] = box;
+    node(starts[0] + i, box, offset);
+    const size = 4 + file.readUInt32LE(at);
+    offset += size;
+    at += size;
+  }
+  let below = boxes;
+  for (let l = 1; l < levels.length; l++) {
+    const above = [];
+    for (let j = 0; j < levels[l]; j++) {
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const b of below.slice(j * NODE, (j + 1) * NODE)) {
+        box[0] = Math.min(box[0], b[0]);
+        box[1] = Math.min(box[1], b[1]);
+        box[2] = Math.max(box[2], b[2]);
+        box[3] = Math.max(box[3], b[3]);
+      }
+      above.push(box);
+      node(starts[l] + j, box, starts[l - 1] + j * NODE);
+    }
+    below = above;
+  }
+  return Buffer.concat([file.subarray(0, headerEnd), tree, file.subarray(headerEnd)]);
+}
 
 /**
  * Rolling synthetic hills for the color-relief twin (U14): elevation is a
@@ -660,6 +797,10 @@ const server = createServer(async (req, res) => {
         SYNTHETIC_TILES.set(key, tile);
       }
       return send(200, tile, TYPES[".png"]);
+    }
+    if (path === "/synthetic/parcels.fgb") {
+      const n = Math.min(Math.max(Number.parseInt(url.searchParams.get("n") ?? "", 10) || 1000, 1), 300_000);
+      return send(200, await syntheticParcels(n, url.searchParams.has("index")), TYPES[".fgb"]);
     }
     const hills = path.match(/^\/dem-hills\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (hills) {
