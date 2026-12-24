@@ -168,6 +168,8 @@ export const FRAGMENT_PRELUDE = `struct EffectInput {
   vec2 screen;
   float time;
   vec3 world;
+  vec3 sun;
+  float lit;
 };
 
 float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -239,6 +241,7 @@ in float fx_v_diffuse;
 in vec3 fx_v_world;
 in float fx_v_roof;
 uniform float u_fx_time;
+uniform vec3 u_fx_sun;
 ${decls}
 ${FRAGMENT_PRELUDE}
 out vec4 fx_fragColor;
@@ -254,6 +257,8 @@ void main() {
   i.screen = ${usesScreen ? "gl_FragCoord.xy" : "vec2(0.0)"};
   i.time = u_fx_time;
   i.world = fx_v_world;
+  i.sun = u_fx_sun;
+  i.lit = max(dot(fx_v_normal, u_fx_sun), 0.0);
   fx_fragColor = effect_color(i);
 }
 #line 1

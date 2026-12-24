@@ -21,8 +21,12 @@
  * - **Draw:** per tile, a float64-composed matrix (MapLibre's projection ×
  *   tile offset/scale × metres→mercator), back-face culling and an optional
  *   depth prepass, then the effect's fragment shader.
+ * - **Light:** `i.sun` is read from the map's live light each frame
+ *   (light.ts; MapLibre's `setLight` repaints) and uploaded as `u_fx_sun`.
  * - **Idle:** nothing repaints on its own unless uploads are pending or the
- *   effect is `animated` (KTD7's static clause).
+ *   effect is `animated` (KTD7's static clause) — and an animated effect
+ *   asks for frames only while its AnimationGate runs: not in a hidden tab,
+ *   not off screen, not under reduced motion (animation.ts, R19).
  * - **Robustness:** WebGL context loss re-adds the layer after restore;
  *   globe projection, 3D terrain, a missing internal, a worker that cannot
  *   load, a shader that does not compile, or a texture that never arrives
@@ -42,6 +46,8 @@ import {
   type ResolvedUniform,
 } from "../../glsl";
 import { warnOnce } from "../../log";
+import { SunTracker } from "../../light";
+import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder, type TileView, type TileCoord } from "./adapter";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
@@ -222,7 +228,9 @@ class ExtrusionEffect {
   private staticHidden = false;
   private anchor: [number, number] = [0, 0];
   private anchorMetresPerMerc = 1;
-  private startTime = 0;
+  /** The animation policy, for an `animated` effect only (R19). */
+  private gate: AnimationGate | null = null;
+  private readonly sun = new SunTracker();
 
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
@@ -371,7 +379,11 @@ class ExtrusionEffect {
     const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
     const snap = (v: number) => (Math.round((v * this.anchorMetresPerMerc) / 1000) * 1000) / this.anchorMetresPerMerc;
     this.anchor = [snap(mx), snap(my)];
-    this.startTime = performance.now();
+    if (this.def.animated) {
+      this.gate = new AnimationGate(map.getContainer(), () => {
+        if (this.status === "active") map.triggerRepaint();
+      });
+    }
 
     this.on("webglcontextlost", () => this.onContextLost());
     this.on("webglcontextrestored", () => this.onContextRestored());
@@ -511,7 +523,7 @@ class ExtrusionEffect {
     );
     this.program = link(gl, VERTEX_SHADER, fs, `effect "${this.def.type}"`);
     this.depthProgram = link(gl, DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER, "depth");
-    const names = ["u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_origin", "u_fx_time"];
+    const names = ["u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun"];
     this.loc = {};
     this.depthLoc = {};
     for (const n of names) {
@@ -832,7 +844,9 @@ class ExtrusionEffect {
 
     gl.useProgram(this.program);
     gl.uniform1f(this.loc["u_fx_zex"]!, zex);
-    gl.uniform1f(this.loc["u_fx_time"]!, this.def.animated ? (performance.now() - this.startTime) / 1000 : 0);
+    gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
+    const sun = this.sun.read(map);
+    gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     for (const u of this.uniforms) {
       const l = this.loc[u.name];
       if (!l) continue;
@@ -861,7 +875,7 @@ class ExtrusionEffect {
     gl.activeTexture(gl.TEXTURE0);
 
     this.pendingWork = pending + this.building.size + this.ready.size;
-    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || this.def.animated) map.triggerRepaint();
+    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || this.gate?.running) map.triggerRepaint();
 
     // Evict meshes unused for ~10 s of frames once the cache grows.
     if (this.meshes.size > 96) {
@@ -884,6 +898,16 @@ class ExtrusionEffect {
 
   seamReport() {
     return this.seams.report();
+  }
+
+  /** The `i.sun` uploaded with the last frame. */
+  sunVector() {
+    return this.sun.current;
+  }
+
+  /** The animation gate's state (null for a static effect). */
+  animation() {
+    return this.gate?.snapshot() ?? null;
   }
 
   drawnTiles() {
@@ -914,6 +938,8 @@ class ExtrusionEffect {
   }
 
   private teardown(): void {
+    this.gate?.dispose();
+    this.gate = null;
     for (const [event, fn] of this.listeners) this.map.off(event as never, fn as never);
     this.listeners.length = 0;
     this.uninstall();
@@ -956,7 +982,12 @@ export const extrusions: Backend = {
       get beforeId() {
         return fx.beforeId;
       },
-      debug: { seams: () => fx.seamReport(), drawnTiles: () => fx.drawnTiles() },
+      debug: {
+        seams: () => fx.seamReport(),
+        drawnTiles: () => fx.drawnTiles(),
+        sun: () => [...fx.sunVector()],
+        animation: () => fx.animation(),
+      },
       ready: () => fx.readyPromise(),
       detach: () => fx.detach(),
     } as BackendHandle;

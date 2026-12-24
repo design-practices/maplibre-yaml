@@ -12,7 +12,10 @@ pnpm verify:serve            # or VERIFY_PORT=4201 pnpm verify:serve
 open http://localhost:4174/examples/verification/effects/index.html
 ```
 
-Query params: `doc=crosshatch|blueprint`, `fx=0` (no effects package: the
+Query params: `doc=crosshatch|blueprint|heights|sun|pulse` (`sun`: a 40 m
+block under `light.sun`, painted by its `i.lit` — e2e/effects-sun.spec.ts
+moves the light and reads each face; `pulse`: an animated effect that
+pauses in a hidden tab, off screen and under reduced motion), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
 `z`, `b`, `p`, `lng`, `lat` camera overrides. The HUD switches documents and
 effect on/off, shows fps, and runs the tour (rotate 360°, zoom out to z14,

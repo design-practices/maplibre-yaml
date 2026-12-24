@@ -1,0 +1,48 @@
+# `i.sun` and `i.lit` (ml-3mwb U4): effects are lit by the map's own light.
+#
+# The 40 m block of light-sun.yaml under the same `light.sun` — 21 June 2026,
+# 15:00 New York: NOAA's sun at azimuth 245.3° (west-south-west), 59.2° up.
+# The `lit-probe` effect (registered by the demo page) paints every face
+# with its `i.lit = max(dot(normal, sun), 0)` as grey: the west face
+# brightest, then the south face, the north and east faces black, the roof
+# brighter than any wall. The static layer (`fx=0`) is lit by MapLibre from
+# the same light and orders the faces the same way (AE9). A `map.setLight`
+# moves the lit face: i.sun is read from the live light, so effects need no
+# sun API.
+type: map
+id: sun
+config:
+  center: [-74.011, 40.7069]
+  zoom: 18
+  pitch: 60
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+light:
+  sun:
+    date: 2026-06-21
+    time: "15:00"
+    timezone: America/New_York
+sources:
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates:
+          [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]]
+layers:
+  - id: night
+    type: background
+    paint:
+      background-color: "#000000"
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#ffffff"
+      fill-extrusion-height: 40
+      fill-extrusion-opacity: 1
+      fill-extrusion-vertical-gradient: false
+    effect:
+      type: lit-probe

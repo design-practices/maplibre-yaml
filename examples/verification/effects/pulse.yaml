@@ -1,0 +1,42 @@
+# An animated effect follows the flow layer's repaint rules (ml-3mwb U4, R19).
+#
+# The `pulse` effect (registered by the demo page, `animated: true`) breathes
+# the block's brightness with `i.time`. It asks for frames only while the map
+# is visible: a hidden tab or a map scrolled off screen schedules none, and
+# under `prefers-reduced-motion: reduce` `i.time` freezes and the map holds
+# one still frame. When the map comes back, the pulse resumes where it
+# stopped, without a jump.
+type: map
+id: pulse
+config:
+  center: [-74.011, 40.7069]
+  zoom: 18
+  pitch: 60
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+light:
+  anchor: map
+  position: [1.15, 200, 40]
+sources:
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates:
+          [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]]
+layers:
+  - id: night
+    type: background
+    paint:
+      background-color: "#101820"
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#f2c14e"
+      fill-extrusion-height: 40
+    effect:
+      type: pulse
+      color: "#f2c14e"
