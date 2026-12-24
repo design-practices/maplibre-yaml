@@ -381,3 +381,11 @@ fallbacks.
 - geojson-vt splits tiles on demand from its z5 index; the first visit to a
   z14 area waits on splitting (see U0's z14 numbers) whether MapLibre or our
   worker runs it.
+
+## Maintainer decisions after U0 (2026-12-24)
+
+1. **The z14 gate is replaced.** "z14 tile round-trip p95 ≤ 50 ms" becomes "a z14 jump or pan reaches idle no slower than plain MapLibre's geojson source". Measured 1,661 ms vs 1,906 ms, so worker tiling passes every gate: **GO**.
+2. **Threshold T = 16 MB decoded**, about 43k parcels.
+3. **The URL handoff (U1–U3) is dropped.** It only helps on maplibre-gl 4.x; 4.x keeps today's behaviour.
+
+Build order: the decode worker (U4–U7, GO), then worker tiling (U9–U14).
