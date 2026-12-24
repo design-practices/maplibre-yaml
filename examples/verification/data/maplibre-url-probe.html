@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MapLibre URL-data probe (ml-37r.18 U0)</title>
+  <!--
+    The spike behind ml-37r.18's time and memory tracks, as a page: what the
+    installed maplibre-gl does with a GeoJSON source whose `data` is a URL.
+    Driven by e2e/maplibre-url-probe.spec.ts on every leg (VERIFY_MAPLIBRE_DIR);
+    each probe is a function on window.probe that returns plain facts.
+
+    The spec serves /probe-data/*.geojson itself (page.route): good data, a
+    404 and a body that is not JSON. Opened by hand, the page's buttons run
+    the probes that need no route (getData, addProtocol, post-back) against
+    examples/verification/data/quakes-sample.geojson.
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    #map, #core { height: 260px; }
+    pre { margin: 8px 16px; font-size: 12px; white-space: pre-wrap; }
+    header { padding: 8px 16px; background: #1d3557; color: #fff; font-size: 14px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>
+    MapLibre URL-data probe. <button id="run">Run probes on quakes-sample.geojson</button>
+  </header>
+  <div id="map"></div>
+  <div id="core-host"></div>
+  <pre id="out"></pre>
+  <script type="module">
+    import maplibregl from "maplibre-gl";
+
+    const STYLE = "/examples/verification/configs/local-style.json";
+    const abs = (u) => new URL(u, location.href).href;
+    const version = maplibregl.getVersion?.() ?? maplibregl.version;
+
+    async function freshMap() {
+      window.__map?.remove();
+      const map = new maplibregl.Map({ container: "map", style: STYLE, center: [0, 0], zoom: 1, attributionControl: false });
+      window.__map = map;
+      await new Promise((r) => map.once("load", r));
+      return map;
+    }
+
+    /** Every source event and error for `id`, in order, until settled or `ms`. */
+    function record(map, id) {
+      const log = [];
+      const t0 = performance.now();
+      const at = () => Math.round(performance.now() - t0);
+      map.on("sourcedataloading", (e) => e.sourceId === id && log.push({ ev: "dataloading", t: at() }));
+      map.on("sourcedata", (e) => {
+        if (e.sourceId !== id) return;
+        log.push({ ev: "data", sourceDataType: e.sourceDataType ?? null, isSourceLoaded: e.isSourceLoaded ?? null, t: at() });
+      });
+      map.on("error", (e) => {
+        log.push({
+          ev: "error",
+          sourceId: e.sourceId ?? null,
+          hasSourceIdKey: "sourceId" in e,
+          status: e.error?.status ?? null,
+          url: e.error?.url ?? null,
+          message: String(e.error?.message ?? e.error).slice(0, 120),
+          t: at(),
+        });
+      });
+      return log;
+    }
+
+    const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    /** A one-feature MVT (layer `_geojsonTileLayer`, a square over the tile), hand-encoded. */
+    function squareTile() {
+      const out = [];
+      const varint = (n) => {
+        while (n > 0x7f) {
+          out.push((n & 0x7f) | 0x80);
+          n >>>= 7;
+        }
+        out.push(n);
+      };
+      const zz = (n) => (n << 1) ^ (n >> 31);
+      const bytes = (fn) => {
+        const save = out.splice(0);
+        fn();
+        const body = out.splice(0);
+        out.push(...save);
+        return body;
+      };
+      const field = (num, wire) => varint((num << 3) | wire);
+      const lenDelim = (num, body) => {
+        field(num, 2);
+        varint(body.length);
+        out.push(...body);
+      };
+      const str = (s) => [...new TextEncoder().encode(s)];
+      const geometry = bytes(() => {
+        [9, zz(0), zz(0), 26, zz(4096), zz(0), zz(0), zz(4096), zz(-4096), zz(0), 15].forEach(varint);
+      });
+      const feature = bytes(() => {
+        field(1, 0), varint(7); // id
+        lenDelim(2, bytes(() => [0, 0].forEach(varint))); // tags: key 0, value 0
+        field(3, 0), varint(3); // POLYGON
+        lenDelim(4, geometry);
+      });
+      const value = bytes(() => lenDelim(1, str("probe")));
+      const layer = bytes(() => {
+        field(15, 0), varint(2);
+        lenDelim(1, str("_geojsonTileLayer"));
+        lenDelim(2, feature);
+        lenDelim(3, str("kind"));
+        lenDelim(4, value);
+        field(5, 0), varint(4096);
+      });
+      const tile = bytes(() => lenDelim(3, layer));
+      return new Uint8Array(tile).buffer;
+    }
+
+    window.probe = {
+      version,
+
+      /** GeoJSONSource.getData: present, and what it resolves to for URL data. */
+      async getData(url) {
+        const map = await freshMap();
+        map.addSource("s", { type: "geojson", data: abs(url) });
+        map.addLayer({ id: "l", type: "circle", source: "s" });
+        await new Promise((r) => map.once("idle", r));
+        const src = map.getSource("s");
+        const has = typeof src.getData === "function";
+        let n = null, error = null;
+        if (has) {
+          try {
+            const d = await src.getData();
+            n = d?.features?.length ?? null;
+          } catch (e) {
+            error = String(e.message);
+          }
+        }
+        return { hasGetData: has, features: n, error };
+      },
+
+      /**
+       * addSource({data: url}) or setData(url): the event order and the error's
+       * shape. `how`: "add" | "set".
+       */
+      async events(url, how) {
+        const map = await freshMap();
+        if (how === "set") {
+          map.addSource("s", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+          map.addLayer({ id: "l", type: "circle", source: "s" });
+          await new Promise((r) => map.once("idle", r));
+        }
+        const log = record(map, "s");
+        let setDataReturn = null;
+        if (how === "add") {
+          map.addSource("s", { type: "geojson", data: abs(url) });
+          map.addLayer({ id: "l", type: "circle", source: "s" });
+        } else {
+          const ret = map.getSource("s").setData(abs(url));
+          setDataReturn = ret && typeof ret.then === "function" ? "promise" : ret === map.getSource("s") ? "this" : typeof ret;
+          if (ret && typeof ret.then === "function") {
+            ret.then(() => log.push({ ev: "setData resolved" }), (e) => log.push({ ev: "setData rejected", message: String(e?.message ?? e) }));
+          }
+        }
+        await settle(1500);
+        return { log, setDataReturn, loaded: map.isSourceLoaded("s") };
+      },
+
+      /**
+       * After addSource({data: url}) loads: does the main thread hold the
+       * features (the worker posted them back), and what is `_data`?
+       */
+      async postBack(url) {
+        const map = await freshMap();
+        map.addSource("s", { type: "geojson", data: abs(url) });
+        map.addLayer({ id: "l", type: "circle", source: "s" });
+        await new Promise((r) => map.once("idle", r));
+        const src = map.getSource("s");
+        const d = src._data;
+        const shape =
+          typeof d === "string" ? "url string" : d && typeof d === "object" ? Object.keys(d).join(",") : String(d);
+        const mainFeatures = d?.geojson?.features?.length ?? d?.features?.length ?? (d?.updateable ? d.updateable.size : null);
+        return { dataShape: shape, mainFeatures };
+      },
+
+      /** addProtocol with the promise form ((params, abortController) => Promise<{data}>) serving an MVT. */
+      async protocol() {
+        const map = await freshMap();
+        let calls = 0, sawAbort = false;
+        maplibregl.addProtocol("probe", async (params, abortController) => {
+          calls++;
+          sawAbort ||= !!abortController && typeof abortController.signal === "object";
+          return { data: squareTile() };
+        });
+        map.addSource("v", { type: "vector", tiles: ["probe://{z}/{x}/{y}"], maxzoom: 2 });
+        map.addLayer({ id: "v", type: "fill", source: "v", "source-layer": "_geojsonTileLayer", paint: { "fill-color": "#c00" } });
+        await new Promise((r) => map.once("idle", r));
+        const features = map.querySourceFeatures("v", { sourceLayer: "_geojsonTileLayer" }).length;
+        maplibregl.removeProtocol?.("probe");
+        return { calls, features, abortControllerArg: sawAbort };
+      },
+
+      /**
+       * Core today (<ml-map>, a geojson `url:` source): is the object core keeps
+       * (LayerManager.sourceData) the one MapLibre keeps (source._data)? And the
+       * retained-heap check the spec runs over CDP around dropRefs().
+       */
+      async core(url) {
+        await import("/packages/core/register.js");
+        window.__map?.remove();
+        window.__map = null;
+        const host = document.getElementById("core-host");
+        host.innerHTML = "";
+        const el = document.createElement("ml-map");
+        el.id = "core";
+        host.append(el);
+        el.config = {
+          type: "map",
+          id: "probe",
+          config: { center: [0, 0], zoom: 1, mapStyle: STYLE },
+          sources: { pts: { type: "geojson", url: abs(url) } },
+          layers: [{ id: "pts", type: "circle", source: "pts" }],
+        };
+        const map = await el.mapReady();
+        await new Promise((r) => {
+          const check = () => (el.renderer?.layerManager?.getSourceData?.("pts")?.features?.length ? r() : setTimeout(check, 50));
+          check();
+        });
+        await new Promise((r) => (map.loaded() ? r() : map.once("idle", r)));
+        const lm = el.renderer.layerManager;
+        const core = lm.getSourceData("pts");
+        const d = map.getSource("pts")._data;
+        const ml = d?.geojson ?? (d && d.type ? d : null);
+        // The DataFetcher's response cache (on by default, 5 min TTL) is a third holder.
+        const cached = lm.dataFetcher?.cache?.get?.(abs(url))?.data ?? null;
+        window.__core = el;
+        window.__coreUrl = abs(url);
+        return {
+          coreFeatures: core.features.length,
+          sameObject: core === ml,
+          cacheHolds: !!cached,
+          cacheSameObject: cached === core,
+          mlShape: d ? Object.keys(d).join(",") : null,
+        };
+      },
+
+      /**
+       * Drop one holder of the features; the spec GCs and reads the heap after
+       * each: "core" (LayerManager.sourceData), "cache" (the DataFetcher's
+       * cache), "maplibre" (GeoJSONSource._data).
+       */
+      dropRefs(which) {
+        const el = window.__core;
+        const lm = el.renderer.layerManager;
+        if (which === "core") lm.sourceData.delete("pts");
+        if (which === "cache") lm.dataFetcher.invalidate(window.__coreUrl);
+        if (which === "maplibre") el.getMap().getSource("pts")._data = { geojson: { type: "FeatureCollection", features: [] } };
+        return true;
+      },
+    };
+
+    document.getElementById("run").addEventListener("click", async () => {
+      const url = "/examples/verification/data/quakes-sample.geojson";
+      const out = { version };
+      out.getData = await window.probe.getData(url);
+      out.postBack = await window.probe.postBack(url);
+      out.protocol = await window.probe.protocol();
+      document.getElementById("out").textContent = JSON.stringify(out, null, 2);
+    });
+  </script>
+</body>
+</html>
