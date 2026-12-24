@@ -15,5 +15,5 @@
 
 export { solarPosition, type SunAngles } from "./solar";
 export { sunInstant, parseSunDate, parseSunTime, isTimeZone } from "./time";
-export { resolveLight, sunAngles, sunToLightPosition, lightToSunVector, type LightPosition, type ResolvedLight, type SunConfig } from "./light";
+export { resolveLight, fillSun, sunAngles, sunToLightPosition, lightToSunVector, type LightPosition, type ResolvedLight, type SunConfig } from "./light";
 export { checkSun, sunProblems, type SunCheckError } from "./checks";

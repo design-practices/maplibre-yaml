@@ -52,6 +52,8 @@ export interface StoryMap {
   setFilter(layer: string, filter: unknown): unknown;
   setPaintProperty(layer: string, property: string, value: unknown): unknown;
   setLayoutProperty(layer: string, property: string, value: unknown): unknown;
+  /** MapLibre's global-state setter (maplibre-gl >= 5.6), when no host `setState` is given. */
+  setGlobalStateProperty?(key: string, value: unknown): unknown;
   once(type: string, listener: () => void): unknown;
   /** Remove a listener added with `once` (MapLibre's `Map#off`). */
   off?(type: string, listener: () => void): unknown;
@@ -184,6 +186,14 @@ export interface ActionContext {
    * paints it.
    */
   setPaint?: (layer: string, property: string, value: unknown) => boolean | undefined;
+  /**
+   * Write a `state:` key (a `setGlobalStateProperty` action, ml-3mwb U6)
+   * through the map's renderer, as the params panel and playback do: a
+   * declared key only, a time key's declared values only, a time key below
+   * maplibre-gl 5.6 too. It throws on what it refuses, which becomes a
+   * chapter problem. Without it the action goes to MapLibre's own method.
+   */
+  setState?: (key: string, value: unknown) => void;
 }
 
 /**
@@ -282,6 +292,14 @@ export function runChapterAction(
         map.setLayoutProperty(action.layer!, action.property, action.value);
       }
       break;
+    case "setGlobalStateProperty":
+      try {
+        if (ctx.setState) ctx.setState(action.property!, action.value);
+        else map.setGlobalStateProperty?.(action.property!, action.value);
+      } catch (error) {
+        ctx.onProblem?.(`Chapter \`${ctx.chapterId}\`: its setGlobalStateProperty action did nothing: ${(error as Error).message}`);
+      }
+      break;
     case "flyTo":
       if (instant) map.jumpTo({ ...options });
       else map.flyTo({ ...options });
@@ -352,6 +370,8 @@ export interface StoryControllerOptions {
   reducedMotion?: () => boolean;
   /** See {@link ActionContext.setPaint}: a `setPaintProperty` action on a layer the host paints itself. */
   setPaint?: (layer: string, property: string, value: unknown) => boolean | undefined;
+  /** See {@link ActionContext.setState}: a `setGlobalStateProperty` action. */
+  setState?: (key: string, value: unknown) => void;
 }
 
 /** The handle {@link createStoryController} returns. */
@@ -543,6 +563,7 @@ export function createStoryController(
         onProblem: problem,
         layerIds,
         setPaint: options.setPaint,
+        setState: options.setState,
       });
     }
 
@@ -580,6 +601,7 @@ export function createStoryController(
         onProblem: problem,
         layerIds,
         setPaint: options.setPaint,
+        setState: options.setState,
       });
     }
 
@@ -670,6 +692,7 @@ export function createStoryController(
         onProblem: problem,
         layerIds,
         setPaint: options.setPaint,
+        setState: options.setState,
       });
     }
     startAmbient(chapter, true);

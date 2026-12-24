@@ -142,8 +142,8 @@ optionally `pitch`, `bearing` and `animation` (`flyTo`, the default,
   offset so the chapter's `center` isn't hidden behind the card.
 - **Layers**: `layers: { show: [...], hide: [...] }` by layer id.
 - **Actions** in `onChapterEnter` and `onChapterExit`: `setFilter`,
-  `setPaintProperty`, `setLayoutProperty`, `flyTo`, `easeTo`, `fitBounds`,
-  and `custom` for your own script ([below](#react-to-the-story-from-a-script)).
+  `setPaintProperty`, `setLayoutProperty`, `setGlobalStateProperty` (a
+  `state:` key), `flyTo`, `easeTo`, `fitBounds`, and `custom` for your own script ([below](#react-to-the-story-from-a-script)).
   Enter actions run after the chapter's camera move and layer changes; an
   action naming a layer the map doesn't have is skipped with a warning.
 

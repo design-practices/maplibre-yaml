@@ -844,15 +844,15 @@ export const LightSchema = z
       .object({
         date: z
           .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .regex(/^\d{4}-\d{2}-\d{2}$|\{[^{}]+\}/)
           .optional()
-          .describe("The local date, YYYY-MM-DD (omit it when time is a full date-time)"),
+          .describe("The local date, YYYY-MM-DD (omit it when time is a full date-time); or {key}, a type: time parameter's value"),
         time: z
           .string()
-          .regex(/^(?:\d{4}-\d{2}-\d{2}T)?\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/)
+          .regex(/^(?:\d{4}-\d{2}-\d{2}T)?\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$|\{[^{}]+\}/)
           .optional()
           .describe(
-            'The local time, HH:MM[:SS] ("15:00"), or a full local date-time YYYY-MM-DDTHH:MM[:SS]; an offset (Z, -04:00) replaces timezone'
+            'The local time, HH:MM[:SS] ("15:00"), or a full local date-time YYYY-MM-DDTHH:MM[:SS]; an offset (Z, -04:00) replaces timezone; or {key}, a type: time parameter\'s value'
           ),
         timezone: z
           .string()

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>The sun follows the hour</title>
+  <!--
+    PASS = a white block seen from the south-south-west at 09:00, its east
+    face (right) the brightest. Press the playback control's Step forward
+    (bottom-left): each step moves the hour on and the light with it; by
+    17:00 the west face (left) is the brightest. Play loops through the day.
+    The page has no script of its own: the hour, the playback control and the
+    light are all the document's (configs/light-sun-time.yaml).
+    FAIL = the light doesn't move when the hour does, an error card, or the
+    east face dark at 09:00.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/light-sun-time.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    ml-map { display: block; height: 600px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = at 09:00 the east face is brightest; step the hour (bottom-left) and the light swings round: by 17:00 the west face is.</header>
+  <ml-map id="map" src="./configs/light-sun-time.yaml"></ml-map>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>

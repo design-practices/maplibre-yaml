@@ -182,6 +182,7 @@ the next chapter's camera move. Each is a list of actions:
 | `setFilter` | Filter a layer's features | `layer`, `filter` (an expression, or `null` to clear it) |
 | `setPaintProperty` | Change a paint property | `layer`, `property`, `value` |
 | `setLayoutProperty` | Change a layout property | `layer`, `property`, `value` |
+| `setGlobalStateProperty` | Set a `state:` key, as the params panel would | `property` (the key), `value` |
 | `flyTo` | Fly the camera | `options`: `center`, `zoom`, `pitch`, `bearing`, `duration`, … |
 | `easeTo` | Ease the camera, with no arc | `options`, as for `flyTo` |
 | `fitBounds` | Frame an area | `bounds`: `[west, south, east, north]` or `[[west, south], [east, north]]`; `options`: `padding`, `duration`, … |
@@ -209,6 +210,44 @@ chapters:
         layer: quakes
         property: circle-radius
         value: 5
+```
+
+`setGlobalStateProperty` is MapLibre's name for writing global state. Here it
+writes through the map, as the params panel and `controls.playback` do: the
+key must be declared under `state:`, the panel's row follows, and a filter or
+paint expression reading `["global-state", key]` updates. A
+[`type: time` parameter](/guides/time/)'s key takes one of its `values` only;
+it moves the sources whose URLs name it and a
+[`light.sun`](/schema/map-config/#the-sun) whose `time` or `date` names it,
+on every maplibre-gl version. Other keys need maplibre-gl 5.6 or later. A key
+or value the map refuses does nothing, and the notice says why:
+
+```yaml
+state:
+  hour: { default: "09:00" }
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["09:00", "12:00", "17:00"]
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+chapters:
+  - id: evening
+    title: Evening
+    center: [-74.011, 40.7069]
+    zoom: 17
+    onChapterEnter:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "17:00"
+    onChapterExit:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "09:00"
 ```
 
 An action that names a layer the map doesn't have does nothing, and the map's

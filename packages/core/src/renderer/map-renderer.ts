@@ -841,6 +841,14 @@ export class MapRenderer {
   /** The document's `type: time` parameters (key → values) and `state:` block: what fills `{key}` in source URLs (ml-nb1.4 U6). */
   private timeParams = new Map<string, unknown[]>();
   private timeOptions: Pick<MapRendererOptions, 'parameters' | 'state'> = {};
+  /**
+   * The light last applied, its centre, and the spec light it resolved to
+   * (JSON): a time key's write relights a `light.sun` that names it
+   * (ml-3mwb U6), and only when the resolved light changed.
+   */
+  private lit?: [LightConfig, unknown, string?];
+  /** A relight is queued for the end of this burst of time writes. */
+  private relighting = false;
   /** The host's chrome went into the corner system (at style load, or at the host's commit under `deferChrome`). */
   private hostChromeMounted = false;
   /** Updates made before the document loads (KTD5), released by `load` — or by `destroy()`, as superseded. */
@@ -2517,7 +2525,21 @@ export class MapRenderer {
       if (!setState && !time) continue;
       recorded.push(key);
       this.stateValues.set(key, { value, provenance });
-      if (time) this.layerManager.timeChanged(key);
+      if (time) {
+        this.layerManager.timeChanged(key);
+        // A `light.sun` reading a time key (ml-3mwb U6): relit once the burst is over, with the newest value.
+        if (this.lit?.[0].sun && !this.relighting) {
+          this.relighting = true;
+          queueMicrotask(() => {
+            this.relighting = false;
+            try {
+              if (!this.destroyed) this.applyLight(this.lit![0], this.lit![1], true);
+            } catch (error) {
+              console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+            }
+          });
+        }
+      }
       if (setState) {
         try {
           setState.call(this.map, key, value);
@@ -2816,8 +2838,16 @@ export class MapRenderer {
    * parser loaded the `sun` chunk for such a document, so this is
    * synchronous and the first frame is lit right; a light handed over
    * without a parse waits for the chunk.
+   *
+   * A `{key}` in the sun's `date` or `time` takes the time key's current
+   * value (ml-3mwb U6). A key's write comes back here (`writeState`) with
+   * `changed`: MapLibre's light is set only when the one it resolves to
+   * differs — a time write, never a document diff, so it works below
+   * maplibre-gl 5.6 too.
    */
-  private applyLight(light: LightConfig, center: unknown): void {
+  private applyLight(light: LightConfig, center: unknown, changed?: boolean): void {
+    const before = this.lit?.[2];
+    this.lit = [light, center];
     const sun = light.sun ? extensionSlot('sun') : null;
     if (sun === undefined) {
       loadExtensions(['sun'])
@@ -2825,7 +2855,10 @@ export class MapRenderer {
         .catch((error: unknown) => console.warn('[maplibre-yaml] `light:` could not be applied:', error));
       return;
     }
-    this.map.setLight((sun ? sun.resolveLight(light, center as number[]) : light) as never);
+    const next = sun ? sun.resolveLight(light, center as number[], (key) => this.timeValue(key)) : light;
+    const json = JSON.stringify(next);
+    if (!changed || json !== before) this.map.setLight(next as never);
+    this.lit[2] = json;
   }
 
   /**

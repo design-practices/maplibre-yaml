@@ -155,6 +155,71 @@ layers:
   filled URL, and a document update that changes only a templated grid's
   `range:` stays on the current frame.
 
+## The sun follows the hour \{#the-sun}
+
+A time key can fill [`light.sun`](/schema/map-config/#the-sun)'s `time` or
+`date` too, and only those two fields. Stepping the key then moves the sun:
+
+```yaml
+type: map
+id: a-day-in-lower-manhattan
+config:
+  center: [-74.011, 40.7069]
+  zoom: 16
+  pitch: 60
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+state:
+  hour:
+    default: "09:00"
+parameters:
+  hour:
+    label: Time of day
+    type: time
+    values: ["06:00", "09:00", "12:00", "15:00", "18:00", "20:00"]
+controls:
+  playback:
+    parameter: hour
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+layers:
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    paint:
+      fill-extrusion-color: "#e5e7eb"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+```
+
+- **The values must be times.** A time parameter's values are otherwise
+  opaque strings, but once one fills `light.sun.time`, every value (and the
+  `state:` default) must read as a time: `HH:MM[:SS]`, or a full local
+  `YYYY-MM-DDTHH:MM` (then leave out `date`). For `light.sun.date` each must
+  be a `YYYY-MM-DD` date. Validation names the line of the first value that
+  isn't, for example *"light.sun.time is filled from time parameter `run`,
+  but "f000" isn't a time (write HH:MM, e.g. "15:00")."* The key can sit
+  inside a longer string (`time: "{hh}:30"`); then the filled string must
+  read as a time.
+- **`{word}` must be a time key.** Anything else in `date` or `time` is an
+  error at that line. A `state:` key that isn't a `type: time` parameter
+  doesn't fill the sun.
+- **A step relights; it doesn't edit the document.** Each write computes the
+  sun for the new hour and hands it to `map.setLight`, once per burst of
+  writes (the newest wins), and not at all when the light wouldn't change.
+  One playback step is one `state:change`. It works on every maplibre-gl
+  version, below 5.6 too. `getDocument()` keeps `"{hour}"`.
+- **One key can move both.** A key named by a source URL and by the sun
+  moves both with one write.
+- MapLibre eases a light change over its style transition (300 ms by
+  default), so the shading swings round rather than jumping.
+
 ## Stepping from page code
 
 The time key is an ordinary `state:` key, so page code reads and writes it
@@ -290,7 +355,9 @@ build a URL the document doesn't list.
 A style.json has no time dimension. [`mlym emit`](/guides/export/) writes
 each templated URL with its default frame filled in (the `state:` default,
 else the first value) and one `contract` warning per source saying the
-export holds that one frame, so `--strict` passes. The `controls.playback`
+export holds that one frame, so `--strict` passes. A `light.sun` filled from
+a time key exports the sun of that same frame, with one `contract` warning
+too. The `controls.playback`
 block is page chrome and isn't exported, like other controls ([Export
 classes](/guides/export-classes/)).
 
@@ -308,6 +375,9 @@ classes](/guides/export-classes/)).
   `type: time` parameter.
 - **"\{hr} is not a type: time parameter's key…"**: the URL names a key the
   document doesn't declare as a time parameter. Usually a typo.
+- **"light.sun.time is filled from time parameter `run`, but "f000" isn't a
+  time"**: a parameter that fills the sun's `time` needs times as values
+  (`"06:00"`), and one that fills `date` needs dates (`"2026-06-21"`).
 - **The map shows the first frame and never moves**: check that the URL
   contains the key in braces exactly as it is spelt under `parameters:`.
 - **`setState` throws**: the value isn't one of the parameter's `values`.
