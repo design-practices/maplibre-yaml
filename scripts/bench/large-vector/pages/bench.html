@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Large-vector bench</title>
+  <!--
+    ml-37r.18 U0 bench page, driven by scripts/bench/large-vector/run.mjs.
+    ?variant=A|A-fgb|B|C|D|E  &data=<name in the data dir>  &leg=<label>
+      A      core today: <ml-map> with a geojson `url:` source
+      A-fgb  core today: a FlatGeobuf `url:` read by view (load: viewport)
+      B      plain MapLibre, addSource({ data: absoluteUrl }) (the worker fetches)
+      C      plain MapLibre, fetch + JSON.parse on main, setData(object)
+      D      worker-tiling prototype (proto/): bytes streamed to a worker,
+             geojson-vt + vt-pbf there, addProtocol vector source
+      D2     D, but the worker JSON.parses the whole text at the end (no streaming split)
+      E      FlatGeobuf read by view in a worker (proto/fgb-worker.mjs), setData on main
+    Instrumentation is installed first, before any library loads.
+  -->
+  <script>
+    window.__bench = { lt: [], frames: null, tiles: [], marks: {}, errors: [] };
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) window.__bench.lt.push([e.startTime, e.duration]);
+      }).observe({ type: "longtask", buffered: true });
+    } catch (e) { window.__bench.errors.push("no longtask observer: " + e); }
+    addEventListener("error", (e) => window.__bench.errors.push(String(e.message)));
+    addEventListener("unhandledrejection", (e) => window.__bench.errors.push(String(e.reason?.stack ?? e.reason)));
+  </script>
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #fff; }
+    #map, ml-map { position: absolute; inset: 0; display: block; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <div id="map"></div>
+  <script type="module" src="./bench.mjs"></script>
+</body>
+</html>
