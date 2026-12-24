@@ -318,13 +318,28 @@ describe("absence decided before the chunk loads (R15, AE4)", () => {
 // ---------------------------------------------------------------- review fixes
 
 /** A WebGL2 stand-in: every method a no-op, constants distinct, textures and formats recorded. */
-function fakeGl(opts: { alpha?: boolean; copyError?: boolean } = {}) {
+function fakeGl(opts: { alpha?: boolean; copyError?: boolean; samples?: number } = {}) {
   const consts = new Map<string, number>();
   const k = (name: string) => {
     if (!consts.has(name)) consts.set(name, 0x1000 + consts.size);
     return consts.get(name)!;
   };
-  const log = { textures: 0, formats: [] as number[], deleted: 0 };
+  const log = {
+    textures: 0,
+    formats: [] as number[],
+    deleted: 0,
+    /** texStorage2D sizes, [w, h]. */
+    sizes: [] as Array<[number, number]>,
+    copies: 0,
+    /** blitFramebuffer rectangles: [srcW, srcH, dstW, dstH]. */
+    blits: [] as number[][],
+    /** viewport at each drawArrays. */
+    drawViewports: [] as Array<[number, number]>,
+    /** u_fx_size and u_fx_pixel_scale at each drawArrays. */
+    uniforms: [] as Array<Record<string, number[]>>,
+  };
+  let viewport: [number, number] = [100, 80];
+  let current: Record<string, number[]> = {};
   let pendingError = 0;
   const impl: Record<string, unknown> = {
     drawingBufferWidth: 100,
@@ -334,7 +349,18 @@ function fakeGl(opts: { alpha?: boolean; copyError?: boolean } = {}) {
     getShaderParameter: () => true,
     getProgramParameter: () => true,
     checkFramebufferStatus: () => k("FRAMEBUFFER_COMPLETE"),
-    getParameter: (p: number) => (p === k("VIEWPORT") ? new Int32Array([0, 0, 100, 80]) : null),
+    getParameter: (p: number) => (p === k("VIEWPORT") ? new Int32Array([0, 0, 100, 80]) : p === k("SAMPLES") ? (opts.samples ?? 0) : null),
+    viewport: (_x: number, _y: number, w: number, h: number) => void (viewport = [w, h]),
+    drawArrays: () => {
+      log.drawViewports.push(viewport);
+      log.uniforms.push(current);
+      current = { ...current };
+    },
+    uniform2f: (loc: { name?: string } | null, a: number, b: number) => {
+      if (loc?.name) current[loc.name] = [a, b];
+    },
+    blitFramebuffer: (_x0: number, _y0: number, x1: number, y1: number, _x2: number, _y2: number, x3: number, y3: number) =>
+      void log.blits.push([x1, y1, x3, y3]),
     getError: () => {
       const e = pendingError;
       pendingError = 0;
@@ -342,11 +368,15 @@ function fakeGl(opts: { alpha?: boolean; copyError?: boolean } = {}) {
     },
     createTexture: () => ({ texture: ++log.textures }),
     deleteTexture: () => void log.deleted++,
-    texStorage2D: (_t: number, _l: number, format: number) => void log.formats.push(format),
+    texStorage2D: (_t: number, _l: number, format: number, w: number, h: number) => {
+      log.formats.push(format);
+      log.sizes.push([w, h]);
+    },
     copyTexSubImage2D: () => {
+      log.copies++;
       if (opts.copyError) pendingError = k("INVALID_OPERATION");
     },
-    getUniformLocation: () => ({}),
+    getUniformLocation: (_p: unknown, name: string) => ({ name }),
     createShader: () => ({}),
     createProgram: () => ({}),
     createFramebuffer: () => ({}),
@@ -363,12 +393,13 @@ function fakeGl(opts: { alpha?: boolean; copyError?: boolean } = {}) {
 }
 
 /** A map stand-in for the screen layer: a layer list, events, custom layers rendered on demand. */
-function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "labels"]) {
+function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "labels"], pixelRatio?: number) {
   const handlers = new Map<string, Set<(...a: unknown[]) => void>>();
   const custom = new Map<string, { render: (gl: unknown, args: unknown) => void; onAdd?: (m: unknown, gl: unknown) => void; onRemove?: () => void }>();
   const order = [...ids];
   const map = {
     version: "6.12.0",
+    ...(pixelRatio !== undefined ? { getPixelRatio: () => pixelRatio } : {}),
     isStyleLoaded: () => true,
     triggerRepaint: () => {},
     getContainer: () => ({}),
@@ -453,6 +484,66 @@ describe("one target pool per GL context (P2: resource exhaustion)", () => {
     expect(log.deleted).toBe(0);
     top.detach();
     expect(log.deleted).toBe(4);
+  });
+});
+
+describe("frame targets on high-DPR screens (ml-06fe: a phone's shared JS+GPU budget)", () => {
+  it("at DPR 3 the frame is copied down to DPR 2 with one scaled blit, the passes run there, and the last draws the full frame", () => {
+    const { gl, log } = fakeGl();
+    const map = fakeScreenMap(gl, undefined, 3);
+    const onAbsent = vi.fn();
+    const layer = createScreenLayer(map as never, { id: "::fx-screen-dpr3", passes: [passSpec("x"), passSpec("y")] }, onAbsent);
+    map.frame();
+    expect(onAbsent).not.toHaveBeenCalled();
+    // 100×80 drawing buffer at DPR 3 → targets at 2/3: 67×53
+    expect(log.sizes).toEqual([[67, 53], [67, 53]]);
+    expect(log.copies, "no unscaled copy").toBe(0);
+    expect(log.blits).toEqual([[100, 80, 67, 53]]);
+    expect(log.drawViewports).toEqual([[67, 53], [100, 80]]);
+    // every pass sees the frame at its internal size; the last maps its pixels onto that grid
+    expect(log.uniforms.map((u) => u["u_fx_size"])).toEqual([[67, 53], [67, 53]]);
+    expect(log.uniforms[0]!["u_fx_pixel_scale"]).toEqual([1, 1]);
+    expect(log.uniforms[1]!["u_fx_pixel_scale"]![0]).toBeCloseTo(0.67, 5);
+    expect(log.uniforms[1]!["u_fx_pixel_scale"]![1]).toBeCloseTo(53 / 80, 5);
+    expect([layer.stats.targetWidth, layer.stats.targetHeight]).toEqual([67, 53]);
+    expect([layer.stats.width, layer.stats.height]).toEqual([100, 80]);
+  });
+
+  it("at DPR 2 and below nothing changes: full-size targets, one exact copy, no blit", () => {
+    for (const ratio of [1, 2]) {
+      const { gl, log } = fakeGl();
+      const map = fakeScreenMap(gl, undefined, ratio);
+      createScreenLayer(map as never, { id: `::fx-screen-dpr${ratio}`, passes: [passSpec("x"), passSpec("y")] }, vi.fn());
+      map.frame();
+      expect(log.sizes).toEqual([[100, 80], [100, 80]]);
+      expect(log.copies).toBe(1);
+      expect(log.blits).toEqual([]);
+      expect(log.uniforms.map((u) => u["u_fx_pixel_scale"])).toEqual([[1, 1], [1, 1]]);
+    }
+  });
+
+  it("an antialiased drawing buffer can't be blitted to another size: full-size targets and the exact copy", () => {
+    const { gl, log } = fakeGl({ samples: 4 });
+    const map = fakeScreenMap(gl, undefined, 3);
+    createScreenLayer(map as never, { id: "::fx-screen-msaa", passes: [passSpec("x")] }, vi.fn());
+    map.frame();
+    expect(log.sizes).toEqual([[100, 80]]);
+    expect(log.copies).toBe(1);
+    expect(log.blits).toEqual([]);
+  });
+
+  it("glow's quarter-resolution pair follows the internal size", () => {
+    const { gl, log } = fakeGl();
+    const map = fakeScreenMap(gl, undefined, 3);
+    createScreenLayer(map as never, { id: "::fx-screen-glow3", passes: [passSpec("bloom", true)] }, vi.fn());
+    map.frame();
+    expect(log.sizes).toEqual([[67, 53], [17, 14], [17, 14]]);
+  });
+
+  it("the shader maps gl_FragCoord onto the internal grid (s.pixel)", () => {
+    const src = buildScreenShader("vec4 screen_color(ScreenInput s) { return s.color; }", [], false);
+    expect(src).toContain("uniform vec2 u_fx_pixel_scale;");
+    expect(src).toContain("s.pixel = gl_FragCoord.xy * u_fx_pixel_scale;");
   });
 });
 

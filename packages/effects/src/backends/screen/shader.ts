@@ -81,7 +81,13 @@ export function bayer(x: number, y: number, n: 2 | 4 | 8): number {
   return v / (size * size);
 }
 
-/** Assemble one screen effect's fragment shader. */
+/**
+ * Assemble one screen effect's fragment shader. `s.size` is the frame's
+ * size and `s.pixel` a position on its grid: past DPR 2 the frame runs at
+ * an internal size smaller than the drawing buffer (layer.ts), and the last
+ * pass, drawing the full-size frame, maps `gl_FragCoord` onto that grid
+ * with `u_fx_pixel_scale` (1 everywhere else).
+ */
 export function buildScreenShader(fragment: string, uniforms: ResolvedUniform[], glow: boolean): string {
   return `#version 300 es
 precision highp float;
@@ -89,6 +95,7 @@ precision highp int;
 in vec2 fx_v_uv;
 uniform sampler2D u_fx_frame;
 ${glow ? "uniform sampler2D u_fx_glow;\n" : ""}uniform vec2 u_fx_size;
+uniform vec2 u_fx_pixel_scale;
 uniform float u_fx_time;
 ${uniforms.map(uniformDeclaration).join("\n")}
 ${SCREEN_PRELUDE}
@@ -98,7 +105,7 @@ void main() {
   ScreenInput s;
   s.uv = fx_v_uv;
   s.color = texture(u_fx_frame, fx_v_uv);
-  s.pixel = gl_FragCoord.xy;
+  s.pixel = gl_FragCoord.xy * u_fx_pixel_scale;
   s.size = u_fx_size;
   s.texel = 1.0 / u_fx_size;
   s.time = u_fx_time;

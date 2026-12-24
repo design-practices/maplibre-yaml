@@ -1344,9 +1344,15 @@ test.describe("the built effects gallery page", () => {
       "docs/dist/examples/effects-gallery/index.html is missing — build the docs first (pnpm --filter @maplibre-yaml/docs build)"
     ).toBe(true);
     await page.goto("/examples/effects-gallery/", { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => document.querySelector('section.classic[data-classic="gridrunner"]')?.getAttribute("data-ready") === "true", undefined, {
-      timeout: 60_000,
-    });
+    await showLook(page, 'section.classic[data-classic="gridrunner"]');
+  };
+  /**
+   * A look's maps exist only while it is near the screen (ml-06fe): bring it
+   * to the middle of the screen, then wait for them.
+   */
+  const showLook = async (page: Page, sel: string) => {
+    await page.locator(sel).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("data-ready") === "true", sel, { timeout: 60_000 });
   };
   const status = (page: Page) => page.locator('section.classic[data-classic="gridrunner"] [data-fx-status]');
 
@@ -1391,7 +1397,7 @@ test.describe("the built effects gallery page", () => {
     await openDocs(page);
     for (const preset of ["night", "night-kodachrome"]) {
       const section = `section.classic[data-classic="${preset}"]`;
-      await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+      await showLook(page, section);
       const badge = page.locator(`${section} [data-fx-status]`);
       if (DOCS_V5) {
         await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
@@ -1410,7 +1416,7 @@ test.describe("the built effects gallery page", () => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="watercolour"]';
-    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    await showLook(page, section);
     const badge = page.locator(`${section} [data-fx-status]`);
     if (DOCS_V5) {
       await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
@@ -1436,7 +1442,7 @@ test.describe("the built effects gallery page", () => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="ink"]';
-    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    await showLook(page, section);
     const badge = page.locator(`${section} [data-fx-status]`);
     if (DOCS_V5) {
       await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
@@ -1454,7 +1460,7 @@ test.describe("the built effects gallery page", () => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="isometric"]';
-    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    await showLook(page, section);
     const badge = page.locator(`${section} [data-fx-status]`);
     if (DOCS_V5) {
       await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });

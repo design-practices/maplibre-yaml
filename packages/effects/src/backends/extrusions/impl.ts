@@ -78,6 +78,7 @@ import { FeatureTable, attributeLayout, type AttributeLayout } from "./feature-t
 import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 import { link, resolveTexture } from "../shared/gl";
+import { meshEvictions } from "../shared/mesh-cache";
 import {
   EARTH_CIRCUMFERENCE,
   uploadTexture,
@@ -107,6 +108,8 @@ interface GpuMesh {
   interp: MeshData["interp"];
   rawLen: number;
   lastUsed: number;
+  /** GPU bytes it holds: vertices, indices and its feature table (the cache's byte budget). */
+  bytes: number;
   /** The tile's feature table (null when the effect reads none). */
   table: FeatureTable | null;
 }
@@ -129,6 +132,8 @@ class ExtrusionEffect implements ShadowCaster {
     meshes: 0,
     builds: 0,
     buildMs: 0,
+    /** GPU bytes the mesh cache holds (vertices, indices, feature tables). */
+    meshBytes: 0,
     triangles: 0,
     fallbackDraws: 0,
     droppedBoundaryWalls: 0,
@@ -600,6 +605,7 @@ class ExtrusionEffect implements ShadowCaster {
       interp: m.interp,
       rawLen,
       lastUsed: this.frame,
+      bytes: m.vertices.byteLength + m.indices.byteLength + (table?.data.byteLength ?? 0),
     };
   }
 
@@ -856,24 +862,29 @@ class ExtrusionEffect implements ShadowCaster {
       });
     }
 
-    // Evict meshes unused for ~10 s of frames once the cache grows.
-    if (this.meshes.size > 96) {
-      for (const [k, m] of this.meshes) {
-        if (!m || this.frame - m.lastUsed > 600) {
-          this.free(m);
-          this.meshes.delete(k);
-          this.meshGen.delete(k);
-          this.seams.remove(k);
-          if (m) {
-            const c = k.split("/").slice(1).join("/");
-            if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
-          }
+    // Evict meshes unused for ~10 s of frames once the cache grows past its
+    // count, and the least recently used past its byte budget (ml-06fe: a
+    // long pan on a phone) — never one drawn this frame.
+    const evict = meshEvictions(this.meshes, this.frame);
+    if (evict.length > 0) {
+      for (const k of evict) {
+        const m = this.meshes.get(k);
+        this.free(m);
+        this.meshes.delete(k);
+        this.meshGen.delete(k);
+        this.seams.remove(k);
+        if (m) {
+          const c = k.split("/").slice(1).join("/");
+          if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
         }
       }
       // the evicted pieces' neighbours revert to their own hashes
       this.seams.unify();
     }
     this.stats.meshes = this.meshes.size;
+    let meshBytes = 0;
+    for (const m of this.meshes.values()) meshBytes += m?.bytes ?? 0;
+    this.stats.meshBytes = meshBytes;
 
     // Tables the union changed after this frame's flush (an eviction's
     // reverts) upload on the next frame: ask for it, even on an idle map.

@@ -36,6 +36,15 @@
  * fill an RGBA8 texture from an RGB framebuffer); the first copy into a
  * fresh pool is checked for a GL error, and one declares absence.
  *
+ * **At most DPR 2** (ml-06fe). On a screen past DPR 2 (a phone at DPR 3)
+ * the targets are drawn at DPR 2 (`offscreenScale`): the frame is copied
+ * down with one filtered `blitFramebuffer` instead of the exact copy, every
+ * pass runs at that internal size (`s.size`, `s.texel` and `s.pixel` are on
+ * its grid), and the last pass samples it up into the full-size frame —
+ * the targets take 4/9 of the memory at DPR 3. A multisampled (`antialias:
+ * true`) drawing buffer cannot be blitted to another size, so it keeps
+ * full-size targets and the exact copy.
+ *
  * Animated passes (grain) follow the animation policy every animated
  * backend shares (`AnimationGate`, R19). Globe and terrain suspend the
  * layer; a lost WebGL context re-adds it on restore, unless the context is
@@ -48,6 +57,7 @@ import type { ResolvedUniform } from "../../glsl";
 import { AnimationGate } from "../../animation";
 import { warnOnce } from "../../log";
 import { hasTerrain, isMercator, layerOrder } from "../extrusions/adapter";
+import { offscreenScale, scaledSize } from "../shared/budget";
 import {
   SCREEN_VERTEX_SHADER,
   GLOW_BLUR_SHADER,
@@ -97,6 +107,8 @@ interface Pool {
   format: number;
   /** The first copy into these targets raised no GL error. */
   copyChecked: boolean;
+  /** The default framebuffer's sample count (a multisampled one can't be blitted to another size). */
+  samples?: number;
   /** The layers holding the pool; the last one out frees it. */
   users: Set<object>;
 }
@@ -254,8 +266,12 @@ export class ScreenLayer {
     fencedFrames: 0,
     /** Sum of the fenced frames' times, ms. */
     fencedMs: 0,
+    /** The drawing buffer. */
     width: 0,
     height: 0,
+    /** The frame targets the passes run at: the drawing buffer, or less past DPR 2. */
+    targetWidth: 0,
+    targetHeight: 0,
     /** 1 when the layer sits where it was placed (directly below `before`, or on top). */
     placementOk: 0,
   };
@@ -592,14 +608,20 @@ export class ScreenLayer {
     const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
     const w = gl.drawingBufferWidth;
     const h = gl.drawingBufferHeight;
+    // Past DPR 2 the passes run at DPR 2 — unless the frame can only be copied as is.
+    let [tw, th] = scaledSize(w, h, offscreenScale(this.map));
+    if ((tw !== w || th !== h) && this.multisampled(gl, pool, outFbo)) [tw, th] = [w, h];
+    const scaled = tw !== w || th !== h;
     this.stats.width = w;
     this.stats.height = h;
+    this.stats.targetWidth = tw;
+    this.stats.targetHeight = th;
 
     let a: Target;
     let b: Target | null;
     try {
-      a = this.target(gl, pool.full, 0, w, h, pool.format);
-      b = this.passes.length > 1 ? this.target(gl, pool.full, 1, w, h, pool.format) : null;
+      a = this.target(gl, pool.full, 0, tw, th, pool.format);
+      b = this.passes.length > 1 ? this.target(gl, pool.full, 1, tw, th, pool.format) : null;
     } catch (err) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
       const message = err instanceof Error ? err.message : String(err);
@@ -615,7 +637,16 @@ export class ScreenLayer {
     // can't read into these targets (a format the backend did not foresee)
     // declares absence instead of drawing garbage every frame.
     if (!pool.copyChecked) for (let n = 0; n < 8 && gl.getError() !== gl.NO_ERROR; n++);
-    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+    if (scaled) {
+      // Down to the internal size in one filtered blit. Unlike the copy, a
+      // blit is scissored: switch the scissor off first.
+      gl.disable(gl.SCISSOR_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, outFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, a.fbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, tw, th, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+    } else gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
     if (!pool.copyChecked) {
       const e = gl.getError();
       if (e !== gl.NO_ERROR && !gl.isContextLost()) {
@@ -657,10 +688,14 @@ export class ScreenLayer {
         gl.uniform1i(uniform(gl, program, "u_fx_glow"), 1);
         gl.activeTexture(gl.TEXTURE0);
       }
-      gl.uniform2f(uniform(gl, program, "u_fx_size"), w, h);
+      // The frame's size is the internal one; the last pass draws the full
+      // frame, its gl_FragCoord mapped onto the internal grid (s.pixel).
+      gl.uniform2f(uniform(gl, program, "u_fx_size"), tw, th);
+      gl.uniform2f(uniform(gl, program, "u_fx_pixel_scale"), last ? tw / w : 1, last ? th / h : 1);
       gl.uniform1f(uniform(gl, program, "u_fx_time"), time);
       this.setUniforms(gl, program, pass.uniforms);
-      this.draw(gl, last ? outFbo : dst!.fbo, w, h);
+      if (last) this.draw(gl, outFbo, w, h);
+      else this.draw(gl, dst!.fbo, tw, th);
       this.sweep(gl, `pass ${pass.type}`);
       if (dst) src = dst;
     });
@@ -682,6 +717,13 @@ export class ScreenLayer {
     if (fencePx) this.stats.fencedMs += this.stats.lastPassMs;
     this.sweep(gl, "exit");
     if (this.gate?.running) this.map.triggerRepaint();
+  }
+
+  /** Whether the framebuffer the frame is copied from is multisampled (the default one's answer is kept). */
+  private multisampled(gl: WebGL2RenderingContext, pool: Pool, fbo: WebGLFramebuffer | null): boolean {
+    if (fbo !== null) return Number(gl.getParameter(gl.SAMPLES) ?? 0) > 0;
+    pool.samples ??= Number(gl.getParameter(gl.SAMPLES) ?? 0);
+    return pool.samples > 0;
   }
 
   /** Forget this layer's own GL handles (programs, VAO); the pool is shared. */

@@ -14,7 +14,8 @@
  * - **`prerender`** (MapLibre's offscreen pass, bottom-to-top, before the
  *   main framebuffer is bound): asks every caster for this frame's tiles
  *   (`prepareFrame`, idempotent per frame, so shadows and buildings share
- *   one tile set), binds an R8 mask at drawing-buffer size, clears it,
+ *   one tile set), binds an R8 mask at drawing-buffer size (at most at
+ *   DPR 2, ml-06fe — the composite samples it up), clears it,
  *   and with `blendEquation(MAX)` and depth, stencil, cull and scissor off
  *   draws every caster tile from its OWN extrusion VBO through
  *   {@link SHADOW_VERTEX_SHADER}: no second mesh, no worker work. Each draw
@@ -45,6 +46,7 @@ import { castersOf, casterAbsence, onCasters, type PreparedFrame } from "./caste
 import { layerOrder } from "./adapter";
 import { zoomFactor } from "./interp";
 import { link } from "../shared/gl";
+import { offscreenScale, scaledSize } from "../shared/budget";
 import { shadowVector, SHADOW_LAYER_ID, type ShadowDebug, type ShadowStats, type ShadowStyle } from "./shadows";
 
 /**
@@ -83,15 +85,22 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-/** The shadow composite: the mask as premultiplied colour·opacity (ONE, ONE_MINUS_SRC_ALPHA). */
+/**
+ * The shadow composite: the mask as premultiplied colour·opacity (ONE,
+ * ONE_MINUS_SRC_ALPHA). The mask is sampled by this fragment's fraction of
+ * the frame (`u_fx_size`, the drawing buffer), so a mask smaller than the
+ * frame (past DPR 2) is sampled up, linearly; at the frame's size each
+ * fragment reads its own texel's centre, exactly.
+ */
 export const SHADOW_COMPOSITE_SHADER = `#version 300 es
 precision highp float;
 uniform sampler2D u_fx_mask;
+uniform vec2 u_fx_size;
 uniform vec3 u_fx_color;
 uniform float u_fx_opacity;
 out vec4 fx_fragColor;
 void main() {
-  float a = u_fx_opacity * texelFetch(u_fx_mask, ivec2(gl_FragCoord.xy), 0).r;
+  float a = u_fx_opacity * texture(u_fx_mask, gl_FragCoord.xy / u_fx_size).r;
   fx_fragColor = vec4(u_fx_color * a, a);
 }`;
 
@@ -238,22 +247,26 @@ export class ShadowLayer {
         for (const n of ["u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_k", "u_fx_cover"]) {
           this.mLoc[n] = gl.getUniformLocation(this.maskProgram, n);
         }
-        for (const n of ["u_fx_mask", "u_fx_color", "u_fx_opacity"]) this.cLoc[n] = gl.getUniformLocation(this.compositeProgram, n);
+        for (const n of ["u_fx_mask", "u_fx_size", "u_fx_color", "u_fx_opacity"]) this.cLoc[n] = gl.getUniformLocation(this.compositeProgram, n);
         this.vao = gl.createVertexArray();
       }
     } catch (err) {
       this.fail(err instanceof Error ? err.message : String(err));
       return false;
     }
-    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    // The drawing buffer's size, at most at DPR 2 (ml-06fe: a phone at DPR 3
+    // draws the mask at 4/9 of the pixels; the composite samples it up).
+    const [w, h] = scaledSize(gl.drawingBufferWidth, gl.drawingBufferHeight, offscreenScale(this.map));
     if (this.tex && this.stats.maskW === w && this.stats.maskH === h) return true;
     if (this.tex) gl.deleteTexture(this.tex);
     if (this.fbo) gl.deleteFramebuffer(this.fbo);
     this.tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, w, h);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.fbo = gl.createFramebuffer();
     const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
@@ -346,6 +359,7 @@ export class ShadowLayer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(this.cLoc["u_fx_mask"]!, 0);
+    gl.uniform2f(this.cLoc["u_fx_size"]!, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.uniform3fv(this.cLoc["u_fx_color"]!, this.style.color);
     gl.uniform1f(this.cLoc["u_fx_opacity"]!, this.style.opacity);
     gl.enable(gl.BLEND);

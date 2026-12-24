@@ -103,18 +103,28 @@ async function guard(page: Page): Promise<string[]> {
   return errors;
 }
 
-/** Open the page and wait until every classic's two maps exist and are synced. */
-async function openPage(page: Page): Promise<void> {
+/**
+ * Bring one classic to the middle of the screen and wait for its two maps.
+ * A classic's maps exist only while it is near the screen (ml-06fe); on a
+ * small screen the exported pane mounts on a tap.
+ */
+async function show(page: Page, name: string): Promise<void> {
+  const sel = `section.classic[data-classic="${name}"]`;
+  await page.locator(sel).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("data-ready") === "true", sel, { timeout: 60_000 });
+  const button = page.locator(`${sel} [data-show-exported]`);
+  if (await button.isVisible()) await button.click();
+  await page.waitForFunction((s) => !!(document.querySelector(s) as any)?.__maps?.exported, sel, { timeout: 60_000 });
+}
+
+/** Open the page and bring each classic (or just `only`) into view in turn, its two maps mounted. */
+async function openPage(page: Page, only?: string): Promise<void> {
   expect(
     existsSync(join(DIST, "examples", "classics", "index.html")),
     "docs/dist/examples/classics/index.html is missing — build the docs first (pnpm build)"
   ).toBe(true);
   await page.goto("/examples/classics/", { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    (n) => document.querySelectorAll('section.classic[data-ready="true"]').length === n,
-    CLASSICS.length,
-    { timeout: 60_000 }
-  );
+  for (const { name } of CLASSICS) if (!only || name === only) await show(page, name);
 }
 
 type Probe = {
@@ -200,7 +210,7 @@ test.describe("Mapzen classics launch page (U11)", () => {
   for (const { name, effect } of CLASSICS) {
     test(`${name}: live pane runs ${effect}; exported pane runs the emitted style in plain maplibre-gl`, async ({ page }) => {
       const errors = await guard(page);
-      await openPage(page);
+      await openPage(page, name);
 
       // Both panes put the city on screen.
       await page.waitForFunction(
@@ -285,6 +295,7 @@ test.describe("Mapzen classics launch page (U11)", () => {
     const errors = await guard(page);
     await openPage(page);
     for (const { name } of CLASSICS) {
+      await show(page, name);
       await expectSynced(page, name);
       await expectDragSyncs(page, name, "live");
       await expectDragSyncs(page, name, "exported");
@@ -320,6 +331,7 @@ test.describe("Mapzen classics launch page (U11), phone width", () => {
     const errors = await guard(page);
     await openPage(page);
     for (const { name } of CLASSICS) {
+      await show(page, name);
       const live = (await page.locator(`section.classic[data-classic="${name}"] [data-pane="live"]`).boundingBox())!;
       const exported = (await page.locator(`section.classic[data-classic="${name}"] [data-pane="exported"]`).boundingBox())!;
       // Stacked: exported below live, same column, each (nearly) full width.

@@ -21,6 +21,7 @@ import { attachScene, validateScene } from "../src/scene";
 import { attachEffects } from "../src/attach";
 import { EffectRegistry } from "../src/registry";
 import { castersOf } from "../src/backends/extrusions/casters";
+import { SHADOW_COMPOSITE_SHADER } from "../src/backends/extrusions/shadow-layer";
 import { buildTileMesh, type BuildInput } from "../src/backends/extrusions/mesh-build";
 import type { EffectDefinition } from "../src/contract";
 import { resetWarnings } from "../src/log";
@@ -130,10 +131,29 @@ function fakeGl() {
   const record = (loc: Loc | null, values: number[]) => {
     if (loc && isMask(loc.program)) mask[loc.name] = values;
   };
+  /** Live GL objects by kind: create* adds one, delete* of a live one removes it (ml-06fe: no leaks). */
+  const live = new Map<string, Set<object>>();
+  const track = (kind: string, obj: object) => {
+    if (!live.has(kind)) live.set(kind, new Set());
+    live.get(kind)!.add(obj);
+    return obj;
+  };
+  /** texStorage2D sizes, [w, h]. */
+  const storage: Array<[number, number]> = [];
   const target = Object.create(FakeWebGL2.prototype) as object;
   const gl = new Proxy(target, {
     get(_t, prop) {
-      if (prop === "createProgram") return (): Program => (counts.createProgram++, { srcs: [] });
+      if (typeof prop === "string" && /^delete(Texture|Buffer|Framebuffer|Renderbuffer|VertexArray|Program)$/.test(prop)) {
+        return (obj: object) => void live.get(prop.slice(6))?.delete(obj);
+      }
+      if (prop === "texStorage2D") return (_t: number, _l: number, _f: number, w: number, h: number) => void storage.push([w, h]);
+      if (prop === "createProgram") return (): Program => (counts.createProgram++, track("Program", { srcs: [] }) as Program);
+      if (typeof prop === "string" && /^create(Texture|Buffer|Framebuffer|Renderbuffer|VertexArray)$/.test(prop)) {
+        return () => {
+          if (prop === "createFramebuffer") counts.createFramebuffer++;
+          return track(prop.slice(6), prop === "createVertexArray" ? { vao: true } : {});
+        };
+      }
       if (prop === "createShader") return (): Shader => ({});
       if (prop === "shaderSource") return (sh: Shader, src: string) => void (sh.src = src);
       if (prop === "attachShader") return (p: Program, sh: Shader) => void p.srcs.push(sh.src ?? "");
@@ -141,9 +161,7 @@ function fakeGl() {
       if (prop === "getUniformLocation") return (p: Program, name: string): Loc => ({ program: p, name });
       if (prop === "uniform1f") return (loc: Loc | null, v: number) => record(loc, [v]);
       if (prop === "uniform2f") return (loc: Loc | null, a: number, b: number) => record(loc, [a, b]);
-      if (prop === "createVertexArray") return () => ({ vao: true });
       if (prop === "bindVertexArray") return (v: unknown) => void (vao = v);
-      if (prop === "createFramebuffer") return () => (counts.createFramebuffer++, {});
       if (prop === "drawElements") return () => void counts.drawElements++;
       if (prop === "drawArrays") return () => void (counts.drawArrays++, drawArraysVao.push(vao));
       if (prop === "getShaderParameter") return (sh: Shader) => !(status.failEffect && sh.src?.includes("effect_color"));
@@ -157,7 +175,8 @@ function fakeGl() {
       return () => ({});
     },
   });
-  return { gl, counts, status, mask, drawArraysVao, size, current: () => program };
+  const liveCounts = () => Object.fromEntries([...live].map(([k, v]) => [k, v.size] as const).filter(([, n]) => n));
+  return { gl, counts, status, mask, drawArraysVao, size, storage, liveCounts, current: () => program };
 }
 
 /** The z14 tile under the fake map's centre, with one 60 m block (h) per name. */
@@ -204,9 +223,14 @@ type Layer = {
   layout?: Record<string, unknown>;
   filter?: unknown;
 };
-type Custom = { prerender?: (gl: unknown, args: unknown) => void; render: (gl: unknown, args: unknown) => void };
+type Custom = {
+  prerender?: (gl: unknown, args: unknown) => void;
+  render: (gl: unknown, args: unknown) => void;
+  onAdd?: (map: unknown, gl: unknown) => void;
+  onRemove?: (map: unknown, gl: unknown) => void;
+};
 
-function fakeMap({ tiles = false } = {}) {
+function fakeMap({ tiles = false, pixelRatio }: { tiles?: boolean; pixelRatio?: number } = {}) {
   const handlers = new Map<string, Set<(...a: unknown[]) => void>>();
   const fake = fakeGl();
   const { gl, counts, status } = fake;
@@ -216,6 +240,7 @@ function fakeMap({ tiles = false } = {}) {
     counts,
     status,
     center: { lng: -74, lat: 40.7 },
+    ...(pixelRatio !== undefined ? { getPixelRatio: () => pixelRatio } : {}),
     light: { anchor: "map", position: [1.15, 135, 55] } as Record<string, unknown>,
     styleLoaded: true,
     layers: [] as Layer[],
@@ -242,7 +267,10 @@ function fakeMap({ tiles = false } = {}) {
     addLayer(layer: Layer & Custom, before?: string) {
       const at = before ? map.layers.findIndex((l) => l.id === before) : -1;
       map.layers.splice(at >= 0 ? at : map.layers.length, 0, { ...layer, paint: {} });
-      if (layer.type === "custom") map.custom.set(layer.id, layer);
+      if (layer.type === "custom") {
+        map.custom.set(layer.id, layer);
+        layer.onAdd?.(map, gl);
+      }
     },
     moveLayer(id: string, before?: string) {
       const layer = map.getLayer(id)!;
@@ -252,6 +280,8 @@ function fakeMap({ tiles = false } = {}) {
     },
     removeLayer(id: string) {
       map.layers = map.layers.filter((l) => l.id !== id);
+      // as MapLibre does: a removed custom layer frees what it holds
+      map.custom.get(id)?.onRemove?.(map, gl);
       map.custom.delete(id);
     },
     getLayersOrder: () => map.layers.map((l) => l.id),
@@ -615,5 +645,51 @@ describe("the shadow layer on a map", () => {
     expect(map.counts.createFramebuffer).toBe(fbos + 1); // the same size: kept
     scene.detach();
     effect.detach();
+  });
+});
+
+describe("memory on high-DPR screens and across detach (ml-06fe)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("WebGL2RenderingContext", FakeWebGL2);
+    vi.stubGlobal("Worker", InProcessWorker);
+    builds.length = 0;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    resetWarnings();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("at DPR 3 the shadow mask is drawn at DPR 2 and sampled up; at DPR 2 it is the drawing buffer's size", async () => {
+    for (const [ratio, want] of [[3, [43, 32]], [2, [64, 48]]] as const) {
+      const map = fakeMap({ tiles: true, pixelRatio: ratio });
+      const effect = extrusions.attach({ map: map as never, layerId: "buildings", definition: def, params: {}, options: {} });
+      await tick();
+      const scene = await attached(map, { lighting: { shadows: {} } });
+      await built(map);
+      expect([scene.shadows!.stats.maskW, scene.shadows!.stats.maskH], `DPR ${ratio}`).toEqual(want);
+      expect(map.fake.storage, `DPR ${ratio}`).toContainEqual(want);
+      scene.detach();
+      effect.detach();
+    }
+  });
+
+  it("the composite samples the mask by its fraction of the frame, so a smaller mask covers the whole frame", () => {
+    expect(SHADOW_COMPOSITE_SHADER).not.toContain("texelFetch");
+    expect(SHADOW_COMPOSITE_SHADER).toContain("gl_FragCoord.xy / u_fx_size");
+  });
+
+  it("an effect with shadows, built and drawn, then detached: every GL object it created is deleted", async () => {
+    const map = fakeMap({ tiles: true, pixelRatio: 3 });
+    const effect = extrusions.attach({ map: map as never, layerId: "buildings", definition: def, params: {}, options: {} });
+    await tick();
+    const scene = await attached(map, { lighting: { shadows: {} } });
+    await built(map);
+    expect(scene.shadows!.stats.composites).toBeGreaterThan(0);
+    expect(map.fake.liveCounts()["Texture"], "the mask, at least").toBeGreaterThan(0);
+    scene.detach();
+    effect.detach();
+    expect(map.fake.liveCounts()).toEqual({});
   });
 });
