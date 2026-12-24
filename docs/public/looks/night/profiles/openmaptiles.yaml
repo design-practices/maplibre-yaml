@@ -37,6 +37,8 @@ layers:
   buildings:
     source: omt
     source-layer: building
+    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
+    filter: ["!=", ["get", "hide_3d"], true]
     paint:
       fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
       fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]

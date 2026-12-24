@@ -392,3 +392,41 @@ for (const { name, effects, credit, check, script = name, screen: passes = [], e
     assert.deepEqual(older.map((d) => d.type), [effects.find(([layer]) => layer === "buildings")[1]]);
   });
 }
+
+// OpenStreetMap maps many large buildings as an outline AND its parts;
+// OpenMapTiles ships both and flags the outline `hide_3d`. Extruding both
+// draws the building twice (the outline's flat-topped block over its parts),
+// so every OpenMapTiles building layer the looks and classics extrude skips
+// the outline: the documents, their hermetic twins, the looks' OpenMapTiles
+// profiles and the classics' gallery presets. The exported panes carry it too.
+// (Protomaps v4 has no such flag; Overture's profiles filter `has_parts`.)
+test("looks and classics: every OpenMapTiles building layer skips hide_3d outlines (no doubled buildings)", () => {
+  const HIDE_3D = ["!=", ["get", "hide_3d"], true];
+  const ROOT = join(DOCS, "..");
+  const looks = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
+  const docs = [
+    ...looks.map((l) => join(PUBLIC, "looks", `${l}.yaml`)),
+    ...looks.map((l) => join(ROOT, "examples", "verification", "looks", `${l}.yaml`)),
+    ...["crosshatch", "blueprint"].flatMap((c) => [
+      join(PUBLIC, "classics", `${c}.yaml`),
+      join(PUBLIC, "configs", "gallery", `${c}.yaml`),
+      join(ROOT, "examples", "gallery", "configs", `${c}.yaml`),
+      join(ROOT, "examples", "verification", "effects", `${c}.yaml`),
+    ]),
+  ];
+  for (const file of docs) {
+    const layers = parseYAML(readFileSync(file, "utf8")).layers.filter((l) => l["source-layer"] === "building" && l.type === "fill-extrusion");
+    assert.equal(layers.length, 1, file);
+    assert.deepEqual(layers[0].filter, HIDE_3D, `${file}: ${layers[0].id}`);
+  }
+  for (const look of ["gridrunner", "night", "watercolour", "ink", "isometric"]) {
+    const file = join(PUBLIC, "looks", look, "profiles", "openmaptiles.yaml");
+    assert.deepEqual(parseYAML(readFileSync(file, "utf8")).layers.buildings.filter, HIDE_3D, file);
+  }
+  for (const [dir, name] of [...looks.map((l) => ["looks", l]), ["classics", "crosshatch"], ["classics", "blueprint"]]) {
+    const exported = join(PUBLIC, dir, name, "exported", "style.json");
+    if (!existsSync(exported)) continue; // built by the docs build (checked byte-for-byte above)
+    const style = JSON.parse(readFileSync(exported, "utf8"));
+    assert.deepEqual(style.layers.find((l) => l.id === "buildings").filter, HIDE_3D, exported);
+  }
+});

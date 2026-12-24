@@ -102,6 +102,8 @@ layers:
     type: fill-extrusion
     source: omt
     source-layer: building
+    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
+    filter: ["!=", ["get", "hide_3d"], true]
     minzoom: 13
     paint:
       # Plain walls: paper-toned, shaded by `light:` and darkened toward the

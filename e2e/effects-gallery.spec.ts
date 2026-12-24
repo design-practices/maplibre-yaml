@@ -67,6 +67,14 @@
  *     kind_detail and Overture's class, Isometric's `tone` and `tall` from
  *     Protomaps' height and Overture's colours, materials, floors and parts.
  *
+ * 12. no doubled buildings: OpenStreetMap maps many large buildings as an
+ *     outline AND its parts, and OpenMapTiles ships both, flagging the
+ *     outline `hide_3d`. Every look's building layer filters the outline
+ *     out: on the fixture (which has such buildings: a 248 m tower's outline
+ *     among them) no rendered building is an outline, and at the tower the
+ *     only buildings are its parts — the outline does come back there with
+ *     the filter removed.
+ *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
@@ -1263,6 +1271,54 @@ const renderedAt = (page: Page, point: [number, number], layers: string[]) =>
   ) as Promise<Array<Record<string, unknown>>>;
 /** A box's centre: [west, south, east, north]. */
 const centre = (b: readonly number[]): [number, number] => [(b[0]! + b[2]!) / 2, (b[1]! + b[3]!) / 2];
+
+/** A building OpenMapTiles ships as an outline (hide_3d, render_height 248) and as its parts: tile 14/4823/6160 of the fixture. */
+const OUTLINE_WITH_PARTS = [-74.008984, 40.707854] as const;
+
+test.describe("12. no doubled buildings: every look skips OpenMapTiles outlines that have parts (hide_3d)", () => {
+  for (const name of LOOK_NAMES) {
+    test(`12. ${name}: no rendered building is a hide_3d outline; the outline-with-parts building draws as its parts, once`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const { errors } = await guard(page);
+      // the static map (the effects evaluate the same layer's filter), on the tower, pitched below the horizon (Isometric pins 60)
+      await open(page, `look=${name}&fx=0&lng=${OUTLINE_WITH_PARTS[0]}&lat=${OUTLINE_WITH_PARTS[1]}&z=16.5&p=50`);
+      const at = async () =>
+        page.evaluate((lngLat) => {
+          const map = (window as any).__look.map;
+          const p = map.project(lngLat);
+          const here = map.queryRenderedFeatures([p.x, p.y], { layers: ["buildings"] });
+          return {
+            filter: map.getFilter("buildings"),
+            source: map.querySourceFeatures("omt", { sourceLayer: "building" }).filter((f: any) => f.properties.hide_3d === true).length,
+            // below the horizon: MapLibre's whole-viewport query finds nothing where the frame shows sky
+            rendered: map.queryRenderedFeatures([[0, 300], [1000, 690]], { layers: ["buildings"] }).map((f: any) => f.properties.hide_3d === true),
+            here: here.map((f: any) => ({ hide: f.properties.hide_3d === true, h: f.properties.render_height })),
+          };
+        }, OUTLINE_WITH_PARTS as unknown as [number, number]);
+      const now = await at();
+      // and without the filter: the outline is back, over its parts
+      await page.evaluate(async () => {
+        const s = (window as any).__look;
+        s.map.setFilter("buildings", null);
+        await s.idle();
+      });
+      const unfiltered = await at();
+      console.log(
+        `[hide_3d] ${name}: ${now.source} outlines with parts in the loaded tiles; rendered ${now.rendered.length} buildings, ` +
+          `${now.rendered.filter(Boolean).length} outlines; at the tower ${JSON.stringify(now.here)} (unfiltered ${JSON.stringify(unfiltered.here)})`
+      );
+      expect(now.filter).toEqual(["!=", ["get", "hide_3d"], true]);
+      expect(now.source, "the fixture has outline+parts buildings here").toBeGreaterThan(0);
+      expect(now.rendered.length).toBeGreaterThan(0);
+      expect(now.rendered.filter(Boolean), "no rendered building is a hide_3d outline").toEqual([]);
+      expect(now.here.length, "the tower draws, as its parts").toBeGreaterThan(0);
+      expect(now.here.some((f) => f.hide)).toBe(false);
+      expect(unfiltered.here.some((f) => f.hide), "unfiltered, the outline is drawn over its parts too").toBe(true);
+      expect(unfiltered.here.length).toBeGreaterThan(now.here.length);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});
 
 test.describe("binding profiles on the hermetic demo (maplibre-gl 5+)", () => {
   test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
