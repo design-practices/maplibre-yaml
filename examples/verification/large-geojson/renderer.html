@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Large GeoJSON: the renderer option, and allowedOrigins</title>
+  <!--
+    ml-37r.18: a host rendering with `MapRenderer` sets the large-GeoJSON
+    behaviour as a renderer option (`largeGeoJSON`), not in the document.
+    Here `largeGeoJSON: { threshold }` makes the synthetic parcels count as
+    large, and `capabilities.allowedOrigins` refuses one source: it is never
+    requested, and its line says so exactly as when nothing is tiled
+    (?mode=main).
+    PASS = the parcels draw (a vector source in ?mode=tile), and the list
+    says "refused" didn't load, in the same words in both modes.
+    Serve from the repo root: pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/large-geojson/renderer.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    #map { width: 640px; height: 420px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <div id="map"></div>
+  <ul id="notice"></ul>
+  <script type="module">
+    import { YAMLParser, MapRenderer, normalizeMapBlock } from "/packages/core/dist/index.browser.js";
+
+    const mode = new URLSearchParams(location.search).get("mode") === "main" ? "main" : "tile";
+    const DOC = `
+type: map
+id: large-geojson-renderer
+config:
+  center: [-73.95, 40.7]
+  zoom: 13
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  parcels: { type: geojson, url: "/synthetic/parcels.geojson?n=2000" }
+  refused: { type: geojson, url: "https://refused.example/parcels.geojson" }
+layers:
+  - { id: lots, type: fill, source: parcels, paint: { fill-color: "#2a9d8f" } }
+  - { id: refused, type: fill, source: refused, paint: { fill-color: "#111827" } }
+`;
+    const parsed = YAMLParser.safeParseMapBlock(DOC);
+    if (!parsed.success) throw new Error(JSON.stringify(parsed.errors));
+    const notice = document.getElementById("notice");
+    const renderer = MapRenderer.fromModel("map", normalizeMapBlock(parsed.data), {
+      capabilities: { trust: "untrusted", allowedOrigins: [location.origin] },
+      // The renderer option (the host's), never the document's.
+      largeGeoJSON: mode === "main" ? "main" : { threshold: 100_000 },
+      onError: (error, fatal, context) => {
+        const li = document.createElement("li");
+        li.dataset.source = context?.sourceId ?? "";
+        li.textContent = `Source \`${context?.sourceId}\` didn't load: ${error.message}`;
+        notice.append(li);
+      },
+    });
+    window.__loaded = new Promise((resolve) => renderer.on("load", resolve));
+    window.__renderer = renderer;
+  </script>
+</body>
+</html>

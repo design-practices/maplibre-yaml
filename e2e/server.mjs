@@ -42,6 +42,13 @@
  *                                  GeoJSON updates for the streaming fixture
  *                                  (examples/verification/stream-sse.html);
  *                                  see `streamPoints`
+ *  - `/synthetic/parcels.geojson?n=&nested&encoding=gzip&broken`  synthetic
+ *                                  parcels (scripts/lib/synthetic-parcels.mjs),
+ *                                  generated once per size: the large GeoJSON
+ *                                  check (e2e/large-geojson.spec.ts). Identity
+ *                                  with a Content-Length, or gzip without one
+ *                                  (chunked, as a CDN sends it); `broken` cuts
+ *                                  the file at 70% (invalid JSON)
  *  - `/grid-fixtures/16bit.png`    a generated 4x4 16-bit grayscale PNG, and
  *    `/grid-fixtures/huge-header.png`  a PNG that is only its header (IHDR says
  *                                  5000x4000, 20 M cells, no image data): the
@@ -79,6 +86,7 @@ import { extname, join, normalize, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { buildPng } from "../scripts/lib/png-bytes.mjs";
+import { parcelsGeoJSON } from "../scripts/lib/synthetic-parcels.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -653,6 +661,34 @@ function streamPoints(req, res, url) {
   timer = setTimeout(tick, every);
 }
 
+/** Synthetic parcels by `n` and variant (see the file comment), generated once each. */
+const parcelFiles = new Map();
+
+function syntheticParcels(req, res, url, corsHeaders) {
+  const n = Math.max(1, Math.min(1_000_000, Number(url.searchParams.get("n") ?? 1000) || 1000));
+  const nested = url.searchParams.has("nested");
+  const gzip = url.searchParams.get("encoding") === "gzip";
+  const broken = url.searchParams.has("broken");
+  const key = `${n}:${nested}:${gzip}:${broken}`;
+  let body = parcelFiles.get(key);
+  if (!body) {
+    let raw = parcelsGeoJSON(n, { nested });
+    if (broken) raw = raw.subarray(0, Math.floor(raw.length * 0.7));
+    body = gzip ? gzipSync(raw, { level: 6 }) : raw;
+    parcelFiles.set(key, body);
+  }
+  const headers = { "content-type": "application/geo+json", "cache-control": "no-store", ...corsHeaders };
+  if (!gzip) {
+    res.writeHead(200, { ...headers, "content-length": body.length });
+    return res.end(req.method === "HEAD" ? undefined : body);
+  }
+  // Chunked, no length: what a CDN's on-the-fly compression sends.
+  res.writeHead(200, { ...headers, "content-encoding": "gzip" });
+  if (req.method === "HEAD") return res.end();
+  for (let at = 0; at < body.length; at += 256 * 1024) res.write(body.subarray(at, at + 256 * 1024));
+  res.end();
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   let path = decodeURIComponent(url.pathname);
@@ -746,6 +782,7 @@ const server = createServer(async (req, res) => {
 
   try {
     if (path === "/sse/points") return streamPoints(req, res, url);
+    if (path === "/synthetic/parcels.geojson") return syntheticParcels(req, res, url, corsHeaders);
     if (path === "/vendor/maplibre-gl.esm.js") {
       return send(200, ESM_SHIM, TYPES[".js"]);
     }
