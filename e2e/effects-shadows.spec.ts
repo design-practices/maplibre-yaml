@@ -19,7 +19,7 @@
  *     (Any added layer shifts MapLibre's 3D depth range, so "no shadows" is
  *     not the comparison — S1 surprise 2.)
  *  3. R12: below the horizon nothing is drawn; at 4° the shadow is clamped
- *     to 8 × height and faded.
+ *     to 8 × height and faded — measured in the frame's pixels.
  *  4. AE2 + R10: a playback step is one state write that moves the shadows,
  *     and the page posts no worker message (nothing is remeshed).
  *  5. `shadows.layers`: a plain extrusion casts, its static layer drawn.
@@ -28,6 +28,13 @@
  *     effect still drawn.
  *  8. maplibre-gl 4: the effect declares absence, and so do the shadows —
  *     one warning, the static map renders.
+ *  9. The shadow is h·cot(altitude) long in the frame's pixels at 40.7° and,
+ *     on the same map flown to 60°, there too (heights and shadows share the
+ *     centre latitude's metres).
+ * 10. `shadows.layers`: a changed height and filter re-mesh the caster (the
+ *     shadow follows), `visibility: none` casts nothing.
+ * 11. Pitched and rotated, the shadow still lies where h·cot(altitude) puts it.
+ * 12. A resize and a devicePixelRatio change reallocate the mask.
  *
  * The perf case is in effects-perf.spec.ts (`shadows`).
  */
@@ -170,6 +177,71 @@ function analyse(page: Page, which: "max" | "add") {
   }, which);
 }
 
+
+/** The view a probe sets before it measures (jumpTo options). */
+type View = { zoom?: number; pitch?: number; bearing?: number; /** Degrees of latitude from the block's north edge to the view's centre (0.0006). */ north?: number };
+
+interface Run {
+  /** Metres of shadow north of the block's north edge, along a column through it. */
+  metres: number;
+  /** Bare-ground luminance minus the shadow's, 10 m into the shadow. */
+  darkness: number;
+  /** Ground pixels per metre at the view's centre. */
+  ppm: number;
+  lat: number;
+  stats: { maskW: number; maskH: number; bufW: number; bufH: number; lastMaskDraws: number; k: [number, number]; coverage: number };
+}
+
+/**
+ * Measure a block's shadow in the frame's pixels (sun due south, so the
+ * shadow runs due north): a column 0.0004° in from the block's west edge,
+ * walked north from just outside its north edge while the frame is darker
+ * than bare ground, against an opacity-0 frame of the same view (bare
+ * ground there, so a building in the way never counts as shadow).
+ */
+function northRun(page: Page, block: "A" | "FAR" | "PLAIN", view: View = {}): Promise<Run> {
+  return page.evaluate(async ({ block, view }) => {
+    const s = (window as any).__sh;
+    const b = block === "A" ? s.BLOCKS.A : block === "FAR" ? s.FAR : s.PLAIN;
+    const x = b.w + 0.0004;
+    const { north = 0.0006, ...camera } = view;
+    s.map.jumpTo({ center: [x, b.n + north], zoom: 16.6, pitch: 0, bearing: 0, ...camera });
+    await s.settle();
+    const opacity = 0.5;
+    s.shadows().set({ opacity: 0 });
+    await s.settle();
+    const zero = await s.capture();
+    s.shadows().set({ opacity });
+    await s.settle();
+    const img = await s.capture();
+    // start 3 px out, clear of the roof's edge pixels
+    const start = 3 / s.pxPerMetre();
+    const [lng, lat] = s.offset(x, b.n, 0, start);
+    const metres = s.shadowRun(img, zero, lng, lat) + start;
+    const [ilng, ilat] = s.offset(x, b.n, 0, 10);
+    const st = s.shadows().stats;
+    return {
+      metres,
+      darkness: s.lum(s.GROUND) - s.lum(s.pxAt(img, ilng, ilat)),
+      ppm: s.pxPerMetre(),
+      lat: s.map.getCenter().lat,
+      stats: {
+        maskW: st.maskW, maskH: st.maskH, bufW: s.gl.drawingBufferWidth, bufH: s.gl.drawingBufferHeight,
+        lastMaskDraws: st.lastMaskDraws, k: [...st.k], coverage: st.coverage,
+      },
+    };
+  }, { block, view });
+}
+
+const RAD = Math.PI / 180;
+/** The shadow's luminance drop at full coverage: opacity × (ground − #1a2040), premultiplied over the ground. */
+const fullDarkness = (opacity: number) => opacity * (0.2126 * 232 + 0.7152 * 228 + 0.0722 * 216 - (0.2126 * 26 + 0.7152 * 32 + 0.0722 * 64));
+/** Within 2 % or 3 px of the expected length, whichever is larger. */
+function expectMetres(run: Run, expected: number, what: string) {
+  const tol = Math.max(0.02 * expected, 3 / run.ppm);
+  expect(Math.abs(run.metres - expected), `${what}: ${run.metres.toFixed(1)} m vs ${expected.toFixed(1)} m (±${tol.toFixed(1)})`).toBeLessThanOrEqual(tol);
+}
+
 test.describe(`ground shadows on maplibre-gl ${VENDOR_VERSION} (ml-3mwb U7)`, () => {
   test.skip(!V5, "the extrusions backend needs maplibre-gl 5 (absence is test 8)");
 
@@ -268,16 +340,19 @@ test.describe(`ground shadows on maplibre-gl ${VENDOR_VERSION} (ml-3mwb U7)`, ()
     expect(night.after.lastMaskDraws).toBe(0);
     expect(night.vsNoop.differing).toBe(0);
 
-    await open(page, "scene=seam&alt=4&az=135");
-    const low = await page.evaluate(() => {
-      const st = (window as any).__sh.shadows().stats;
-      return { k: st.k, coverage: st.coverage, lastMaskDraws: st.lastMaskDraws };
-    });
+    // 4° up, due south: clamped to 8 × height (not cot 4° = 14.3 ×) and faded, in the frame's pixels
+    await open(page, "scene=seam&alt=4&az=180&opacity=0.5");
+    const A = await page.evaluate(() => (window as any).__sh.BLOCKS.A.h as number);
+    const low = await northRun(page, "A", { zoom: 15.6, north: 0.0022 });
     console.log(`[shadows R12] maplibre-gl ${VENDOR_VERSION}: ${JSON.stringify({ night, low })}`);
-    expect(Math.hypot(low.k[0], low.k[1])).toBeCloseTo(8, 3);
-    const t = 4 / (1 / Math.tan((4 * Math.PI) / 180));
-    expect(low.coverage).toBeCloseTo(t * t * (3 - 2 * t), 4);
-    expect(low.lastMaskDraws).toBeGreaterThan(0);
+    expect(Math.hypot(low.stats.k[0], low.stats.k[1])).toBeCloseTo(8, 3);
+    const t = 4 / (1 / Math.tan(4 * RAD));
+    const coverage = t * t * (3 - 2 * t);
+    expect(low.stats.coverage).toBeCloseTo(coverage, 4);
+    expect(low.stats.lastMaskDraws).toBeGreaterThan(0);
+    expectMetres(low, 8 * A, "the clamped shadow");
+    // the fade is visible: the shadow is `coverage` as dark as a full one
+    expect(Math.abs(low.darkness - coverage * fullDarkness(0.5)), `darkness ${low.darkness} vs ${coverage * fullDarkness(0.5)}`).toBeLessThanOrEqual(2.5);
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 
@@ -404,6 +479,100 @@ test.describe(`ground shadows on maplibre-gl ${VENDOR_VERSION} (ml-3mwb U7)`, ()
     expect(r.active).toBe(false);
     expect(r.effect).toBe(true);
     expect(r.order.some((id: string) => id.startsWith("blocks::fx-"))).toBe(true);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+  test("9. the shadow is h·cot(altitude) long at any latitude: attached at 40.7°, flown to 60°", async ({ page }) => {
+    test.setTimeout(240_000);
+    const g = await guard(page);
+    await open(page, "scene=seam&az=180&alt=35&opacity=0.5");
+    const h = await page.evaluate(() => [(window as any).__sh.BLOCKS.A.h, (window as any).__sh.FAR.h] as [number, number]);
+    const near = await northRun(page, "A");
+    const far = await northRun(page, "FAR");
+    console.log(`[shadows latitude] maplibre-gl ${VENDOR_VERSION}: ${JSON.stringify({ near, far })}`);
+    expect(near.lat).toBeLessThan(41);
+    expect(far.lat).toBeGreaterThan(59.9);
+    const cot = 1 / Math.tan(35 * RAD);
+    expectMetres(near, h[0] * cot, "at 40.7°");
+    expectMetres(far, h[1] * cot, "at 60° (attached at 40.7°)");
+    // full coverage: the premultiplied composite's darkness
+    for (const r of [near, far]) expect(Math.abs(r.darkness - fullDarkness(0.5))).toBeLessThanOrEqual(3);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("10. shadows.layers: a taller static layer casts a longer shadow, a hidden one casts none", async ({ page }) => {
+    test.setTimeout(240_000);
+    const g = await guard(page);
+    await open(page, "scene=seam&layers=1&az=180&alt=35&opacity=0.5");
+    const h = await page.evaluate(() => (window as any).__sh.PLAIN.h as number);
+    const cot = 1 / Math.tan(35 * RAD);
+    const before = await northRun(page, "PLAIN");
+    expectMetres(before, h * cot, "as authored");
+    await page.evaluate(() => (window as any).__sh.map.setPaintProperty("plain", "fill-extrusion-height", ["*", 2, ["get", "h"]]));
+    const taller = await northRun(page, "PLAIN");
+    expectMetres(taller, 2 * h * cot, "after setPaintProperty(fill-extrusion-height)");
+    await page.evaluate(() => (window as any).__sh.map.setFilter("plain", ["==", ["get", "name"], "nothing"]));
+    const filtered = await northRun(page, "PLAIN");
+    expect(filtered.metres).toBeLessThanOrEqual(3 / filtered.ppm + 0.25); // filtered out: no shadow
+    await page.evaluate(() => (window as any).__sh.map.setFilter("plain", null));
+    const back = await northRun(page, "PLAIN");
+    expectMetres(back, 2 * h * cot, "the filter cleared");
+    await page.evaluate(() => (window as any).__sh.map.setLayoutProperty("plain", "visibility", "none"));
+    const hidden = await northRun(page, "PLAIN");
+    console.log(`[shadows layer changes] maplibre-gl ${VENDOR_VERSION}: ${JSON.stringify({ before, taller, filtered, back, hidden })}`);
+    expect(hidden.metres).toBeLessThanOrEqual(3 / hidden.ppm + 0.25);
+    expect(hidden.darkness).toBeLessThanOrEqual(1);
+    expect(hidden.stats.lastMaskDraws).toBeGreaterThan(0); // the effect blocks still cast
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("11. pitched and rotated: the shadow lies on the ground where h·cot(altitude) puts it", async ({ page }) => {
+    test.setTimeout(240_000);
+    const g = await guard(page);
+    await open(page, "scene=seam&az=180&alt=35&opacity=0.5");
+    const h = await page.evaluate(() => (window as any).__sh.BLOCKS.A.h as number);
+    // looking south-south-west from the north: the shadow faces the camera
+    const run = await northRun(page, "A", { zoom: 17, pitch: 50, bearing: 200 });
+    console.log(`[shadows pitch] maplibre-gl ${VENDOR_VERSION}: ${JSON.stringify(run)}`);
+    expectMetres(run, h / Math.tan(35 * RAD), "pitch 50, bearing 200");
+    expect(Math.abs(run.darkness - fullDarkness(0.5))).toBeLessThanOrEqual(3);
+    // and beside the block, out of the shadow: bare ground
+    const side = await page.evaluate(async () => {
+      const s = (window as any).__sh;
+      const A = s.BLOCKS.A;
+      const img = await s.capture();
+      const [lng, lat] = s.offset(A.e, A.n, 12, 20);
+      return s.pxAt(img, lng, lat);
+    });
+    expect(side).toEqual([232, 228, 216]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("12. a resize and a devicePixelRatio change reallocate the mask: the shadow keeps its length", async ({ page }) => {
+    test.setTimeout(240_000);
+    const g = await guard(page);
+    await open(page, "scene=seam&az=180&alt=35&opacity=0.5");
+    const h = await page.evaluate(() => (window as any).__sh.BLOCKS.A.h as number);
+    const expected = h / Math.tan(35 * RAD);
+    const first = await northRun(page, "A");
+    expectMetres(first, expected, "first");
+    await page.setViewportSize({ width: 700, height: 520 });
+    await page.waitForFunction(() => (window as any).__sh.map.getCanvas().clientWidth === 700);
+    const resized = await northRun(page, "A");
+    const dpr = await page.evaluate(() => {
+      const map = (window as any).__sh.map;
+      if (typeof map.setPixelRatio !== "function") return false;
+      map.setPixelRatio(2);
+      return true;
+    });
+    const sharp = await northRun(page, "A");
+    console.log(`[shadows resize] maplibre-gl ${VENDOR_VERSION}: ${JSON.stringify({ first: first.stats, resized: resized.stats, sharp: sharp.stats, dpr })}`);
+    for (const r of [first, resized, sharp]) {
+      expect([r.stats.maskW, r.stats.maskH]).toEqual([r.stats.bufW, r.stats.bufH]);
+    }
+    expect(resized.stats.bufW).not.toBe(first.stats.bufW);
+    if (dpr) expect(sharp.stats.bufW).toBe(2 * resized.stats.bufW);
+    expectMetres(resized, expected, "resized");
+    expectMetres(sharp, expected, "devicePixelRatio 2");
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 });

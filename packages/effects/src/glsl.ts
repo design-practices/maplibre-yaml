@@ -146,54 +146,6 @@ void main() {
   gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
 }`;
 
-/**
- * The ground-shadow mask's vertex stage (ml-3mwb U7, KTD4), over a caster's
- * own extrusion VBO: each vertex moves along the shadow vector by its
- * height and drops to the ground, `ground + h·k` at z = 0, with `u_fx_k` =
- * −sun.xy / sun.z in east-north metres per metre (tile y points south). The
- * projected walls and roof cap together cover exactly the shadow polygon.
- */
-export const SHADOW_VERTEX_SHADER = `#version 300 es
-precision highp float;
-layout(location = 0) in vec4 a_posz;
-uniform mat4 u_fx_matrix;
-uniform float u_fx_unit;
-uniform float u_fx_zt;
-uniform float u_fx_zex;
-uniform float u_fx_mpu;
-uniform vec2 u_fx_k;
-void main() {
-  float h = mix(a_posz.z, a_posz.w, u_fx_zt) * (0.0625 * u_fx_zex);
-  vec2 pos = a_posz.xy * u_fx_unit + h * vec2(u_fx_k.x, -u_fx_k.y) / u_fx_mpu;
-  gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
-}`;
-
-/** The mask's fragment stage: the frame's coverage, max-blended (darken once). */
-export const SHADOW_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-uniform float u_fx_cover;
-out vec4 fx_fragColor;
-void main() { fx_fragColor = vec4(u_fx_cover); }`;
-
-/** One full-screen triangle, no attributes. */
-export const FULLSCREEN_VERTEX_SHADER = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-
-/** The shadow composite: the mask as premultiplied colour·opacity (ONE, ONE_MINUS_SRC_ALPHA). */
-export const SHADOW_COMPOSITE_SHADER = `#version 300 es
-precision highp float;
-uniform sampler2D u_fx_mask;
-uniform vec3 u_fx_color;
-uniform float u_fx_opacity;
-out vec4 fx_fragColor;
-void main() {
-  float a = u_fx_opacity * texelFetch(u_fx_mask, ivec2(gl_FragCoord.xy), 0).r;
-  fx_fragColor = vec4(u_fx_color * a, a);
-}`;
-
 /** Depth-only fragment stage for the prepass. */
 export const DEPTH_FRAGMENT_SHADER = `#version 300 es
 precision highp float;

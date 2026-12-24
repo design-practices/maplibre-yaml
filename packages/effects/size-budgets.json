@@ -1,6 +1,6 @@
 {
-  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes).",
-  "recordedAt": "5a76c74b",
+  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) \u2014 their budgets count the shared chunk they import \u2014 so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback).",
+  "recordedAt": "6115626d",
   "measuredWith": "node:zlib gzipSync level 9 (entry closures, worker, backends); raw bytes (dts)",
   "allowance": {
     "pct": 3,
@@ -8,14 +8,17 @@
   },
   "tightenBelowPct": 5,
   "entries": {
-    "cdn: index.browser.js + static imports": 34289,
-    "cdn: register.browser.js + static imports": 34353,
-    "npm: index.js + static imports": 27406,
-    "npm: register.js + static imports": 27485,
+    "cdn: index.browser.js + static imports": 33746,
+    "cdn: register.browser.js + static imports": 33804,
+    "npm: index.js + static imports": 27026,
+    "npm: register.js + static imports": 27102,
     "extrusions-worker.js": 34348
   },
-  "backends": {},
+  "backends": {
+    "backends/extrusions-shadows.browser.js": 18128,
+    "backends/extrusions-shadows.js": 24944
+  },
   "dts": {
-    "total": 36406
+    "total": 35470
   }
 }

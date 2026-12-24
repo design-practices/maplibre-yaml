@@ -338,7 +338,9 @@ rules: `title:` and `description:` (the map's name and summary for screen
 readers), named `sources:`, standalone `markers:` and `popups:`,
 `controls:`, `images:`, the params panel (`state:` and `parameters:`), and
 `terrain:`, `sky:`, `light:` and `projection:`. Write them at the top of the
-story file, not under `config:`.
+story file, not under `config:`. The story's `light:` is applied again every
+time a style loads, so it wins over the light a newly loaded style brings
+and over an earlier `map.setLight` from the page.
 
 ```yaml
 type: scrollytelling

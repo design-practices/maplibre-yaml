@@ -90,10 +90,17 @@ function newImages(applied: AppliedDocument, next: AppliedDocument): Obj {
   return added;
 }
 
-/** Whether an effect-bearing layer of the next document was replaced or moved (its `::fx-` layer must follow). */
+/**
+ * Whether an effect-bearing layer of the next document was replaced or
+ * moved (its `::fx-` layer must follow), or a layer
+ * `runtime.lighting.shadows.layers` names (its shadow-only caster, and the
+ * shadow layer directly below the lowest caster, must follow).
+ */
 function effectLayerMoved(next: AppliedDocument, summary: UpdateSummary): boolean {
   const touched = new Set([...summary.replaced, ...summary.moved]);
-  return next.layers.some((layer) => touched.has(layer.id) && (layer as Obj)["effect"] !== undefined);
+  const layers = asObject(asObject(next.options.lighting)["shadows"])["layers"];
+  const casts = new Set(Array.isArray(layers) ? layers : []);
+  return next.layers.some((layer) => touched.has(layer.id) && ((layer as Obj)["effect"] !== undefined || casts.has(layer.id)));
 }
 
 /**

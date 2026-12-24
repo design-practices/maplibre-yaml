@@ -1670,10 +1670,19 @@ export class MapRenderer {
       // defaults once.
       const setState = this.stateSetter();
       if (setState) for (const [key, { value }] of this.stateValues) setState.call(this.map, key, value);
-      // So does the light: the style a restored WebGL context rebuilds has
-      // none (maplibre-gl 5 and 6), which unlit the extrusions and turned
-      // the effects' sun and shadows to MapLibre's default (ml-3mwb U7).
-      if (this.lit) this.applyLight(this.lit[0], this.lit[1]);
+      // So does the light: a new style carries its own stylesheet light (a
+      // switched basemap's, or — the style maplibre-gl 5 and 6 rebuild after
+      // a WebGL context restore — the original stylesheet's), which would
+      // replace the document's on the extrusions and the effects' sun and
+      // shadows (ml-3mwb U7). A rejected light warns as on first load, and
+      // the rest of this handler still runs.
+      if (this.lit) {
+        try {
+          this.applyLight(this.lit[0], this.lit[1]);
+        } catch (error) {
+          console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+        }
+      }
       // The style a restored WebGL context rebuilt has loaded: its flow and field layers go back on.
       if (this.flowRestorePending) this.restoreFlowLayers();
     });

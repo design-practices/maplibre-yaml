@@ -25,6 +25,7 @@
       az, alt = the sun, degrees (default 135, 35): light.sun azimuth/altitude
       time=1  = the sun from a `type: time` parameter `hour` with controls.playback (AE2)
       layers=1  also cast from a PLAIN extrusion (no effect) through shadows.layers
+      (block F sits far north, at 60°: the latitude-drift probe flies there)
       failfb=1  re-attach the shadows with their framebuffer forced incomplete (absence)
       fx=0    = no effects package: the static fallback
   -->
@@ -96,6 +97,8 @@
     };
     // P: a plain extrusion (no effect), south of the seam blocks, casting only through shadows.layers
     const PLAIN = { ...box(E + 0.0014, C.lat - 0.0012, E + 0.0020, C.lat - 0.0008), h: 40 };
+    // F: an effect block far north (60°), for a map attached at 40.7° that flies there (latitude drift)
+    const FAR = { ...box(E - 0.0006, 59.9998, E + 0.0006, 60.0002), h: 60 };
     const ring = (b) => [[[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]]];
     const fc = (entries) => ({
       type: "FeatureCollection",
@@ -113,7 +116,7 @@
       },
       light: { sun },
       sources: {
-        blocks: { type: "geojson", data: fc(Object.entries(BLOCKS)) },
+        blocks: { type: "geojson", data: fc([...Object.entries(BLOCKS), ["F", FAR]]) },
         plain: { type: "geojson", data: fc([["P", PLAIN]]) },
         patches: {
           type: "geojson",
@@ -271,8 +274,49 @@
       });
     }
 
+    // ---- ground probes (spherical metres, as MapLibre's mercator draws them)
+    const GROUND = [232, 228, 216];
+    const M_PER_DEG = 40075016.68557849 / 360;
+    /** The lng/lat `east` and `north` metres from (lng, lat). */
+    const offset = (lng, lat, east, north) => [lng + east / (M_PER_DEG * Math.cos((lat * Math.PI) / 180)), lat + north / M_PER_DEG];
+    /** A frame's pixel under a ground point (null off screen). */
+    function pxAt(img, lng, lat) {
+      const r = gl.drawingBufferWidth / map.getCanvas().clientWidth;
+      const p = map.project([lng, lat]);
+      const X = Math.round(p.x * r), Y = Math.round(p.y * r);
+      if (X < 0 || Y < 0 || X >= img.w || Y >= img.h) return null;
+      const i = ((img.h - 1 - Y) * img.w + X) * 4;
+      return [img.px[i], img.px[i + 1], img.px[i + 2]];
+    }
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const isGround = (c) => !!c && Math.abs(c[0] - GROUND[0]) <= 1 && Math.abs(c[1] - GROUND[1]) <= 1 && Math.abs(c[2] - GROUND[2]) <= 1;
+    /**
+     * Metres of shadow along a compass `bearing` from a ground point: steps
+     * of `step` metres while the frame is darker than the bare ground by
+     * more than `tol` and the unshadowed `zero` frame shows bare ground
+     * there (so an occluding building never counts as shadow).
+     */
+    function shadowRun(img, zero, lng, lat, { bearing = 0, maxM = 800, tol = 4, step = 0.25 } = {}) {
+      const b = (bearing * Math.PI) / 180;
+      let m = 0;
+      for (; m < maxM; m += step) {
+        const [x, y] = offset(lng, lat, m * Math.sin(b), m * Math.cos(b));
+        const c = pxAt(img, x, y), z = pxAt(zero, x, y);
+        if (!c || !isGround(z) || lum(GROUND) - lum(c) <= tol) break;
+      }
+      return m;
+    }
+    /** CSS pixels per metre north on the ground at the view's centre. */
+    const pxPerMetre = () => {
+      const c = map.getCenter();
+      const [lng, lat] = offset(c.lng, c.lat, 0, 100);
+      const a = map.project([c.lng, c.lat]), b = map.project([lng, lat]);
+      return Math.hypot(a.x - b.x, a.y - b.y) / 100;
+    };
+
     window.__sh = {
-      map, el, fx, gl, scene, doc: parsed.data, BLOCKS, PLAIN, E, LAT_E, C, posted, draws,
+      map, el, fx, gl, scene, doc: parsed.data, BLOCKS, PLAIN, FAR, E, LAT_E, C, posted, draws, GROUND,
+      offset, pxAt, lum, isGround, shadowRun, pxPerMetre,
       get contextLosses() { return contextLosses; },
       settle, idle, frames, capture, diff, layers, captureNoopInSlot, loseAndRestore, sampleFps, effects, shadows,
       ready: true,

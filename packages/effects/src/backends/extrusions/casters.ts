@@ -32,8 +32,15 @@ export interface FrameDraw {
   mesh: CasterMesh;
   /** Tile units (x, y) + metres (z) → clip. */
   matrix: Float32Array;
-  /** Metres per tile unit at the anchor. */
+  /** Metres per tile unit at the anchor (the colour pass's `fx_v_world`, fixed at attach). */
   mpu: number;
+  /**
+   * Metres per tile unit at the CURRENT map centre — `1 / (zMerc · n ·
+   * extent)`, the scale the heights draw at (fill-extrusion's metres →
+   * mercator at the centre), so a shadow is h·cot(altitude) long against
+   * the drawn height at any latitude the map flies to.
+   */
+  groundMpu: number;
   origin: [number, number];
 }
 
@@ -51,6 +58,8 @@ export interface ShadowCaster {
   readonly layerId: string;
   /** The layer in the map the shadow layer goes directly below. */
   readonly slotId: string;
+  /** False while the layer a reader sees it through has `visibility: none`: it casts nothing. */
+  visible(): boolean;
   /** This frame's tiles (idempotent per frame). */
   prepareFrame(gl: WebGL2RenderingContext, args: unknown): PreparedFrame | null;
 }

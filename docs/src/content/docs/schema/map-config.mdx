@@ -327,6 +327,11 @@ A key the light doesn't have is a validation error. The
 [crosshatch classic](/examples/gallery/crosshatch/) uses `light:` to shade
 its buildings.
 
+The document's light is applied again every time a style loads, so it wins
+over the light a switched basemap brings with it, over the stylesheet's own
+light after a lost WebGL context is restored, and over an earlier
+`map.setLight` from the page's own code.
+
 #### The sun
 
 `light.sun` lights the map from where the sun is. Give a date, a local

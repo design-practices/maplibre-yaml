@@ -399,6 +399,20 @@ describe("runUpdate: effects (KTD6b)", () => {
     expect(host.reattachEffects).not.toHaveBeenCalled();
   });
 
+  it("moving or replacing a layer runtime.lighting.shadows.layers names does too: its shadow follows it (ml-3mwb U7 review)", async () => {
+    const lighting = { shadows: { layers: ["a"] } };
+    const applied = doc([circle("a"), circle("b"), circle("c")], { options: { lighting } } as never);
+    let h = await update(applied, doc([circle("b"), circle("c"), circle("a")], { options: { lighting } } as never));
+    expect(h.result.summary.moved).toEqual(["a"]);
+    expect(h.host.reattachEffects).toHaveBeenCalledTimes(1);
+    h = await update(applied, doc([{ ...circle("a"), type: "symbol" } as Layer, circle("b"), circle("c")], { options: { lighting } } as never));
+    expect(h.result.summary.replaced).toEqual(["a"]);
+    expect(h.host.reattachEffects).toHaveBeenCalledTimes(1);
+    // a layer it doesn't name moving: nothing to follow
+    h = await update(applied, doc([circle("a"), circle("c"), circle("b")], { options: { lighting } } as never));
+    expect(h.host.reattachEffects).not.toHaveBeenCalled();
+  });
+
   it("removing the effect: block re-attaches too (the ::fx- layer goes)", async () => {
     const { host } = await update(doc([circle("a", { effect: fx })]), doc([circle("a")]));
     expect(host.reattachEffects).toHaveBeenCalledTimes(1);

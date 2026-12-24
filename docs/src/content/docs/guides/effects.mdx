@@ -404,7 +404,10 @@ layers:
 - **What casts.** Every `fill-extrusion` layer that carries an extrusion
   effect casts. So does each plain `fill-extrusion` layer you list in
   `layers`. A listed layer only casts: the effect doesn't hide it or
-  change how it looks.
+  change how it looks. A listed layer follows its own style: a changed
+  height, base or filter changes its shadow, and `visibility: none` takes
+  the shadow away with the building. If a listed layer's effect declares
+  absence, the layer still casts.
 - **Where shadows fall.** Shadows fall on the ground: roads, fills and
   the basemap beneath the buildings. They don't fall on other buildings,
   which would need a shadow map. The shadows are drawn just below the
@@ -433,7 +436,10 @@ layers:
   older than 0.2 doesn't know `lighting:`, and `<ml-map>` says so once.
 
 Shadows run on a page without `<ml-map>` too. After `attachEffects`, call
-`attachScene(map, { lighting: { shadows: { opacity: 0.4 } } })`.
+`attachScene(map, { lighting: { shadows: { opacity: 0.4 } } })`. The
+shadow pass is its own small file, loaded only when a document asks for
+shadows, so the handle's `shadows` is `null` until it arrives.
+`await scene.ready()` waits for it.
 
 ## Limits of the `extrusions` backend
 
