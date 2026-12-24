@@ -219,6 +219,9 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "How to configure:",
     "didn't draw: ",
   ],
+  // `light.sun` (ml-3mwb U3): NOAA's refraction constants and the sun's
+  // checks' wording. A map without `light.sun` downloads none of it.
+  sun: ["-20.774", "isn't a time zone", "already has its offset"],
   // The source checks and the STAC resolver (ml-7qa.5 U2): the COG ramp,
   // grid, STAC and cloud-format checks' own wording.
   "source-checks": [
@@ -292,6 +295,7 @@ describe("the seam", () => {
         "source-checks",
         "stac",
         "story",
+        "sun",
         "toml",
         "update",
       ]
@@ -576,7 +580,7 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "protomaps-basemap"]);
+    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap"]);
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
@@ -830,6 +834,19 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(main.includes("Couldn't read the document")).toBe(true);
   });
 
+  it("light.sun's code is chunks/sun.js alone: no core module code in it, none of it in the entry (ml-3mwb U3)", () => {
+    const code = read("chunks/sun.js");
+    expect(staticImports(code)).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    for (const marker of LIBRARY_MARKERS.sun!) {
+      expect(code.includes(marker), `chunks/sun.js lacks ${marker}`).toBe(true);
+      expect(main.includes(marker), `register.browser.js has ${marker}`).toBe(false);
+    }
+    // The parser's own wording stays in the entry; the chunk reads the positions through the host link.
+    expect(code.includes("YAML syntax error")).toBe(false);
+    expect(main.includes("./chunks/sun.js")).toBe(true);
+  });
+
   it("the extras chunk carries no core module code; the protomaps-basemap chunk no core code but its own (ml-7qa.5 U3)", () => {
     for (const name of ["extras", "protomaps-basemap"]) {
       const code = read(`chunks/${name}.js`);
@@ -971,7 +988,7 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
         if (name === "story" && storyOnly.has(file)) continue;
-        if ((name === "classify" || name === "source-checks" || name === "extras" || name === "messages") && eagerOnly.has(file)) continue;
+        if ((name === "classify" || name === "source-checks" || name === "extras" || name === "messages" || name === "sun") && eagerOnly.has(file)) continue;
         for (const marker of markers) {
           if (READER_WORDING.has(marker) && eagerOnly.has(file)) continue;
           expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);

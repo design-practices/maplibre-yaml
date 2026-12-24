@@ -162,6 +162,17 @@ export async function resync(host: UpdateHost, request: UpdateRequest, ops: read
   // 3D, projection and light, through the feature-detecting helpers (one warning, never a failure).
   for (const option of SCENE_OPTIONS) {
     const op = sets.get(option);
+    if (option === "light") {
+      // A `light.sun` without `at` stands over the document's centre (ml-3mwb U3):
+      // it takes the next one, and a moved centre alone relights the map.
+      const sun = asObject(asObject(next.options.light)["sun"]);
+      const follows = next.options.light?.sun !== undefined && sun["at"] === undefined;
+      if (op || (follows && !same(applied.config.center, next.config.center))) {
+        const light = follows ? { ...next.options.light, sun: { ...sun, at: next.config.center } } : op!.value;
+        await guard(host, summary, "optionSet", () => runtime.applyScene(option, light));
+      }
+      continue;
+    }
     if (op) await guard(host, summary, "optionSet", () => runtime.applyScene(option, op.value));
   }
 

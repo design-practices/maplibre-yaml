@@ -141,6 +141,10 @@ const CORE_LOADERS = {
   // `<ml-map>` loads it on its first problem (components/messages-slot.ts)
   // into the `messages` slot; the first-line set stays in the entry.
   messages: () => import("../components/messages"),
+  // `light.sun` (ml-3mwb U3): NOAA's solar position, local time to UTC and
+  // the sun's checks. The parser loads it for a document with `light.sun`
+  // into the `sun` slot; the renderer then resolves the light synchronously.
+  sun: () => import("../sun/extension"),
   // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
   // @protomaps/basemaps generator with the style it builds, the file checks
   // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter

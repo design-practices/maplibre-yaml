@@ -1,5 +1,5 @@
 /**
- * Vitest setup: the extension slots (`classify:`, the source checks, the
+ * Vitest setup: the extension slots (`classify:`, the source checks, `light.sun`, the
  * map's extras) filled at once, as the npm root entry fills them at import
  * (ml-7qa.5 U2, U3). Tests import src modules piecemeal; the lazy path has
  * its own tests (tests/parser/extension-parity.test.ts,
@@ -22,6 +22,7 @@ import { beforeAll } from "vitest";
 import * as classify from "../../src/classify/extension";
 import * as sourceChecks from "../../src/parser/source-checks";
 import * as messages from "../../src/components/messages";
+import * as sun from "../../src/sun/extension";
 import { registerExtension } from "../../src/extension-slots";
 import { registerFailureWording } from "../../src/formats/describe-failure";
 import { describeCloudReaderFailure } from "../../src/formats/wording/large-data";
@@ -33,6 +34,8 @@ registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
 // The message catalogue and the error UI (ml-7qa.5 U4): cards and notices in the same turn.
 registerExtension("messages", messages);
+// `light.sun` (ml-3mwb U3): resolved and checked in the same turn.
+registerExtension("sun", sun);
 // The reader chunks' wording (ml-7qa.5 U4), as the npm root entry registers it.
 for (const wording of [describeCloudReaderFailure, describeCogReaderFailure, describeGridReaderFailure, describeStacReaderFailure]) {
   registerFailureWording(wording);

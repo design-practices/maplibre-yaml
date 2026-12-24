@@ -33,6 +33,7 @@ import type { ExportClassDefinition } from "../export";
 import { LAYER_RUNTIME_KEYS, SOURCE_RUNTIME_KEYS } from "../model/normalize";
 import { sanitizeSourcesAttribution } from "../utils/attribution";
 import { lowerEffectLayer } from "./lower-effects";
+import { lowerLight } from "./lower-light";
 import { fillTimeTemplates } from "./modes";
 import { lowerSourceFormat, PMTILES_ON_EMIT, type EmitDataRef } from "./lower-formats";
 import {
@@ -771,8 +772,9 @@ export function projectStyle(
   }));
 
   if (model.style.state !== undefined) style["state"] = model.style.state;
-  // `light` is a style-spec root property: it compiles through unchanged.
-  if (model.style.light !== undefined) style["light"] = model.style.light;
+  // `light` is a style-spec root property: it compiles through unchanged,
+  // `light.sun` erased to the `position` it stands for (ml-3mwb U3).
+  if (model.style.light !== undefined) style["light"] = lowerLight(model.style.light, model.style.camera.center);
   // `images:` compiles fully (class `exports`): the refs ride the result for
   // the fetch stage, and the document sprite is declared so the rewritten
   // `mlym:` references resolve. The CLI enforces that sprite files actually

@@ -21,6 +21,8 @@
  *   `format`, `load`, `columns`, `stream`, `stac` or `colorRamp` on it or
  *   its `runtime:`; or a `flow` / `field` layer (its source must be a grid);
  *   or a `type: time` parameter (its `{key}` templates, ml-nb1.4 U6).
+ * - **`sun`**: a `light` (v1 root, v2 `style.light`) with a `sun` key
+ *   (ml-3mwb U3).
  *
  * {@link extensionsNamedIn} is only a prefetch: a scan of the text that
  * starts the downloads while the text is still being parsed. Correctness
@@ -139,6 +141,13 @@ export function usesSourceChecks(value: unknown, version: 1 | 2): boolean {
   return sourceChecksNeededBy(value, version) !== undefined;
 }
 
+/** What in a document needs the `sun` slot (`light.sun`), or undefined. */
+export function sunNeededBy(value: unknown, version: 1 | 2): string | undefined {
+  const root = isObject(value) && version === 2 ? value["style"] : value;
+  const light = isObject(root) ? root["light"] : undefined;
+  return isObject(light) && light["sun"] !== undefined ? "light.sun" : undefined;
+}
+
 /** The slots a document needs, registered or not, with what needs each. */
 function needs(value: unknown, version: 1 | 2): Partial<Record<ExtensionName, string>> {
   const out: Partial<Record<ExtensionName, string>> = {};
@@ -146,6 +155,8 @@ function needs(value: unknown, version: 1 | 2): Partial<Record<ExtensionName, st
   if (classify) out.classify = classify;
   const checks = sourceChecksNeededBy(value, version);
   if (checks) out["source-checks"] = checks;
+  const sun = sunNeededBy(value, version);
+  if (sun) out.sun = sun;
   return out;
 }
 
@@ -231,7 +242,7 @@ export function renderExtensionsLoading(value: unknown): Promise<void> | undefin
  * The slots a document's text seems to need, from a cheap scan: a
  * `classify`/`colorRamp` key; a `type: grid`, a `stac` key, a `format:`
  * naming a cloud-native format, or a `url:`/`data:` naming a cloud-native
- * file. Only for starting downloads early ({@link prefetchExtensions}):
+ * file; a `sun:` key. Only for starting downloads early ({@link prefetchExtensions}):
  * the parse decides.
  */
 export function extensionsNamedIn(text: string): ExtensionName[] {
@@ -246,5 +257,6 @@ export function extensionsNamedIn(text: string): ExtensionName[] {
   ) {
     names.push("source-checks");
   }
+  if (/\bsun["']?\s*[:=]/.test(text)) names.push("sun");
   return names;
 }

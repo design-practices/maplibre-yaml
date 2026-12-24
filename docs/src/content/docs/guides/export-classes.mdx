@@ -56,7 +56,7 @@ then what doesn't export.
 | `layer.before` | `exports` | The layer's position in the layers list. |
 | `layer.classify` | `exports` | Plain paint expressions (`step` or `match`) and a filter for hidden classes. Computed breaks are worked out from the data at export; `mlym emit` fetches a `url:` source for that, and fails, naming the layer and URL, when it can't. See [Thematic maps](/guides/thematic-maps/). |
 | `images` | `exports` | Fetched and added to the style's sprite; layers refer to them as `mlym:<name>`. |
-| `terrain` / `sky` / `light` / `projection` | `exports` | The style's own properties, replacing the basemap's. A `terrain` source that isn't a `raster-dem` source is dropped (`lossy`). `sky` and globe `projection` are `lossy` against a `--target` below maplibre-gl 4.5 and 5.0. |
+| `terrain` / `sky` / `light` / `projection` | `exports` | The style's own properties, replacing the basemap's. A `terrain` source that isn't a `raster-dem` source is dropped (`lossy`). `sky` and globe `projection` are `lossy` against a `--target` below maplibre-gl 4.5 and 5.0. `light.sun` is worked out at export and written as `light.position` (`anchor: map`), with no warning. |
 | `color-relief` layers | `exports` | The layer as written. `lossy` against a `--target` below maplibre-gl 5.6. |
 | `title` / `description` | `exports` | The style's `name`, and `maplibre-yaml:description` in its `metadata`. See [Accessibility & languages](/guides/accessibility-languages/). |
 | `format.pmtiles` | `exports` | A `pmtiles://` URL. A `contract` warning: the page must register the PMTiles protocol. |

@@ -228,6 +228,24 @@ describe("MapRenderer.update(): runtime features", () => {
     expect(projectionWarnings).toHaveLength(1);
   });
 
+  it("a light.sun added or changed by an update resolves to a spec light at the next document's centre (ml-3mwb U3)", async () => {
+    const renderer = await loaded(doc([circle("a")]));
+    const map = renderer.getMap() as any;
+    map.setLight.mockClear();
+    const sun = { date: "2026-06-21", time: "15:00", timezone: "America/New_York" };
+    let result = await renderer.update(doc([circle("a")], { light: { sun: { azimuth: 225, altitude: 30 } } as never }));
+    expect(result.summary?.failures).toEqual([]);
+    expect(map.setLight).toHaveBeenLastCalledWith({ anchor: "map", position: [1.15, 225, 60] });
+    // A sun without `at` follows the document's centre: a moved centre alone relights the map.
+    result = await renderer.update({ ...doc([circle("a")], { light: { sun } as never }), config: { ...config, center: [-74.011, 40.7069] } });
+    expect(result.summary?.failures).toEqual([]);
+    const ny = map.setLight.mock.calls.at(-1)[0].position;
+    expect(Math.abs(ny[1] - 245.33)).toBeLessThanOrEqual(0.5);
+    result = await renderer.update({ ...doc([circle("a")], { light: { sun } as never }), config: { ...config, center: [151.2093, -33.8688] } });
+    expect(result.summary?.failures).toEqual([]);
+    expect(map.setLight.mock.calls.at(-1)[0].position).not.toEqual(ny);
+  });
+
   it("a title change renames the canvas; removing it restores the generic name", async () => {
     const renderer = await loaded(doc([circle("a")], { title: "Parks" }));
     const map = renderer.getMap() as any;

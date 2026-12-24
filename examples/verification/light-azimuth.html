@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Light azimuth</title>
+  <!--
+    The S6 probe (ml-3mwb U3): which way MapLibre's own `light.position`
+    azimuth points, with no maplibre-yaml on the page. A 40 m white block,
+    lit by `light: { anchor: map, position: [1.15, A, 60] }`; `?a=<A>` sets
+    the azimuth (default 90) and `?bearing=<b>` the camera.
+    PASS (the style spec's reading) = with ?a=90 the block's EAST face is
+    the brightest, with ?a=0 its NORTH face: the azimuth names the compass
+    direction the light comes from. Turn the map (right-drag) to see each
+    face; the light is fixed to the map, so it does not turn with you.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/light-azimuth.html?a=90
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    #map { height: 600px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = with ?a=90 the east face is the brightest; with ?a=0 the north face.</header>
+  <div id="map"></div>
+  <script type="module">
+    import maplibregl from "maplibre-gl";
+    const query = new URLSearchParams(location.search);
+    const a = Number(query.get("a") ?? 90);
+    const center = [-74.011, 40.7069];
+    const map = new maplibregl.Map({
+      container: "map",
+      center,
+      zoom: 18,
+      pitch: 60,
+      bearing: Number(query.get("bearing") ?? 0),
+      style: {
+        version: 8,
+        sources: {
+          block: {
+            type: "geojson",
+            data: {
+              type: "Feature",
+              properties: {},
+              geometry: {
+                type: "Polygon",
+                coordinates: [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]],
+              },
+            },
+          },
+        },
+        light: { anchor: "map", position: [1.15, a, 60], color: "#ffffff", intensity: 0.5 },
+        layers: [
+          { id: "background", type: "background", paint: { "background-color": "#000000" } },
+          {
+            id: "block",
+            type: "fill-extrusion",
+            source: "block",
+            paint: {
+              "fill-extrusion-color": "#ffffff",
+              "fill-extrusion-height": 40,
+              "fill-extrusion-opacity": 1,
+              "fill-extrusion-vertical-gradient": false,
+            },
+          },
+        ],
+      },
+    });
+    window.map = map;
+  </script>
+</body>
+</html>

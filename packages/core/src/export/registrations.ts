@@ -409,7 +409,8 @@ exportClasses.register("light", {
   class: "exports",
   onEmit:
     "`light:` is the style-spec root light and compiles through verbatim to the " +
-    "emitted style's `light`, replacing any basemap light.",
+    "emitted style's `light`, replacing any basemap light. `light.sun` is computed at " +
+    "compile time and written as `anchor: map` and `position` — the same light the live map gets.",
 });
 
 exportClasses.register("x-*", {

@@ -1,0 +1,35 @@
+# Assertion (ml-3mwb U3): `light.sun` lights the extrusion from where the sun
+# is. A 40 m square block in Lower Manhattan on 21 June 2026 at 15:00 New York
+# time: NOAA puts the sun at azimuth 245.3° (west-south-west), 59.2° up. The
+# west face is the brightest, then the south face; the north and east faces,
+# turned away from the sun, are the darkest. The exported style
+# (`mlym emit`) carries the same light as `light.position`.
+type: map
+id: light-sun
+config:
+  center: [-74.011, 40.7069]
+  zoom: 18
+  pitch: 60
+  mapStyle: "/examples/verification/configs/local-style.json"
+light:
+  sun:
+    date: 2026-06-21
+    time: "15:00"
+    timezone: America/New_York
+layers:
+  - id: block
+    type: fill-extrusion
+    source:
+      type: geojson
+      data:
+        type: Feature
+        properties: {}
+        geometry:
+          type: Polygon
+          coordinates:
+            [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]]
+    paint:
+      fill-extrusion-color: "#ffffff"
+      fill-extrusion-height: 40
+      fill-extrusion-opacity: 1
+      fill-extrusion-vertical-gradient: false
