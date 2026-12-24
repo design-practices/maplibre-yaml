@@ -74,6 +74,7 @@ out vec3 fx_v_normal;
 out float fx_v_diffuse;
 out vec3 fx_v_world;
 out float fx_v_roof;
+out vec3 fx_v_edge;
 void main() {
   vec2 pos = a_pos * u_fx_unit;
   fx_v_uv = vec2(0.5);
@@ -82,6 +83,9 @@ void main() {
   // the extrusions stage's two fixed lights on an upward face
   fx_v_diffuse = 0.9196919;
   fx_v_roof = 1.0;
+  // i.edge (U5): a fill's tiles carry no roof-edge distances — the
+  // extrusions stage's "not an edge" sentinel (vertex-format.ts EDGE_RANGE)
+  fx_v_edge = vec3(1024.0);
   fx_v_world = vec3(u_fx_origin + vec2(pos.x, -pos.y) * u_fx_mpu, 0.0);
   gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
 }`;

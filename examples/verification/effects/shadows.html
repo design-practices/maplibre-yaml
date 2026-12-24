@@ -60,7 +60,7 @@
     window.Worker = class extends NativeWorker {
       constructor(url, opts) {
         super(url, opts);
-        if (String(url).includes("extrusions-worker")) { meshWorkers.add(this); posted.workers++; }
+        if (/(mesh|extrusions)-worker/.test(String(url))) { meshWorkers.add(this); posted.workers++; }
       }
     };
     const origPost = NativeWorker.prototype.postMessage;
