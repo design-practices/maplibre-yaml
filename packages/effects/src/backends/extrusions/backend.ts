@@ -187,6 +187,7 @@ class ExtrusionEffect {
   private readonly workerUrl: string | URL | undefined;
 
   private tiles!: TileView;
+  private sourceId = "";
   private sourceLayer = "";
   private exprs: { filter?: unknown; height?: unknown; base?: unknown } = {};
   private minzoom = 0;
@@ -293,6 +294,7 @@ class ExtrusionEffect {
     if (!(canvas.getContext("webgl2") instanceof WebGL2RenderingContext)) {
       return "the map is not rendering with WebGL2";
     }
+    this.sourceId = sourceId!;
     const probe = probeTiles(map, sourceId!);
     if (!probe.ok) return probe.reason;
     this.tiles = probe.value;
@@ -432,7 +434,9 @@ class ExtrusionEffect {
   }
 
   private onContextLost(): void {
-    // Every GL handle died with the context.
+    // Every GL handle died with the context: drop them all (programs
+    // recompile and meshes re-upload on the first frame after restore), and
+    // the seam state that patches those meshes' buffers with them.
     this.program = null;
     this.depthProgram = null;
     for (const t of this.textures) t.tex = null;
@@ -441,19 +445,34 @@ class ExtrusionEffect {
     this.ready.clear();
     this.patches.clear();
     this.seams.clear();
+    this.noRawFrames = 0;
   }
 
+  /**
+   * MapLibre (5.x and 6.x alike) destroys its style on a lost context and,
+   * on restore, rebuilds it from the serialization it took at loss: new
+   * tile managers, and no custom layers ("cannot be restored"). So the tile
+   * view is re-acquired — the old one reads a destroyed manager that never
+   * sees a tile again — and the custom layer is added back.
+   */
   private onContextRestored(): void {
-    // MapLibre re-applies its serialized style but drops custom layers.
     const again = () => {
-      if (this.status !== "active" || this.map.getLayer(this.customLayerId)) return;
+      if (this.status !== "active" && this.status !== "suspended") return;
       if (!this.map.isStyleLoaded()) {
         this.map.once("idle", again);
         this.map.triggerRepaint();
         return;
       }
-      this.staticHidden = false;
-      this.install();
+      const probe = probeTiles(this.map, this.sourceId);
+      if (!probe.ok) return this.absent(probe.reason);
+      this.tiles = probe.value;
+      // The rebuilt static layer carries the opacity it was serialized
+      // with: 0 while hidden. Hide it again WITHOUT re-reading that 0 as the
+      // layer's own opacity, which detach would then "restore".
+      if (this.staticHidden && this.map.getLayer(this.layerId)) {
+        this.map.setPaintProperty(this.layerId, "fill-extrusion-opacity", 0);
+      }
+      if (this.status === "active" && !this.map.getLayer(this.customLayerId)) this.install();
     };
     again();
   }
