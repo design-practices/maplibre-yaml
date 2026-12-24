@@ -46,7 +46,7 @@ import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
-import type { FillDeps } from "./deps";
+import { fillDeps, type FillDeps } from "./deps";
 import type { FillBuildInput, FillMeshData } from "./mesh-build";
 
 /**
@@ -642,8 +642,11 @@ class FillEffect {
   }
 }
 
-/** Attach one fill effect (called by the `backends.fills` stub once this chunk loads). */
-export function attachFill<P>(ctx: BackendContext<P>, deps: FillDeps): BackendHandle {
+/**
+ * Attach one fill effect (called by the `backends.fills` stub once this
+ * chunk loads). `deps` defaults to the shared modules (tests pass them).
+ */
+export function attachFill<P>(ctx: BackendContext<P>, deps: FillDeps = fillDeps): BackendHandle {
   D = deps;
   const fx = new FillEffect(ctx as BackendContext<unknown>);
   fx.start();

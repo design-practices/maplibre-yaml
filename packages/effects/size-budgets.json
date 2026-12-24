@@ -1,6 +1,6 @@
 {
-  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) — their budgets count the shared chunk they import — so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback). Raised at ml-3mwb U8 (screen backend): CDN entries +3,149 (31,164 -> 34,313), npm +3,985 — the five screen built-ins' GLSL and params schemas, scene validation and the host's scene methods, all needed to validate a document at parse time; the GL code is the new lazy backends/screen(.browser).js; .d.ts +13,883 (the screen contract and the built-ins' params types). Re-recorded for U7+U8 integrated (the screen backend cherry-picked onto ground shadows, one scene model { lighting?, screen? }): the main entries carry both features' additions (CDN 37,240 / npm 31,502, about the sum of U7's and U8's deltas); backends/extrusions-shadows(.browser).js +0.7-0.8 KB and backends/screen(.browser).js as at U8's review (their budgets count the shared chunk, which now holds both features' shared code); .d.ts 48,705 (both scene APIs). Re-recorded for U5 integrated (attributes, i.feature, i.camera, blend and i.edge cherry-picked onto U7+U8): CDN entries +4,275 (37,240 -> 41,515), npm +6,211 (31,502 -> 37,713) — U5's own deltas (feature table, seam union-find, generated attribute structs, registration checks, blend/camera paths) since the extrusions backend is still in the main closure (KTD14 makes it lazy); the worker +2.2 KB (binding evaluation, feature hashing, roof edge distances); backends/extrusions-shadows(.browser).js +3.3-4.9 KB and backends/screen(.browser).js +1.9-2.4 KB only because their budgets count the shared chunk, which now holds U5's shared code; .d.ts 52,653 (the attribute contract types). Re-recorded for U10 integrated (the fills backend, its shared pipeline/static-layer modules and PR #258's allowedOrigins check cherry-picked onto U5+U7+U8): CDN entries +1,297 (41,515 -> 42,812), npm +2,355 (37,713 -> 40,068) — the fills stub and the shared modules it hands its lazy chunk (fills/deps.ts), StaticLayer and the pipeline helpers; the worker is measured as mesh-worker.js (extrusions-worker.js is the same build), +342 for the fill mesher and the kind echo; the new lazy entries backends/fills(.browser).js at 5.9 / 5.1 KB; backends/extrusions-shadows(.browser).js fall to 7.3 / 6.1 KB because the shadow layer now imports link() from shared/gl.ts instead of the backend module (its closure no longer counts the backend's shared chunk); backends/screen(.browser).js +0.3-0.4 KB (shared chunk); .d.ts 55,493 (fills, static-layer and refuseUrl types).",
-  "recordedAt": "75425629",
+  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) — their budgets count the shared chunk they import — so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback). Raised at ml-3mwb U8 (screen backend): CDN entries +3,149 (31,164 -> 34,313), npm +3,985 — the five screen built-ins' GLSL and params schemas, scene validation and the host's scene methods, all needed to validate a document at parse time; the GL code is the new lazy backends/screen(.browser).js; .d.ts +13,883 (the screen contract and the built-ins' params types). Re-recorded for U7+U8 integrated (the screen backend cherry-picked onto ground shadows, one scene model { lighting?, screen? }): the main entries carry both features' additions (CDN 37,240 / npm 31,502, about the sum of U7's and U8's deltas); backends/extrusions-shadows(.browser).js +0.7-0.8 KB and backends/screen(.browser).js as at U8's review (their budgets count the shared chunk, which now holds both features' shared code); .d.ts 48,705 (both scene APIs). Re-recorded for U5 integrated (attributes, i.feature, i.camera, blend and i.edge cherry-picked onto U7+U8): CDN entries +4,275 (37,240 -> 41,515), npm +6,211 (31,502 -> 37,713) — U5's own deltas (feature table, seam union-find, generated attribute structs, registration checks, blend/camera paths) since the extrusions backend is still in the main closure (KTD14 makes it lazy); the worker +2.2 KB (binding evaluation, feature hashing, roof edge distances); backends/extrusions-shadows(.browser).js +3.3-4.9 KB and backends/screen(.browser).js +1.9-2.4 KB only because their budgets count the shared chunk, which now holds U5's shared code; .d.ts 52,653 (the attribute contract types). Re-recorded for U10 integrated (the fills backend, its shared pipeline/static-layer modules and PR #258's allowedOrigins check cherry-picked onto U5+U7+U8): CDN entries +1,297 (41,515 -> 42,812), npm +2,355 (37,713 -> 40,068) — the fills stub and the shared modules it hands its lazy chunk (fills/deps.ts), StaticLayer and the pipeline helpers; the worker is measured as mesh-worker.js (extrusions-worker.js is the same build), +342 for the fill mesher and the kind echo; the new lazy entries backends/fills(.browser).js at 5.9 / 5.1 KB; backends/extrusions-shadows(.browser).js fall to 7.3 / 6.1 KB because the shadow layer now imports link() from shared/gl.ts instead of the backend module (its closure no longer counts the backend's shared chunk); backends/screen(.browser).js +0.3-0.4 KB (shared chunk); .d.ts 55,493 (fills, static-layer and refuseUrl types). Re-recorded DOWN for lazy extrusions (KTD14): the extrusions backend's implementation (ExtrusionEffect, the seam registry, feature tables, the camera, shadow-only casters) moved behind the synchronous backends.extrusions stub into the stable-named lazy entries backends/extrusions.js (npm, 30.8 KB closure) and backends/extrusions.browser.js (CDN, 21.7 KB closure), and the fills implementation now reads the shared pipeline itself (fills/deps.ts) instead of from the main bundle: CDN entries 42,812 -> 28,746 (-14,066), npm 40,068 -> 18,116 (-21,952); glsl.ts stays in the main entries (buildVertexShader/buildFragmentShader/fragmentPrelude are public exports). backends/fills(.browser).js 6.0 -> 20.2 / 5.2 -> 16.0 KB and backends/extrusions-shadows(.browser).js +0.5-0.8 KB because each backend closure counts the shared pipeline chunk the lazy entries now share (the main entries no longer carry it); .d.ts 52,625 (the impl's types no longer surface).",
+  "recordedAt": "bf0d6490",
   "measuredWith": "node:zlib gzipSync level 9 (entry closures, worker, backends); raw bytes (dts)",
   "allowance": {
     "pct": 3,
@@ -8,22 +8,24 @@
   },
   "tightenBelowPct": 5,
   "entries": {
-    "cdn: index.browser.js + static imports": 42812,
-    "cdn: register.browser.js + static imports": 42874,
-    "npm: index.js + static imports": 40068,
-    "npm: register.js + static imports": 40146,
+    "cdn: index.browser.js + static imports": 28746,
+    "cdn: register.browser.js + static imports": 28807,
+    "npm: index.js + static imports": 18116,
+    "npm: register.js + static imports": 18193,
     "mesh-worker.js": 36887
   },
   "backends": {
-    "backends/extrusions-shadows.browser.js": 6058,
-    "backends/extrusions-shadows.js": 7313,
-    "backends/fills.browser.js": 5127,
-    "backends/fills.js": 5925,
-    "backends/screen.browser.js": 12653,
-    "backends/screen.js": 15711
+    "backends/extrusions-shadows.browser.js": 6566,
+    "backends/extrusions-shadows.js": 8120,
+    "backends/extrusions.browser.js": 21699,
+    "backends/extrusions.js": 30820,
+    "backends/fills.browser.js": 16045,
+    "backends/fills.js": 20202,
+    "backends/screen.browser.js": 12837,
+    "backends/screen.js": 16119
   },
   "dts": {
-    "total": 55493
+    "total": 52625
   },
-  "raisedFor": "U10 integrated"
+  "raisedFor": "lazy extrusions (KTD14)"
 }

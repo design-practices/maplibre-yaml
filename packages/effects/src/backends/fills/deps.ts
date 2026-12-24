@@ -1,13 +1,14 @@
 /**
- * @file What the fills implementation draws with, handed over by the stub
+ * @file What the fills implementation draws with
  * @module @maplibre-yaml/effects/backends/fills
  *
  * @description
- * Every runtime module the lazy `backends/fills.js` needs that the main
- * bundle already carries (the extrusions backend draws with the same
- * pipeline). The stub (index.ts) passes `fillDeps` to `attachFill(ctx, deps)`, so the lazy chunk imports none of these modules
- * itself: the bundler then keeps them in the main chunk instead of
- * splitting them into a third file both would import.
+ * Every runtime module the lazy `backends/fills.js` shares with the other
+ * backends (the extrusions backend draws with the same pipeline), as one
+ * object `attachFill(ctx, deps = fillDeps)` reads — so a test can hand the
+ * implementation its own. U10 had the stub pass it from the main bundle;
+ * with the extrusions backend lazy too (KTD14) the pipeline left the main
+ * bundle, and the lazy chunks share it from a chunk of their own.
  */
 import { buildFragmentShader, resolveUniform, checkUniformName } from "../../glsl";
 import { warnOnce } from "../../log";

@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { extrusions } from "../src/backends/extrusions/backend";
+import { extrusions } from "../src/backends/extrusions/impl";
 import {
   shadowVector,
   SHADOW_MAX_LENGTH,

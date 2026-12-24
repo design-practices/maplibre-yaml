@@ -92,6 +92,11 @@ in a worker, `mesh-worker.js` (also published under its old name,
 `extrusions-worker.js`), loaded from beside the effects bundle;
 the CDN serves it, and bundlers that understand
 `new Worker(new URL(…, import.meta.url))` (Vite, webpack 5) emit it for you.
+Each backend's drawing code is its own file too (`backends/extrusions.js`,
+`backends/fills.js`, `backends/screen.js`, and `backends/extrusions-shadows.js`
+for ground shadows), fetched beside the bundle on the first effect that
+needs it — the effects bundle a page loads up front is the part that checks
+a document.
 
 ## Authoring `effect:` in YAML
 

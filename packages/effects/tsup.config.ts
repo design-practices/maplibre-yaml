@@ -7,7 +7,10 @@ import { defineConfig } from "tsup";
  *   core), maplibre-gl external (the peer), everything else bundled.
  *   `backends/fills.js` is the fills backend's implementation, a lazy entry
  *   with a stable name (KTD14): the `backends.fills` stub in the entry
- *   dynamic-imports it on the first fill effect.
+ *   dynamic-imports it on the first fill effect. `backends/extrusions.js`
+ *   is the extrusions backend's, the same way: the `backends.extrusions`
+ *   stub (which the built-ins import) loads it on the first extrusion
+ *   effect or shadow-only caster.
  * - `mesh-worker.js`: the tile-mesh worker every backend shares (it
  *   dispatches on the request's `kind`), fully self-contained (the tile
  *   decoder, earcut and MapLibre's style-spec expression evaluator all run
@@ -35,13 +38,15 @@ const banner = { js: "// @maplibre-yaml/effects (EXPERIMENTAL) - shader effects 
 
 export default defineConfig([
   {
-    // backends/screen (ml-3mwb U8, KTD14), backends/extrusions-shadows (U7)
-    // and backends/fills (U10): stable-named lazy entries. A stub's
+    // backends/screen (ml-3mwb U8, KTD14), backends/extrusions-shadows (U7),
+    // backends/fills (U10) and backends/extrusions (KTD14): stable-named
+    // lazy entries. A stub's
     // `import("./impl")` targets an entry point, so esbuild links it to this
     // file rather than a hashed chunk.
     entry: {
       index: "src/index.ts",
       register: "src/register.ts",
+      "backends/extrusions": "src/backends/extrusions/impl.ts",
       "backends/extrusions-shadows": "src/backends/extrusions/shadow-layer.ts",
       "backends/screen": "src/backends/screen/impl.ts",
       "backends/fills": "src/backends/fills/impl.ts",
@@ -81,6 +86,7 @@ export default defineConfig([
     entry: {
       "index.browser": "src/index.ts",
       "register.browser": "src/register.ts",
+      "backends/extrusions.browser": "src/backends/extrusions/impl.ts",
       "backends/extrusions-shadows.browser": "src/backends/extrusions/shadow-layer.ts",
       "backends/screen.browser": "src/backends/screen/impl.ts",
       "backends/fills.browser": "src/backends/fills/impl.ts",

@@ -9,13 +9,13 @@
  * first use and hands back a handle at once. Until the chunk arrives the
  * handle is pending (`active` true, `ready()` waiting); if the chunk can't
  * load, the effect declares absence — one warning, static layer visible.
- * The stub hands the implementation the shared modules it draws with
- * (deps.ts), which the main bundle already carries.
+ * The implementation reads the shared modules it draws with from deps.ts
+ * itself: since the extrusions backend went lazy too (KTD14), the main
+ * bundle no longer carries that pipeline, so the stub hands nothing over.
  */
 
 import type { Backend, BackendContext, BackendHandle } from "../../contract";
 import { warnOnce } from "../../log";
-import { fillDeps } from "./deps";
 
 type Impl = typeof import("./impl");
 
@@ -39,7 +39,7 @@ class LazyHandle {
   constructor(ctx: BackendContext<unknown>) {
     this.loaded = load().then(
       (impl) => {
-        if (!this.detached) this.inner = impl.attachFill(ctx, fillDeps);
+        if (!this.detached) this.inner = impl.attachFill(ctx);
       },
       (err: unknown) => {
         this.failed = `the fills backend could not load (${err instanceof Error ? err.message : String(err)})`;
