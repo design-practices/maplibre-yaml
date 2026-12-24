@@ -551,6 +551,27 @@ describe("AE2 (R15): steps faster than decode", () => {
     expect(h.loaded).toEqual(["field", "field"]);
   });
 
+  it("a discarded frame counts once its load settles: the browser specs' signal that the decode is done (ml-v308)", async () => {
+    const g3 = gate();
+    fetchSpy = serve({ gate: { [F003]: g3 } });
+    const h = up(render({ field: wind(F000) }));
+    const first = await h.renderer.gridReady("field");
+    // The path e2e/null-earth.spec.ts reads it through.
+    // Counted per source and file, so a spec waits for the very load it superseded.
+    const grids = () => (h.renderer as any).layerManager.grids as { dropped: Map<string, number> };
+    const dropped = () => Object.fromEntries(grids().dropped);
+    expect(dropped()).toEqual({});
+    await h.renderer.update({ ...h.doc, sources: { field: wind(F003) } }, NO_HINTS);
+    await h.renderer.update({ ...h.doc, sources: { field: wind(F000) } }, NO_HINTS);
+    await new Promise((r) => setTimeout(r, 20));
+    // Held on the network: not settled, not counted.
+    expect(dropped()).toEqual({});
+    g3.open();
+    await vi.waitFor(() => expect(dropped()).toEqual({ [`field ${wind(F003).url}`]: 1 }));
+    // The newest (F000 again, from the cache) is the field; the dropped frame never was.
+    expect(await h.renderer.gridReady("field")).toBe(first);
+  });
+
   it("an older frame arriving after the newest is discarded", async () => {
     const g3 = gate();
     fetchSpy = serve({ gate: { [F003]: g3 }, bytes: { "later.png": fixture(F000) } });

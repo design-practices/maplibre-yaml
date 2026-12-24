@@ -3064,9 +3064,27 @@ export class MapRenderer {
     this.layerManager.setNamedSourcesNeedingIds(namedSourcesNeedingIds(next.layers));
     // The next document's time parameters fill the source specs its operations hand the layer manager (ml-nb1.4 U6).
     this.useTime(next.options);
-    const result = await engine.runUpdate(this.updateHost(), { applied: this.applied, next, hints });
+    // Not applied (the engine threw, or fell back to a rebuild): the map still shows the applied
+    // document, so its time parameters fill again, and its templates, which the operations that
+    // ran replaced with the next document's for the sources they touched (ml-91wu).
+    const restoreTemplates = this.layerManager.saveTimeTemplates();
+    const notApplied = () => {
+      this.useTime(this.applied.options);
+      restoreTemplates();
+    };
+    let result: Awaited<ReturnType<typeof engine.runUpdate>>;
+    try {
+      result = await engine.runUpdate(this.updateHost(), { applied: this.applied, next, hints });
+    } catch (error) {
+      notApplied();
+      throw error;
+    }
+    // Destroyed meanwhile: updates run one at a time, so no newer one can supersede this one here.
     if (stale()) return { outcome: 'superseded' };
-    if (result.summary.rebuild) return { outcome: 'fallback', summary: result.summary };
+    if (result.summary.rebuild) {
+      notApplied();
+      return { outcome: 'fallback', summary: result.summary };
+    }
     this.applied = next;
     this.options = withDocumentOptions(this.options, next.options);
     // An equal document is a no-op with no event (R8) — except on a reload,

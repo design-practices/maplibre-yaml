@@ -388,6 +388,8 @@ export class LayerManager {
   private live: LiveData | null = null;
   /** `destroy()` ran: a pipeline whose chunk arrives afterwards never starts. */
   private destroyed = false;
+  /** Aborted by `destroy()`: the GeoJSON `url:` downloads still in flight stop (ml-r89). */
+  private readonly teardown = new AbortController();
   /** `pause()` ran and `resume()` has not: a pipeline that starts meanwhile starts paused. */
   private paused = false;
   /**
@@ -446,6 +448,10 @@ export class LayerManager {
   private grids: GridSourceManager | null = null;
   /** The latest time frame re-targeting each source (U7): an older image preload landing late is not applied. */
   private imageFrames = new Map<string, object>();
+  /** The GeoJSON `url:` read a source's last re-target started (ml-tfyn): a time step settles on it. */
+  private geojsonReads = new Map<string, Promise<boolean>>();
+  /** The download of each source's re-read in flight (ml-tfyn): aborted once the source's generation moves on. */
+  private rereads = new Map<string, AbortController>();
   /**
    * The `flow` and `field` layers (flow and field layers U5), and the grid
    * sources one couldn't draw for want of the `flow` chunk (among
@@ -540,14 +546,16 @@ export class LayerManager {
       (_sourceId, spec) => {
         if (isGridSource(spec) && !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec))) this.gridSources().prefetch(spec);
       },
-      // A templated source's first frame (playback's first step waits for it): a grid's field; an image
-      // through the browser's cache, as a step preloads one (retime); the rest at once.
+      // A templated source's first frame (playback's first step waits for it): a grid's field; a GeoJSON
+      // `url:`'s first read (ml-tfyn); an image through the browser's cache, as a step preloads one
+      // (retime); the rest at once.
       (sourceId, spec) =>
         this.grids?.has(sourceId)
           ? this.grids.ready(sourceId)
-          : // On the map as an image: not a refused frame's stand-in.
-            (this.map.getSource(sourceId) as { type?: string } | undefined)?.type === "image" &&
-            preloadImage(String(this.resolvedTileSpec(spec)["url"]))
+          : (this.firstLoads.get(sourceId) ??
+            // On the map as an image: not a refused frame's stand-in.
+            ((this.map.getSource(sourceId) as { type?: string } | undefined)?.type === "image" &&
+              preloadImage(String(this.resolvedTileSpec(spec)["url"]))))
     );
     this.sourceData = new Map();
     this.layerToSource = new Map();
@@ -660,6 +668,11 @@ export class LayerManager {
     this.time.changed(key);
   }
 
+  /** The time templates as they are now, put back by the function returned (see `TimeSources.save`, ml-91wu). */
+  saveTimeTemplates(): () => void {
+    return this.time.save();
+  }
+
   /**
    * Resolves once every source the latest time write re-targeted has
    * settled (ml-nb1.4 U7), with the ids whose frame failed or was refused
@@ -676,7 +689,9 @@ export class LayerManager {
    * error (the field in place draws until the newest frame is in). An image
    * is preloaded through a detached `Image` before `updateImage`, so the old
    * one draws until the new one is in, and settles then; a newer frame's
-   * preload that lands first wins. A tile template settles at once: `setTiles`
+   * preload that lands first wins. A GeoJSON `url:` is read again and settles
+   * once the frame's data is set (false when the read failed); a frame
+   * superseded by a newer one has its download aborted and is dropped (ml-tfyn). A tile template settles at once: `setTiles`
    * drops the tiles MapLibre holds and fetches the new ones, so the layer may
    * flash empty while they load (a tile set has no single URL to warm).
    */
@@ -704,6 +719,10 @@ export class LayerManager {
         throw new Error(`Source "${sourceId}": this maplibre-gl has no setter to step it.`);
       }
       if (tiles) return ok;
+      // A GeoJSON `url:` settles once its frame's data is in (or failed, reported as the data's error).
+      const read = this.geojsonReads.get(sourceId);
+      this.geojsonReads.delete(sourceId);
+      if (read) return ok && (await read);
     } catch (error) {
       this.callbacks.onSourceError?.(sourceId, error as Error);
       return false;
@@ -733,10 +752,7 @@ export class LayerManager {
       sourceId,
       type === "geojson"
         ? { type, data: emptyCollection() }
-        : type === "vector"
-          ? // An empty tile (zero bytes is a valid MVT); MapLibre refuses a vector source with the raster placeholder's tileSize.
-            { type, tiles: ["data:application/x-protobuf;base64,"], maxzoom: 0 }
-          : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
+        : placeholderTileSpec(type === "image" || type === "video" ? "raster" : type)
     );
   }
 
@@ -1056,6 +1072,7 @@ export class LayerManager {
     this.nextGeneration(sourceId);
     this.time.forget(sourceId);
     this.imageFrames.delete(sourceId);
+    this.geojsonReads.delete(sourceId);
     if (!keepGrid) this.grids?.remove(sourceId);
     this.formatLoaders.get(sourceId)?.destroy();
     this.formatLoaders.delete(sourceId);
@@ -1112,6 +1129,9 @@ export class LayerManager {
 
   /** The next generation for a source's loads (see `sourceGenerations`). */
   private nextGeneration(sourceId: string): number {
+    // A re-read still downloading would be dropped when it lands: stop it now (ml-tfyn).
+    this.rereads.get(sourceId)?.abort();
+    this.rereads.delete(sourceId);
     const generation = (this.sourceGenerations.get(sourceId) ?? 0) + 1;
     this.sourceGenerations.set(sourceId, generation);
     return generation;
@@ -1194,6 +1214,10 @@ export class LayerManager {
    *   the source instead.
    */
   async setSourceUrl(sourceId: string, next: Record<string, unknown>): Promise<boolean> {
+    // Any re-target owns the source now: a time frame's preload still out
+    // never applies over it (ml-ic6y). A frame's own re-target comes here
+    // after its preload was checked current.
+    this.imageFrames.delete(sourceId);
     next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l) leaves the source as it was; a GeoJSON source's is checked by retargetPipeline.
     if (next["type"] !== "geojson" && this.refused(sourceId, next)) return true;
@@ -1240,6 +1264,7 @@ export class LayerManager {
    *   source instead.
    */
   setSourceTiles(sourceId: string, next: Record<string, unknown>): boolean {
+    this.imageFrames.delete(sourceId);
     next = this.time.fill(sourceId, next);
     const source = this.map.getSource(sourceId) as { setTiles?: (tiles: string[]) => unknown } | undefined;
     if (!source) throw new Error(`Source "${sourceId}" is not on the map, so its tiles cannot be set.`);
@@ -1267,6 +1292,8 @@ export class LayerManager {
    *   last load failed) and `setData` the response if it is still current.
    */
   async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean } = {}): Promise<void> {
+    this.imageFrames.delete(sourceId);
+    this.geojsonReads.delete(sourceId);
     next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l): the poll, stream or reader runs on as it was, and the data stays.
     if (this.refused(sourceId, next)) return;
@@ -1295,7 +1322,7 @@ export class LayerManager {
       this.nextGeneration(sourceId);
       this.sourceData.set(sourceId, emptyCollection());
     }
-    if (options.reload && after.url) void this.fetchInto(sourceId, owner.layerId, after);
+    if (options.reload && after.url) this.geojsonReads.set(sourceId, this.fetchInto(sourceId, owner.layerId, after));
 
     // A source whose live updates never started (the `live` chunk didn't
     // download): this retry starts what its document asks for.
@@ -1391,20 +1418,33 @@ export class LayerManager {
   /**
    * Fetch a GeoJSON `url:` again and `setData` the response, dropping it
    * when the source moved on meanwhile (KTD5). Failures are reported as on
-   * first load and remembered for `hints.failedSources`.
+   * first load and remembered for `hints.failedSources`; a newer read aborts
+   * this one's download, which reports nothing. Resolves false
+   * when this read failed, true otherwise (applied, or the source moved on).
    */
-  private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig): Promise<void> {
-    if (!this.allows(config.url)) return;
+  private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig): Promise<boolean> {
+    if (!this.allows(config.url)) return false;
     const generation = this.nextGeneration(sourceId);
+    // Its own download, aborted by the source's next generation (a newer frame) or the map's teardown.
+    const read = new AbortController();
+    const stop = () => read.abort();
+    if (this.teardown.signal.aborted) read.abort();
+    else this.teardown.signal.addEventListener("abort", stop, { once: true });
+    this.rereads.set(sourceId, read);
     for (const target of this.layersForPipeline(sourceId, layerId)) this.callbacks.onDataLoading?.(target);
     try {
-      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher });
-      if (!this.isCurrent(sourceId, generation)) return;
+      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: read.signal });
+      if (!this.isCurrent(sourceId, generation)) return true;
       this.deliverSourceData(sourceId, layerId, data);
+      return true;
     } catch (error) {
-      if (!this.isCurrent(sourceId, generation)) return;
+      if (!this.isCurrent(sourceId, generation)) return true;
       this.failed.add(sourceId);
       this.callbacks.onDataError?.(layerId, error as Error);
+      return false;
+    } finally {
+      this.teardown.signal.removeEventListener("abort", stop);
+      if (this.rereads.get(sourceId) === read) this.rereads.delete(sourceId);
     }
   }
 
@@ -1670,6 +1710,8 @@ export class LayerManager {
         }
       } else {
         await this.addSource(sourceId, layer, awaitData);
+        // Torn down while its data downloaded: the map is gone (ml-r89).
+        if (this.destroyed) return;
       }
     }
 
@@ -1965,7 +2007,7 @@ export class LayerManager {
         const pending = this.pendingData.get(sourceId);
         this.pendingData.delete(sourceId);
         const data = await (pending ??
-          loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher }));
+          loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal }));
         if (!this.isCurrent(sourceId, generation)) return;
         this.sourceData.set(sourceId, data);
         this.failed.delete(sourceId);
@@ -1978,7 +2020,7 @@ export class LayerManager {
 
         this.callbacks.onDataLoaded?.(layerId, data.features.length);
       } catch (error: any) {
-        if (!this.isCurrent(sourceId, generation)) return;
+        if (this.destroyed || !this.isCurrent(sourceId, generation)) return;
         this.failed.add(sourceId);
         this.callbacks.onDataError?.(layerId, error);
       }
@@ -2624,6 +2666,7 @@ export class LayerManager {
     // Clean up all data management components (a live chunk still
     // downloading starts nothing: `destroyed`).
     this.destroyed = true;
+    this.teardown.abort();
     this.pausedStreams.clear();
     this.live?.polling.destroy();
     this.live?.streams.destroy();
@@ -2647,5 +2690,7 @@ export class LayerManager {
     this.liveUnavailable.clear();
     this.firstLoads.clear();
     this.parkedAnchors.clear();
+    this.geojsonReads.clear();
+    this.rereads.clear();
   }
 }

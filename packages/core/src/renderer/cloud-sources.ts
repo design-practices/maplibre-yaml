@@ -189,6 +189,9 @@ export function toMapLibreTileSpec(
   return { spec: placeholderTileSpec(spec["type"]), problem: unsupportedFormatError(format, url) };
 }
 
+/** An empty vector tile: zero bytes is a valid MVT. */
+const EMPTY_MVT = "data:application/x-protobuf;base64,";
+
 /** A 1×1 transparent PNG. */
 const TRANSPARENT_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
@@ -198,8 +201,11 @@ const TRANSPARENT_PNG =
  * bounds are a sliver at the edge of the world, and the one tile it names
  * is a transparent pixel (MapLibre needs a non-empty `tiles` list). Also
  * what stands in for a `stac:` source nobody resolved (ml-37r.10 R17).
+ * A vector one names an empty tile instead (zero bytes is a valid MVT):
+ * MapLibre refuses a vector source whose tileSize is not 512 (ml-11b).
  */
 export function placeholderTileSpec(type: unknown): Obj {
+  if (type === "vector") return { type, tiles: [EMPTY_MVT], maxzoom: 0 };
   return {
     type,
     tiles: [TRANSPARENT_PNG],

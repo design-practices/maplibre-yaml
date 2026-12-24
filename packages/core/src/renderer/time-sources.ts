@@ -11,7 +11,8 @@
  * {@link TimeSources.fill}, so the first render fetches the filled URL and
  * an update that changes only a grid's `range:` keeps it. A key change
  * re-targets each source that uses it through the layer manager's existing
- * setters (`setSourceUrl` → the grid manager, `setUrl`, `updateImage`;
+ * setters (`setSourceUrl` → the grid manager, a GeoJSON `url:`'s re-read
+ * (`retargetPipeline`), `setUrl`, `updateImage`;
  * `setSourceTiles` → `setTiles`), which check `allowedOrigins` on the
  * filled URL. Writes in one burst coalesce: the re-target runs once, a
  * microtask later, with the last value (the live-documents rule: the
@@ -90,6 +91,13 @@ export interface TimeSources {
   changed(key: string): void;
   /** A source left the map (removed, or about to be registered anew). */
   forget(sourceId: string): void;
+  /**
+   * The templates as they are now, put back by the function returned: an
+   * update that is not applied (it threw, or fell back to a rebuild) leaves
+   * the applied document's templates, though its operations filled some
+   * sources from the next document's (ml-91wu).
+   */
+  save(): () => void;
   /**
    * Resolves once every source the latest write re-targeted has settled
    * (loaded, failed or been refused), and every templated source's first
@@ -182,6 +190,13 @@ export function timeSources(
     whenSettled: () => settled,
     forget(sourceId) {
       templates.delete(sourceId);
+    },
+    save() {
+      const saved = new Map(templates);
+      return () => {
+        templates.clear();
+        for (const [sourceId, template] of saved) templates.set(sourceId, template);
+      };
     },
   };
 }

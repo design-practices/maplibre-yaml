@@ -147,8 +147,8 @@ layers:
   fetched with it as written."* A `state:` key that isn't a time parameter
   doesn't fill a URL either; the warning says so. A document without a time
   parameter reads its URLs as it always has.
-- **Source types**: `grid`, `image` (`url:`), `raster`, `raster-dem` and
-  `vector` (`url:` or `tiles:`). Several sources can name the same key, and
+- **Source types**: `grid`, `geojson` and `image` (`url:`), `raster`,
+  `raster-dem` and `vector` (`url:` or `tiles:`). Several sources can name the same key, and
   one URL can name several keys; every source that uses a key moves when it
   changes.
 - The document keeps its template: `getDocument()` returns `{time}`, not the
@@ -212,10 +212,10 @@ controls:
 How it behaves:
 
 - **It never outruns the data.** Each step is one state write, and the next
-  step waits until every grid and image source it moved has its new frame.
-  On a slow connection playback slows down rather than skipping frames. Play
-  (and `autoplay`) waits until the first frame of every templated grid and
-  image source has loaded. Tile sources (`tiles:`, or a TileJSON `url:`)
+  step waits until every grid, GeoJSON and image source it moved has its new
+  frame. On a slow connection playback slows down rather than skipping frames. Play
+  (and `autoplay`) waits until the first frame of every templated grid,
+  GeoJSON and image source has loaded. Tile sources (`tiles:`, or a TileJSON `url:`)
   count as settled once their new URLs are set: MapLibre loads their tiles
   as it draws, and playback doesn't wait for them.
 - **A frame that fails** to load, or that `allowedOrigins` refuses, is
@@ -258,6 +258,15 @@ How it behaves:
   for a source with `cache: { enabled: false }`.
 - **Image sources** load the next picture before swapping, so the old image
   stays until the new one is in. A frame that fails keeps the old image.
+- **GeoJSON sources** (`url:` with a time key) download the new frame's file
+  and swap its features in once it arrives; the old features stay until
+  then, a file that fails to load keeps them (reported as the layer's data
+  error), and an older frame still downloading when a newer one is asked
+  for is cancelled. Playback waits for each frame's data. The next frame is
+  not fetched ahead. One limit: a templated source read by a format loader
+  (a FlatGeobuf or GeoParquet file) counts as settled as soon as it is
+  pointed at the new frame, not when its data arrives, so playback may step
+  on before that frame draws.
 - **Raster and vector tile templates** (`tiles:` with a time key) swap
   through MapLibre's `setTiles`, which may briefly show empty tiles while
   the new ones load. Flicker-free tile swaps are planned.

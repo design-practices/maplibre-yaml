@@ -64,6 +64,19 @@ describe("templated source URLs on emit", () => {
     expect(validateStyleMin(style as never)).toEqual([]);
   });
 
+  it("a GeoJSON url: exports its default frame too, with the one-frame warning (ml-tfyn)", () => {
+    const text = YAML().replace(
+      "layers:\n",
+      "  quakes:\n    type: geojson\n    url: https://data.test/quakes-{time}.geojson\nlayers:\n  - id: q\n    type: circle\n    source: quakes\n"
+    );
+    const { style, warnings } = projectStyle(model(text));
+    const quakes = (style["sources"] as Record<string, Record<string, unknown>>)["quakes"]!;
+    expect(JSON.stringify(quakes)).toContain("https://data.test/quakes-2024-01-02.geojson");
+    expect(JSON.stringify(quakes)).not.toContain("{time}");
+    expect(warnings.some((w) => w.path === "sources.quakes" && /one frame/.test(w.message))).toBe(true);
+    expect(validateStyleMin(style as never)).toEqual([]);
+  });
+
   it("without a state default, the first value is the frame", () => {
     const { style } = projectStyle(model(YAML(`  time: {}\n`)));
     const sources = style["sources"] as Record<string, Record<string, unknown>>;

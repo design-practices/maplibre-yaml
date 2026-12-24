@@ -396,10 +396,6 @@ test("7 AE2: a step that lands while the previous frame loads keeps the old fiel
   // prefetches of each wait too), so the order they arrive in is the
   // spec's: the intermediate frame first, the newest last.
   const held = { f003: [] as Array<() => Promise<void>>, f006: [] as Array<() => Promise<void>> };
-  const finished = { f003: 0 };
-  page.on("requestfinished", (r) => {
-    if (/-f003-.*\.png$/.test(r.url())) finished.f003++;
-  });
   const errors = await guard(page);
   await editDocument(page, [flowCount(SPEC_COUNT)]);
   await page.route(/-f00[36]-.*\.png$/, (route) => {
@@ -438,15 +434,20 @@ test("7 AE2: a step that lands while the previous frame loads keeps the old fiel
   await page.evaluate(() => (window as any).__nullEarth.el.setState({ time: "f006" }));
   await expect.poll(() => held.f006.length).toBeGreaterThanOrEqual(2);
   console.log(`[null-earth] AE2 held before the steps: ${JSON.stringify(prefetched)}; after: ${JSON.stringify({ f003: held.f003.length, f006: held.f006.length })}`);
-  // The intermediate frame arrives first: it must not show. Waited for:
-  // every released f003 download finished. Its decode (a few ms after) has
-  // no signal a page can see — the superseded load is dropped silently, which
-  // is the point — so a short settle covers it; a decode slower than that
-  // would let this pass without proving the discard.
-  const released = held.f003.length;
+  // The intermediate frame arrives first: it must not show. Waited for: each
+  // source's superseded f003 load settled — downloaded, decoded and dropped —
+  // counted by the grid manager per source and file as each is dropped, so
+  // no other drop can stand in for it (ml-v308; internal, read through the
+  // renderer for this spec).
+  const droppedF003 = () =>
+    page.evaluate(() => {
+      const dropped = (window as any).__nullEarth.el.getRenderer().layerManager.grids.dropped as Map<string, number>;
+      const of = (id: string) => [...dropped].filter(([key]) => key.startsWith(`${id} `) && /-f003-/.test(key)).reduce((n, [, count]) => n + count, 0);
+      return { wind: of("wind"), temp: of("temp") };
+    });
+  const droppedBefore = await droppedF003();
   for (const release of held.f003.splice(0)) await release();
-  await expect.poll(() => finished.f003).toBeGreaterThanOrEqual(released);
-  await page.waitForTimeout(300);
+  await expect.poll(droppedF003).toEqual({ wind: droppedBefore.wind + 1, temp: droppedBefore.temp + 1 });
   const between = await fp();
   expect(between).toEqual({ ...f000, seen: [] });
   // The newest frame arrives: both fields swap to it, once each.
