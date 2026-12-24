@@ -50,6 +50,8 @@ layers:
     filter: ["match", ["get", "subclass"], ["park", "garden", "grass", "recreation_ground"], true, false]
     paint:
       fill-color: "#5a8f4e"
+      # authored translucency: hidden while the effect draws, given back on detach
+      fill-opacity: 0.7
     effect:
       type: canopy
   - id: roads

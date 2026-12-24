@@ -9,7 +9,10 @@
  * above it, below whatever was above it (labels stay on top). The static
  * layer is hidden with `fill-extrusion-opacity: 0` (not `visibility: none`,
  * which would stop MapLibre loading the source's tiles when nothing else
- * uses it) and restored on detach.
+ * uses it) and restored on detach — the page's later edits to the static
+ * layer followed (backends/shared/static-layer.ts: `visibility: none`
+ * stops the effect drawing; a new opacity is what detach restores; a new
+ * filter, height or base rebuilds the meshes).
  *
  * - **Geometry:** MapLibre's own tile selection and raw tile bytes (via the
  *   adapter), meshed in a worker pool with the static layer's own filter
@@ -36,7 +39,8 @@
  *   effect is `animated` (KTD7's static clause) — and an animated effect
  *   asks for frames only while its AnimationGate runs: not in a hidden tab,
  *   not off screen, not under reduced motion (animation.ts, R19).
- * - **Robustness:** WebGL context loss re-adds the layer after restore;
+ * - **Robustness:** after a WebGL context loss the effect re-acquires the
+ *   rebuilt style's tiles and re-adds its layer (static-layer.ts);
  *   globe projection, 3D terrain, a missing internal, a worker that cannot
  *   load, a shader that does not compile, or a texture that never arrives
  *   (or whose URL the host's `refuseUrl` refuses, never requested) each
@@ -58,7 +62,8 @@ import {
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder, type TileView, type TileCoord } from "./adapter";
+import { probeTiles, probeMainMatrix, isMercator, hasTerrain, type TileView, type TileCoord } from "./adapter";
+import { StaticLayer, type Status } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
 import { VERTEX_BYTES, VB } from "./vertex-format";
@@ -67,9 +72,16 @@ import { SeamRegistry } from "./seams";
 import { FeatureTable, attributeLayout, type AttributeLayout } from "./feature-table";
 import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
-import { mul, link, resolveTexture } from "../shared/gl";
-
-const EARTH_CIRCUMFERENCE = 40075016.68557849;
+import { link, resolveTexture } from "../shared/gl";
+import {
+  EARTH_CIRCUMFERENCE,
+  uploadTexture,
+  setUniforms,
+  worldAnchor,
+  placeTile,
+  drawFallback,
+  type WorldAnchor,
+} from "../shared/pipeline";
 
 /**
  * Seam-matching allowance, in tile units, for maplibre-gl 6's re-encoded
@@ -90,8 +102,6 @@ interface GpuMesh {
   interp: MeshData["interp"];
   rawLen: number;
   lastUsed: number;
-  /** The static layer's filter/height/base generation it was built from. */
-  gen: number;
   /** The tile's feature table (null when the effect reads none). */
   table: FeatureTable | null;
 }
@@ -102,13 +112,13 @@ interface Texture {
   tex: WebGLTexture | null;
 }
 
-type Status = "pending" | "active" | "suspended" | "absent" | "detached";
-
 class ExtrusionEffect implements ShadowCaster {
   status: Status = "pending";
   reason?: string;
   customLayerId: string;
-  beforeId: string | undefined;
+  get beforeId(): string | undefined {
+    return this.slot.beforeId;
+  }
   readonly stats = {
     tilesDrawn: 0,
     meshes: 0,
@@ -148,9 +158,9 @@ class ExtrusionEffect implements ShadowCaster {
   private sourceId = "";
   private sourceLayer = "";
   private exprs: { filter?: unknown; height?: unknown; base?: unknown } = {};
-  /** Bumped when the static layer's filter, height or base changes: older meshes rebuild. */
-  private gen = 0;
   private exprsKey = "";
+  /** Bumped when the static layer's filter/height/base change: meshes of an older generation rebuild. */
+  private gen = 0;
   /** The source's promoteId for this layer's source layer, when declared. */
   private promoteId: string | undefined;
   private readonly layout: AttributeLayout;
@@ -166,10 +176,8 @@ class ExtrusionEffect implements ShadowCaster {
   private uniforms: ResolvedUniform[] = [];
   private textures: Texture[] = [];
   private pool: MeshWorkerPool | null = null;
-  private savedOpacity: unknown = undefined;
-  private staticHidden = false;
-  private anchor: [number, number] = [0, 0];
-  private anchorMetresPerMerc = 1;
+  private readonly slot: StaticLayer;
+  private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   /** The animation policy, for an `animated` effect only (R19). */
   private gate: AnimationGate | null = null;
   private readonly sun = new SunTracker();
@@ -181,10 +189,14 @@ class ExtrusionEffect implements ShadowCaster {
   private depthLoc: Record<string, WebGLUniformLocation | null> = {};
   private readonly meshes = new Map<string, GpuMesh | null>();
   private readonly byCanonical = new Map<string, GpuMesh>();
-  private readonly building = new Set<string>();
-  /** Tiles whose last build was empty (null mesh), by the generation it was built at. */
-  private readonly emptyGen = new Map<string, number>();
-  private readonly ready = new Map<string, { data: MeshData | null; rawLen: number; ms: number; coord: TileCoord; gen: number }>();
+  /** Tile key → the generation its in-flight build was posted under. */
+  private readonly building = new Map<string, number>();
+  /** Tile key → the generation its cached mesh (or null) was built under. */
+  private readonly meshGen = new Map<string, number>();
+  private readonly ready = new Map<
+    string,
+    { data: MeshData | null; rawLen: number; ms: number; coord: TileCoord; gen: number }
+  >();
   private readonly patches = new Map<string, Array<{ vi: number; verts: Uint8Array }>>();
   private readonly seams: SeamRegistry;
   /** Diagnostic: false disables the seam stitching (A/B in the browser suite). */
@@ -245,6 +257,14 @@ class ExtrusionEffect implements ShadowCaster {
       render: (gl, args) => this.render(gl as WebGL2RenderingContext, args),
       onRemove: () => this.freeGl(),
     };
+    this.slot = new StaticLayer(
+      this.map,
+      this.layerId,
+      this.custom,
+      "fill-extrusion-opacity",
+      `${this.def.type} on "${this.layerId}"`,
+      (ok) => (this.stats.placementOk = ok ? 1 : 0)
+    );
   }
 
   /** The layer the ground shadows go directly below: its own layer, or the static one when it only casts. */
@@ -252,19 +272,24 @@ class ExtrusionEffect implements ShadowCaster {
     return this.shadowOnly ? this.layerId : this.customLayerId;
   }
 
-  /** Whether the building a reader sees is shown: neither the static layer nor its slot has `visibility: none`. */
+  /**
+   * Whether the building a reader sees is shown: the static layer (one
+   * check, StaticLayer.visible — the colour pass and the shadow pass read
+   * the same) and, for an effect, its own `::fx-` layer, are not
+   * `visibility: none`.
+   */
   visible(): boolean {
+    if (!this.slot.visible) return false;
+    if (this.shadowOnly) return true;
     const map = this.map as MapLibreMap & { getLayoutProperty?: (id: string, p: string) => unknown };
     if (typeof map.getLayoutProperty !== "function") return true;
-    for (const id of new Set([this.layerId, this.slotId])) {
-      try {
-        if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") === "none") return false;
-      } catch {
-        /* a layer mid-removal: treat as shown */
-      }
+    try {
+      return !map.getLayer(this.customLayerId) || map.getLayoutProperty(this.customLayerId, "visibility") !== "none";
+    } catch {
+      return true; // a layer mid-removal: treat as shown
     }
-    return true;
   }
+
 
   // ------------------------------------------------------------------ setup
 
@@ -334,9 +359,10 @@ class ExtrusionEffect implements ShadowCaster {
 
   /**
    * The static layer's filter and height/base expressions, as the mesh
-   * worker evaluates them. True when they changed since the last read: the
-   * meshes built from the old ones rebuild (a stale mesh keeps drawing until
-   * its replacement uploads, so nothing pops).
+   * worker evaluates them. True when they changed since the last read (not
+   * on the first): the caller bumps the generation and the meshes built
+   * from the old ones rebuild (a stale mesh keeps drawing until its
+   * replacement uploads, so nothing pops).
    */
   private readExprs(): boolean {
     const map = this.map;
@@ -351,20 +377,7 @@ class ExtrusionEffect implements ShadowCaster {
     const first = this.exprsKey === "";
     this.exprs = exprs;
     this.exprsKey = key;
-    if (first) return false;
-    this.gen++;
-    return true;
-  }
-
-  /**
-   * MapLibre fires `styledata` after a `setPaintProperty`, `setFilter` (and
-   * every other style change) is applied: re-read what the meshes are built
-   * from, so a changed height, base or filter — a live document update, a
-   * page's own call — reaches the buildings and their shadows.
-   */
-  private onStyleData(): void {
-    if (this.status !== "active" && this.status !== "suspended") return;
-    if (this.readExprs()) this.map.triggerRepaint();
+    return !first;
   }
 
   private async startAsync(): Promise<void> {
@@ -390,15 +403,9 @@ class ExtrusionEffect implements ShadowCaster {
     if (this.status !== "pending") return; // detached meanwhile
     this.pool = acquirePool(this.workerUrl);
 
-    const c = map.getCenter();
-    const latRad = (c.lat * Math.PI) / 180;
-    this.anchorMetresPerMerc = EARTH_CIRCUMFERENCE * Math.cos(latRad);
     // world-metre anchor: the map centre snapped to a 1 km grid, so grids
     // whose period divides 1 km stay put across re-attaches
-    const mx = (c.lng + 180) / 360;
-    const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
-    const snap = (v: number) => (Math.round((v * this.anchorMetresPerMerc) / 1000) * 1000) / this.anchorMetresPerMerc;
-    this.anchor = [snap(mx), snap(my)];
+    this.anchor = worldAnchor(map);
     if (this.def.animated) {
       this.gate = new AnimationGate(map.getContainer(), () => {
         if (this.status === "active") map.triggerRepaint();
@@ -408,10 +415,18 @@ class ExtrusionEffect implements ShadowCaster {
     this.viewHeight = this.readViewHeight();
     this.on("resize", () => (this.viewHeight = this.readViewHeight()));
     this.on("webglcontextlost", () => this.onContextLost());
-    this.on("webglcontextrestored", () => this.onContextRestored());
+    // (Re-)registering as a caster on restore puts the ground shadows back too.
+    this.on("webglcontextrestored", () =>
+      this.slot.restored(
+        () => this.status,
+        () => this.reprobe(),
+        (reason) => this.absent(reason),
+        () => this.install()
+      )
+    );
+    this.on("styledata", () => this.onStyleData());
     this.on("projectiontransition", () => this.onEnvironmentChange());
     this.on("terrain", () => this.onEnvironmentChange());
-    this.on("styledata", () => this.onStyleData());
 
     this.status = "active";
     this.install();
@@ -422,58 +437,19 @@ class ExtrusionEffect implements ShadowCaster {
     this.listeners.push([event, fn]);
   }
 
-  /** Add the custom layer in the static layer's slot and hide the static layer. */
+  /**
+   * Take the static layer's slot (StaticLayer) and register as a shadow
+   * caster; a shadow-only caster has no custom layer and only registers.
+   */
   private install(): void {
-    const map = this.map;
-    if (this.shadowOnly) {
-      this.stats.placementOk = 1;
-      addCaster(map, this);
-      return;
-    }
-    const order = layerOrder(map);
-    const idx = order.indexOf(this.layerId);
-    this.beforeId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : undefined;
-    if (this.beforeId === this.customLayerId) this.beforeId = order[idx + 2];
-    if (!map.getLayer(this.customLayerId)) {
-      map.addLayer(this.custom, this.beforeId && map.getLayer(this.beforeId) ? this.beforeId : undefined);
-    }
-    this.hideStatic();
-    const after = layerOrder(map);
-    const at = after.indexOf(this.customLayerId);
-    const ok = after[at - 1] === this.layerId && (!this.beforeId || after[at + 1] === this.beforeId);
-    this.stats.placementOk = ok ? 1 : 0;
-    if (!ok) warnOnce(`[effects] ${this.def.type} on "${this.layerId}": could not take the static layer's slot`);
-    addCaster(map, this);
+    if (this.shadowOnly) this.stats.placementOk = 1;
+    else this.slot.install();
+    addCaster(this.map, this);
   }
 
   private uninstall(): void {
-    const map = this.map;
-    removeCaster(map, this);
-    try {
-      if (map.getLayer(this.customLayerId)) map.removeLayer(this.customLayerId);
-    } catch {
-      /* the map may already be removed */
-    }
-    this.showStatic();
-  }
-
-  private hideStatic(): void {
-    if (this.staticHidden || !this.map.getLayer(this.layerId)) return;
-    this.savedOpacity = this.map.getPaintProperty(this.layerId, "fill-extrusion-opacity");
-    this.map.setPaintProperty(this.layerId, "fill-extrusion-opacity", 0);
-    this.staticHidden = true;
-  }
-
-  private showStatic(): void {
-    if (!this.staticHidden) return;
-    this.staticHidden = false;
-    try {
-      if (this.map.getLayer(this.layerId)) {
-        this.map.setPaintProperty(this.layerId, "fill-extrusion-opacity", this.savedOpacity as never);
-      }
-    } catch {
-      /* the map may already be removed */
-    }
+    removeCaster(this.map, this);
+    if (!this.shadowOnly) this.slot.uninstall();
   }
 
   /** Declare absence: warn once, keep the static layer. */
@@ -509,8 +485,9 @@ class ExtrusionEffect implements ShadowCaster {
     this.program = null;
     this.depthProgram = null;
     for (const t of this.textures) t.tex = null;
+    this.prepared = undefined; // its draws name the dead meshes
     this.meshes.clear();
-    this.emptyGen.clear();
+    this.meshGen.clear();
     this.byCanonical.clear();
     this.ready.clear();
     this.patches.clear();
@@ -518,34 +495,33 @@ class ExtrusionEffect implements ShadowCaster {
     this.noRawFrames = 0;
   }
 
+  /** Re-acquire the tile view (after a context restore, StaticLayer.restored); a reason when the internals are gone. */
+  private reprobe(): string | undefined {
+    const probe = probeTiles(this.map, this.sourceId);
+    if (!probe.ok) return probe.reason;
+    this.tiles = probe.value;
+    return undefined;
+  }
+
   /**
-   * MapLibre (5.x and 6.x alike) destroys its style on a lost context and,
-   * on restore, rebuilds it from the serialization it took at loss: new
-   * tile managers, and no custom layers ("cannot be restored"). So the tile
-   * view is re-acquired — the old one reads a destroyed manager that never
-   * sees a tile again — and the custom layer is added back.
+   * The page edited the style: follow the static layer's visibility and
+   * opacity (StaticLayer.sync), and rebuild every tile when its filter,
+   * height or base changed.
    */
-  private onContextRestored(): void {
-    const again = () => {
-      if (this.status !== "active" && this.status !== "suspended") return;
-      if (!this.map.isStyleLoaded()) {
-        this.map.once("idle", again);
-        this.map.triggerRepaint();
-        return;
-      }
-      const probe = probeTiles(this.map, this.sourceId);
-      if (!probe.ok) return this.absent(probe.reason);
-      this.tiles = probe.value;
-      // The rebuilt static layer carries the opacity it was serialized
-      // with: 0 while hidden. Hide it again WITHOUT re-reading that 0 as the
-      // layer's own opacity, which detach would then "restore".
-      if (this.staticHidden && this.map.getLayer(this.layerId)) {
-        this.map.setPaintProperty(this.layerId, "fill-extrusion-opacity", 0);
-      }
-      // (Re-)registering as a caster puts the ground shadows back too.
-      if (this.status === "active" && (this.shadowOnly || !this.map.getLayer(this.customLayerId))) this.install();
-    };
-    again();
+  private onStyleData(): void {
+    if (this.status !== "active" && this.status !== "suspended") return;
+    // the static layer's visibility and an opacity edit (StaticLayer.sync);
+    // a shadow-only caster never hid its layer, so only visibility applies
+    const shown = this.slot.sync();
+    if (this.readExprs()) {
+      this.gen++;
+      this.ready.clear();
+      this.prepared = undefined; // a frame prepared under the old style is not this one
+      this.map.triggerRepaint();
+    } else if (shown) {
+      this.prepared = undefined;
+      this.map.triggerRepaint();
+    }
   }
 
   // ------------------------------------------------------------------ GL
@@ -572,26 +548,11 @@ class ExtrusionEffect implements ShadowCaster {
     for (const u of this.uniforms) this.loc[u.name] = gl.getUniformLocation(this.program, u.name);
     for (const t of this.textures) {
       this.loc[t.name] = gl.getUniformLocation(this.program, t.name);
-      t.tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      const s = t.source as { width: number; height: number; data?: Uint8Array | Uint8ClampedArray };
-      if (s.data && !(t.source instanceof ImageData)) {
-        const data = s.data instanceof Uint8Array ? s.data : new Uint8Array(s.data.buffer, s.data.byteOffset, s.data.byteLength);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, s.width, s.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, t.source as TexImageSource);
-      }
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      t.tex = uploadTexture(gl, t.source);
     }
   }
 
-  private upload(gl: WebGL2RenderingContext, key: string, m: MeshData, rawLen: number, zoom: number, gen: number): GpuMesh {
+  private upload(gl: WebGL2RenderingContext, key: string, m: MeshData, rawLen: number, zoom: number): GpuMesh {
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
     const vbo = gl.createBuffer()!;
@@ -634,7 +595,6 @@ class ExtrusionEffect implements ShadowCaster {
       interp: m.interp,
       rawLen,
       lastUsed: this.frame,
-      gen,
     };
   }
 
@@ -657,7 +617,7 @@ class ExtrusionEffect implements ShadowCaster {
     }
     for (const t of this.textures) t.tex = null;
     this.meshes.clear();
-    this.emptyGen.clear();
+    this.meshGen.clear();
     this.byCanonical.clear();
     this.patches.clear();
     this.seams.clear();
@@ -714,7 +674,8 @@ class ExtrusionEffect implements ShadowCaster {
     this.stats.tilesDrawn = 0;
     this.stats.overlapSkipped = 0;
     this.lastDrawn = [];
-    if (this.status !== "active") return null;
+    // a static layer the page hid (visibility: none) draws and casts nothing
+    if (this.status !== "active" || !this.slot.visible) return null;
     const map = this.map;
     const main = probeMainMatrix(args);
     if (!main) {
@@ -749,10 +710,9 @@ class ExtrusionEffect implements ShadowCaster {
       this.free(this.meshes.get(key));
       this.seams.remove(key);
       const { z, x, y } = r.coord.canonical;
-      const mesh = r.data ? this.upload(gl, key, r.data, r.rawLen, r.coord.overscaledZ, r.gen) : null;
+      const mesh = r.data ? this.upload(gl, key, r.data, r.rawLen, r.coord.overscaledZ) : null;
       this.meshes.set(key, mesh);
-      if (mesh) this.emptyGen.delete(key);
-      else this.emptyGen.set(key, r.gen);
+      this.meshGen.set(key, r.gen);
       if (mesh) this.byCanonical.set(`${z}/${x}/${y}`, mesh);
       if (r.data && r.data.cuts.length && this.stitch) {
         const cuts = readCuts(r.data.cuts);
@@ -809,35 +769,8 @@ class ExtrusionEffect implements ShadowCaster {
       mesh.lastUsed = this.frame;
       candidates.push({ mesh, z, x, y, wrap, overscaledZ: mesh.zoom });
     };
-    /**
-     * While a tile builds, draw what MapLibre would: the same tile at
-     * another zoom, the nearest cached ancestor, else whichever cached
-     * children exist — no holes, no pops.
-     */
-    const fallback = (z: number, x: number, y: number, wrap: number): boolean => {
-      const same = this.byCanonical.get(`${z}/${x}/${y}`);
-      if (same) {
-        pushDraw(same, z, x, y, wrap);
-        return true;
-      }
-      for (let dz = 1; dz <= 4 && z - dz >= 0; dz++) {
-        const m = this.byCanonical.get(`${z - dz}/${x >> dz}/${y >> dz}`);
-        if (m) {
-          pushDraw(m, z - dz, x >> dz, y >> dz, wrap);
-          return true;
-        }
-      }
-      let any = false;
-      for (let i = 0; i < 4; i++) {
-        const cx = x * 2 + (i & 1), cy = y * 2 + (i >> 1);
-        const m = this.byCanonical.get(`${z + 1}/${cx}/${cy}`);
-        if (m) {
-          pushDraw(m, z + 1, cx, cy, wrap);
-          any = true;
-        }
-      }
-      return any;
-    };
+    // While a tile builds, draw what MapLibre would (pipeline.ts drawFallback).
+    const lookup = (k: string) => this.byCanonical.get(k);
 
     let loadedWithoutBytes = 0;
     let loadedTiles = 0;
@@ -851,13 +784,13 @@ class ExtrusionEffect implements ShadowCaster {
       }
       let mesh = this.meshes.get(key);
       const stale =
-        mesh !== undefined && mesh !== null && raw !== null && (mesh.rawLen !== raw.byteLength || mesh.gen !== this.gen);
-      // a tile that built to nothing under the old expressions may build to something now
-      const emptyStale = mesh === null && raw !== null && this.emptyGen.get(key) !== this.gen;
-      if (raw && (mesh === undefined || stale || emptyStale) && !this.building.has(key) && !this.ready.has(key) && this.pool) {
-        this.building.add(key);
+        mesh !== undefined &&
+        (this.meshGen.get(key) !== this.gen || (mesh !== null && raw !== null && mesh.rawLen !== raw.byteLength));
+      // (a tile that built to nothing under older expressions is stale too: it may build to something now)
+      const gen = this.gen;
+      if (raw && (mesh === undefined || stale) && this.building.get(key) !== gen && !this.ready.has(key) && this.pool) {
+        this.building.set(key, gen);
         const rawLen = raw.byteLength;
-        const gen = this.gen;
         this.pool
           .build({
             // a copy: the bytes are MapLibre's and must not be transferred away
@@ -872,14 +805,17 @@ class ExtrusionEffect implements ShadowCaster {
             z, x, y,
             zoom: coord.overscaledZ,
           })
-          .then((r) => this.ready.set(key, { data: r.mesh, rawLen, ms: r.ms, coord, gen }))
+          .then((r) => {
+            // built under expressions the page has since replaced: dropped, the tile rebuilds
+            if (gen === this.gen) this.ready.set(key, { data: r.mesh, rawLen, ms: r.ms, coord, gen });
+          })
           .catch((err: unknown) => {
             const message = err instanceof Error ? err.message : String(err);
             if (err instanceof WorkerUnavailableError) this.absent(message);
             else this.absent(`the static layer's expressions could not be evaluated: ${message}`);
           })
           .finally(() => {
-            this.building.delete(key);
+            if (this.building.get(key) === gen) this.building.delete(key);
             if (this.status === "active") map.triggerRepaint();
           });
       }
@@ -887,7 +823,9 @@ class ExtrusionEffect implements ShadowCaster {
       // triggers a render on its own, so no repaint request here.
       mesh = this.meshes.get(key);
       if (mesh) pushDraw(mesh, z, x, y, coord.wrap);
-      else if (mesh === undefined && fallback(z, x, y, coord.wrap)) this.stats.fallbackDraws++;
+      else if (mesh === undefined && drawFallback(lookup, z, x, y, (m, mz, mx, my) => pushDraw(m, mz, mx, my, coord.wrap))) {
+        this.stats.fallbackDraws++;
+      }
     }
     // Loaded tiles that never expose their bytes mean the internal is gone.
     if (loadedTiles > 0 && loadedWithoutBytes === loadedTiles) {
@@ -904,26 +842,12 @@ class ExtrusionEffect implements ShadowCaster {
     this.lastDrawn = chosen;
     const draws: FrameDraw[] = [];
     const T = this.T, M = this.M;
-    for (const { mesh, z, x, y, wrap } of chosen) {
-      const n = 2 ** z;
-      const s = 1 / (n * mesh.extent);
-      T.fill(0);
-      T[0] = s;
-      T[5] = s;
-      T[10] = zMerc;
-      T[15] = 1;
-      T[12] = (x + wrap * n) / n;
-      T[13] = y / n;
-      mul(M, main, T);
+    for (const c of chosen) {
       draws.push({
-        mesh,
-        matrix: Float32Array.from(M),
-        mpu: this.anchorMetresPerMerc / (n * mesh.extent),
-        groundMpu: 1 / (zMerc * n * mesh.extent),
-        origin: [
-          ((x + wrap * n) / n - this.anchor[0]) * this.anchorMetresPerMerc,
-          -(y / n - this.anchor[1]) * this.anchorMetresPerMerc,
-        ],
+        mesh: c.mesh,
+        ...placeTile(main, c, c.mesh.extent, zMerc, this.anchor, T, M),
+        // metres → mercator at the CURRENT centre, the scale heights draw at (the shadow offset's)
+        groundMpu: 1 / (zMerc * 2 ** c.z * c.mesh.extent),
       });
     }
 
@@ -933,7 +857,7 @@ class ExtrusionEffect implements ShadowCaster {
         if (!m || this.frame - m.lastUsed > 600) {
           this.free(m);
           this.meshes.delete(k);
-          this.emptyGen.delete(k);
+          this.meshGen.delete(k);
           this.seams.remove(k);
           if (m) {
             const c = k.split("/").slice(1).join("/");
@@ -998,15 +922,7 @@ class ExtrusionEffect implements ShadowCaster {
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     this.camera = this.cameraMetres();
     gl.uniform3f(this.loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
-    for (const u of this.uniforms) {
-      const l = this.loc[u.name];
-      if (!l) continue;
-      if (u.type === "float") gl.uniform1f(l, u.value[0]!);
-      else if (u.type === "bool") gl.uniform1i(l, u.value[0]!);
-      else if (u.type === "vec2") gl.uniform2fv(l, u.value);
-      else if (u.type === "vec3") gl.uniform3fv(l, u.value);
-      else gl.uniform4fv(l, u.value);
-    }
+    setUniforms(gl, this.loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
@@ -1070,8 +986,8 @@ class ExtrusionEffect implements ShadowCaster {
     const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
     const back = d * Math.sin(pitch);
     return [
-      (mx - this.anchor[0]) * this.anchorMetresPerMerc - back * Math.sin(bearing),
-      -(my - this.anchor[1]) * this.anchorMetresPerMerc - back * Math.cos(bearing),
+      (mx - this.anchor.merc[0]) * this.anchor.metresPerMerc - back * Math.sin(bearing),
+      -(my - this.anchor.merc[1]) * this.anchor.metresPerMerc - back * Math.cos(bearing),
       (map.getCenterElevation?.() ?? 0) + d * Math.cos(pitch),
     ];
   }
@@ -1107,7 +1023,7 @@ class ExtrusionEffect implements ShadowCaster {
 
   /** `i.world`'s anchor (mercator) and scale, for tests. */
   worldFrame() {
-    return { anchor: [...this.anchor], metresPerMerc: this.anchorMetresPerMerc };
+    return { anchor: [...this.anchor.merc], metresPerMerc: this.anchor.metresPerMerc };
   }
 
   /** The `i.sun` uploaded with the last frame. */
@@ -1136,7 +1052,7 @@ class ExtrusionEffect implements ShadowCaster {
           this.ready.size === 0 &&
           this.building.size === 0 &&
           map.loaded() &&
-          (this.stats.builds > 0 || zoom < this.minzoom || zoom >= this.maxzoom);
+          (this.stats.builds > 0 || !this.slot.visible || zoom < this.minzoom || zoom >= this.maxzoom);
         if (idleOk) resolve();
         else {
           map.once("idle", poll);

@@ -12,6 +12,12 @@
  * render loop only ever reads finished results — so a terminated pool
  * resolves its pending builds as "nothing" rather than leaving them
  * dangling.
+ *
+ * Every reply echoes its request's `kind` (absent for an extrusion). A
+ * reply that doesn't — a self-hosted worker file from before U10, which
+ * builds every request as an extrusion — rejects that build with a
+ * {@link WorkerUnavailableError} naming the file, so a fill effect declares
+ * absence instead of drawing an extrusion mesh as a fill.
  */
 
 /** What every build request carries: the tile's bytes (transferred), and which builder runs. */
@@ -29,7 +35,7 @@ export interface BuildResult<Out = unknown> {
 /** Thrown into pending builds when the worker script itself failed to load. */
 export class WorkerUnavailableError extends Error {}
 
-type Waiter = { resolve: (r: BuildResult<unknown>) => void; reject: (e: Error) => void };
+type Waiter = { resolve: (r: BuildResult<unknown>) => void; reject: (e: Error) => void; kind: string | undefined };
 
 /** `In`/`Out` only type a caller's builds; at runtime there is one pool for every backend. */
 export class MeshWorkerPool<In extends MeshRequest = MeshRequest, Out = unknown> {
@@ -48,11 +54,18 @@ export class MeshWorkerPool<In extends MeshRequest = MeshRequest, Out = unknown>
         url === undefined
           ? new Worker(new URL("./mesh-worker.js", import.meta.url), { type: "module" })
           : new Worker(url, { type: "module" });
-      w.onmessage = (e: MessageEvent<{ id: number; mesh?: unknown; ms?: number; error?: string }>) => {
+      w.onmessage = (e: MessageEvent<{ id: number; kind?: string; mesh?: unknown; ms?: number; error?: string }>) => {
         const p = this.waiting.get(e.data.id);
         this.waiting.delete(e.data.id);
         if (!p) return;
-        if (e.data.error !== undefined) p.reject(new Error(e.data.error));
+        if ((e.data.kind ?? undefined) !== p.kind) {
+          p.reject(
+            new WorkerUnavailableError(
+              `the mesh worker (${String(url ?? "mesh-worker.js beside the effects bundle")}) does not build ${p.kind} meshes — ` +
+                "a copy from an older @maplibre-yaml/effects; serve this version's mesh-worker.js"
+            )
+          );
+        } else if (e.data.error !== undefined) p.reject(new Error(e.data.error));
         else p.resolve({ mesh: e.data.mesh ?? null, ms: e.data.ms ?? 0 });
       };
       w.onerror = (e) => {
@@ -72,7 +85,7 @@ export class MeshWorkerPool<In extends MeshRequest = MeshRequest, Out = unknown>
     const id = ++this.seq;
     const w = this.workers[this.next++ % this.workers.length]!;
     return new Promise<BuildResult<Out>>((resolve, reject) => {
-      this.waiting.set(id, { resolve: resolve as Waiter["resolve"], reject });
+      this.waiting.set(id, { resolve: resolve as Waiter["resolve"], reject, kind: input.kind });
       const transfer = input.raw instanceof ArrayBuffer ? [input.raw] : [];
       w.postMessage({ id, ...input }, transfer);
     });

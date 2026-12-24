@@ -24,9 +24,18 @@
  *  6. the backend is a lazy entry: a page without a fill effect never
  *     fetches `backends/fills.browser.js`;
  *  7. on the OpenMapTiles fixture both fill effects attach and draw, and
- *     detaching restores the static layers;
+ *     detaching restores the static layers — the parks' authored
+ *     `fill-opacity: 0.7` exactly;
  *  8. maplibre-gl 4: the effect declares absence with one warning and the
- *     static fill renders (KTD16).
+ *     static fill renders (KTD16);
+ *  9. WebGL context loss (ml-o6il): after restore both fill effects draw
+ *     again, the frame matches the pre-loss frame, and detach still gives
+ *     the parks their authored 0.7 (not the 0 the rebuilt style was
+ *     serialized with);
+ * 10. the page edits the static fill while the effect draws: hidden
+ *     (`visibility: none`) the effect stops drawing, shown it draws again;
+ *     a new filter is followed; a new opacity keeps the static fill hidden
+ *     and is what detach restores.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -349,7 +358,7 @@ test.describe(`fills backend on maplibre-gl ${VENDOR_VERSION}`, () => {
         water: s.map.getPaintProperty("water", "fill-opacity"),
       };
     });
-    expect(after).toEqual({ fxLayers: 0, parks: undefined, water: undefined });
+    expect(after).toEqual({ fxLayers: 0, parks: 0.7, water: undefined });
     const restored = await shot(page);
     let differ = 0;
     for (let i = 0; i < live.data.length; i += 4) {
@@ -357,6 +366,156 @@ test.describe(`fills backend on maplibre-gl ${VENDOR_VERSION}`, () => {
     }
     console.log(`[fills] OMT: effects vs static ${differ} px differ`);
     expect(differ).toBeGreaterThan(5000);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("9. WebGL context loss: both fill effects draw again, the frame matches, and detach restores the parks' authored opacity (ml-o6il)", async ({
+    page,
+  }) => {
+    const { errors } = await guard(page);
+    // the water ripples: reduced motion freezes i.time, so frames compare
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "doc=fills");
+    const before = await shot(page);
+    const state = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      const map = s.map;
+      const light = map.getLight();
+      const ext = map.getCanvas().getContext("webgl2").getExtension("WEBGL_lose_context");
+      const lost = new Promise((r) => map.once("webglcontextlost", r));
+      ext.loseContext();
+      await lost;
+      await new Promise((r) => setTimeout(r, 200));
+      const restored = new Promise((r) => map.once("webglcontextrestored", r));
+      ext.restoreContext();
+      await restored;
+      const fxLayers = () => (map.getLayersOrder() as string[]).filter((id) => id.includes("::fx-"));
+      const deadline = performance.now() + 30_000;
+      while (performance.now() < deadline) {
+        const all = s.effects();
+        if (fxLayers().length === 2 && all.every((e: any) => e.handle?.stats.tilesDrawn > 0) && map.loaded()) break;
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await s.whenEffectsReady();
+      // maplibre-gl's rebuilt style drops the document's `light` (getLight()
+      // is {} after restore; the static buildings relight too): put it back,
+      // so the frame compares the effects alone.
+      const lightLost = JSON.stringify(map.getLight()) !== JSON.stringify(light);
+      map.setLight(light);
+      await s.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      const order: string[] = map.getLayersOrder();
+      return {
+        losses: s.contextLosses,
+        lightLost,
+        effects: s.effects().map((e: any) => ({
+          layerId: e.layerId,
+          active: e.active,
+          reason: e.reason,
+          below: order[order.indexOf(e.handle.customLayerId) - 1],
+          drawing: e.handle.stats.tilesDrawn > 0,
+          placementOk: e.handle.stats.placementOk,
+        })),
+        parks: map.getPaintProperty("parks", "fill-opacity"),
+        water: map.getPaintProperty("water", "fill-opacity"),
+      };
+    });
+    console.log(`[fills] after context restore: ${JSON.stringify(state)}`);
+    expect(state.losses).toBe(1);
+    expect(state.effects.sort((a: any, b: any) => a.layerId.localeCompare(b.layerId))).toEqual([
+      { layerId: "parks", active: true, below: "parks", drawing: true, placementOk: 1 },
+      { layerId: "water", active: true, below: "water", drawing: true, placementOk: 1 },
+    ]);
+    expect(state).toMatchObject({ parks: 0, water: 0 });
+
+    const after = await shot(page);
+    let changed = 0, max = 0;
+    for (let y = 0; y < before.height; y++) {
+      for (let x = 0; x < before.width; x++) {
+        if (y >= before.height - 120 && x < 640) continue; // the HUD's fps text
+        const i = (y * before.width + x) * 4;
+        const d = Math.max(
+          Math.abs(before.data[i]! - after.data[i]!),
+          Math.abs(before.data[i + 1]! - after.data[i + 1]!),
+          Math.abs(before.data[i + 2]! - after.data[i + 2]!)
+        );
+        if (d > 2) changed++;
+        max = Math.max(max, d);
+      }
+    }
+    console.log(`[fills] context restore: ${changed} px differ by > 2 (max ${max}/255)`);
+    expect(changed).toBeLessThan(before.width * before.height * 0.001);
+
+    const detached = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      for (const e of s.effects()) e.detach();
+      await s.idle();
+      return {
+        parks: s.map.getPaintProperty("parks", "fill-opacity"),
+        water: s.map.getPaintProperty("water", "fill-opacity") ?? null,
+        fxLayers: (s.map.getLayersOrder() as string[]).filter((id) => id.includes("::fx-")),
+      };
+    });
+    expect(detached).toEqual({ parks: 0.7, water: null, fxLayers: [] });
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10. the page edits the static fill: hidden, the effect stops drawing; a new filter is followed; a new opacity is what detach restores", async ({
+    page,
+  }) => {
+    const { errors } = await guard(page);
+    await open(page, withEffect({ type: "fill-solid", color: "#ffffff" }));
+    const p = await project(page, PROBES);
+    const WHITE = [0xff, 0xff, 0xff];
+    const edit = (fn: string) =>
+      page.evaluate(async (body) => {
+        const s = (window as any).__fx;
+        new Function("map", body)(s.map);
+        await s.whenEffectsReady();
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 200));
+        const e = s.effects()[0];
+        return {
+          active: e.active,
+          tilesDrawn: e.handle.stats.tilesDrawn,
+          opacity: s.map.getPaintProperty("park", "fill-opacity"),
+          fxLayers: (s.map.getLayersOrder() as string[]).filter((id) => id.includes("::fx-")).length,
+        };
+      }, fn);
+
+    let img = await shot(page);
+    expect(near(px(img, ...p.insideSW!), WHITE, 3), "drawn").toBe(true);
+
+    // hidden: the effect stops drawing (the static fill is hidden by the page)
+    expect(await edit(`map.setLayoutProperty("park", "visibility", "none")`)).toMatchObject({ active: true, tilesDrawn: 0, fxLayers: 1 });
+    img = await shot(page);
+    expect(near(px(img, ...p.insideSW!), GROUND, 3), `hidden: ${px(img, ...p.insideSW!)}`).toBe(true);
+    expect((await edit(`map.setLayoutProperty("park", "visibility", "visible")`)).tilesDrawn).toBeGreaterThan(0);
+    img = await shot(page);
+    expect(near(px(img, ...p.insideSW!), WHITE, 3), "shown again").toBe(true);
+
+    // a new filter: the effect draws the car park, and the park no more
+    expect((await edit(`map.setFilter("park", ["==", ["get", "kind"], "parking"])`)).tilesDrawn).toBeGreaterThan(0);
+    img = await shot(page);
+    expect(near(px(img, ...p.carPark!), WHITE, 3), `car park: ${px(img, ...p.carPark!)}`).toBe(true);
+    expect(near(px(img, ...p.insideSW!), GROUND, 3), `park: ${px(img, ...p.insideSW!)}`).toBe(true);
+    await edit(`map.setFilter("park", ["==", ["get", "kind"], "park"])`);
+    img = await shot(page);
+    expect(near(px(img, ...p.insideSW!), WHITE, 3), "park again").toBe(true);
+    expect(near(px(img, ...p.carPark!), GROUND, 3), "car park again").toBe(true);
+
+    // a new opacity: the static fill stays hidden, detach gives back the page's value
+    const edited = await edit(`map.setPaintProperty("park", "fill-opacity", 0.4)`);
+    expect(edited.opacity).toBe(0);
+    expect(edited.tilesDrawn).toBeGreaterThan(0);
+    const detached = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      for (const e of s.effects()) e.detach();
+      await s.idle();
+      return s.map.getPaintProperty("park", "fill-opacity");
+    });
+    expect(detached).toBe(0.4);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

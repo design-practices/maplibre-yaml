@@ -8,6 +8,10 @@ import { originRefusal, type CapabilityPolicy } from "@maplibre-yaml/core";
 import { resolveTexture } from "../src/backends/shared/gl";
 import { createEffectsHost } from "../src/host";
 import { EffectRegistry, z, backends } from "../src/index";
+import { attachFill } from "../src/backends/fills/impl";
+import { fillDeps } from "../src/backends/fills/deps";
+import type { EffectDefinition } from "../src/contract";
+import { fakeMap, stubBrowser } from "./fake-map";
 
 /** A map with no images in its style. */
 const map = {
@@ -61,6 +65,39 @@ describe("resolveTexture under the host's refuseUrl", () => {
   it("without a check fetches as before", async () => {
     await resolveTexture(map, "u_atlas", "https://refused.example/atlas.png");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the fills backend asks the host's refuseUrl before fetching a texture", () => {
+  const fetchMock = vi.fn(async () => new Response(new Blob([new Uint8Array([1, 2, 3])])));
+  beforeEach(() => {
+    fetchMock.mockClear();
+    stubBrowser();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("a refused texture URL is never requested; the effect declares absence with the refusal and the static fill stays", async () => {
+    const parks = fakeMap("parks", "fill");
+    parks.setPaintProperty("parks", "fill-opacity", 0.7);
+    const def = {
+      type: "canopy",
+      params: z.object({}),
+      fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }",
+      textures: () => ({ u_atlas: "https://refused.example/atlas.png" }),
+    } as unknown as EffectDefinition<unknown>;
+    const handle = attachFill({ map: parks as never, layerId: "parks", definition: def, params: {}, options: { refuseUrl } }, fillDeps);
+    await vi.waitFor(() => expect(handle.active).toBe(false));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(handle.reason).toBe(
+      'texture "u_atlas": `https://refused.example/atlas.png` wasn\'t requested: ' +
+        "its origin, https://refused.example, isn't in the page's allowedOrigins."
+    );
+    expect(parks.getLayersOrder()).toEqual(["parks", "labels"]);
+    expect(parks.getPaintProperty("parks", "fill-opacity")).toBe(0.7);
   });
 });
 

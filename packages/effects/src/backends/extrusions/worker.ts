@@ -10,7 +10,9 @@
  *
  * One worker for every backend (ml-3mwb U10, KTD14), dispatching on the
  * request's `kind`: absent = an extrusion mesh (the pre-U10 protocol),
- * `"fill"` = a fill mesh (backends/fills/mesh-build.ts).
+ * `"fill"` = a fill mesh (backends/fills/mesh-build.ts). Every reply echoes
+ * the request's `kind`, so the pool can tell a stale worker file (one that
+ * ignores `kind`) from this one.
  */
 
 import { buildTileMesh, type BuildInput } from "./mesh-build";
@@ -25,23 +27,24 @@ const scope = self as unknown as {
 
 scope.onmessage = (e) => {
   const { id, ...input } = e.data;
+  const kind = input.kind;
   try {
     const t0 = performance.now();
     if (input.kind === "fill") {
       const mesh = buildFillMesh(input);
       const ms = performance.now() - t0;
-      if (mesh) scope.postMessage({ id, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer]);
-      else scope.postMessage({ id, mesh: null, ms });
+      if (mesh) scope.postMessage({ id, kind, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer]);
+      else scope.postMessage({ id, kind, mesh: null, ms });
       return;
     }
     const mesh = buildTileMesh(input);
     const ms = performance.now() - t0;
     if (mesh) {
-      scope.postMessage({ id, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer, mesh.cuts.buffer, mesh.table.buffer]);
+      scope.postMessage({ id, kind, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer, mesh.cuts.buffer, mesh.table.buffer]);
     } else {
-      scope.postMessage({ id, mesh: null, ms });
+      scope.postMessage({ id, kind, mesh: null, ms });
     }
   } catch (err) {
-    scope.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+    scope.postMessage({ id, kind, error: err instanceof Error ? err.message : String(err) });
   }
 };

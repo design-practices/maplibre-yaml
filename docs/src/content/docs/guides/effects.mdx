@@ -743,6 +743,14 @@ On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
 - The static layer is hidden with `fill-opacity: 0` while the effect draws,
   and restored on detach. That hides its `fill-pattern` and outline too: the
   effect draws instead.
+- **Edges are aliased.** MapLibre smooths a fill's edge with an antialiased
+  outline, which is hidden with the static layer; the effect's triangles
+  have hard edges (unless the map's canvas is created multisampled, with
+  MapLibre's `canvasContextAttributes: { antialias: true }`).
+- **The layer's own translucency is not passed through.** The static
+  layer's `fill-opacity` (and any alpha in `fill-color`) does not reach the
+  effect: the alpha the effect returns is the alpha drawn, so a translucent
+  look is the effect's to return (from a param, say).
 - Return premultiplied RGBA; a translucent effect blends over the layers
   below like any MapLibre fill. Polygons are clipped to each tile's square,
   so a translucent fill shows no seam line.
@@ -753,6 +761,26 @@ On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
   effect declares absence with one warning and the static fill renders.
 - Per-feature values (`i.feature`, `i.attr.*`) are not available on fills
   yet.
+
+### Editing the static layer while an effect draws \{#static-edits}
+
+On either backend the effect follows the page's later edits to its static
+layer:
+
+- `setLayoutProperty(id, "visibility", "none")` stops the effect drawing;
+  `"visible"` brings it back.
+- `setFilter(id, …)` — and, on extrusions, a new `fill-extrusion-height` or
+  `fill-extrusion-base` — rebuilds the effect's meshes; until a tile
+  rebuilds it draws as before.
+- A new opacity (`fill-opacity`, `fill-extrusion-opacity`) keeps the static
+  layer hidden and becomes the value detach restores. (Setting it to exactly
+  0 is indistinguishable from the effect's own hiding and is not recorded.)
+- Other paint properties are the static fallback's: the effect does not
+  read them.
+
+After a WebGL context loss the effect comes back on restore — it re-reads
+MapLibre's rebuilt tiles — and detach still restores the static layer's own
+opacity.
 
 ## Limits of the `extrusions` backend
 
@@ -766,8 +794,10 @@ On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
   `tile.latestRawTileData`), isolated in one adapter and feature-checked: if
   a MapLibre release removes them, effects declare absence rather than
   break.
-- The layer's paint/filter (and the effect's attribute bindings) are read
-  once at attach; re-attach after changing them.
+- The layer's filter, height and base are followed when the page edits
+  them ([Editing the static layer](#static-edits)); its other paint
+  properties are not read by the effect. The effect's attribute bindings
+  are read once at attach; re-attach after changing them.
 
 ## Try it
 

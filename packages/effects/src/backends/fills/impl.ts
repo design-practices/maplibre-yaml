@@ -34,29 +34,26 @@
  * Absence, one warning each, static layer visible: maplibre-gl below 5 (no
  * custom-layer projection data), no WebGL2, globe, 3D terrain, a missing
  * internal, a worker that cannot load, a shader that does not compile, a
- * texture that never arrives.
+ * texture that never arrives (or whose URL the host's `refuseUrl` refuses,
+ * never requested).
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
 import type { BackendContext, BackendHandle, EffectDefinition, TextureSource } from "../../contract";
-import { buildFragmentShader, resolveUniform, checkUniformName, type ResolvedUniform } from "../../glsl";
-import { warnOnce } from "../../log";
-import { SunTracker } from "../../light";
-import { AnimationGate } from "../../animation";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder, type TileView, type TileCoord } from "../shared/adapter";
-import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "../shared/workers";
-import { selectTiles } from "../shared/tile-select";
-import {
-  link,
-  resolveTexture,
-  uploadTexture,
-  setUniforms,
-  worldAnchor,
-  placeTile,
-  drawFallback,
-  type WorldAnchor,
-} from "../shared/pipeline";
+import type { ResolvedUniform } from "../../glsl";
+import type { AnimationGate } from "../../animation";
+import type { TileView, TileCoord } from "../shared/adapter";
+import type { StaticLayer, Status } from "../shared/static-layer";
+import type { MeshWorkerPool } from "../shared/workers";
+import type { WorldAnchor } from "../shared/pipeline";
+import type { FillDeps } from "./deps";
 import type { FillBuildInput, FillMeshData } from "./mesh-build";
+
+/**
+ * The shared modules, from the stub (deps.ts): type-only imports above, so
+ * this lazy chunk imports nothing the main bundle already carries.
+ */
+let D: FillDeps;
 
 /**
  * The fills vertex stage: one attribute, `a_pos` (uint16 × 2, tile units ×
@@ -108,13 +105,13 @@ interface Texture {
   tex: WebGLTexture | null;
 }
 
-type Status = "pending" | "active" | "suspended" | "absent" | "detached";
-
 class FillEffect {
   status: Status = "pending";
   reason?: string;
   customLayerId: string;
-  beforeId: string | undefined;
+  get beforeId(): string | undefined {
+    return this.slot.beforeId;
+  }
   readonly stats = {
     tilesDrawn: 0,
     meshes: 0,
@@ -135,29 +132,38 @@ class FillEffect {
   private readonly budget: number;
   private readonly workerUrl: string | URL | undefined;
   private readonly dedupe: boolean;
+  private readonly refuseUrl: ((url: string) => Error | undefined) | undefined;
 
   private sourceId = "";
   private tiles!: TileView;
   private sourceLayer = "";
   private filter: unknown = undefined;
+  private filterKey = "null";
+  /** Bumped when the static layer's filter changes: meshes of an older generation rebuild. */
+  private gen = 0;
   private minzoom = 0;
   private maxzoom = 24;
   private uniforms: ResolvedUniform[] = [];
   private textures: Texture[] = [];
   private pool: MeshWorkerPool<FillBuildInput, FillMeshData> | null = null;
-  private savedOpacity: unknown = undefined;
-  private staticHidden = false;
+  private readonly slot: StaticLayer;
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   private gate: AnimationGate | null = null;
-  private readonly sun = new SunTracker();
+  private readonly sun = new D.SunTracker();
 
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private readonly meshes = new Map<string, GpuMesh | null>();
   private readonly byCanonical = new Map<string, GpuMesh>();
-  private readonly building = new Set<string>();
-  private readonly ready = new Map<string, { data: FillMeshData | null; rawLen: number; ms: number; coord: TileCoord }>();
+  /** Tile key → the generation its in-flight build was posted under. */
+  private readonly building = new Map<string, number>();
+  /** Tile key → the generation its cached mesh (or null) was built under. */
+  private readonly meshGen = new Map<string, number>();
+  private readonly ready = new Map<
+    string,
+    { data: FillMeshData | null; rawLen: number; ms: number; coord: TileCoord; gen: number }
+  >();
   private lastDrawn: ReadonlyArray<{ z: number; x: number; y: number; wrap: number; overscaledZ: number }> = [];
   private frame = 0;
   private pendingWork = 0;
@@ -175,6 +181,7 @@ class FillEffect {
     this.budget = ctx.options.buildBudgetMs ?? 12;
     this.workerUrl = ctx.options.workerUrl;
     this.dedupe = ctx.options.dedupeTiles ?? true;
+    this.refuseUrl = ctx.options.refuseUrl;
     this.customLayerId = `${ctx.layerId}::fx-${ctx.definition.type}`;
     this.custom = {
       id: this.customLayerId,
@@ -186,6 +193,14 @@ class FillEffect {
       render: (gl, args) => this.render(gl as WebGL2RenderingContext, args),
       onRemove: () => this.freeGl(),
     };
+    this.slot = new D.StaticLayer(
+      this.map,
+      this.layerId,
+      this.custom,
+      "fill-opacity",
+      `${this.def.type} on "${this.layerId}"`,
+      (ok) => (this.stats.placementOk = ok ? 1 : 0)
+    );
   }
 
   // ------------------------------------------------------------------ setup
@@ -221,26 +236,37 @@ class FillEffect {
     this.sourceId = sourceId!;
     this.sourceLayer = layer.sourceLayer ?? (source.type === "geojson" ? "_geojsonTileLayer" : "");
     if (!this.sourceLayer) return `"${this.layerId}" has no source-layer`;
-    if (!isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
-    if (hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
+    if (!D.isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
+    if (D.hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
     const canvas = map.getCanvas();
     if (!(canvas.getContext("webgl2") instanceof WebGL2RenderingContext)) {
       return "the map is not rendering with WebGL2";
     }
-    const probe = probeTiles(map, this.sourceId);
+    const probe = D.probeTiles(map, this.sourceId);
     if (!probe.ok) return probe.reason;
     this.tiles = probe.value;
     this.minzoom = layer.minzoom ?? 0;
     this.maxzoom = layer.maxzoom ?? 24;
-    this.filter = map.getFilter(this.layerId) ?? undefined;
+    this.readFilter();
     try {
       const values = this.def.uniforms?.(this.params) ?? {};
-      this.uniforms = Object.entries(values).map(([name, value]) => resolveUniform(this.def.type, name, value));
-      for (const name of Object.keys(this.def.textures?.(this.params) ?? {})) checkUniformName(this.def.type, name);
+      this.uniforms = Object.entries(values).map(([name, value]) => D.resolveUniform(this.def.type, name, value));
+      for (const name of Object.keys(this.def.textures?.(this.params) ?? {})) D.checkUniformName(this.def.type, name);
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
     return undefined;
+  }
+
+  /** The static layer's filter; true when it changed since the last read. */
+  private readFilter(): boolean {
+    if (!this.map.getLayer(this.layerId)) return false;
+    const filter = this.map.getFilter(this.layerId) ?? undefined;
+    const key = JSON.stringify(filter ?? null);
+    if (key === this.filterKey) return false;
+    this.filter = filter;
+    this.filterKey = key;
+    return true;
   }
 
   private async startAsync(): Promise<void> {
@@ -259,22 +285,25 @@ class FillEffect {
     }
     const textures = this.def.textures?.(this.params) ?? {};
     for (const [name, src] of Object.entries(textures)) {
-      this.textures.push({ name, source: await resolveTexture(map, name, src), tex: null });
+      this.textures.push({ name, source: await D.resolveTexture(map, name, src, this.refuseUrl), tex: null });
     }
     if (this.status !== "pending") return; // detached meanwhile
-    this.pool = acquirePool<FillBuildInput, FillMeshData>(this.workerUrl);
-    this.anchor = worldAnchor(map);
+    this.pool = D.acquirePool<FillBuildInput, FillMeshData>(this.workerUrl);
+    this.anchor = D.worldAnchor(map);
     if (this.def.animated) {
-      this.gate = new AnimationGate(map.getContainer(), () => {
+      this.gate = new D.AnimationGate(map.getContainer(), () => {
         if (this.status === "active") map.triggerRepaint();
       });
     }
     this.on("webglcontextlost", () => this.onContextLost());
-    this.on("webglcontextrestored", () => this.onContextRestored());
+    this.on("webglcontextrestored", () =>
+      this.slot.restored(() => this.status, () => this.reprobe(), (reason) => this.absent(reason))
+    );
+    this.on("styledata", () => this.onStyleData());
     this.on("projectiontransition", () => this.onEnvironmentChange());
     this.on("terrain", () => this.onEnvironmentChange());
     this.status = "active";
-    this.install();
+    this.slot.install();
   }
 
   private on(event: string, fn: (...args: unknown[]) => void): void {
@@ -282,55 +311,10 @@ class FillEffect {
     this.listeners.push([event, fn]);
   }
 
-  private install(): void {
-    const map = this.map;
-    const order = layerOrder(map);
-    const idx = order.indexOf(this.layerId);
-    this.beforeId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : undefined;
-    if (this.beforeId === this.customLayerId) this.beforeId = order[idx + 2];
-    if (!map.getLayer(this.customLayerId)) {
-      map.addLayer(this.custom, this.beforeId && map.getLayer(this.beforeId) ? this.beforeId : undefined);
-    }
-    this.hideStatic();
-    const after = layerOrder(map);
-    const at = after.indexOf(this.customLayerId);
-    const ok = after[at - 1] === this.layerId && (!this.beforeId || after[at + 1] === this.beforeId);
-    this.stats.placementOk = ok ? 1 : 0;
-    if (!ok) warnOnce(`[effects] ${this.def.type} on "${this.layerId}": could not take the static layer's slot`);
-  }
-
-  private uninstall(): void {
-    try {
-      if (this.map.getLayer(this.customLayerId)) this.map.removeLayer(this.customLayerId);
-    } catch {
-      /* the map may already be removed */
-    }
-    this.showStatic();
-  }
-
-  private hideStatic(): void {
-    if (this.staticHidden || !this.map.getLayer(this.layerId)) return;
-    this.savedOpacity = this.map.getPaintProperty(this.layerId, "fill-opacity");
-    this.map.setPaintProperty(this.layerId, "fill-opacity", 0);
-    this.staticHidden = true;
-  }
-
-  private showStatic(): void {
-    if (!this.staticHidden) return;
-    this.staticHidden = false;
-    try {
-      if (this.map.getLayer(this.layerId)) {
-        this.map.setPaintProperty(this.layerId, "fill-opacity", this.savedOpacity as never);
-      }
-    } catch {
-      /* the map may already be removed */
-    }
-  }
-
   absent(reason: string): void {
     if (this.status === "absent" || this.status === "detached") return;
     this.reason = reason;
-    warnOnce(
+    D.warnOnce(
       `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
         "the static layer renders instead — its declared fallback."
     );
@@ -339,52 +323,52 @@ class FillEffect {
   }
 
   private onEnvironmentChange(): void {
-    const unsupported = !isMercator(this.map) || hasTerrain(this.map);
+    const unsupported = !D.isMercator(this.map) || D.hasTerrain(this.map);
     if (unsupported && this.status === "active") {
       this.status = "suspended";
-      this.uninstall();
+      this.slot.uninstall();
     } else if (!unsupported && this.status === "suspended") {
       this.status = "active";
-      this.install();
+      this.slot.install();
     }
+  }
+
+  /**
+   * The page edited the style: follow the static layer's visibility and
+   * opacity (StaticLayer.sync), and rebuild every tile when its filter changed.
+   */
+  private onStyleData(): void {
+    const shown = this.slot.sync();
+    if (this.readFilter()) {
+      this.gen++;
+      this.ready.clear();
+      this.map.triggerRepaint();
+    } else if (shown) this.map.triggerRepaint();
   }
 
   private onContextLost(): void {
     this.program = null;
     for (const t of this.textures) t.tex = null;
     this.meshes.clear();
+    this.meshGen.clear();
     this.byCanonical.clear();
     this.ready.clear();
+    this.noRawFrames = 0;
   }
 
-  private onContextRestored(): void {
-    // MapLibre rebuilds its style and tile managers on restore and drops
-    // custom layers: re-probe the tiles (the TileView captured at attach
-    // is stale) and re-add the layer.
-    const again = () => {
-      if (this.status !== "active" || this.map.getLayer(this.customLayerId)) return;
-      if (!this.map.isStyleLoaded()) {
-        this.map.once("idle", again);
-        this.map.triggerRepaint();
-        return;
-      }
-      const probe = probeTiles(this.map, this.sourceId);
-      if (!probe.ok) {
-        this.absent(probe.reason);
-        return;
-      }
-      this.tiles = probe.value;
-      this.staticHidden = false;
-      this.install();
-    };
-    again();
+  /** Re-acquire the tile view (after a context restore); a reason when the internals are gone. */
+  private reprobe(): string | undefined {
+    const probe = D.probeTiles(this.map, this.sourceId);
+    if (!probe.ok) return probe.reason;
+    this.tiles = probe.value;
+    return undefined;
   }
 
   // ------------------------------------------------------------------ GL
 
   private initGl(gl: WebGL2RenderingContext): void {
-    const fs = buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name));
-    this.program = link(gl, FILL_VERTEX_SHADER, fs, `effect "${this.def.type}"`);
+    const fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name));
+    this.program = D.link(gl, FILL_VERTEX_SHADER, fs, `effect "${this.def.type}"`);
     this.loc = {};
     for (const n of ["u_fx_matrix", "u_fx_unit", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun"]) {
       this.loc[n] = gl.getUniformLocation(this.program, n);
@@ -392,7 +376,7 @@ class FillEffect {
     for (const u of this.uniforms) this.loc[u.name] = gl.getUniformLocation(this.program, u.name);
     for (const t of this.textures) {
       this.loc[t.name] = gl.getUniformLocation(this.program, t.name);
-      t.tex = uploadTexture(gl, t.source);
+      t.tex = D.uploadTexture(gl, t.source);
     }
   }
 
@@ -430,6 +414,7 @@ class FillEffect {
     }
     for (const t of this.textures) t.tex = null;
     this.meshes.clear();
+    this.meshGen.clear();
     this.byCanonical.clear();
     this.program = null;
   }
@@ -441,9 +426,9 @@ class FillEffect {
     this.stats.tilesDrawn = 0;
     this.stats.overlapSkipped = 0;
     this.lastDrawn = [];
-    if (this.status !== "active") return;
+    if (this.status !== "active" || !this.slot.visible) return;
     const map = this.map;
-    const main = probeMainMatrix(args);
+    const main = D.probeMainMatrix(args);
     if (!main) {
       setTimeout(() =>
         this.absent("the custom-layer render arguments carry no defaultProjectionData (maplibre-gl 5 required)")
@@ -474,6 +459,7 @@ class FillEffect {
       const { z, x, y } = r.coord.canonical;
       const mesh = r.data ? this.upload(gl, key, r.data, r.rawLen, r.coord.overscaledZ) : null;
       this.meshes.set(key, mesh);
+      this.meshGen.set(key, r.gen);
       if (mesh) this.byCanonical.set(`${z}/${x}/${y}`, mesh);
       this.ready.delete(key);
       this.stats.builds++;
@@ -503,9 +489,12 @@ class FillEffect {
         if (!raw) loadedWithoutBytes++;
       }
       let mesh = this.meshes.get(key);
-      const stale = mesh !== undefined && mesh !== null && raw !== null && mesh.rawLen !== raw.byteLength;
-      if (raw && (mesh === undefined || stale) && !this.building.has(key) && !this.ready.has(key) && this.pool) {
-        this.building.add(key);
+      const stale =
+        mesh !== undefined &&
+        (this.meshGen.get(key) !== this.gen || (mesh !== null && raw !== null && mesh.rawLen !== raw.byteLength));
+      const gen = this.gen;
+      if (raw && (mesh === undefined || stale) && this.building.get(key) !== gen && !this.ready.has(key) && this.pool) {
+        this.building.set(key, gen);
         const rawLen = raw.byteLength;
         this.pool
           .build({
@@ -518,20 +507,23 @@ class FillEffect {
             z, x, y,
             zoom: coord.overscaledZ,
           })
-          .then((r) => this.ready.set(key, { data: r.mesh, rawLen, ms: r.ms, coord }))
+          .then((r) => {
+            // built under a filter the page has since replaced: dropped, the tile rebuilds
+            if (gen === this.gen) this.ready.set(key, { data: r.mesh, rawLen, ms: r.ms, coord, gen });
+          })
           .catch((err: unknown) => {
             const message = err instanceof Error ? err.message : String(err);
-            if (err instanceof WorkerUnavailableError) this.absent(message);
+            if (err instanceof D.WorkerUnavailableError) this.absent(message);
             else this.absent(`the static layer's filter could not be evaluated: ${message}`);
           })
           .finally(() => {
-            this.building.delete(key);
+            if (this.building.get(key) === gen) this.building.delete(key);
             if (this.status === "active") map.triggerRepaint();
           });
       }
       mesh = this.meshes.get(key);
       if (mesh) pushDraw(mesh, z, x, y, coord.wrap);
-      else if (mesh === undefined && drawFallback(lookup, z, x, y, (m, mz, mx, my) => pushDraw(m, mz, mx, my, coord.wrap))) {
+      else if (mesh === undefined && D.drawFallback(lookup, z, x, y, (m, mz, mx, my) => pushDraw(m, mz, mx, my, coord.wrap))) {
         this.stats.fallbackDraws++;
       }
     }
@@ -543,7 +535,7 @@ class FillEffect {
     } else this.noRawFrames = 0;
     this.stats.maxFrameUploadMs = Math.max(this.stats.maxFrameUploadMs, performance.now() - t0);
 
-    const chosen = this.dedupe ? selectTiles(candidates) : candidates;
+    const chosen = this.dedupe ? D.selectTiles(candidates) : candidates;
     this.stats.overlapSkipped = candidates.length - chosen.length;
     this.lastDrawn = chosen;
 
@@ -552,7 +544,7 @@ class FillEffect {
     gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
-    setUniforms(gl, this.loc, this.uniforms);
+    D.setUniforms(gl, this.loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
@@ -560,7 +552,7 @@ class FillEffect {
       if (l) gl.uniform1i(l, unit);
     });
     for (const c of chosen) {
-      const p = placeTile(main, c, c.mesh.extent, 1, this.anchor, this.T, this.M);
+      const p = D.placeTile(main, c, c.mesh.extent, 1, this.anchor, this.T, this.M);
       gl.uniformMatrix4fv(this.loc["u_fx_matrix"]!, false, p.matrix);
       gl.uniform1f(this.loc["u_fx_unit"]!, c.mesh.unit);
       gl.uniform1f(this.loc["u_fx_mpu"]!, p.mpu);
@@ -580,6 +572,7 @@ class FillEffect {
         if (!m || this.frame - m.lastUsed > 600) {
           this.free(m);
           this.meshes.delete(k);
+          this.meshGen.delete(k);
           if (m) {
             const c = k.split("/").slice(1).join("/");
             if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
@@ -616,7 +609,7 @@ class FillEffect {
           this.ready.size === 0 &&
           this.building.size === 0 &&
           map.loaded() &&
-          (this.stats.builds > 0 || zoom < this.minzoom || zoom >= this.maxzoom);
+          (this.stats.builds > 0 || !this.slot.visible || zoom < this.minzoom || zoom >= this.maxzoom);
         if (idleOk) resolve();
         else {
           map.once("idle", poll);
@@ -632,8 +625,8 @@ class FillEffect {
     this.gate = null;
     for (const [event, fn] of this.listeners) this.map.off(event as never, fn as never);
     this.listeners.length = 0;
-    this.uninstall();
-    if (this.pool) releasePool(this.pool);
+    this.slot.uninstall();
+    if (this.pool) D.releasePool(this.pool);
     this.pool = null;
   }
 
@@ -646,7 +639,8 @@ class FillEffect {
 }
 
 /** Attach one fill effect (called by the `backends.fills` stub once this chunk loads). */
-export function attachFill<P>(ctx: BackendContext<P>): BackendHandle {
+export function attachFill<P>(ctx: BackendContext<P>, deps: FillDeps): BackendHandle {
+  D = deps;
   const fx = new FillEffect(ctx as BackendContext<unknown>);
   fx.start();
   return {

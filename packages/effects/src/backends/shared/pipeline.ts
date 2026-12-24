@@ -3,21 +3,22 @@
  * @module @maplibre-yaml/effects/backends/shared
  *
  * @description
- * ml-3mwb U10 (KTD14): the extrusions backend's plumbing that a second
- * backend (fills; lines next) needs verbatim, moved here so there is one
- * copy. Kept deliberately mechanical — functions lifted as they were:
+ * ml-3mwb U10 (KTD14): the extrusions backend's plumbing, lifted here as
+ * it was so a second backend (fills; lines next) draws with the same code.
+ * Both backends call these — one copy:
  *
- * - effect texture upload (resolution, compile/link and the matrix
- *   product are in gl.ts, which the extrusions backend shares);
+ * - effect texture upload;
  * - value-uniform upload;
  * - the world-metre anchor `i.world` is measured from;
  * - the per-tile placement (matrix, metres per tile unit, origin);
  * - the "draw what MapLibre would while a tile builds" lookup.
  *
- * The rest of the pipeline is shared as modules: the adapter
- * (`adapter.ts`, the only MapLibre internals), the worker pool
- * (`workers.ts`, one `mesh-worker.js` for every backend) and the tile-level
- * dedupe (`tile-select.ts`).
+ * The rest of the pipeline is shared as modules by both backends: the
+ * adapter (`adapter.ts`, the only MapLibre internals), the worker pool
+ * (`workers.ts`, one `mesh-worker.js` for every backend), the tile-level
+ * dedupe (`tile-select.ts`), the static layer's lifecycle
+ * (`static-layer.ts`) and texture resolution, compile/link and the matrix
+ * product (`gl.ts`).
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";

@@ -81,6 +81,25 @@ describe("buildFillMesh", () => {
     expect(Math.min(...points(east).map((p) => p[0]))).toBe(0);
   });
 
+  it("a hole crossing the seam stays open in both tiles: exact areas, edge to edge", () => {
+    // a 1000 × 800 park centred on the seam between tile x and x + 1, with a
+    // 200 × 400 pond centred on the seam too: each tile holds half of each
+    const west = buildFillMesh({
+      ...base,
+      raw: makeTile("parks", [{ rings: [rect(3596, 1000, 1000, 800), rect(3996, 1200, 200, 400).reverse()] }]),
+    })!;
+    const east = buildFillMesh({
+      ...base,
+      x: 4824,
+      raw: makeTile("parks", [{ rings: [rect(-500, 1000, 1000, 800), rect(-100, 1200, 200, 400).reverse()] }]),
+    })!;
+    expect(area(west)).toBe(500 * 800 - 100 * 400);
+    expect(area(east)).toBe(500 * 800 - 100 * 400);
+    expect(area(west) + area(east)).toBe(1000 * 800 - 200 * 400);
+    expect(Math.max(...points(west).map((p) => p[0]))).toBe(4096);
+    expect(Math.min(...points(east).map((p) => p[0]))).toBe(0);
+  });
+
   it("applies the static layer's own filter and skips non-polygons", () => {
     const raw = makeTile("parks", [
       { properties: { class: "park" }, rings: [square(100, 100, 500)] },
