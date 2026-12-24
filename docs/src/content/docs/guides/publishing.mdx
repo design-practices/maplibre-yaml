@@ -272,7 +272,9 @@ loads:
 ```
 
 Keep the import map for `maplibre-gl` (or host maplibre-gl too, and point the
-import map at your copy).
+import map at your copy). With a Content Security Policy, allow `blob:`
+workers (`worker-src 'self' blob:`): FlatGeobuf, GeoParquet and COG files are
+decoded in them ([Large data › Decoding off the page](/guides/large-data/#decoding-off-the-page)).
 
 Some parts of maplibre-yaml load on demand, only for maps that use them, and
 the browser fetches them from `dist/chunks/` next to the script: the readers
