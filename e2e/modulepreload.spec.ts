@@ -37,7 +37,12 @@
  *    page never uses);
  *  - preloading a file the page does not name (maplibre-gl's shared module,
  *    or the bundle under its range URL) does download it twice: why the
- *    snippets leave those out.
+ *    snippets leave those out (the shared-module half only where the
+ *    installed entry imports one).
+ *
+ * Each CI matrix leg serves its own maplibre-gl, so the pages name that
+ * install's major; 4.x and 5.x ship no ES-module build, so the spec skips
+ * there (the snippets pin @6 anyway).
  *
  * Load times (`mapReady()` from navigation start) are logged for reading,
  * not asserted: they move with the machine. Measured when this landed: about
@@ -58,9 +63,25 @@ const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 const CDN = `http://127.0.0.1:${PORT}/unpkg/`;
 const CORE_VERSION = JSON.parse(readFileSync(join(REPO, "packages/core/package.json"), "utf8")).version;
 const CORE_MINOR = CORE_VERSION.split(".").slice(0, 2).join(".");
-const MAPLIBRE_VERSION = JSON.parse(
-  readFileSync(require.resolve("maplibre-gl/package.json", { paths: [REPO] }), "utf8")
-).version;
+// VERIFY_MAPLIBRE_DIR serves another install locally (see e2e/server.mjs); the CI matrix overrides node_modules.
+const MAPLIBRE_DIR =
+  process.env.VERIFY_MAPLIBRE_DIR ?? join(require.resolve("maplibre-gl/package.json", { paths: [REPO] }), "..");
+const MAPLIBRE_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
+const VENDOR_MAJOR = Number(MAPLIBRE_VERSION.split(".")[0]);
+/**
+ * The snippets pin `maplibre-gl@6`; each matrix leg serves its own install,
+ * so the pages name that install's major (on a 6.x leg, the snippet as is).
+ */
+const atVendorMajor = (html: string) =>
+  html.replaceAll("https://unpkg.com/maplibre-gl@6/", `https://unpkg.com/maplibre-gl@${VENDOR_MAJOR}/`);
+/**
+ * Whether the installed entry module imports a separate shared module. 6.12
+ * does (`./maplibre-gl-shared.mjs`); in later 6.x builds (6.23, for one) the
+ * entry is self-contained and the shared file ships empty, imported by nothing.
+ */
+const ENTRY_IMPORTS_SHARED =
+  VENDOR_MAJOR >= 6 &&
+  readFileSync(join(MAPLIBRE_DIR, "dist/maplibre-gl.mjs"), "utf8").includes("./maplibre-gl-shared.mjs");
 /** Where the generated pages live: under the repo's gitignored tmp/, served by e2e/server.mjs. */
 const SITE = join(REPO, "tmp", `modulepreload-e2e-${PORT}`);
 const LOCAL_STYLE = "/examples/verification/configs/local-style.json";
@@ -69,7 +90,12 @@ const LOCAL_STYLE = "/examples/verification/configs/local-style.json";
  * DevTools' "Fast 3G" preset: 562.5 ms round trip, 1.44 Mbit/s down,
  * 675 kbit/s up (bytes per second here).
  */
-const FAST_3G = { offline: false, latency: 562.5, downloadThroughput: 180_000, uploadThroughput: 84_375 };
+const FAST_3G = {
+  offline: false,
+  latency: 562.5,
+  downloadThroughput: 180_000,
+  uploadThroughput: 84_375,
+};
 
 /** The first ```html fence of a docs page. */
 function firstHtmlFence(file: string): string {
@@ -80,7 +106,11 @@ function firstHtmlFence(file: string): string {
 }
 
 /** A page as `mlym init --template <template>` writes it, and its document. */
-function scaffold(template: "basic" | "story"): { html: string; doc: string; docName: string } {
+function scaffold(template: "basic" | "story"): {
+  html: string;
+  doc: string;
+  docName: string;
+} {
   const dir = join(SITE, `init-${template}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -115,7 +145,7 @@ function preloadHrefs(html: string, pageUrl: string): string[] {
 function writePage(name: string, html: string, docName: string, doc: string): string {
   const dir = join(SITE, name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "index.html"), html.replaceAll("https://unpkg.com/", CDN));
+  writeFileSync(join(dir, "index.html"), atVendorMajor(html).replaceAll("https://unpkg.com/", CDN));
   writeFileSync(join(dir, docName), doc);
   return `http://localhost:${PORT}/tmp/modulepreload-e2e-${PORT}/${name}/index.html`;
 }
@@ -202,7 +232,10 @@ async function load(page: Page, url: string): Promise<Load> {
   const ready = await page.evaluate(() => (globalThis as any).__ready as number);
   await cdp.detach();
   const offline = requests.filter((r) => !/^(https?:\/\/(localhost|127\.0\.0\.1)[:/]|data:|blob:)/.test(r.url));
-  expect(offline.map((r) => r.url), "every request stays on the local server").toEqual([]);
+  expect(
+    offline.map((r) => r.url),
+    "every request stays on the local server"
+  ).toEqual([]);
   expect(errors, errors.join("\n")).toEqual([]);
   return { requests, ready };
 }
@@ -232,16 +265,23 @@ function only(l: Load, url: string) {
 }
 
 const BUNDLE = `${CDN}@maplibre-yaml/core@${CORE_VERSION}/dist/register.browser.js`;
-const MAPLIBRE_ENTRY = `${CDN}maplibre-gl@6/dist/maplibre-gl.mjs`;
+const MAPLIBRE_ENTRY = `${CDN}maplibre-gl@${VENDOR_MAJOR}/dist/maplibre-gl.mjs`;
 const MAPLIBRE_SHARED = `${CDN}maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl-shared.mjs`;
 
 test.beforeAll(() => mkdirSync(SITE, { recursive: true }));
 test.afterAll(() => rmSync(SITE, { recursive: true, force: true }));
 
-const PAGES: { name: string; page: () => { html: string; docName: string; doc: string } }[] = [
+const PAGES: {
+  name: string;
+  page: () => { html: string; docName: string; doc: string };
+}[] = [
   {
     name: "quick start (getting-started/quick-start.mdx)",
-    page: () => ({ html: firstHtmlFence("getting-started/quick-start.mdx"), docName: "map.yaml", doc: QUICK_MAP }),
+    page: () => ({
+      html: firstHtmlFence("getting-started/quick-start.mdx"),
+      docName: "map.yaml",
+      doc: QUICK_MAP,
+    }),
   },
   {
     name: "mlym init --template basic",
@@ -260,6 +300,12 @@ const PAGES: { name: string; page: () => { html: string; docName: string; doc: s
 ];
 
 test.describe("CDN page snippets: preload links (ml-7qa.7)", () => {
+  // The snippets' import map names maplibre-gl's ES-module build, which
+  // maplibre-gl ships from 6.0 (4.x and 5.x are UMD only, so `@4` or `@5`
+  // has no dist/maplibre-gl.mjs on unpkg either). The snippets pin @6, so
+  // the earlier legs have nothing of theirs to load.
+  test.skip(VENDOR_MAJOR < 6, `the CDN snippets need maplibre-gl's ESM build (6.0+); vendor is ${MAPLIBRE_VERSION}`);
+
   for (const { name, page: make } of PAGES) {
     test(`${name}: maplibre-gl and the document start with the page, and nothing downloads twice`, async ({
       browser,
@@ -275,7 +321,10 @@ test.describe("CDN page snippets: preload links (ml-7qa.7)", () => {
       const docUrl = (pageUrl: string) => new URL(docName, pageUrl).href;
 
       // The preloads name exactly maplibre-gl's import-mapped entry and the document.
-      expect(preloadHrefs(html.replaceAll("https://unpkg.com/", CDN), withUrl)).toEqual([MAPLIBRE_ENTRY, docUrl(withUrl)]);
+      expect(preloadHrefs(atVendorMajor(html).replaceAll("https://unpkg.com/", CDN), withUrl)).toEqual([
+        MAPLIBRE_ENTRY,
+        docUrl(withUrl),
+      ]);
 
       const without = await loadFresh(browser, withoutUrl);
       const withLinks = await loadFresh(browser, withUrl);
@@ -294,7 +343,9 @@ test.describe("CDN page snippets: preload links (ml-7qa.7)", () => {
       // And they add no request: the same URLs, the same number of times
       // (the page URL differs, so compare paths below the page folder).
       const norm = (l: Load, pageUrl: string) =>
-        Object.fromEntries(Object.entries(counts(l)).map(([u, n]) => [u.replace(new URL(".", pageUrl).href, "<page>/"), n]));
+        Object.fromEntries(
+          Object.entries(counts(l)).map(([u, n]) => [u.replace(new URL(".", pageUrl).href, "<page>/"), n])
+        );
       expect(norm(withLinks, withUrl)).toEqual(norm(without, withoutUrl));
 
       console.log(
@@ -304,28 +355,57 @@ test.describe("CDN page snippets: preload links (ml-7qa.7)", () => {
     });
   }
 
-  test("a preload of a URL the page does not name itself downloads the file twice (why the snippets leave those out)", async ({
+  /**
+   * The snippet with `extra` preload lines under its own: what a page that
+   * adds the tempting extras looks like; how often each URL is requested
+   * by the snippet and by that page.
+   */
+  async function snippetAndNaive(browser: Browser, name: string, extra: string) {
+    const html = firstHtmlFence("getting-started/quick-start.mdx");
+    const naive = html.replace(/(<link rel="modulepreload"[^>]*>\n)/, `$1${extra}`);
+    expect(naive).not.toBe(html);
+    const snippet = counts(await loadFresh(browser, writePage(`${name}-snippet`, html, "map.yaml", QUICK_MAP)));
+    const c = counts(await loadFresh(browser, writePage(`${name}-naive`, naive, "map.yaml", QUICK_MAP)));
+    return { snippet, c };
+  }
+
+  test("a preload of the bundle under its range URL downloads it twice (why the snippets leave it out)", async ({
     browser,
   }) => {
     test.setTimeout(150_000);
-    const html = firstHtmlFence("getting-started/quick-start.mdx");
-    // The tempting extras: maplibre-gl's shared module and the bundle, under the range URLs.
-    const naive = html.replace(
-      /(<link rel="modulepreload"[^>]*>\n)/,
-      `$1    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl-shared.mjs" />\n` +
-        `    <link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@${CORE_MINOR}/dist/register.browser.js" />\n`
+    const { snippet, c } = await snippetAndNaive(
+      browser,
+      "bundle",
+      `    <link rel="modulepreload" href="https://unpkg.com/@maplibre-yaml/core@${CORE_MINOR}/dist/register.browser.js" />\n`
     );
-    expect(naive).not.toBe(html);
-    const snippet = counts(await loadFresh(browser, writePage("snippet", html, "map.yaml", QUICK_MAP)));
-    const c = counts(await loadFresh(browser, writePage("naive", naive, "map.yaml", QUICK_MAP)));
-    // Each range URL is requested once (and redirects to the exact version)…
-    expect(c[`${CDN}maplibre-gl@6/dist/maplibre-gl-shared.mjs`]).toBe(1);
+    // The range URL is requested once (and redirects to the exact version)…
     expect(c[`${CDN}@maplibre-yaml/core@${CORE_MINOR}/dist/register.browser.js`]).toBe(1);
     // …and the exact file is then downloaded once more than the snippet
     // downloads it, by the import that resolves against the redirected URL:
     // the preload went unused.
     expect(snippet[BUNDLE]).toBe(1);
     expect(c[BUNDLE]).toBe(2);
+  });
+
+  test("a preload of maplibre-gl's shared module under its range URL downloads it twice (why the snippets leave it out)", async ({
+    browser,
+  }) => {
+    test.skip(
+      !ENTRY_IMPORTS_SHARED,
+      `maplibre-gl ${MAPLIBRE_VERSION}'s entry module imports no separate shared module (dist/maplibre-gl.mjs is self-contained), so there is no second file to preload`
+    );
+    test.setTimeout(150_000);
+    const { snippet, c } = await snippetAndNaive(
+      browser,
+      "shared",
+      `    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl-shared.mjs" />\n`
+    );
+    // The range URL is requested once (and redirects to the exact version)…
+    expect(c[`${CDN}maplibre-gl@${VENDOR_MAJOR}/dist/maplibre-gl-shared.mjs`]).toBe(1);
+    // …and the exact file once more than the snippet downloads it (the
+    // entry's import resolves against the redirected URL): the preload went
+    // unused.
+    expect(snippet[MAPLIBRE_SHARED]).toBeGreaterThanOrEqual(1);
     expect(c[MAPLIBRE_SHARED]).toBe(snippet[MAPLIBRE_SHARED] + 1);
   });
 });
