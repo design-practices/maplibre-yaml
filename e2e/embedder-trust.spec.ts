@@ -39,7 +39,12 @@ async function fireAtCentre(page: Page, mapId: string, type: "click" | "mousemov
     ({ mapId, type }) => {
       const map = (document.getElementById(mapId) as any).getMap();
       const c = map.getCenter();
-      map.fire(type, { lngLat: c, point: map.project(c) });
+      const point = map.project(c);
+      // maplibre-gl 4.x builds its delegated layer event from originalEvent's
+      // clientX/clientY, so the synthetic event carries a real MouseEvent.
+      const rect = map.getCanvas().getBoundingClientRect();
+      const originalEvent = new MouseEvent(type, { clientX: rect.left + point.x, clientY: rect.top + point.y });
+      map.fire(type, { lngLat: c, point, originalEvent });
     },
     { mapId, type }
   );
