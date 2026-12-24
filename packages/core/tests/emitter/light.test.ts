@@ -148,3 +148,81 @@ config: { center: [0, 0], zoom: 2, mapStyle: ${BASEMAP} }
     expect(exportClasses.require("light").class).toBe("exports");
   });
 });
+
+describe("light.sun: emit erases it to light.position (ml-3mwb U3, R2)", () => {
+  const SUN_DOC = (sun: string, extra = "") => `
+type: map
+id: sun
+config:
+  center: [-74.011, 40.7069]
+  zoom: 15
+  mapStyle: ${BASEMAP}
+light:
+  sun: ${sun}
+${extra}`;
+
+  it("AE1: NOAA's sun for 21 June 2026, 15:00 New York, Lower Manhattan: within 0.5°, anchor map, spec-valid, no warning", () => {
+    const { style, warnings } = projectStyle(
+      parse(SUN_DOC('{ date: 2026-06-21, time: "15:00", timezone: America/New_York }')),
+      "strict"
+    );
+    const light = style["light"] as { anchor: string; position: [number, number, number] };
+    expect(light.anchor).toBe("map");
+    const [r, azimuth, polar] = light.position;
+    expect(r).toBe(1.15);
+    // NOAA (tests/fixtures/sun/noaa-reference.json, ae1): azimuth 245.33°, altitude 59.17°.
+    expect(Math.abs(azimuth - 245.33)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(90 - polar - 59.17)).toBeLessThanOrEqual(0.5);
+    expect(light).not.toHaveProperty("sun");
+    expect(warnings).toEqual([]);
+    expect(validateStyleMin(style as never)).toEqual([]);
+  });
+
+  it("the direct form erases to the convention-mapped position, keeping color and intensity", () => {
+    const { style } = projectStyle(parse(SUN_DOC("{ azimuth: 225, altitude: 30 }", '  color: "#fff6e0"\n  intensity: 0.4\n')), "strict");
+    expect(style["light"]).toEqual({ anchor: "map", position: [1.15, 225, 60], color: "#fff6e0", intensity: 0.4 });
+    expect(validateStyleMin(style as never)).toEqual([]);
+  });
+
+  it("below the horizon (D3): the true polar angle, spec-valid", () => {
+    const { style } = projectStyle(parse(SUN_DOC('{ date: 2026-12-21, time: "23:00", timezone: America/New_York }')), "strict");
+    const [, , polar] = (style["light"] as { position: number[] }).position;
+    expect(polar).toBeGreaterThan(90);
+    expect(polar).toBeLessThanOrEqual(180);
+    expect(validateStyleMin(style as never)).toEqual([]);
+  });
+
+  it("overhead and the nadir: polar exactly 0 and 180", () => {
+    const up = projectStyle(parse(SUN_DOC("{ azimuth: 0, altitude: 90 }")), "strict").style;
+    const down = projectStyle(parse(SUN_DOC("{ azimuth: 0, altitude: -90 }")), "strict").style;
+    expect((up["light"] as { position: number[] }).position).toEqual([1.15, 0, 0]);
+    expect((down["light"] as { position: number[] }).position).toEqual([1.15, 0, 180]);
+    expect(validateStyleMin(up as never)).toEqual([]);
+    expect(validateStyleMin(down as never)).toEqual([]);
+  });
+
+  it("`at` far from the centre: the sun is the one over `at`", () => {
+    const here = projectStyle(parse(SUN_DOC('{ date: 2026-06-21, time: "12:00", timezone: UTC }')), "strict").style;
+    const there = projectStyle(parse(SUN_DOC('{ date: 2026-06-21, time: "12:00", timezone: UTC, at: [0, 51.5] }')), "strict").style;
+    const az = (s: Record<string, unknown>) => (s["light"] as { position: number[] }).position[1]!;
+    // Noon UTC is morning in New York (sun in the east) and about solar noon at Greenwich (sun in the south).
+    expect(az(here)).toBeLessThan(120);
+    expect(Math.abs(az(there) - 180)).toBeLessThan(10);
+  });
+
+  it("v2's style.light.sun erases the same way, at style.center", () => {
+    const v2 = parse(`
+version: 2
+type: map
+id: sun
+style:
+  basemap: ${BASEMAP}
+  center: [-74.011, 40.7069]
+  zoom: 15
+  light:
+    sun: { date: 2026-06-21, time: "15:00", timezone: America/New_York }
+`);
+    const v1 = parse(SUN_DOC('{ date: 2026-06-21, time: "15:00", timezone: America/New_York }'));
+    expect(projectStyle(v2, "strict").style["light"]).toEqual(projectStyle(v1, "strict").style["light"]);
+  });
+});

@@ -811,6 +811,12 @@ export type ProjectionConfig = z.infer<typeof ProjectionSchema>;
  * the spec allows. Closed object: an unknown key is a typo, never a
  * silently ignored setting.
  *
+ * `sun` (ml-3mwb U3) is maplibre-yaml's one addition, and it is sugar: the
+ * light from a sun position, by date, time and place or by azimuth and
+ * altitude, resolved by the `sun` chunk (sun/light.ts) to `anchor: map`
+ * and `position` live and on export alike. Its rules beyond this shape are
+ * that chunk's checks (sun/checks.ts).
+ *
  * @see {@link https://maplibre.org/maplibre-style-spec/light/ | MapLibre Light}
  */
 export const LightSchema = z
@@ -834,6 +840,43 @@ export const LightSchema = z
       .union([z.number().min(0).max(1), ExpressionSchema])
       .optional()
       .describe("Light intensity, 0–1; higher is more extreme contrast (default 0.5)"),
+    sun: z
+      .object({
+        date: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional()
+          .describe("The local date, YYYY-MM-DD (omit it when time is a full date-time)"),
+        time: z
+          .string()
+          .regex(/^(?:\d{4}-\d{2}-\d{2}T)?\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/)
+          .optional()
+          .describe(
+            'The local time, HH:MM[:SS] ("15:00"), or a full local date-time YYYY-MM-DDTHH:MM[:SS]; an offset (Z, -04:00) replaces timezone'
+          ),
+        timezone: z
+          .string()
+          .optional()
+          .describe("The zone date and time are read in: an IANA name (America/New_York), UTC, or ±HH:MM. Required unless time carries an offset"),
+        at: z
+          .tuple([z.number(), z.number()])
+          .optional()
+          .describe("Where the sun is seen from, [lng, lat] (default: the map's initial centre)"),
+        azimuth: z
+          .number()
+          .optional()
+          .describe("Instead of date and time: the sun's direction, degrees clockwise from north"),
+        altitude: z
+          .number()
+          .optional()
+          .describe("With azimuth: the sun's height, degrees above the horizon (−90 to 90; below 0 is night)"),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "The light from a sun position: date, time and timezone (NOAA's solar position at `at`), or azimuth and altitude. " +
+          "Compiles to anchor: map and position [1.15, azimuth, 90 − altitude]; not with position or anchor: viewport"
+      ),
   })
   .strict();
 

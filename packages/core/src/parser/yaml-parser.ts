@@ -2334,6 +2334,24 @@ function withDocumentChecks<T>(
 }
 
 /**
+ * Merge the `light.sun` checks (ml-3mwb U3, the `sun` slot, loaded by
+ * validateAgainst for a document with one): each replaces the schema's
+ * error at its path (a `time: "3pm"` fails the pattern too), so a mistake
+ * reads once, in the check's words.
+ */
+function withSunChecks<T>(
+  result: ParseResult<T>,
+  value: unknown,
+  version: 1 | 2,
+  positions: { doc: Document; lineCounter: LineCounter } | undefined
+): ParseResult<T> {
+  const errors = extensionSlot("sun")?.checkSun(value, version, positions);
+  if (!errors?.length) return result;
+  const paths = new Set(errors.map((e) => e.path));
+  return { success: false, errors: [...result.errors.filter((e) => !paths.has(e.path)), ...errors], warnings: result.warnings } as ParseResult<T>;
+}
+
+/**
  * Merge the cloud-native source checks ({@link checkSourceFormats}, ml-cnv)
  * into a block's result: a format on a source type that can't draw it, or
  * live data on a FlatGeobuf or GeoParquet source, fails the document; the rest warn.
@@ -2344,6 +2362,7 @@ function withFormatChecks<T>(
   version: 1 | 2,
   positions: { doc: Document; lineCounter: LineCounter } | undefined
 ): ParseResult<T> {
+  result = withSunChecks(result, value, version, positions);
   // The `source-checks` slot (ml-7qa.5 U2): validateAgainst loaded it for a
   // document whose sources need it; for any other they find nothing.
   const ext = extensionSlot("source-checks");

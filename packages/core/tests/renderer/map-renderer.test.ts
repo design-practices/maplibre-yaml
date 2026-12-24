@@ -529,6 +529,29 @@ describe("MapRenderer", () => {
       map.emit("load");
       expect(map.setLight).not.toHaveBeenCalled();
     });
+
+    it("light.sun resolves to a spec light on load, from the first frame (ml-3mwb U3)", () => {
+      renderer = new MapRenderer(container, config, [], {
+        light: { sun: { azimuth: 225, altitude: 30 }, intensity: 0.4 },
+      });
+      const map = renderer.getMap() as any;
+      map.setLight = vi.fn();
+      map.emit("load");
+      expect(map.setLight).toHaveBeenCalledWith({ anchor: "map", position: [1.15, 225, 60], intensity: 0.4 });
+    });
+
+    it("light.sun from a date and time is the sun over config.center", () => {
+      renderer = new MapRenderer(container, { ...config, center: [-74.011, 40.7069] }, [], {
+        light: { sun: { date: "2026-06-21", time: "15:00", timezone: "America/New_York" } },
+      });
+      const map = renderer.getMap() as any;
+      map.setLight = vi.fn();
+      map.emit("load");
+      const [light] = map.setLight.mock.calls[0];
+      expect(light.anchor).toBe("map");
+      expect(Math.abs(light.position[1] - 245.33)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(90 - light.position[2] - 59.17)).toBeLessThanOrEqual(0.5);
+    });
   });
 
   describe("isMapLoaded", () => {

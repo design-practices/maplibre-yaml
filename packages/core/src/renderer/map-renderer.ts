@@ -1356,7 +1356,7 @@ export class MapRenderer {
       // and the document keeps rendering under the basemap's light.
       if (options.light) {
         try {
-          this.map.setLight(options.light as never);
+          this.applyLight(options.light, config.center);
         } catch (error) {
           console.warn('[maplibre-yaml] `light:` could not be applied:', error);
         }
@@ -2741,9 +2741,28 @@ export class MapRenderer {
         return;
       case 'light':
         // A rejected light (setLight validates) is the update's failure to record, not a warning.
-        this.map.setLight((value ?? {}) as never);
+        // The update engine hands a sun its `at` (the next document's centre).
+        this.applyLight((value ?? {}) as LightConfig, undefined);
         return;
     }
+  }
+
+  /**
+   * `map.setLight` with `light`, a `light.sun` resolved to the spec light it
+   * stands for (ml-3mwb U3) at `center` unless it has its own `at`. The
+   * parser loaded the `sun` chunk for such a document, so this is
+   * synchronous and the first frame is lit right; a light handed over
+   * without a parse waits for the chunk.
+   */
+  private applyLight(light: LightConfig, center: unknown): void {
+    const sun = light.sun ? extensionSlot('sun') : null;
+    if (sun === undefined) {
+      loadExtensions(['sun'])
+        .then(() => this.destroyed || this.applyLight(light, center))
+        .catch((error: unknown) => console.warn('[maplibre-yaml] `light:` could not be applied:', error));
+      return;
+    }
+    this.map.setLight((sun ? sun.resolveLight(light, center as number[]) : light) as never);
   }
 
   /**

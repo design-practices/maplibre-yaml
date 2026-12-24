@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Sun position</title>
+  <!--
+    PASS = a white block seen from the south-south-west, its west face
+    brighter than its south face: `light.sun` (21 June 2026, 15:00 New York
+    time) puts the sun in the west-south-west, 59° up (NOAA: azimuth 245.3°).
+    Turn the map (right-drag): the north and east faces are the darkest.
+    FAIL = the north or east face brightest (the azimuth reversed), every
+    face equal (no light applied), or an error card.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/light-sun.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    ml-map { display: block; height: 600px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = the block's west face brightest, then south; north and east darkest (sun at 245°, 59° up).</header>
+  <ml-map id="map" src="./configs/light-sun.yaml"></ml-map>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>

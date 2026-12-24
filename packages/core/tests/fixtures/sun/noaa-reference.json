@@ -1,0 +1,643 @@
+{
+  "source": "NOAA Global Monitoring Laboratory solar calculator, https://gml.noaa.gov/grad/solcalc/ — values from its own calcAzEl (main.js, sha256 3832956f24724eafacf9e18173b9299b1554d6252bed0784d9c9aca6d9f54856, fetched 2026-12-24), rounded to 0.01° as the calculator displays them. Inputs: local date and time, the UTC offset in hours (utcOffsetHours, the zone in force on that date) and the location.",
+  "units": "azimuth: degrees clockwise from north; altitude: degrees above the horizon, refraction-corrected",
+  "ae1": {
+    "city": "Lower Manhattan (AE1)",
+    "at": [
+      -74.011,
+      40.7069
+    ],
+    "timezone": "America/New_York",
+    "utcOffsetHours": -4,
+    "date": "2026-06-21",
+    "time": "15:00",
+    "azimuth": 245.33,
+    "altitude": 59.17
+  },
+  "cases": [
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-03-20",
+      "time": "09:00",
+      "azimuth": 110,
+      "altitude": 21.68
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-03-20",
+      "time": "12:00",
+      "azimuth": 156.47,
+      "altitude": 46.85
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-03-20",
+      "time": "15:00",
+      "azimuth": 220.59,
+      "altitude": 41.53
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-06-21",
+      "time": "09:00",
+      "azimuth": 90.19,
+      "altitude": 37.81
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-06-21",
+      "time": "12:00",
+      "azimuth": 140.48,
+      "altitude": 68.89
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-06-21",
+      "time": "15:00",
+      "azimuth": 245.33,
+      "altitude": 59.16
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-09-23",
+      "time": "09:00",
+      "azimuth": 113.04,
+      "altitude": 24.2
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-09-23",
+      "time": "12:00",
+      "azimuth": 161.91,
+      "altitude": 47.6
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -4,
+      "date": "2026-09-23",
+      "time": "15:00",
+      "azimuth": 224.58,
+      "altitude": 39.27
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -5,
+      "date": "2026-12-21",
+      "time": "09:00",
+      "azimuth": 139.32,
+      "altitude": 14.23
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -5,
+      "date": "2026-12-21",
+      "time": "12:00",
+      "azimuth": 181.48,
+      "altitude": 25.87
+    },
+    {
+      "city": "New York",
+      "at": [
+        -74.006,
+        40.7128
+      ],
+      "timezone": "America/New_York",
+      "utcOffsetHours": -5,
+      "date": "2026-12-21",
+      "time": "15:00",
+      "azimuth": 222.96,
+      "altitude": 12.77
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-03-20",
+      "time": "09:00",
+      "azimuth": 126.18,
+      "altitude": 25.07
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-03-20",
+      "time": "12:00",
+      "azimuth": 177.46,
+      "altitude": 38.44
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-03-20",
+      "time": "15:00",
+      "azimuth": 230.02,
+      "altitude": 27.1
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-06-21",
+      "time": "09:00",
+      "azimuth": 97.5,
+      "altitude": 36.31
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-06-21",
+      "time": "12:00",
+      "azimuth": 150.98,
+      "altitude": 59.48
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-06-21",
+      "time": "15:00",
+      "azimuth": 230.01,
+      "altitude": 53.99
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-09-23",
+      "time": "09:00",
+      "azimuth": 115.93,
+      "altitude": 19.07
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-09-23",
+      "time": "12:00",
+      "azimuth": 163.32,
+      "altitude": 37.14
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 1,
+      "date": "2026-09-23",
+      "time": "15:00",
+      "azimuth": 218.26,
+      "altitude": 31.76
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-12-21",
+      "time": "09:00",
+      "azimuth": 139.65,
+      "altitude": 5.61
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-12-21",
+      "time": "12:00",
+      "azimuth": 180.34,
+      "altitude": 15.11
+    },
+    {
+      "city": "London",
+      "at": [
+        -0.1278,
+        51.5074
+      ],
+      "timezone": "Europe/London",
+      "utcOffsetHours": 0,
+      "date": "2026-12-21",
+      "time": "15:00",
+      "azimuth": 220.94,
+      "altitude": 5.33
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-03-20",
+      "time": "09:00",
+      "azimuth": 122.91,
+      "altitude": 36.81
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-03-20",
+      "time": "12:00",
+      "azimuth": 184.71,
+      "altitude": 54.05
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-03-20",
+      "time": "15:00",
+      "azimuth": 241.99,
+      "altitude": 33.01
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-06-21",
+      "time": "09:00",
+      "azimuth": 97.8,
+      "altitude": 52.79
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-06-21",
+      "time": "12:00",
+      "azimuth": 197.76,
+      "altitude": 77.23
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-06-21",
+      "time": "15:00",
+      "azimuth": 267.82,
+      "altitude": 45.98
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-09-23",
+      "time": "09:00",
+      "azimuth": 126.26,
+      "altitude": 39.5
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-09-23",
+      "time": "12:00",
+      "azimuth": 191.08,
+      "altitude": 53.78
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-09-23",
+      "time": "15:00",
+      "azimuth": 245.06,
+      "altitude": 30.32
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-12-21",
+      "time": "09:00",
+      "azimuth": 141.34,
+      "altitude": 19.96
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-12-21",
+      "time": "12:00",
+      "azimuth": 185.52,
+      "altitude": 30.71
+    },
+    {
+      "city": "Tokyo",
+      "at": [
+        139.6503,
+        35.6762
+      ],
+      "timezone": "Asia/Tokyo",
+      "utcOffsetHours": 9,
+      "date": "2026-12-21",
+      "time": "15:00",
+      "azimuth": 226.61,
+      "altitude": 14.27
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-03-20",
+      "time": "09:00",
+      "azimuth": 72.87,
+      "altitude": 24.18
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-03-20",
+      "time": "12:00",
+      "azimuth": 26.88,
+      "altitude": 53.29
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-03-20",
+      "time": "15:00",
+      "azimuth": 314.62,
+      "altitude": 46.53
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-06-21",
+      "time": "09:00",
+      "azimuth": 42.56,
+      "altitude": 18.97
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-06-21",
+      "time": "12:00",
+      "azimuth": 359.15,
+      "altitude": 32.71
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-06-21",
+      "time": "15:00",
+      "azimuth": 316.26,
+      "altitude": 18.09
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-09-23",
+      "time": "09:00",
+      "azimuth": 58.17,
+      "altitude": 38.15
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-09-23",
+      "time": "12:00",
+      "azimuth": 354.49,
+      "altitude": 56.05
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 10,
+      "date": "2026-09-23",
+      "time": "15:00",
+      "azimuth": 296.51,
+      "altitude": 33.76
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-12-21",
+      "time": "09:00",
+      "azimuth": 94.48,
+      "altitude": 38.53
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-12-21",
+      "time": "12:00",
+      "azimuth": 51.47,
+      "altitude": 74.41
+    },
+    {
+      "city": "Sydney",
+      "at": [
+        151.2093,
+        -33.8688
+      ],
+      "timezone": "Australia/Sydney",
+      "utcOffsetHours": 11,
+      "date": "2026-12-21",
+      "time": "15:00",
+      "azimuth": 282.24,
+      "altitude": 60.42
+    }
+  ]
+}

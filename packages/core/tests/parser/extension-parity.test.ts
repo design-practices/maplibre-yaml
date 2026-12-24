@@ -79,6 +79,8 @@ const EDGES: CorpusDocument[] = [
   ["classify-method-vector", `sources:\n  v:\n    type: vector\n    url: https://x/tiles.json\nlayers:\n  - id: l\n    type: fill\n    source: v\n    source-layer: s\n    classify: { field: pop, method: jenks, palette: Bluez }\n    filter: ["==", "kind", "park"]\n`],
   ["classify-categories-order", `sources:\n  a:\n    type: geojson\n    data: { type: FeatureCollection, features: [] }\nlegend:\n  items: [{ label: x, color: red }]\nlayers:\n  - id: l\n    type: fill\n    source: a\n    classify:\n      field: code\n      categories:\n        "3": "#ff0000"\n        "1": "#00ff00"\n        "2": "#0000ff"\n      other: hide\n`],
   ["metadata-categories", `sources:\n  a:\n    type: geojson\n    data: { type: FeatureCollection, features: [] }\nlayers:\n  - id: l\n    type: circle\n    source: a\n    metadata: { field: code, categories: { "2": a, "1": b } }\n`],
+  ["light-sun", `light:\n  sun: { date: 2026-06-21, time: "15:00", timezone: America/New_York }\n  intensity: 0.4\nlayers: []\n`],
+  ["light-sun-errors", `light:\n  anchor: viewport\n  position: [1.15, 210, 30]\n  sun: { date: 2026-02-30, time: "3pm", timezone: Mars/Olympus_Mons, at: [0, 100] }\nlayers: []\n`],
   ["classify-wrong-type", `sources:\n  a:\n    type: geojson\n    data: { type: FeatureCollection, features: [] }\nlayers:\n  - id: l\n    type: raster\n    source: a\n    classify: { field: x, breaks: [1], colors: [red] }\n`],
 ].map(([name, body]) => ({ id: `edges/${name}`, kind: "map" as const, text: HEAD + body }));
 

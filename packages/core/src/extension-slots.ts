@@ -30,6 +30,10 @@
  *   `messages` (components/messages.ts), which `<ml-map>` fills on its first
  *   problem (components/messages-slot.ts) to word its card and notice; what
  *   must read without it is the entry's (components/first-line.ts).
+ * - **`light.sun`** (ml-3mwb U3): a fifth slot, `sun` (sun/extension.ts),
+ *   NOAA's solar position, the time-zone conversion and the sun's checks.
+ *   The parser loads it for a document with `light.sun`, like the source
+ *   checks, so the renderer finds it filled and lights the first frame.
  * - **Node, the npm root entry and the tooling bundle** register every slot at
  *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
  *   imports `@maplibre-yaml/core` see every API synchronous, as before.
@@ -57,12 +61,16 @@ export type ExtrasExtension = typeof import("./renderer/extras");
 /** What the `messages` chunk exports (components/messages.ts, ml-7qa.5 U4). */
 export type MessagesExtension = typeof import("./components/messages");
 
+/** What the `sun` chunk exports (sun/extension.ts, ml-3mwb U3): `light.sun`'s solar code and checks. */
+export type SunExtension = typeof import("./sun/extension");
+
 /** Each slot's extension, by its chunk name. */
 export interface ExtensionSlots {
   classify: ClassifyExtension;
   "source-checks": SourceChecksExtension;
   extras: ExtrasExtension;
   messages: MessagesExtension;
+  sun: SunExtension;
 }
 
 /** A slot's name: the name of the chunk that fills it. */

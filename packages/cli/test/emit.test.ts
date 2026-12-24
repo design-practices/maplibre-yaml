@@ -158,6 +158,32 @@ layers:
   });
 });
 
+describe('emitStyle — light.sun (ml-3mwb U3)', () => {
+  it('is pure sugar: --strict emits a spec-valid light.position with zero warnings', async () => {
+    const { style, warnings } = await emitStyle(
+      parse(`
+type: map
+id: lit
+config: { center: [-74.011, 40.7069], zoom: 15 }
+light:
+  sun: { date: 2026-06-21, time: "15:00", timezone: America/New_York }
+  intensity: 0.4
+layers: []
+`),
+      'strict',
+      { trust: 'untrusted' },
+    );
+    expect(warnings).toEqual([]);
+    const light = style['light'] as { anchor: string; position: number[]; intensity: number };
+    expect(light.anchor).toBe('map');
+    expect(light.intensity).toBe(0.4);
+    // NOAA: azimuth 245.33°, altitude 59.17° (core's tests/fixtures/sun/noaa-reference.json).
+    expect(Math.abs(light.position[1]! - 245.33)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(90 - light.position[2]! - 59.17)).toBeLessThanOrEqual(0.5);
+    expect(light).not.toHaveProperty('sun');
+  });
+});
+
 describe('emitStyle — classify (0.9)', () => {
   const doc = (source: string) => `
 type: map

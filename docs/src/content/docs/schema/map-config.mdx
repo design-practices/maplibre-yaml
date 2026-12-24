@@ -325,6 +325,63 @@ A key the light doesn't have is a validation error. The
 [crosshatch classic](/examples/gallery/crosshatch/) uses `light:` to shade
 its buildings.
 
+#### The sun
+
+`light.sun` lights the map from where the sun is. Give a date, a local
+time and a time zone, and maplibre-yaml works out the sun's position with
+NOAA's solar calculator, as seen from the map's initial centre:
+
+```yaml
+type: map
+id: afternoon
+config:
+  center: [-74.011, 40.7069]
+  zoom: 16
+  pitch: 60
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+light:
+  sun:
+    date: 2026-06-21
+    time: "15:00"                # HH:MM or HH:MM:SS, local time
+    timezone: America/New_York   # an IANA name, UTC, or an offset like -04:00
+  intensity: 0.5
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+layers:
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    paint:
+      fill-extrusion-color: "#e5e7eb"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+```
+
+| Key | What it is |
+| --- | --- |
+| `date` | The local date, `YYYY-MM-DD`. |
+| `time` | The local time, `HH:MM[:SS]`. A full local date-time (`2026-06-21T15:00`) replaces `date`, and a time with its own offset (`15:00Z`, `15:00-04:00`) replaces `timezone`. |
+| `timezone` | The zone `date` and `time` are read in: an IANA name (`Europe/London`), `UTC`, or `±HH:MM`. It's required. maplibre-yaml doesn't guess the zone from the place, because that needs a time-zone database it doesn't ship. |
+| `at` | Where the sun is seen from, `[lng, lat]`. The default is the map's initial centre (`config.center`, or `style.center` in a `version: 2` document). |
+| `azimuth`, `altitude` | Instead of a date and time, place the sun directly: degrees clockwise from north, and degrees above the horizon. |
+
+A time that a daylight-saving change skips (02:30 on the morning New York
+goes from 02:00 to 03:00) reads as the instant just after the gap: 03:30.
+A time that happens twice, when the clocks go back, reads as the first one.
+
+The sun fixes the light to the map, so you can't use `position` or
+`anchor: viewport` with it. `color` and `intensity` work as usual. Below
+the horizon the light comes from beneath, so a night-time `sun` leaves
+extrusions dimly lit.
+
+On export `light.sun` is worked out once and written as the style spec's own
+light, `anchor: map` with `position: [1.15, azimuth, 90 − altitude]`. The
+exported style and the live map are lit the same way, and `mlym emit
+--strict` accepts it. Like any `light:`, it shades only `fill-extrusion`
+layers.
+
 ### On export
 
 Terrain, sky, projection and light all export to `style.json` as written,

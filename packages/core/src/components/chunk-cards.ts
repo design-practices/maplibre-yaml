@@ -59,7 +59,7 @@ export function documentChunkCard(error: unknown, options: { element?: "map" | "
   }
   const failure = (error as { failure?: { format?: unknown; detail?: unknown } } | null)?.failure;
   const format = failure?.format;
-  if (format !== "classify" && format !== "source-checks") {
+  if (format !== "classify" && format !== "source-checks" && format !== "sun") {
     const toml = tomlReaderCard(error);
     return options.element === "story" ? { ...toml, hint: `${again} YAML and JSON documents need no reader.` } : toml;
   }
