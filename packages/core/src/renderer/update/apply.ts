@@ -180,6 +180,11 @@ async function applySourceChange(host: UpdateHost, request: ApplyRequest, phases
       replaceSourceAndLayers(host, request, phases, op);
       return;
     case "sourceSetData": {
+      // A large GeoJSON drawn from tiles (ml-37r.18) has no data to set: rebuilt, and sized anew.
+      if (layerManager.isTiled(op.sourceId)) {
+        replaceSourceAndLayers(host, request, phases, op);
+        return;
+      }
       const data = (op.source as { data?: unknown }).data;
       if (data !== undefined && typeof data === "object") layerManager.setSourceData(op.sourceId, data as FeatureCollection);
       await layerManager.retargetPipeline(op.sourceId, op.source as Record<string, unknown>);

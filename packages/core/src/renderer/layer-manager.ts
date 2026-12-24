@@ -24,8 +24,10 @@ import {
   isHighlightWrapped,
   withHighlight,
 } from "./highlight-paint";
-import { DataFetcher } from "../data/data-fetcher";
+import { DataFetcher, isLargeResponse, type LargeResponse } from "../data/data-fetcher";
 import { loadSourceData } from "../data/source-data";
+import type { TiledFile } from "../formats/lib/geojson-tiler";
+import { keepsGeoJSON } from "./large-geojson";
 // Live data (polling, streaming, merging) is the `live` chunk (bundle
 // headroom, U4): types only here, the code through `getDecoder("live")`.
 import type { PollingManager } from "../data/polling-manager";
@@ -254,6 +256,32 @@ function withFeatureIds(
   }
 }
 
+/** The layer MapLibre names a `geojson` source's tiles' only layer: a tiled large GeoJSON source's layers draw it (ml-37r.18). */
+const TILE_LAYER = "_geojsonTileLayer";
+
+/**
+ * A `geojson` source's MapLibre spec from the document's config: `data`,
+ * the clustering options when set, and the other MapLibre options the
+ * schema accepts (line-gradient needs lineMetrics; dropping schema-accepted
+ * options silently disables the features that read them), and its feature
+ * ids (ml-aot.142).
+ */
+function geojsonSpec(config: GeoJSONSourceConfig, data: unknown, needsIds: boolean): Record<string, unknown> {
+  const spec: Record<string, unknown> = { type: "geojson", data };
+  for (const key of ["cluster", "clusterRadius", "clusterMaxZoom", "clusterMinPoints", "clusterProperties", "lineMetrics", "tolerance", "buffer", "maxzoom", "attribution"] as const) {
+    if (config[key] !== undefined) spec[key] = config[key];
+  }
+  withFeatureIds(spec, config, needsIds);
+  return spec;
+}
+
+/** A large GeoJSON source drawn from tiles cut in a worker (ml-37r.18): its file, and once read, its count and bounds. */
+interface TiledSource {
+  file: TiledFile;
+  count?: number;
+  bbox?: [[number, number], [number, number]];
+}
+
 /** How {@link LayerManager.addLayer} treats a layer's inline `url:` read. */
 export interface LayerAddOptions {
   /** Resolve once the data is in (default) — or once the layer is placed, the read going on alongside. */
@@ -319,7 +347,7 @@ export interface LayerManagerDataOptions {
    * FIRST load awaits it instead of requesting the data again. Refreshes
    * fetch as usual.
    */
-  pending?: Record<string, Promise<FeatureCollection>>;
+  pending?: Record<string, Promise<FeatureCollection | LargeResponse>>;
   /**
    * Whether a URL protocol is registered on the maplibre-gl module (unused
    * since COG is read YAML-only, ml-cnv.2; kept for callers)
@@ -354,6 +382,23 @@ export interface LayerManagerDataOptions {
   timeValue?: (key: string) => string | undefined;
   /** The value after a time key's current one, wrapping (U7): its frame is fetched ahead. Absent: nothing is. */
   timeNext?: (key: string) => string | undefined;
+  /**
+   * Large GeoJSON (ml-37r.18): a GeoJSON `url:` whose body reaches
+   * `threshold` bytes is drawn from vector tiles cut in a worker, served
+   * through `addProtocol` (the renderer's maplibre-gl module). Absent: every
+   * GeoJSON is parsed here (the host chose so, or maplibre-gl 3).
+   */
+  largeGeoJSON?: LargeGeoJSONEnv;
+}
+
+/** What tiling a large GeoJSON needs from the renderer (see {@link LayerManagerDataOptions.largeGeoJSON}). */
+export interface LargeGeoJSONEnv {
+  threshold: number;
+  addProtocol: (name: string, handler: never) => void;
+  /** The running maplibre-gl's: its tiles are encoded as its own geojson source encodes them. */
+  version: string;
+  /** Named sources a `line-gradient` layer draws (they keep the geojson source: lineMetrics). */
+  lineGradientSources?: ReadonlySet<string>;
 }
 
 /** A promise's outcome as a boolean: `.then(yes, no)`. */
@@ -440,10 +485,20 @@ export class LayerManager {
    * `before:` hint (KTD3); and `\0source\0url\0key` for a reader's `once` hints (KTD14).
    */
   private hintedAnchors = new Set<string>();
-  /** First loads a host already started, by source id (consumed once). */
-  private pendingData: Map<string, Promise<FeatureCollection>>;
+  /** First loads a host already started, by source id (consumed once): a large GeoJSON's body may be left unparsed. */
+  private pendingData: Map<string, Promise<FeatureCollection | LargeResponse>>;
   /** Sources already told their `merge` updates carry keyless features (once each). */
   private keylessWarned = new Set<string>();
+  /** Large GeoJSON (see LayerManagerDataOptions). */
+  private large: LargeGeoJSONEnv | undefined;
+  /** Sources drawn from tiles cut in a worker (large GeoJSON, ml-37r.18), by id. */
+  private tiled = new Map<string, TiledSource>();
+  /**
+   * A GeoJSON `url:` source that waits for its size to be known before it
+   * goes on the map (ml-37r.18): settles once it is there, as a `geojson`
+   * source with its data or as the worker's tiles. Its layers wait on it.
+   */
+  private placing = new Map<string, Promise<void>>();
   /** FlatGeobuf / GeoParquet readers by source id (ml-cnv.3/.4), stopped with their source. */
   private formatLoaders = new Map<string, FormatLoader>();
   /** The document's `type: grid` sources (grid source, U3), null until the first one: they never reach MapLibre. */
@@ -463,8 +518,8 @@ export class LayerManager {
    * @internal
    */
   readonly flows: FlowLayerManager;
-  /** Whole-column scans by reader and column set (see `wholeColumns`); they go with their reader. */
-  private columnScans = new WeakMap<FormatLoader, Map<string, Promise<FeatureCollection>>>();
+  /** Whole-column scans by reader (or tiled file) and column set (see `wholeColumns`); they go with their reader. */
+  private columnScans = new WeakMap<object, Map<string, Promise<FeatureCollection>>>();
   /** Whether the page registered a URL protocol itself (see LayerManagerDataOptions). */
   private isProtocolRegistered: (scheme: string) => boolean;
   /** The GeoParquet columns the document reads (see LayerManagerDataOptions). */
@@ -539,6 +594,7 @@ export class LayerManager {
     this.columnsFor = data.columnsFor ?? (() => undefined);
     this.namedSourcesNeedingIds = data.namedSourcesNeedingIds ?? new Set();
     this.policy = data.capabilities;
+    this.large = data.largeGeoJSON;
     this.timeValue = data.timeValue ?? (() => undefined);
     this.time = timeSources(
       this.timeValue,
@@ -627,7 +683,8 @@ export class LayerManager {
       const geojson = spec as unknown as GeoJSONSourceConfig;
       const needsIds = this.namedSourcesNeedingIds.has(id);
       if (geojson.type === "geojson" && geojson.url) {
-        void this.addGeoJSONSourceFromURL(id, id, geojson, needsIds);
+        const gradient = this.large?.lineGradientSources?.has(id) ?? false;
+        void this.addGeoJSONSourceFromURL(id, id, geojson, needsIds, true, this.largeLimit(authored as Record<string, unknown>, gradient));
         continue;
       }
 
@@ -1072,6 +1129,9 @@ export class LayerManager {
    */
   private forgetSource(sourceId: string, keepGrid = false): void {
     this.nextGeneration(sourceId);
+    this.tiled.get(sourceId)?.file.dispose();
+    this.tiled.delete(sourceId);
+    this.placing.delete(sourceId);
     this.time.forget(sourceId);
     this.imageFrames.delete(sourceId);
     this.geojsonReads.delete(sourceId);
@@ -1236,6 +1296,8 @@ export class LayerManager {
       | undefined;
     if (!source) throw new Error(`Source "${sourceId}" is not on the map, so its url cannot be set.`);
     const prev = this.sourceSpecs.get(sourceId);
+    // A large GeoJSON drawn from tiles has no data to set: it is rebuilt, and its next file sized anew.
+    if (this.tiled.has(sourceId)) return false;
     if (next["type"] === "geojson") {
       const reload = !prev || prev["url"] !== next["url"] || this.failed.has(sourceId);
       await this.retargetPipeline(sourceId, next, { reload });
@@ -1694,6 +1756,12 @@ export class LayerManager {
         this.sourceRefCounts.set(sourceId, refs);
         // A file read by view that no layer drew follows the map again.
         if (refs === 1) this.formatLoaders.get(sourceId)?.resume?.();
+        // A GeoJSON source still deciding how it goes on the map (large GeoJSON):
+        // its layers wait, and are placed in order by the renderer.
+        for (let placing = this.placing.get(sourceId), waited; placing && placing !== waited; placing = this.placing.get(sourceId)) {
+          waited = placing;
+          await placing;
+        }
         if (!this.map.getSource(sourceId)) {
           // Name the nearest source that does exist — the document's own or
           // the basemap style's — since a typo is the usual cause (ml-aot.15).
@@ -1734,6 +1802,8 @@ export class LayerManager {
     if ("layout" in layer && layer.layout) layerSpec.layout = layer.layout;
     if ("source-layer" in layer && layer["source-layer"])
       layerSpec["source-layer"] = layer["source-layer"];
+    // A large GeoJSON drawn from tiles (ml-37r.18): MapLibre's own layer name for a geojson source's tiles.
+    else if (!isBackground && this.tiled.has(sourceId)) layerSpec["source-layer"] = TILE_LAYER;
     if (layer.minzoom !== undefined) layerSpec.minzoom = layer.minzoom;
     if (layer.maxzoom !== undefined) layerSpec.maxzoom = layer.maxzoom;
     if (layer.filter) layerSpec.filter = layer.filter;
@@ -1818,39 +1888,19 @@ export class LayerManager {
       if (startsLive(geojsonSource)) prefetchDecoder("live");
 
       if (geojsonSource.url) {
+        const gradient = (layer as { paint?: Record<string, unknown> }).paint?.["line-gradient"] !== undefined;
         await this.addGeoJSONSourceFromURL(
           sourceId,
           layer.id,
           geojsonSource,
           needsFeatureIds(layer),
-          awaitData
+          awaitData,
+          this.largeLimit(layer.source as unknown as Record<string, unknown>, gradient)
         );
       } else if (geojsonSource.data) {
-        const sourceSpec: any = {
-          type: "geojson",
-          data: geojsonSource.data,
-        };
-
-        withFeatureIds(sourceSpec, geojsonSource, needsFeatureIds(layer));
-
-        // Only add clustering properties if they are defined
-        if (geojsonSource.cluster !== undefined) sourceSpec.cluster = geojsonSource.cluster;
-        if (geojsonSource.clusterRadius !== undefined) sourceSpec.clusterRadius = geojsonSource.clusterRadius;
-        if (geojsonSource.clusterMaxZoom !== undefined) sourceSpec.clusterMaxZoom = geojsonSource.clusterMaxZoom;
-        if (geojsonSource.clusterMinPoints !== undefined) sourceSpec.clusterMinPoints = geojsonSource.clusterMinPoints;
-        if (geojsonSource.clusterProperties !== undefined) sourceSpec.clusterProperties = geojsonSource.clusterProperties;
-
-        // The remaining MapLibre geojson options the schema accepts. Dropping
-        // them silently disabled features that need them — line-gradient
-        // needs lineMetrics, found by the gallery gradient pages (ml-tfd.8
-        // family: forward what the schema accepted).
-        if (geojsonSource.lineMetrics !== undefined) sourceSpec.lineMetrics = geojsonSource.lineMetrics;
-        if (geojsonSource.tolerance !== undefined) sourceSpec.tolerance = geojsonSource.tolerance;
-        if (geojsonSource.buffer !== undefined) sourceSpec.buffer = geojsonSource.buffer;
-        if (geojsonSource.maxzoom !== undefined) sourceSpec.maxzoom = geojsonSource.maxzoom;
-        if (geojsonSource.attribution !== undefined) sourceSpec.attribution = geojsonSource.attribution;
-
-        this.addMapSource(sourceId, sourceSpec);
+        // The remaining MapLibre geojson options the schema accepts ride
+        // along (ml-tfd.8 family: forward what the schema accepted).
+        this.addMapSource(sourceId, geojsonSpec(geojsonSource, geojsonSource.data, needsFeatureIds(layer)));
       } else if ("stac" in source) {
         // A `stac:` nobody resolved (ml-37r.10 R17): reported and stood in for.
         this.addMapSource(sourceId, this.toMapLibreSourceSpec(source as unknown as Record<string, unknown>, sourceId));
@@ -1916,8 +1966,10 @@ export class LayerManager {
     layerId: string,
     config: GeoJSONSourceConfig,
     needsIds = false,
-    awaitData = true
+    awaitData = true,
+    limit?: number
   ): Promise<void> {
+    if (limit !== undefined) return this.addSizedGeoJSON(sourceId, layerId, config, needsIds, awaitData, limit);
     // Determine initial data source
     let initialData: FeatureCollection = {
       type: "FeatureCollection",
@@ -1930,33 +1982,10 @@ export class LayerManager {
       initialData = config.data as FeatureCollection;
     }
 
-    // Add source with initial data - only include clustering properties if defined
-    const sourceSpec: any = {
-      type: "geojson",
-      data: initialData,
-    };
-
-    // Only add clustering properties if they are defined
-    if (config.cluster !== undefined) sourceSpec.cluster = config.cluster;
-    if (config.clusterRadius !== undefined) sourceSpec.clusterRadius = config.clusterRadius;
-    if (config.clusterMaxZoom !== undefined) sourceSpec.clusterMaxZoom = config.clusterMaxZoom;
-    if (config.clusterMinPoints !== undefined) sourceSpec.clusterMinPoints = config.clusterMinPoints;
-    if (config.clusterProperties !== undefined) sourceSpec.clusterProperties = config.clusterProperties;
-
-    // Same passthrough as the inline-data path (line-gradient needs
-    // lineMetrics; dropping schema-accepted options silently disables the
-    // features that read them).
-    if (config.lineMetrics !== undefined) sourceSpec.lineMetrics = config.lineMetrics;
-    if (config.tolerance !== undefined) sourceSpec.tolerance = config.tolerance;
-    if (config.buffer !== undefined) sourceSpec.buffer = config.buffer;
-    if (config.maxzoom !== undefined) sourceSpec.maxzoom = config.maxzoom;
-    if (config.attribution !== undefined) sourceSpec.attribution = config.attribution;
-    // The same for a GeoJSON file, a FlatGeobuf or GeoParquet file decoded
-    // into this source, or prefetched data: a file loaded by `url:` is the
-    // usual way a student's data arrives (ml-aot.142).
-    withFeatureIds(sourceSpec, config, needsIds);
-
-    this.addMapSource(sourceId, sourceSpec);
+    // Added with its initial data and the options the inline path passes
+    // (the feature ids too: a file loaded by `url:` is the usual way a
+    // student's data arrives, ml-aot.142).
+    this.addMapSource(sourceId, geojsonSpec(config, initialData, needsIds));
 
     this.sourceData.set(sourceId, initialData);
     // This load's generation: a re-target before it lands makes it stale (KTD5).
@@ -1975,6 +2004,126 @@ export class LayerManager {
       this.failed.add(sourceId);
       this.callbacks.onDataError?.(layerId, error instanceof Error ? error : new Error(String(error)));
     });
+  }
+
+  /**
+   * The size from which this GeoJSON `url:` source is tiled in a worker
+   * (large GeoJSON, ml-37r.18), or undefined when it keeps the main-thread
+   * path whatever its size: tiling is off on this page, or the source as
+   * written ({@link keepsGeoJSON}) needs a `geojson` source.
+   */
+  private largeLimit(authored: Record<string, unknown>, lineGradient: boolean): number | undefined {
+    return this.large && !keepsGeoJSON(authored, lineGradient) ? this.large.threshold : undefined;
+  }
+
+  /**
+   * A GeoJSON `url:` that may be large (ml-37r.18): the source goes on the
+   * map once its body is read to its end, or reaches `limit` bytes — a
+   * `geojson` source with its data, as before, or the tiles a worker cuts
+   * from it. Its layers wait for that ({@link placing}); with `awaitData`
+   * the returned promise settles once the data is in.
+   */
+  private async addSizedGeoJSON(
+    sourceId: string,
+    layerId: string,
+    config: GeoJSONSourceConfig,
+    needsIds: boolean,
+    awaitData: boolean,
+    limit: number
+  ): Promise<void> {
+    const generation = this.nextGeneration(sourceId);
+    let place!: () => void;
+    const placed = new Promise<void>((resolve) => (place = resolve));
+    this.placing.set(sourceId, placed);
+    const load = this.loadSized(sourceId, layerId, config, needsIds, generation, limit, place);
+    this.firstLoads.set(sourceId, load);
+    await placed;
+    if (awaitData) await load;
+  }
+
+  /** The read behind {@link addSizedGeoJSON}: never rejects; failures are reported as a fetch's are. */
+  private async loadSized(
+    sourceId: string,
+    layerId: string,
+    config: GeoJSONSourceConfig,
+    needsIds: boolean,
+    generation: number,
+    limit: number,
+    place: () => void
+  ): Promise<void> {
+    const current = () => this.isCurrent(sourceId, generation) && !this.destroyed;
+    const asGeoJSON = (data: FeatureCollection) => {
+      if (current() && !this.map.getSource(sourceId)) this.addMapSource(sourceId, geojsonSpec(config, data, needsIds));
+      place();
+    };
+    try {
+      if (!this.allows(config.url)) return asGeoJSON(emptyCollection());
+      this.callbacks.onDataLoading?.(layerId);
+      // A load the host already started (the `fitTo` prefetch) is awaited, not repeated.
+      const pending = this.pendingData.get(sourceId);
+      this.pendingData.delete(sourceId);
+      let data = await (pending ?? loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, large: limit }));
+      if (isLargeResponse(data)) {
+        if (!current()) {
+          data.cancel();
+          return place();
+        }
+        if (await this.drawTiled(sourceId, layerId, config, needsIds, current, data, place)) return;
+        // No tiler on this page (its chunk, or `blob:` workers, refused): read here, as before.
+        data = await data.readRest();
+      }
+      if (!current()) return place();
+      asGeoJSON(data);
+      this.sourceData.set(sourceId, data);
+      this.failed.delete(sourceId);
+      this.callbacks.onDataLoaded?.(layerId, data.features.length);
+    } catch (error) {
+      asGeoJSON(emptyCollection());
+      if (!current()) return;
+      this.failed.add(sourceId);
+      this.callbacks.onDataError?.(layerId, error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  /**
+   * Draw a large GeoJSON body from tiles its worker cuts (ml-37r.18): the
+   * `geojson-tiler` chunk, a `vector` source of the tiles it serves
+   * (on the map as soon as the worker runs: its tiles wait for the index),
+   * the body streamed to the worker. Resolves once the file is read; false
+   * — nothing done — when this page has no tiler (the chunk didn't
+   * download, or `blob:` workers are refused): the caller reads it here.
+   * Rejects with the read's failure, worded as the main thread's read words it.
+   */
+  private async drawTiled(
+    sourceId: string,
+    layerId: string,
+    config: GeoJSONSourceConfig,
+    needsIds: boolean,
+    current: () => boolean,
+    body: LargeResponse,
+    place: () => void
+  ): Promise<boolean> {
+    // The chunk didn't download (offline, a blocker, a copied dist/ without chunks/): null.
+    const file = await getDecoder("geojson-tiler").then((tiler) => tiler.openTiler(this.large!.addProtocol as never), () => null);
+    if (!file) return false;
+    if (!current()) {
+      file.dispose();
+      body.cancel();
+      place();
+      return true;
+    }
+    const ids: Record<string, unknown> = {};
+    withFeatureIds(ids, config, needsIds);
+    this.addMapSource(sourceId, file.source(config, ids));
+    const tiled: TiledSource = { file };
+    this.tiled.set(sourceId, tiled);
+    place();
+    const facts = await file.read(body, config, ids, this.large!);
+    if (!current()) return true;
+    Object.assign(tiled, facts);
+    this.failed.delete(sourceId);
+    this.callbacks.onDataLoaded?.(layerId, facts.count);
+    return true;
   }
 
   /** The read behind {@link addGeoJSONSourceFromURL}: a fetch's failure is reported, a reader's thrown. */
@@ -2008,8 +2157,10 @@ export class LayerManager {
         // is awaited, not repeated: one request for the data, ever.
         const pending = this.pendingData.get(sourceId);
         this.pendingData.delete(sourceId);
-        const data = await (pending ??
+        const loaded = await (pending ??
           loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal }));
+        // A prefetch that left a large body unparsed, for a source this map parses here.
+        const data = isLargeResponse(loaded) ? await loaded.readRest() : loaded;
         if (!this.isCurrent(sourceId, generation)) return;
         this.sourceData.set(sourceId, data);
         this.failed.delete(sourceId);
@@ -2048,7 +2199,7 @@ export class LayerManager {
     const load = loadModeOf(config as unknown as Record<string, unknown>);
     // A whole-file load the host already started (the `fitTo` prefetch,
     // ml-aot.75) is reused, not repeated; viewport reads ignore it.
-    const pending = this.pendingData.get(sourceId);
+    const pending = this.pendingData.get(sourceId) as Promise<FeatureCollection> | undefined; // a format file: never left unparsed
     this.pendingData.delete(sourceId);
     const mark = this.releaseMark(sourceId);
     const ready = this.readersFor("flatgeobuf", sourceId, layerId, () =>
@@ -2143,7 +2294,7 @@ export class LayerManager {
   ): Promise<void> {
     if (!this.allows(config.url)) return;
     const load = loadModeOf(config as unknown as Record<string, unknown>);
-    const pending = this.pendingData.get(sourceId);
+    const pending = this.pendingData.get(sourceId) as Promise<FeatureCollection> | undefined; // a format file: never left unparsed
     this.pendingData.delete(sourceId);
     const mark = this.releaseMark(sourceId);
     // Both reads (whole, by view) begin with the footer.
@@ -2202,9 +2353,13 @@ export class LayerManager {
    * is only the part in view. Undefined for every other source.
    */
   getSourceExtent(sourceId: string): [[number, number], [number, number]] | undefined {
+    // A large GeoJSON drawn from tiles: the bounds its worker read (ml-37r.18).
+    const tiled = this.tiled.get(sourceId);
+    if (tiled) return tiled.bbox;
     const loader = this.formatLoaders.get(sourceId);
     return loader?.readsByView ? loader.extent : undefined;
   }
+
 
   /**
    * The zoom below which a source read by view reads nothing (its
@@ -2232,13 +2387,20 @@ export class LayerManager {
     return loader?.readsByView ? loader.zoomThatFits?.(center, from, width, height) : undefined;
   }
 
+  /** Whether a GeoJSON source is drawn from tiles cut in a worker (large GeoJSON, ml-37r.18): it has no data to set. */
+  isTiled(sourceId: string): boolean {
+    return this.tiled.has(sourceId);
+  }
+
   /**
    * Whether a source holds only the features in view: a FlatGeobuf or
    * GeoParquet source read by view — `load: viewport`, or a file too large to read whole that
-   * switched itself to it. Its data is never the whole dataset.
+   * switched itself to it. Its data is never the whole dataset. A large
+   * GeoJSON drawn from tiles holds none of its features here either.
    */
   readsByView(sourceId: string): boolean {
-    return this.formatLoaders.get(sourceId)?.readsByView ?? false;
+    // A large GeoJSON drawn from tiles holds its features in its worker (ml-37r.18).
+    return this.tiled.has(sourceId) || (this.formatLoaders.get(sourceId)?.readsByView ?? false);
   }
 
   /**
@@ -2249,14 +2411,22 @@ export class LayerManager {
    */
   wholeColumns(sourceId: string, names: readonly string[]): Promise<FeatureCollection> | undefined {
     const loader = this.formatLoaders.get(sourceId);
-    if (!loader?.readsByView || !loader.readColumns) return undefined;
+    // A large GeoJSON drawn from tiles: its worker reads the columns (ml-37r.18).
+    const file = this.tiled.get(sourceId)?.file;
+    const read = file
+      ? () => file.rows(names) as Promise<FeatureCollection>
+      : loader?.readsByView && loader.readColumns
+        ? () => loader.readColumns!(names)
+        : undefined;
+    if (!read) return undefined;
     // One read per reader and column set: every classified layer over the
     // source shares it (a column can be 32 MB). A new reader reads anew.
-    let scans = this.columnScans.get(loader);
-    if (!scans) this.columnScans.set(loader, (scans = new Map()));
+    const owner = (file ?? loader)!;
+    let scans = this.columnScans.get(owner);
+    if (!scans) this.columnScans.set(owner, (scans = new Map()));
     const key = [...names].sort().join("\0");
     let scan = scans.get(key);
-    if (!scan) scans.set(key, (scan = loader.readColumns(names)));
+    if (!scan) scans.set(key, (scan = read()));
     return scan;
   }
 
@@ -2266,7 +2436,7 @@ export class LayerManager {
    * whole-column scan of the old reader's file no longer stands.
    */
   readerToken(sourceId: string): object | undefined {
-    return this.formatLoaders.get(sourceId);
+    return this.tiled.get(sourceId)?.file ?? this.formatLoaders.get(sourceId);
   }
 
   /** Whether a source's data comes from a cloud-native reader (no live refresh in 0.9). */
@@ -2677,6 +2847,9 @@ export class LayerManager {
     this.live = null;
     for (const loader of this.formatLoaders.values()) loader.destroy();
     this.formatLoaders.clear();
+    for (const { file } of this.tiled.values()) file.dispose();
+    this.tiled.clear();
+    this.placing.clear();
     this.grids?.destroy();
     this.grids = null;
     this.flows.clear();
