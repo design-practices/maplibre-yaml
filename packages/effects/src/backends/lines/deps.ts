@@ -19,6 +19,7 @@ import { link, resolveTexture } from "../shared/gl";
 import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from "../shared/pipeline";
 import { attributeLayout } from "../extrusions/feature-table";
 import { zoomFactor } from "../extrusions/interp";
+import { sceneBlock } from "../shared/block";
 
 /** A plain object, not a module namespace (see fills/deps.ts). */
 export const lineDeps = {
@@ -47,6 +48,7 @@ export const lineDeps = {
   drawFallback,
   attributeLayout,
   zoomFactor,
+  sceneBlock,
 };
 
 export type LineDeps = typeof lineDeps;

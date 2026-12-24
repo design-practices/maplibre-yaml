@@ -1,12 +1,13 @@
 /**
- * @file The built-in screen effects: bloom, grain, vignette, palette, edges (ml-3mwb U8, R14)
+ * @file The built-in screen effects: bloom, grain, vignette, palette, edges, pixelate (ml-3mwb U8, R14; ml-5ya9)
  * @module @maplibre-yaml/effects
  *
  * @description
  * Written against the same public contract as any third-party screen
  * effect (`registerEffect({ backend: backends.screen, ... })`). Params are
  * numbers, booleans and hex colors only (R20): no URL, nothing that becomes
- * shader code.
+ * shader code. Any number param may be written as a zoom expression in the
+ * document (zoom.ts): the schemas here stay plain numbers.
  */
 
 import { z } from "zod/v3";
@@ -187,5 +188,34 @@ vec4 screen_color(ScreenInput s) {
 `,
 };
 
+/** Params of `pixelate`. @experimental */
+export const PixelateParams = z
+  .object({
+    /** Block size, CSS pixels (1–64): rounded to whole pixels of the frame, at least one. */
+    size: z.number().min(1).max(64).default(4),
+  })
+  .strict();
+export type PixelateParams = z.infer<typeof PixelateParams>;
+
+/**
+ * Pixelate: the frame in square blocks, each the colour of its centre pixel
+ * (nearest neighbour, no blending). It declares its `block`, so the passes
+ * after it (a `palette`'s dither, a `grain`) work per block, and layer
+ * effects under it read the block as `i.block`. @experimental
+ */
+export const pixelate: ScreenEffectDefinition<PixelateParams> = {
+  type: "pixelate",
+  description: "Pixel art: the frame in square blocks, each the colour of its centre pixel (nearest neighbour).",
+  backend: screen,
+  params: PixelateParams,
+  block: (p) => p.size,
+  // On its own block grid, s.color is already the block's centre pixel.
+  fragment: /* glsl */ `
+vec4 screen_color(ScreenInput s) {
+  return s.color;
+}
+`,
+};
+
 /** The built-in screen effects, in the order docs list them. */
-export const SCREEN_BUILTINS = [bloom, grain, vignette, palette, edges] as const;
+export const SCREEN_BUILTINS = [bloom, grain, vignette, palette, edges, pixelate] as const;

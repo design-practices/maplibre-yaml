@@ -120,6 +120,7 @@ flat in vec4 fx_v_line;
 ${flats}
 uniform float u_fx_time;
 uniform vec3 u_fx_sun;
+uniform float u_fx_block;
 uniform float u_fx_mpu;
 uniform float u_fx_tpp;
 uniform float u_fx_dpr;
@@ -194,6 +195,7 @@ void main() {
   // tile y points south: the left of the direction of travel is -n in the world
   i.across = hw > 0.0 ? clamp(-sign(s) * dist / hw, -1.0, 1.0) : 0.0;
   i.width = 2.0 * hw / tpp;
+  i.block = max(u_fx_block, 1.0);
 ${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i) * alpha;
   if (!keep) discard;
 }

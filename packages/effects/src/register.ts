@@ -11,7 +11,7 @@
  * ```
  *
  * Registers the built-in effects (`tonal-hatch`, `blueprint`, and the screen
- * passes `bloom`, `grain`, `vignette`, `palette`, `edges`) and installs
+ * passes `bloom`, `grain`, `vignette`, `palette`, `edges`, `pixelate`) and installs
  * the effects host core reads, so every `<ml-map>` whose document has
  * `effect:` layers validates their params and attaches the effects once the
  * map loads. Order does not matter: an `<ml-map>` that loaded first attaches

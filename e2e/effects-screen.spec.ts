@@ -33,6 +33,13 @@
  *   the RGB8 copy target is exact, and bloom glows.
  * - **Context loss:** after WEBGL_lose_context lose + restore the pass is
  *   back on top and the bloom ring is drawn again.
+ * - **Pixelate and params that follow the zoom (ml-5ya9):** every block is
+ *   the identity frame's pixel at its centre (a CPU reference, sizes 1–7);
+ *   the passes after it work per block (a dithered palette is one colour
+ *   per block); a `size` written as `interpolate` or `step` over
+ *   `["zoom"]` changes the block as the map zooms, measured from the frame
+ *   (the greatest common divisor of its runs of one colour); and a layer
+ *   effect under it reads the block as `i.block`.
  * - **Stories:** a story's root `screen:` runs over the story's map
  *   (examples/verification/effects/story.html).
  * - **Lazy:** only a page with screen passes fetches `backends/screen*.js`.
@@ -153,6 +160,65 @@ function cpuDev(base: PNG, out: PNG, f: (c: number[]) => number[]): number {
   for (let y = 0; y < base.height; y++) for (let x = 0; x < base.width; x++) m = Math.max(m, maxDev(px(out, x, y), f(px(base, x, y))));
   return m;
 }
+
+/**
+ * The pixel (image coordinates) whose colour a block of `b` frame pixels
+ * takes: floor(b / 2) into the block, the grid anchored at the frame's
+ * bottom-left (GL's origin).
+ */
+function blockSource(x: number, y: number, b: number, w: number, h: number): [number, number] {
+  const yg = h - 1 - y;
+  const ax = Math.min(Math.floor(x / b) * b + Math.floor(b / 2), w - 1);
+  const ay = Math.min(Math.floor(yg / b) * b + Math.floor(b / 2), h - 1);
+  return [ax, h - 1 - ay];
+}
+
+/** Max channel deviation of `out` from the CPU's pixelate of `base` at block `b`. */
+function pixelateDev(base: PNG, out: PNG, b: number): number {
+  let m = 0;
+  for (let y = 0; y < base.height; y++) {
+    for (let x = 0; x < base.width; x++) {
+      const [sx, sy] = blockSource(x, y, b, base.width, base.height);
+      m = Math.max(m, maxDev(px(out, x, y), px(base, sx, sy)));
+    }
+  }
+  return m;
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * The block a frame is drawn in, measured from it: the greatest common
+ * divisor of every run of one colour along its rows and columns, the first
+ * and last run of each line left out (cut by the frame's edge). 1 for an
+ * unpixelated frame with any detail.
+ */
+function runBlock(png: PNG): number {
+  let g = 0;
+  const line = (n: number, at: (k: number) => string) => {
+    const runs: number[] = [];
+    let run = 1;
+    for (let k = 1; k < n; k++) {
+      if (at(k) === at(k - 1)) run++;
+      else {
+        runs.push(run);
+        run = 1;
+      }
+    }
+    for (const r of runs.slice(1)) g = gcd(g, r);
+  };
+  for (let y = 0; y < png.height; y++) line(png.width, (x) => px(png, x, y).join());
+  for (let x = 0; x < png.width; x++) line(png.height, (y) => px(png, x, y).join());
+  return g;
+}
+
+/** Zoom the map in place (same centre) and wait for the frame. */
+const zoomTo = (page: Page, zoom: number) =>
+  page.evaluate(async (z) => {
+    const s = (window as any).__fx;
+    s.map.jumpTo({ zoom: z });
+    await s.idle();
+  }, zoom);
 
 const invert = (c: number[]) => c.map((v) => 255 - v);
 const half = (c: number[]) => c.map((v) => Math.round(v * 0.5));
@@ -377,6 +443,97 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
     console.log(`[screen] two placements: ${flipped}/${core} label core px inverted once`);
     expect(core).toBeGreaterThan(200);
     expect(flipped / core).toBeGreaterThan(0.95);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("pixelate: each block is the frame's pixel at its centre, at every size (CPU reference, ml-5ya9)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await setScreen(page, [{ type: "identity" }]);
+    const base = await shot(page);
+    const report: string[] = [];
+    for (const size of [1, 2, 3, 4, 7]) {
+      await setScreen(page, [{ type: "pixelate", size }]);
+      const out = await shot(page);
+      const dev = pixelateDev(base, out, size);
+      const measured = runBlock(out);
+      report.push(`size ${size}: dev ${dev}, runs gcd ${measured}`);
+      expect(dev, `size ${size} vs the CPU's nearest-neighbour blocks`).toBeLessThanOrEqual(1);
+      expect(measured, `size ${size}: the frame's runs`).toBe(size);
+    }
+    console.log(`[screen] pixelate: ${report.join("; ")}`);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("pixelate: the passes after it work per block (a dithered palette is one colour per block)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    const hexes = ["#000000", "#ffffff", "#3a8f5a", "#2f5fb0"];
+    await setScreen(page, [{ type: "palette", colors: hexes, dither: 4, spread: 0.5 }]);
+    const perPixel = runBlock(await shot(page));
+    await setScreen(page, [{ type: "pixelate", size: 3 }, { type: "palette", colors: hexes, dither: 4, spread: 0.5 }]);
+    const out = await shot(page);
+    const perBlock = runBlock(out);
+    // the dither still mixes colours over the flat ground: per block, not per pixel
+    const ground = new Set<string>();
+    for (let y = H - 120; y < H - 10; y++) for (let x = 10; x < 120; x++) ground.add(px(out, x, y).join());
+    console.log(`[screen] pixelate+palette: runs gcd ${perPixel} alone, ${perBlock} after pixelate 3; ${ground.size} colours on the ground`);
+    expect(perPixel).toBe(1);
+    expect(perBlock).toBe(3);
+    expect(ground.size).toBeGreaterThanOrEqual(2);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("params that follow the zoom: pixelate's size as interpolate and as step, re-read as the map zooms", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    // attached once, at z16; then only the camera moves
+    await setScreen(page, [{ type: "pixelate", size: ["interpolate", ["linear"], ["zoom"], 15, 1, 17, 5] }]);
+    const seen: Array<[number, number]> = [];
+    for (const zoom of [15, 16, 16.5, 17, 17.5, 14]) {
+      await zoomTo(page, zoom);
+      seen.push([zoom, runBlock(await shot(page))]);
+    }
+    console.log(`[screen] interpolate 15→1, 17→5: ${seen.map(([z, b]) => `z${z} ${b}`).join(", ")}`);
+    // 16.5: 1 + 4 × 0.75 = 4; outside the stops it clamps
+    expect(seen).toEqual([[15, 1], [16, 3], [16.5, 4], [17, 5], [17.5, 5], [14, 1]]);
+
+    await zoomTo(page, 16);
+    await setScreen(page, [{ type: "pixelate", size: ["step", ["zoom"], 2, 16.5, 6] }]);
+    const step: Array<[number, number]> = [];
+    for (const zoom of [16, 16.49, 16.5, 17.5, 15]) {
+      await zoomTo(page, zoom);
+      step.push([zoom, runBlock(await shot(page))]);
+    }
+    console.log(`[screen] step 2, 16.5→6: ${step.map(([z, b]) => `z${z} ${b}`).join(", ")}`);
+    expect(step).toEqual([[16, 2], [16.49, 2], [16.5, 6], [17.5, 6], [15, 2]]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("a layer effect under pixelate reads its block as i.block, at the zoom it draws at", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      await s.fx.attachEffects(s.map, [{ layerId: "patch-lower", effect: { type: "block-probe" } }]).ready();
+      await s.idle();
+    });
+    /** The probe's grey at the patch's centre, as i.block (grey = block / 8). */
+    const probe = async () => {
+      const r = await rect(page, PATCH_LOWER, 4);
+      const c = px(await shot(page), Math.round((r.x0 + r.x1) / 2), Math.round((r.y0 + r.y1) / 2));
+      return Math.round((c[0]! / 255) * 8 * 10) / 10;
+    };
+    await setScreen(page, []);
+    const none = await probe();
+    await setScreen(page, [{ type: "pixelate", size: 3 }]);
+    const three = await probe();
+    await setScreen(page, [{ type: "pixelate", size: ["step", ["zoom"], 2, 16.5, 5] }]);
+    const two = await probe();
+    await zoomTo(page, 17);
+    const five = await probe();
+    console.log(`[screen] i.block: none ${none}, size 3 → ${three}, step at z16 → ${two}, at z17 → ${five}`);
+    expect([none, three, two, five]).toEqual([1, 3, 2, 5]);
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 

@@ -79,6 +79,7 @@ import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 import { link, resolveTexture } from "../shared/gl";
 import { meshEvictions } from "../shared/mesh-cache";
+import { sceneBlock } from "../shared/block";
 import {
   EARTH_CIRCUMFERENCE,
   uploadTexture,
@@ -547,7 +548,7 @@ class ExtrusionEffect implements ShadowCaster {
     this.depthProgram = link(gl, DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER, "depth");
     const names = [
       "u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_origin",
-      "u_fx_time", "u_fx_sun", "u_fx_camera", "u_fx_table",
+      "u_fx_time", "u_fx_sun", "u_fx_camera", "u_fx_table", "u_fx_block",
     ];
     this.loc = {};
     this.depthLoc = {};
@@ -938,6 +939,7 @@ class ExtrusionEffect implements ShadowCaster {
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     this.camera = this.cameraMetres();
     gl.uniform3f(this.loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
+    gl.uniform1f(this.loc["u_fx_block"]!, sceneBlock(map));
     setUniforms(gl, this.loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);

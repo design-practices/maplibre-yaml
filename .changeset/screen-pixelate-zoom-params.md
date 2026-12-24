@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/effects": minor
+---
+
+A new built-in screen pass, `pixelate`, draws the frame in square blocks of `size` CSS pixels, each the colour of its centre pixel (nearest neighbour). The passes after it work per block — a `palette`'s dither is one threshold per block — and layer effects drawn under it read the block's size in drawing-buffer pixels as `i.block`, so their one-pixel outlines and pixel-pitch patterns land on exactly one block; a screen effect of your own can do the same by declaring `block: (params) => size`. Every number param of every screen pass (bloom's `intensity`, vignette's `strength`, palette's `spread`, pixelate's `size`, and third-party passes' `z.number()` params) now also takes a MapLibre zoom expression — `["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]`, `["interpolate", ["exponential", 2], ["zoom"], …]` or `["step", ["zoom"], 1, 13, 2]` — evaluated at the map's zoom every frame, exactly as MapLibre evaluates it. Malformed expressions, inputs other than `["zoom"]` and outputs outside the param's range are positioned parse errors. See the screen section of the effects guide.

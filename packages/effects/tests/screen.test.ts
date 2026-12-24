@@ -21,11 +21,13 @@ import {
   vignette,
   palette,
   edges,
+  pixelate,
 } from "../src/index";
 import { buildScreenShader, bayer, SCREEN_PRELUDE } from "../src/backends/screen/shader";
 import { padPalette, SCREEN_BUILTINS, PALETTE_MAX } from "../src/backends/screen/builtins";
 import { screenUnsupported } from "../src/scene";
-import { groupPasses } from "../src/backends/screen/impl";
+import { groupPasses, resolvePass, attachScreen } from "../src/backends/screen/impl";
+import { sceneBlock } from "../src/backends/shared/block";
 import { opaqueLayersAbove, createScreenLayer } from "../src/backends/screen/layer";
 import { resetWarnings } from "../src/log";
 import type { ScreenEffectDefinition } from "../src/contract";
@@ -75,12 +77,12 @@ describe("registering screen effects", () => {
     ).toThrow(/already registered/);
   });
 
-  it("registerBuiltins adds the five screen built-ins (R14), idempotently", () => {
+  it("registerBuiltins adds the six screen built-ins (R14, ml-5ya9), idempotently", () => {
     const r = builtins();
-    expect(r.screenTypes()).toEqual(["bloom", "grain", "vignette", "palette", "edges"]);
+    expect(r.screenTypes()).toEqual(["bloom", "grain", "vignette", "palette", "edges", "pixelate"]);
     expect(r.types()).toEqual(["tonal-hatch", "blueprint"]);
     registerBuiltins(r);
-    expect(r.screenTypes()).toHaveLength(5);
+    expect(r.screenTypes()).toHaveLength(6);
     for (const def of SCREEN_BUILTINS) expect(def.backend).toBe(backends.screen);
   });
 });
@@ -125,7 +127,7 @@ describe("the built-ins (R14, R20)", () => {
   it("every built-in parses with defaults and its uniforms resolve", () => {
     for (const def of SCREEN_BUILTINS) {
       const params = def.params.parse({});
-      const values = (def.uniforms as (p: unknown) => Record<string, unknown>)(params);
+      const values = (def.uniforms as ((p: unknown) => Record<string, unknown>) | undefined)?.(params) ?? {};
       for (const [name, value] of Object.entries(values)) expect(() => resolveUniform(def.type, name, value as never)).not.toThrow();
     }
   });
@@ -359,6 +361,9 @@ function fakeGl(opts: { alpha?: boolean; copyError?: boolean; samples?: number }
     uniform2f: (loc: { name?: string } | null, a: number, b: number) => {
       if (loc?.name) current[loc.name] = [a, b];
     },
+    uniform1f: (loc: { name?: string } | null, a: number) => {
+      if (loc?.name) current[loc.name] = [a];
+    },
     blitFramebuffer: (_x0: number, _y0: number, x1: number, y1: number, _x2: number, _y2: number, x3: number, y3: number) =>
       void log.blits.push([x1, y1, x3, y3]),
     getError: () => {
@@ -399,6 +404,8 @@ function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "l
   const order = [...ids];
   const map = {
     version: "6.12.0",
+    zoom: 14,
+    getZoom: () => map.zoom,
     ...(pixelRatio !== undefined ? { getPixelRatio: () => pixelRatio } : {}),
     isStyleLoaded: () => true,
     triggerRepaint: () => {},
@@ -458,12 +465,98 @@ function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "l
   return map;
 }
 
-const passSpec = (type: string, glow = false) => ({
+const passSpec = (type: string, glow = false, block = 0) => ({
   type,
   fragment: "vec4 screen_color(ScreenInput s) { return s.color; }",
-  uniforms: [],
+  uniforms: [] as ResolvedUniformT[],
   glow: glow ? { threshold: 0.6, radius: 1.5 } : null,
   animated: false,
+  block,
+});
+type ResolvedUniformT = ReturnType<typeof resolveUniform>;
+
+describe("blocks and params that follow the zoom (ml-5ya9)", () => {
+  it("a pass that declares a block puts it and the passes after it on the block grid, in frame pixels", () => {
+    for (const [ratio, expected] of [
+      [1, [1, 3, 3]],
+      [2, [1, 6, 6]],
+      // DPR 3: the passes run at DPR 2 (67/100 of the buffer): 3 CSS px → round(3 × 3 × 0.67) = 6
+      [3, [1, 6, 6]],
+    ] as const) {
+      const { gl, log } = fakeGl();
+      const map = fakeScreenMap(gl, undefined, ratio);
+      createScreenLayer(map as never, { id: `::fx-screen-blk${ratio}`, passes: [passSpec("x"), passSpec("pixelate", false, 3), passSpec("palette")] }, vi.fn());
+      map.frame();
+      expect(log.uniforms.map((u) => u["u_fx_block"]![0])).toEqual(expected);
+    }
+  });
+
+  it("a dynamic pass is re-resolved at the map's zoom each frame: uniforms, glow and block", () => {
+    const r = builtins();
+    const resolved = resolvePass(
+      { type: "pixelate", size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2] },
+      0,
+      r,
+      12
+    )!;
+    expect(resolved.pass.block).toBe(1);
+    expect(resolved.pass.at).toBeTypeOf("function");
+    const bloomed = resolvePass({ type: "bloom", intensity: ["step", ["zoom"], 0.5, 15, 2], threshold: ["step", ["zoom"], 0.5, 15, 0.8] }, 1, r, 14)!;
+    expect(bloomed.pass.usesGlow).toBe(true);
+    const { gl, log } = fakeGl();
+    const map = fakeScreenMap(gl);
+    const layer = createScreenLayer(map as never, { id: "::fx-screen-zoom", passes: [resolved.pass, bloomed.pass] }, vi.fn());
+    map.zoom = 12;
+    map.frame();
+    map.zoom = 16;
+    map.frame();
+    // per frame: pixelate, bloom's bright pass and two blurs, bloom
+    expect(log.uniforms).toHaveLength(10);
+    const passDraws = [0, 4, 5, 9].map((k) => log.uniforms[k]!);
+    expect(passDraws.map((u) => u["u_fx_block"]![0])).toEqual([1, 1, 2, 2]);
+    expect([passDraws[1]!["u_intensity"]![0], passDraws[3]!["u_intensity"]![0]]).toEqual([0.5, 2]);
+    // bloom's bright pass reads the threshold of its frame
+    expect([log.uniforms[1]!["u_fx_threshold"]![0], log.uniforms[6]!["u_fx_threshold"]![0]]).toEqual([0.5, 0.8]);
+    expect(layer.blockAt(12)).toBe(1);
+    expect(layer.blockAt(12.5)).toBe(1.5);
+    expect(layer.blockAt(20)).toBe(2);
+  });
+
+  it("a static pass has no per-frame hook", () => {
+    const resolved = resolvePass({ type: "pixelate", size: 2 }, 0, builtins(), 12)!;
+    expect(resolved.pass.at).toBeUndefined();
+    expect(resolved.pass.block).toBe(2);
+    expect(resolvePass({ type: "vignette" }, 0, builtins(), 12)!.pass.block).toBe(0);
+  });
+
+  it("layer effects read the scene's block in drawing-buffer pixels, at the zoom they draw at", async () => {
+    const { gl } = fakeGl();
+    const map = fakeScreenMap(gl, undefined, 2);
+    expect(sceneBlock(map as never)).toBe(1);
+    const attachment = attachScreen(
+      map as never,
+      [{ block: { type: "pixelate", size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2] }, index: 0 }],
+      builtins(),
+      vi.fn()
+    );
+    await attachment.ready();
+    map.zoom = 12;
+    expect(sceneBlock(map as never)).toBe(2);
+    map.zoom = 12.5;
+    expect(sceneBlock(map as never)).toBe(3);
+    map.zoom = 14;
+    expect(sceneBlock(map as never)).toBe(4);
+    attachment.detach();
+    expect(sceneBlock(map as never)).toBe(1);
+  });
+
+  it("the pixelate built-in returns the frame as the block grid hands it: one colour per block", () => {
+    expect(pixelate.block!(pixelate.params.parse({ size: 3 }))).toBe(3);
+    expect(pixelate.fragment).toMatch(/return s\.color;/);
+    const src = buildScreenShader(pixelate.fragment, [], false);
+    expect(src).toContain("uniform float u_fx_block;");
+    expect(src).toContain("texelFetch(u_fx_frame, ivec2(fx_at), 0)");
+  });
 });
 
 describe("one target pool per GL context (P2: resource exhaustion)", () => {
@@ -543,7 +636,8 @@ describe("frame targets on high-DPR screens (ml-06fe: a phone's shared JS+GPU bu
   it("the shader maps gl_FragCoord onto the internal grid (s.pixel)", () => {
     const src = buildScreenShader("vec4 screen_color(ScreenInput s) { return s.color; }", [], false);
     expect(src).toContain("uniform vec2 u_fx_pixel_scale;");
-    expect(src).toContain("s.pixel = gl_FragCoord.xy * u_fx_pixel_scale;");
+    expect(src).toContain("vec2 fx_p = gl_FragCoord.xy * u_fx_pixel_scale;");
+    expect(src).toContain("s.pixel = fx_p / max(u_fx_block, 1.0);");
   });
 });
 

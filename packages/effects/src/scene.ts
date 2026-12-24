@@ -48,6 +48,7 @@ import {
 } from "./backends/extrusions/shadows";
 import type { ShadowLayer } from "./backends/extrusions/shadow-layer";
 import { loadScreenImpl } from "./backends/screen/index";
+import { checkZoomParams } from "./zoom";
 import type { ScreenAttachment } from "./backends/screen/impl";
 
 /** One authored screen pass: `type`, flat params, optional `before`. @experimental */
@@ -191,11 +192,9 @@ function validateScreen(scene: EffectScene, registry: EffectRegistry): EffectIss
       return;
     }
     const { type: _type, before: _before, ...params } = pass;
-    const result = definition.params.safeParse(params);
-    if (!result.success) {
-      for (const issue of result.error.issues) {
-        issues.push({ path: ["screen", i, ...issue.path], message: `${type}: ${issue.message}` });
-      }
+    // A number param may be a zoom expression (ml-5ya9): its form and every output are checked.
+    for (const issue of checkZoomParams(definition.params as never, params)) {
+      issues.push({ path: ["screen", i, ...issue.path], message: `${type}: ${issue.message}` });
     }
   });
   return issues;

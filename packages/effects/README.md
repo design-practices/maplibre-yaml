@@ -13,8 +13,11 @@ Built in: **`tonal-hatch`** (the Mapzen/Tangram crosshatch: pen-stroke density
 follows the light on each face) and **`blueprint`** (a drafting grid measured
 in metres). Screen passes over the whole drawn frame, listed under a
 document's `runtime.screen` (v1 `screen:`): **`bloom`**, **`grain`**,
-**`vignette`**, **`palette`** (a fixed palette with ordered dither) and
-**`edges`** (colour-difference outlines). They need maplibre-gl 5 and WebGL2,
+**`vignette`**, **`palette`** (a fixed palette with ordered dither),
+**`edges`** (colour-difference outlines) and **`pixelate`** (square pixels,
+nearest neighbour). Any number param can be a MapLibre zoom expression
+(`["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]`, or `["step", ["zoom"],
+…]`), re-read every frame. They need maplibre-gl 5 and WebGL2,
 load their GL code as a separate file (`backends/screen.js`), and are dropped
 on export.
 

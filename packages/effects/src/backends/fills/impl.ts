@@ -374,7 +374,7 @@ class FillEffect {
     const fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name));
     this.program = D.link(gl, FILL_VERTEX_SHADER, fs, `effect "${this.def.type}"`);
     this.loc = {};
-    for (const n of ["u_fx_matrix", "u_fx_unit", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun"]) {
+    for (const n of ["u_fx_matrix", "u_fx_unit", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun", "u_fx_block"]) {
       this.loc[n] = gl.getUniformLocation(this.program, n);
     }
     for (const u of this.uniforms) this.loc[u.name] = gl.getUniformLocation(this.program, u.name);
@@ -548,6 +548,7 @@ class FillEffect {
     gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
     D.setUniforms(gl, this.loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);

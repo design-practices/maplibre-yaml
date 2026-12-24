@@ -1,6 +1,6 @@
 ---
 title: "Effects (experimental)"
-description: "Shader effects on extruded buildings and over the whole frame — the tonal-hatch and blueprint classics, the effect: key, screen passes (bloom, grain, vignette, palette, edges), and writing your own with registerEffect()"
+description: "Shader effects on extruded buildings and over the whole frame — the tonal-hatch and blueprint classics, the effect: key, screen passes (bloom, grain, vignette, palette, edges, pixelate) with params that follow the zoom, and writing your own with registerEffect()"
 ---
 
 :::caution[Experimental]
@@ -224,7 +224,7 @@ map.on("load", () => {
 
 A **screen pass** runs over the whole frame MapLibre has drawn, after the
 layers below it: bloom, film grain, a vignette, a fixed palette, ink
-outlines. The document lists them under a top-level `screen:` key
+outlines, square pixels. The document lists them under a top-level `screen:` key
 (`runtime.screen` in a version 2 document; a story's root `screen:` runs
 over the story's map), in the order they run:
 
@@ -255,11 +255,35 @@ the frame again.
 | `vignette` | The frame's edges fall off toward a color. | `strength` (0.5), `radius` (0.5), `softness` (0.5), `color` (`#000000`) |
 | `palette` | Every pixel becomes the nearest of a fixed set of colors, with ordered (Bayer) dither. | `colors` (2–16 hex colors; default four greys), `dither` (4: 0, 2, 4 or 8), `spread` (0.25) |
 | `edges` | Outlines where the frame's color changes sharply. It sees colors, not depth, so it outlines colour boundaries rather than buildings' silhouettes. | `color` (`#000000`), `threshold` (0.2), `width` (1 px), `opacity` (1) |
+| `pixelate` | Pixel art: the frame in square blocks, each the colour of its centre pixel (nearest neighbour, no blending). The passes after it work per block (a `palette`'s dither is one threshold per block), and layer effects under it read the block size as `i.block`. | `size` (4 CSS px, 1–64; rounded to whole device pixels) |
 
 Params are numbers, booleans and hex colors only: a pass never takes a URL
 or anything that becomes shader code. Unknown params, and a `type` that
 isn't a registered screen effect, are positioned parse errors once the
 package is loaded.
+
+**Params that follow the zoom.** Any number param can instead be a MapLibre
+zoom expression, the same two forms a style's zoom functions use, and the
+pass re-reads it at the map's zoom on every frame:
+
+```yaml
+screen:
+  - type: pixelate
+    # one CSS pixel up to z12, two from z13
+    size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]
+  - type: vignette
+    strength: ["interpolate", ["exponential", 1.5], ["zoom"], 10, 0.2, 16, 0.6]
+  - type: bloom
+    intensity: ["step", ["zoom"], 0.5, 15, 1.2]
+```
+
+`interpolate` takes `["linear"]` or `["exponential", base]`; `step` holds
+each value until the next stop. Both clamp outside their stops, exactly as
+in MapLibre. The input must be `["zoom"]`: a pass runs over the whole frame,
+so there is no feature to read with `["get", …]`. Every output is checked
+against the param's range at parse time, and a malformed expression is a
+positioned error at the offending entry. Colors and choices (`palette`'s
+`colors` and `dither`, `grain`'s `animate`) don't follow the zoom.
 
 **What `before:` protects.** MapLibre draws the opaque parts of `fill` and
 `background` layers that sit below the first 3D layer (the first
@@ -321,6 +345,12 @@ registerEffect({
 | `vec2 texel` | One device pixel in `uv` units |
 | `vec2 size` | The drawing buffer, device pixels |
 | `float time` | Seconds of animation, when the effect is `animated` |
+
+After a `pixelate` pass, the passes that follow it in the same placement
+run once per block: `color` is the block's centre pixel, `uv` that pixel's,
+and `pixel`, `texel` and `size` count blocks. A dither or a grain written
+per pixel then works per block unchanged. A pass of your own can do what
+`pixelate` does by declaring `block: (p) => sizeInCssPixels`.
 
 `fx_frame(uv)` reads the frame at any point (neighbours, blurs),
 `fx_luma(rgb)` is its luminance, `fx_hash(p)` a hash in 0–1 and
@@ -422,10 +452,18 @@ struct EffectInput {
   float along;     // lines: metres along the line (other backends: 0)
   float across;    // lines: -1 on the right of the line's direction .. +1 on its left
   float width;     // lines: the stroke's width, CSS px
+  float block;     // drawing-buffer pixels per picture pixel: a pixelate pass's block, else 1
   EffectAttributes attr;  // only with `attributes`: i.attr.<name>
   EffectPresence   has;   // only with `attributes`: i.has.<name>
 };
 ```
+
+`block` is the size of one picture pixel in drawing-buffer pixels when a
+[`pixelate`](#screen-passes) pass runs over the frame (its block at this
+frame's zoom), and 1 otherwise. An effect drawn under it measures its
+"pixels" in it: a one-pixel outline drawn `i.block` pixels wide lands on
+exactly one block, at every zoom and on every screen, as the Isometric
+look's outlines and window grids do.
 
 `sun` is the map's **live** light (`map.getLight()`), so it follows
 whatever `light:` the document sets — a [`light.sun`](/schema/map-config/#the-sun)

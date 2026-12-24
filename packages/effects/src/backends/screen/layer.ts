@@ -45,6 +45,12 @@
  * true`) drawing buffer cannot be blitted to another size, so it keeps
  * full-size targets and the exact copy.
  *
+ * **Blocks and zoom** (ml-5ya9). A pass whose params follow the zoom is
+ * re-resolved at the map's zoom at the start of every frame (`at`), before
+ * anything draws. A pass that declares a block (`pixelate`) sets
+ * `u_fx_block`, whole frame pixels, for itself and the passes after it in
+ * this placement: they then run once per block (shader.ts).
+ *
  * Animated passes (grain) follow the animation policy every animated
  * backend shares (`AnimationGate`, R19). Globe and terrain suspend the
  * layer; a lost WebGL context re-adds it on restore, unless the context is
@@ -58,6 +64,7 @@ import { AnimationGate } from "../../animation";
 import { warnOnce } from "../../log";
 import { hasTerrain, isMercator, layerOrder } from "../extrusions/adapter";
 import { offscreenScale, scaledSize } from "../shared/budget";
+import { blockPixels, mapZoom } from "../shared/block";
 import {
   SCREEN_VERTEX_SHADER,
   GLOW_BLUR_SHADER,
@@ -65,13 +72,26 @@ import {
   buildScreenShader,
 } from "./shader";
 
-/** One pass, resolved by the scene module (params parsed, uniforms inferred). */
-export interface ScreenPassSpec {
-  type: string;
-  fragment: string;
+/** What a pass draws with at one zoom: its uniforms, its glow, its block. */
+export interface ScreenPassFrame {
   uniforms: ResolvedUniform[];
   glow: { threshold: number; radius: number } | null;
+  /** The block this pass leaves the frame in, CSS pixels (0: none; see `ScreenEffectDefinition.block`). */
+  block: number;
+}
+
+/** One pass, resolved by the scene module (params parsed, uniforms inferred). */
+export interface ScreenPassSpec extends ScreenPassFrame {
+  type: string;
+  fragment: string;
+  /** The glow programs and sampler are built: the pass's glow is non-null at some zoom. */
+  usesGlow?: boolean;
   animated: boolean;
+  /**
+   * Params that follow the zoom (ml-5ya9): the pass at a zoom, evaluated
+   * once per frame. A throw keeps the last frame's values.
+   */
+  at?: (zoom: number) => ScreenPassFrame;
 }
 
 /** One placement: the passes that run at the same point of the layer stack, in document order. */
@@ -84,6 +104,9 @@ export interface ScreenLayerSpec {
   /** Whether a layer effect draws this layer (see {@link opaqueLayersAbove}). */
   drawnByEffect?: (layerId: string) => boolean;
 }
+
+/** Whether a pass's glow programs are built (its glow is non-null at some zoom). */
+const usesGlow = (p: ScreenPassSpec): boolean => p.usesGlow ?? p.glow !== null;
 
 /** The id prefix every screen layer carries (placement upkeep leaves its peers alone). */
 export const SCREEN_LAYER_PREFIX = "::fx-screen";
@@ -463,9 +486,9 @@ export class ScreenLayer {
 
   private initGl(gl: WebGL2RenderingContext): void {
     this.programs = this.passes.map((p) =>
-      link(gl, buildScreenShader(p.fragment, p.uniforms, p.glow !== null), `screen effect "${p.type}"`)
+      link(gl, buildScreenShader(p.fragment, p.uniforms, usesGlow(p)), `screen effect "${p.type}"`)
     );
-    if (this.passes.some((p) => p.glow)) {
+    if (this.passes.some(usesGlow)) {
       this.bright = link(gl, GLOW_BRIGHT_SHADER, "screen glow (bright pass)");
       this.blur = link(gl, GLOW_BLUR_SHADER, "screen glow (blur)");
     }
@@ -672,11 +695,18 @@ export class ScreenLayer {
     gl.bindVertexArray(this.vao);
 
     const time = this.gate ? this.gate.time() : 0;
+    // Params that follow the zoom: once per frame, at the map's zoom (ml-5ya9).
+    this.follow();
+    // The block grid (ml-5ya9): a pass that declares a block, and every pass
+    // after it, runs on blocks that many frame pixels wide.
+    const frameRatio = ((this.map as unknown as { getPixelRatio?: () => number }).getPixelRatio?.() ?? 1) * (tw / w);
+    let block = 1;
     let src = a;
     this.passes.forEach((pass, i) => {
       const last = i === this.passes.length - 1;
       const dst = last ? null : src === a ? b! : a;
-      const glowTarget = pass.glow ? this.glow(gl, pool, src, pass.glow) : null;
+      if (pass.block > 0) block = blockPixels(pass.block, frameRatio);
+      const glowTarget = pass.glow && usesGlow(pass) ? this.glow(gl, pool, src, pass.glow) : null;
       const program = this.programs[i]!;
       gl.useProgram(program.program);
       gl.activeTexture(gl.TEXTURE0);
@@ -693,6 +723,7 @@ export class ScreenLayer {
       gl.uniform2f(uniform(gl, program, "u_fx_size"), tw, th);
       gl.uniform2f(uniform(gl, program, "u_fx_pixel_scale"), last ? tw / w : 1, last ? th / h : 1);
       gl.uniform1f(uniform(gl, program, "u_fx_time"), time);
+      gl.uniform1f(uniform(gl, program, "u_fx_block"), block);
       this.setUniforms(gl, program, pass.uniforms);
       if (last) this.draw(gl, outFbo, w, h);
       else this.draw(gl, dst!.fbo, tw, th);
@@ -742,6 +773,43 @@ export class ScreenLayer {
     }
     this.dropHandles();
     this.leave();
+  }
+
+  /** Re-resolve the passes whose params follow the zoom, at the map's zoom. */
+  private follow(): void {
+    let zoom: number | undefined;
+    for (const pass of this.passes) {
+      if (!pass.at) continue;
+      zoom ??= mapZoom(this.map);
+      try {
+        const frame = pass.at(zoom);
+        pass.uniforms = frame.uniforms;
+        pass.glow = frame.glow;
+        pass.block = frame.block;
+      } catch (err) {
+        warnOnce(
+          `[effects] screen pass "${pass.type}" keeps its last params at zoom ${zoom.toFixed(2)} ` +
+            `(${err instanceof Error ? err.message : String(err)}).`
+        );
+      }
+    }
+  }
+
+  /** The block this placement leaves the frame in at `zoom`, CSS pixels (0: none). */
+  blockAt(zoom: number): number {
+    let block = 0;
+    for (const p of this.passes) {
+      let b = p.block;
+      if (p.at) {
+        try {
+          b = p.at(zoom).block;
+        } catch {
+          // follow() warns, and keeps the last frame's block
+        }
+      }
+      if (b > 0) block = b;
+    }
+    return block;
   }
 
   /** Its passes' types, in order. */

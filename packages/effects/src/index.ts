@@ -33,7 +33,7 @@
  *
  * `import "@maplibre-yaml/effects/register"` adds the built-ins
  * (`tonal-hatch`, `blueprint`; screen: `bloom`, `grain`, `vignette`,
- * `palette`, `edges`) and hooks the package into core's `<ml-map>`.
+ * `palette`, `edges`, `pixelate`) and hooks the package into core's `<ml-map>`.
  */
 
 import { setOnRegister } from "./registry";
@@ -93,6 +93,8 @@ export {
   PaletteParams,
   edges,
   EdgesParams,
+  pixelate,
+  PixelateParams,
 } from "./builtins";
 export {
   VERTEX_SHADER,

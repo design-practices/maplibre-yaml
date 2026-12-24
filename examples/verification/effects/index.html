@@ -103,6 +103,15 @@
           fragment: `vec4 screen_color(ScreenInput s) { ${body} }`,
         });
       }
+      // screen.yaml (ml-5ya9): i.block, the scene's pixelate block in
+      // drawing-buffer pixels, as grey (block / 8), for a fill under the passes.
+      fx.registerEffect({
+        type: "block-probe",
+        backend: fx.backends.fills,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(i.block / 8.0), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
       // attributes.yaml / overture.yaml (ml-3mwb U5): probes of the contract additions.
       const probe = (type, fragment, extra = {}) =>
         fx.registerEffect({
@@ -525,6 +534,8 @@ vec4 effect_color(EffectInput i) {
     window.__fx = {
       map, el, doc, docName, fxOn, tiles, counters, sampleFps, idle, tour,
       scenes, setScreen, noop,
+      /** The effects package (null with fx=0), for specs that attach by hand. */
+      fx,
       /** The attached screen placements (first scene). */
       screen: () => scenes().flatMap((s) => s.screen),
       async whenScreenReady() {

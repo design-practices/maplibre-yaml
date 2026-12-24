@@ -423,7 +423,7 @@ class LineEffect {
     this.loc = {};
     for (const n of [
       "u_fx_matrix", "u_fx_mpu", "u_fx_origin", "u_fx_tpp", "u_fx_dpr", "u_fx_zt", "u_fx_miter",
-      "u_fx_extent", "u_fx_time", "u_fx_sun", "u_fx_viewport",
+      "u_fx_extent", "u_fx_time", "u_fx_sun", "u_fx_viewport", "u_fx_block",
     ]) {
       this.loc[n] = gl.getUniformLocation(this.program, n);
     }
@@ -664,6 +664,7 @@ class LineEffect {
     gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
     const dpr = (map as unknown as { getPixelRatio?: () => number }).getPixelRatio?.() ?? globalThis.devicePixelRatio ?? 1;
     gl.uniform1f(this.loc["u_fx_dpr"]!, dpr);
     gl.uniform1f(this.loc["u_fx_miter"]!, this.miterLimit);

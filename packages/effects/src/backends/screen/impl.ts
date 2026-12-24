@@ -20,34 +20,66 @@ import type { EffectRegistry } from "../../registry";
 import type { AttachedScreenLayer, ScreenPassBlock } from "../../scene";
 import { resolveUniform, type ResolvedUniform } from "../../glsl";
 import { warnOnce } from "../../log";
-import { createScreenLayer, type ScreenLayer, type ScreenPassSpec } from "./layer";
+import { zoomParams } from "../../zoom";
+import { mapZoom, setSceneBlock } from "../shared/block";
+import { createScreenLayer, type ScreenLayer, type ScreenPassFrame, type ScreenPassSpec } from "./layer";
 
 let nextId = 0;
+
+/** `f`, remembering its last zoom's result (the layer and the layer effects ask once each per frame). */
+function memoByZoom<T>(f: (zoom: number) => T): (zoom: number) => T {
+  let zoom = NaN;
+  let value: T;
+  return (z) => {
+    if (z !== zoom) {
+      value = f(z);
+      zoom = z;
+    }
+    return value;
+  };
+}
 
 /**
  * One pass resolved: params parsed, uniforms inferred; null (with a warning)
  * when it can't draw. A registered definition is third-party code: any of
  * its hooks throwing drops that pass, never the scene.
+ *
+ * A pass whose params follow the zoom (ml-5ya9) gets `at(zoom)`, which the
+ * layer calls once per frame; it starts at `zoom`, the map's zoom now.
  */
-function resolvePass(
+export function resolvePass(
   block: ScreenPassBlock,
   i: number,
-  registry: EffectRegistry
+  registry: EffectRegistry,
+  zoom = 0
 ): { before?: string; pass: ScreenPassSpec } | null {
   const type = block.type;
   const definition = registry.getScreen(type);
   if (!definition) return null;
   const { type: _t, before, ...raw } = block;
   try {
-    const params = definition.params.parse(raw);
-    const uniforms: ResolvedUniform[] = Object.entries(definition.uniforms?.(params) ?? {}).map(([name, value]) =>
-      resolveUniform(type, name, value)
-    );
-    const animated = typeof definition.animated === "function" ? definition.animated(params) : definition.animated === true;
-    const glow = definition.glow?.(params) ?? null;
+    const params = zoomParams(definition.params, raw);
+    const frame = (p: unknown): ScreenPassFrame => {
+      const uniforms: ResolvedUniform[] = Object.entries(definition.uniforms?.(p) ?? {}).map(([name, value]) =>
+        resolveUniform(type, name, value)
+      );
+      const css = definition.block?.(p);
+      return { uniforms, glow: definition.glow?.(p) ?? null, block: typeof css === "number" && css > 0 ? css : 0 };
+    };
+    const first = params.at(zoom);
+    const animated = typeof definition.animated === "function" ? definition.animated(first) : definition.animated === true;
+    const now = frame(first);
     return {
       before: typeof before === "string" ? before : undefined,
-      pass: { type, fragment: definition.fragment, uniforms, glow, animated: animated === true },
+      pass: {
+        type,
+        fragment: definition.fragment,
+        ...now,
+        // a dynamic pass may glow at another zoom: build the glow programs whenever it has the hook
+        usesGlow: params.dynamic ? !!definition.glow : now.glow !== null,
+        animated: animated === true,
+        ...(params.dynamic ? { at: memoByZoom((z: number) => frame(params.at(z))) } : {}),
+      },
     };
   } catch (err) {
     warnOnce(`[effects] screen pass ${i} ("${type}") is not drawn (${err instanceof Error ? err.message : String(err)}).`);
@@ -122,8 +154,9 @@ export function attachScreen(
   notDrawn: (reason: string) => void,
   drawnByEffect?: (layerId: string) => boolean
 ): ScreenAttachment {
+  const zoom = mapZoom(map);
   const resolved = blocks
-    .map(({ block, index }) => resolvePass(block, index, registry))
+    .map(({ block, index }) => resolvePass(block, index, registry, zoom))
     .filter((r): r is NonNullable<typeof r> => r !== null);
   let layers: ScreenLayer[] = [];
   let detached = false;
@@ -142,6 +175,19 @@ export function attachScreen(
     layers = groupPasses(resolved, (id) => !!map.getLayer(id)).map((group) =>
       createScreenLayer(map, { id: `::fx-screen-${nextId++}`, ...group, drawnByEffect }, notDrawn)
     );
+    // Layer effects draw on the last block a drawing placement leaves
+    // (i.block), at the zoom they draw at: they render before the passes.
+    setSceneBlock(map, () => {
+      const zoom = mapZoom(map);
+      let block = 0;
+      for (const l of layers) {
+        if (l.status !== "active" && l.status !== "pending") continue;
+        const b = l.blockAt(zoom);
+        if (b > 0) block = b;
+      }
+      return block;
+    });
+    map.triggerRepaint();
   });
   return {
     passes: resolved.length,
@@ -168,6 +214,7 @@ export function attachScreen(
       detached = true;
       for (const layer of layers) layer.detach();
       layers = [];
+      setSceneBlock(map, null);
     },
   };
 }

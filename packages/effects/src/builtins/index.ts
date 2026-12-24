@@ -1,6 +1,6 @@
 /**
  * @file The built-in effects: tonal-hatch and blueprint (D-A4), and the
- * screen built-ins bloom, grain, vignette, palette and edges (ml-3mwb U8)
+ * screen built-ins bloom, grain, vignette, palette, edges (ml-3mwb U8) and pixelate (ml-5ya9)
  * @module @maplibre-yaml/effects
  */
 
@@ -22,6 +22,8 @@ export {
   PaletteParams,
   edges,
   EdgesParams,
+  pixelate,
+  PixelateParams,
   SCREEN_BUILTINS,
 } from "../backends/screen/builtins";
 

@@ -74,7 +74,7 @@ then what doesn't export.
 | `layer.flow` / `layer.field` | `no-export` | Drawn by maplibre-yaml itself, as custom WebGL layers over a grid source: the layer is absent from the exported style (`lossy`, so `--strict` refuses). A named grid source's declaration stays under `metadata["maplibre-yaml:grid-sources"]`. |
 | `lighting` | `no-export` | *Experimental.* Ground shadows, drawn at runtime by the effects package: the exported style has none (`lossy`, so `--strict` refuses). See [Effects](/guides/effects/#shadows). |
 | `source.load` / `source.columns` | `no-export` | How the browser reads a FlatGeobuf or GeoParquet file; the exported source already holds its features. |
-| `screen` | `no-export` | *Experimental.* Screen passes (bloom, grain, vignette, palette, edges) process the drawn frame, which a style can't express: the map exports unprocessed (`lossy`, so `--strict` refuses). See [Effects](/guides/effects/#screen-passes). |
+| `screen` | `no-export` | *Experimental.* Screen passes (bloom, grain, vignette, palette, edges, pixelate) process the drawn frame, which a style can't express: the map exports unprocessed (`lossy`, so `--strict` refuses). See [Effects](/guides/effects/#screen-passes). |
 | `map.options` | `no-export` | MapLibre `Map` options are the page's choice; the exported style uses MapLibre's defaults. |
 | `controls` | `no-export` | The exported map gets MapLibre's default controls only; `controls.playback` is dropped too. |
 | `legend` / `popups` / `container` | `no-export` | Page furniture around the map. |

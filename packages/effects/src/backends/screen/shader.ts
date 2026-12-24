@@ -87,6 +87,12 @@ export function bayer(x: number, y: number, n: 2 | 4 | 8): number {
  * an internal size smaller than the drawing buffer (layer.ts), and the last
  * pass, drawing the full-size frame, maps `gl_FragCoord` onto that grid
  * with `u_fx_pixel_scale` (1 everywhere else).
+ *
+ * On a block grid (`u_fx_block` > 1: this pass, or one before it in the
+ * placement, declared `block` — ml-5ya9) the pass runs once per block:
+ * `s.color` is the frame pixel at the block's centre, fetched exactly,
+ * `s.uv` that pixel's uv, and `s.pixel`, `s.size` and `s.texel` count
+ * blocks, so a dither or a grain written per pixel follows the blocks.
  */
 export function buildScreenShader(fragment: string, uniforms: ResolvedUniform[], glow: boolean): string {
   return `#version 300 es
@@ -97,17 +103,27 @@ uniform sampler2D u_fx_frame;
 ${glow ? "uniform sampler2D u_fx_glow;\n" : ""}uniform vec2 u_fx_size;
 uniform vec2 u_fx_pixel_scale;
 uniform float u_fx_time;
+uniform float u_fx_block;
 ${uniforms.map(uniformDeclaration).join("\n")}
 ${SCREEN_PRELUDE}
 ${glow ? "vec3 fx_glow(vec2 uv) { return texture(u_fx_glow, uv).rgb; }\n" : ""}out vec4 fx_fragColor;
 vec4 screen_color(ScreenInput s);
 void main() {
   ScreenInput s;
-  s.uv = fx_v_uv;
-  s.color = texture(u_fx_frame, fx_v_uv);
-  s.pixel = gl_FragCoord.xy * u_fx_pixel_scale;
-  s.size = u_fx_size;
-  s.texel = 1.0 / u_fx_size;
+  vec2 fx_p = gl_FragCoord.xy * u_fx_pixel_scale;
+  if (u_fx_block > 1.0) {
+    // On a block grid: the frame pixel at the block's centre (floor(block / 2)
+    // pixels into it), fetched exactly, and its uv.
+    vec2 fx_at = min(floor(floor(fx_p) / u_fx_block) * u_fx_block + floor(u_fx_block * 0.5), u_fx_size - 1.0);
+    s.uv = (fx_at + 0.5) / u_fx_size;
+    s.color = texelFetch(u_fx_frame, ivec2(fx_at), 0);
+  } else {
+    s.uv = fx_v_uv;
+    s.color = texture(u_fx_frame, fx_v_uv);
+  }
+  s.pixel = fx_p / max(u_fx_block, 1.0);
+  s.size = u_fx_size / max(u_fx_block, 1.0);
+  s.texel = 1.0 / s.size;
   s.time = u_fx_time;
   fx_fragColor = screen_color(s);
 }

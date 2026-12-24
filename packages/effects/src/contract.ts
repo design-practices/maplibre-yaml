@@ -112,6 +112,7 @@ export type LayerSpec = Record<string, unknown>;
  *   float along;     // lines: metres along the line (continuous across tile seams); else 0
  *   float across;    // lines: -1 on the right of the line's direction .. +1 on its left; else 0
  *   float width;     // lines: the stroke's width, CSS px; else 0
+ *   float block;     // drawing-buffer pixels per picture pixel: the scene's pixelate block, else 1
  *   EffectAttributes attr;  // the declared attributes (only when the effect declares some)
  *   EffectPresence   has;   // per attribute: does this feature have a value?
  * };
@@ -123,6 +124,14 @@ export type LayerSpec = Record<string, unknown>;
  * seam get the same value. `edge` never counts the tile square a roof was
  * clipped to. `attr`/`has` exist only for an effect with `attributes`
  * (see {@link AttributeSpec}).
+ *
+ * `block` is the size, in drawing-buffer pixels, of the blocks a screen pass
+ * that declares {@link ScreenEffectDefinition.block} (the built-in
+ * `pixelate`) leaves the frame in, at this frame's zoom; 1 without one. An
+ * effect drawn under such a pass draws its "one-pixel" lines and pixel-pitch
+ * patterns `block` pixels wide, so each lands on exactly one block. It is
+ * whole on the passes' grid, which past DPR 2 is a DPR 2 grid, so it can be
+ * fractional in device pixels there.
  *
  * `sun` is read from the map's live light (`map.getLight()`), so it follows
  * whatever `light:` the document sets — `light.sun` or an authored
@@ -156,6 +165,7 @@ export interface EffectInputDoc {
   along: number;
   across: number;
   width: number;
+  block: number;
   attr: Record<string, number | [number, number, number, number]>;
   has: Record<string, boolean>;
 }
@@ -334,14 +344,21 @@ export interface EffectDefinition<P = unknown> {
  * struct ScreenInput {
  *   vec4  color;   // the frame MapLibre has drawn so far, at uv (premultiplied, as drawn)
  *   vec2  uv;      // 0..1 across the drawing buffer, y up
- *   vec2  pixel;   // gl_FragCoord.xy: device pixels, y up
- *   vec2  texel;   // 1 / size: one device pixel in uv
- *   vec2  size;    // the drawing buffer, device pixels
+ *   vec2  pixel;   // gl_FragCoord.xy: device pixels (or blocks, see below), y up
+ *   vec2  texel;   // 1 / size: one pixel (or block) in uv
+ *   vec2  size;    // the drawing buffer, device pixels (or blocks)
  *   float time;    // seconds of animation (only when `animated`; frozen under reduced motion)
  * };
  * vec4 fx_frame(vec2 uv);  // the frame at any uv (neighbours, blurs)
  * vec3 fx_glow(vec2 uv);   // with `glow`: the blurred bright parts of the frame
  * ```
+ *
+ * **Blocks** (ml-5ya9): from a pass that declares {@link
+ * ScreenEffectDefinition.block} to the end of its placement, passes run on
+ * a grid of blocks that many pixels wide. `color` is the frame at the
+ * block's centre pixel and `uv` that pixel's uv (one value per block), and
+ * `pixel`, `texel` and `size` count blocks: a dither or a grain written per
+ * pixel follows the blocks unchanged.
  *
  * @experimental
  */
@@ -381,7 +398,14 @@ export interface ScreenEffectDefinition<P = unknown> {
   /** The name documents use: `screen: [{ type: <this> }]`. Kebab-case. */
   type: string;
   backend: ScreenBackend;
-  /** The params schema (flat beside `type` and `before`); validated at parse time. */
+  /**
+   * The params schema (flat beside `type` and `before`); validated at parse
+   * time. In a `z.object`, a document may write any `z.number()` param as a
+   * MapLibre zoom expression (`["interpolate", ["linear"], ["zoom"], …]` or
+   * `["step", ["zoom"], …]`; ml-5ya9): every output is checked against the
+   * number's schema, and the hooks below are called again whenever the
+   * map's zoom changes the params.
+   */
   params: ZodType<P, ZodTypeDef, unknown>;
   /** Value uniforms: GLSL name → value (types inferred, see {@link UniformValue}). */
   uniforms?: (params: P) => Record<string, UniformValue>;
@@ -406,6 +430,15 @@ export interface ScreenEffectDefinition<P = unknown> {
    * `prefers-reduced-motion: reduce`.
    */
   animated?: boolean | ((params: P) => boolean);
+  /**
+   * The size, in CSS pixels, of the square blocks this pass leaves the frame
+   * in (the built-in `pixelate`'s `size`). The library rounds it to whole
+   * frame pixels (at least 1); this pass and the ones after it in its
+   * placement then run once per block (see {@link ScreenInputDoc}), and layer
+   * effects under it read the block as `i.block`. Omit it for a pass that
+   * keeps the frame's pixels.
+   */
+  block?: (params: P) => number;
   /** One line for docs and error messages. */
   description?: string;
 }
