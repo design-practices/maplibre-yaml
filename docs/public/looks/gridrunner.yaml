@@ -22,9 +22,11 @@
 #    with one lossy warning each; `--strict` refuses, because the exported
 #    map is not the map the effects draw.
 #
-# Base data: OpenMapTiles via OpenFreeMap. The look reads only `render_height`
-# and `render_min_height` (the OpenMapTiles binding profile); on another
-# schema, point those two expressions at its height properties.
+# Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height` and
+# `render_min_height` (the heights) and the roads' `class` (the filters, the
+# arterials' paint and the `arterial` binding). On the Protomaps basemap or
+# Overture, apply the look's binding profile for it
+# (/looks/gridrunner/profiles/; /guides/effect-attributes/).
 type: map
 id: gridrunner
 config:

@@ -1,0 +1,65 @@
+# Isometric on Overture Maps: a binding profile. Paste each entry over the
+# layer with the same `id` in /looks/isometric.yaml (and add the
+# `buildings-parts` copy), or apply it with `applyProfile()` from
+# /looks/profile.js; the guide is "Binding effect attributes to any base
+# data" (/guides/effect-attributes/).
+#
+# The buildings and the streets move to Overture's tiles; the ground, the
+# lawns, the woods, the water and the labels stay on OpenMapTiles.
+# Overture's buildings theme has two layers: `building` (one footprint per
+# building) and `building_part` (the parts of buildings mapped in parts,
+# each with its own height and min_height). A building with parts is drawn
+# as its parts. Heights, and the height band (`tall`), come from `height`,
+# else from `num_floors` at 3.2 m a floor. The material (`tone`) comes from
+# `facade_color`, else `roof_color`, else `facade_material` through one of
+# the palette's colours; with none of them it reads as absent, and the
+# building takes a material from its feature hash. `promoteId: id` hashes
+# Overture's stable ids into `i.feature`, so each building keeps its
+# material and windows across tile zooms.
+#
+# Replace RELEASE with an Overture release date (docs.overturemaps.org/release).
+sources:
+  overture-buildings:
+    type: vector
+    url: "pmtiles://https://overturemaps-tiles-us-west-2-beta.s3.amazonaws.com/RELEASE/buildings.pmtiles"
+    promoteId: { building: id, building_part: id }
+    attribution: '© <a href="https://overturemaps.org">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> and others'
+  overture-transportation:
+    type: vector
+    url: "pmtiles://https://overturemaps-tiles-us-west-2-beta.s3.amazonaws.com/RELEASE/transportation.pmtiles"
+    promoteId: { segment: id }
+    attribution: '© <a href="https://overturemaps.org">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  streets:
+    source: overture-transportation
+    source-layer: segment
+    filter: ["all", ["==", ["get", "subtype"], "road"], ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "living_street", "unclassified", "service"], true, false]]
+  buildings:
+    source: overture-buildings
+    source-layer: building
+    # buildings above ground, and not those drawn as their parts
+    filter: ["all", ["!", ["to-boolean", ["get", "is_underground"]]], ["!", ["to-boolean", ["get", "has_parts"]]]]
+    paint:
+      fill-extrusion-color: ["to-color", ["get", "facade_color"], ["get", "roof_color"], "#b89a6c"]
+      fill-extrusion-height: ["case", ["has", "height"], ["get", "height"], ["has", "num_floors"], ["*", ["get", "num_floors"], 3.2], 10]
+      fill-extrusion-base: ["coalesce", ["get", "min_height"], 0]
+    effect:
+      tone:
+        - coalesce
+        - ["get", "facade_color"]
+        - ["get", "roof_color"]
+        # a material without a colour: the palette's tone for it ("" for any
+        # other material, which reads as absent)
+        - ["match", ["get", "facade_material"],
+            ["brick", "clay"], "#93412f",
+            ["glass", "metal"], "#4c5672",
+            ["stone", "wood", "timber_framing"], "#b89a6c",
+            ["concrete", "cement_block", "plaster"], "#e8e6dc",
+            ""]
+      # no height and no floors: the binding errors and reads as absent (the
+      # building is banded by its height as drawn)
+      tall: ["coalesce", ["get", "height"], ["*", ["get", "num_floors"], 3.2]]
+  buildings-parts:
+    from: buildings
+    source-layer: building_part
+    filter: ["!", ["to-boolean", ["get", "is_underground"]]]

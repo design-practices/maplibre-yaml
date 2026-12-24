@@ -1,0 +1,75 @@
+# Gridrunner on the Protomaps basemap (v4 tiles): a binding profile. Paste
+# each entry over the layer with the same `id` in /looks/gridrunner.yaml, or
+# apply it with `applyProfile()` from /looks/profile.js; the guide is
+# "Binding effect attributes to any base data" (/guides/effect-attributes/).
+#
+# Every layer moves to the Protomaps tiles: `buildings` (height,
+# min_height, kind), `roads` (kind, kind_detail), `landuse`, `water` and
+# `places`. The arterials are the `highway` kind and the trunk and primary
+# roads (`kind_detail`, the OSM highway tag). Swap the API key for yours,
+# or point `url:` at your own extract (/guides/host-your-own-basemap/).
+sources:
+  protomaps:
+    type: vector
+    url: "https://api.protomaps.com/tiles/v4.json?key=YOUR_KEY"
+    attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+# The arterials, once: a YAML anchor the bindings below reuse.
+arterial: &arterial ["any", ["==", ["get", "kind"], "highway"], ["in", ["get", "kind_detail"], ["literal", ["trunk", "primary"]]]]
+layers:
+  parks:
+    source: protomaps
+    source-layer: landuse
+    filter: ["match", ["get", "kind"], ["park", "national_park", "nature_reserve", "protected_area"], true, false]
+  water:
+    source: protomaps
+    source-layer: water
+  shoreline-glow:
+    source: protomaps
+    source-layer: water
+    # the water layer carries rivers as lines too: only the shores glow
+    filter: ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], true, false]
+  shoreline:
+    source: protomaps
+    source-layer: water
+    filter: ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], true, false]
+  roads-glow:
+    source: protomaps
+    source-layer: roads
+    filter: ["match", ["get", "kind"], ["highway", "major_road", "minor_road"], true, false]
+    paint:
+      line-color: ["case", *arterial, "#ff7a1a", "#13c8ff"]
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - ["case", *arterial, 4, 2]
+        - 18
+        - ["case", *arterial, 26, ["==", ["get", "kind"], "major_road"], 18, 10]
+    effect:
+      arterial: ["case", *arterial, 1, 0]
+  roads:
+    source: protomaps
+    source-layer: roads
+    filter: ["match", ["get", "kind"], ["highway", "major_road", "minor_road"], true, false]
+    paint:
+      line-color: ["case", *arterial, "#ffc48a", "#b5f6ff"]
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - ["case", *arterial, 0.8, 0.4]
+        - 18
+        - ["case", *arterial, 3, ["==", ["get", "kind"], "major_road"], 2, 1.2]
+  buildings:
+    source: protomaps
+    source-layer: buildings
+    filter: ["match", ["get", "kind"], ["building", "building_part"], true, false]
+    paint:
+      fill-extrusion-height: ["coalesce", ["get", "height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "min_height"], 0]
+  place-labels:
+    source: protomaps
+    source-layer: places
+    filter: ["match", ["get", "kind"], ["neighbourhood", "macrohood"], true, false]

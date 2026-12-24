@@ -10,7 +10,8 @@
 # map renders exactly as authored below, which `mlym emit` exports.
 #
 # Base data: OpenMapTiles via OpenFreeMap — `render_height`,
-# `render_min_height`, `colour` (the `tone` binding) and the roads' `class`.
+# `render_min_height`, `colour` (the `tone` binding) and the roads' `class`;
+# on the Protomaps basemap or Overture, apply /looks/night/profiles/.
 type: map
 id: night-kodachrome
 config:

@@ -29,8 +29,9 @@
 # and `render_min_height` (the buildings' own height expressions), `colour`
 # (the `tone` binding; absent on most buildings, and then each building's
 # tone comes from its feature hash) and the roads' `class` (the filters and
-# the `major` binding). On another schema, point those expressions at its
-# properties.
+# the `major` binding). On the Protomaps basemap or Overture, apply the
+# look's binding profile for it (/looks/night/profiles/;
+# /guides/effect-attributes/).
 type: map
 id: night
 config:

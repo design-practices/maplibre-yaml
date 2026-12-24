@@ -22,7 +22,8 @@
  *    four materials (brick, limestone, white, glass). The material comes
  *    from the data's building colour where it has one (`i.attr.tone`), and
  *    otherwise from the building's hash (`i.feature`), weighted by its
- *    height band (`i.attr.tall`). Window grids are snapped to the pixel
+ *    height band (`i.attr.tall`, or else its height as drawn). Window
+ *    grids are snapped to the pixel
  *    pitch: a floor and a bay are whole pixels, merged two (or four) floors
  *    to a row when a floor is drawn smaller than `rowPx`. One-pixel ink
  *    outlines draw the roof's true edge (`i.edge`) and the walls' corners,
@@ -175,7 +176,10 @@ vec3 iso_tone(float m, int k) {
 
 vec4 effect_color(EffectInput i) {
   float id = i.feature;
-  float tall = i.has.tall ? i.attr.tall : 10.0;
+  // The height band: the bound height, else the building's own as drawn (the
+  // top of its walls; the roof's height), so roof and walls agree.
+  float top = i.isRoof ? i.height : i.height + (1.0 - i.uv.y) * i.faceSize.y;
+  float tall = i.has.tall ? i.attr.tall : top;
   float m = iso_material(i, tall);
   vec3 c;
 

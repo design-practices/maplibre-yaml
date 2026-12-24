@@ -55,6 +55,15 @@
  *     to the shaded one while the roofs keep theirs; fx=0 is the static map;
  *     an idle map schedules no frames; export ships the static layers.
  *
+ * 11. binding profiles (U11, KTD10): every look, with each effect binding
+ *     removed, still attaches and reads as itself (screenshots of the
+ *     bound, bare and static frames in the test output); every look attaches
+ *     on its Protomaps and Overture profiles over hermetic fixtures
+ *     (examples/verification/looks/fixtures/); and probes read the bound
+ *     values back — Gridrunner's `arterial` from Protomaps' kind and
+ *     kind_detail and Overture's class, Isometric's `tone` and `tall` from
+ *     Protomaps' height and Overture's colours, materials, floors and parts.
+ *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
@@ -1115,6 +1124,215 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   expect(rendered.n).toBeGreaterThan(100);
   expect(rendered).toMatchObject({ pixelRatio: 0.5, fov: 10 });
   expect(errors, errors.join("\n")).toEqual([]);
+});
+
+/*
+ * 11. Binding profiles (ml-3mwb U11, KTD10). Each look binds the data
+ * through a profile (docs/public/looks/<look>/profiles/<schema>.yaml); the
+ * demo applies one with `profile=`, swaps its sources for a hermetic
+ * Protomaps- or Overture-shaped fixture with `fixture=1`, removes every
+ * effect binding with `bind=0`, and with `probe=<attr>` has each effect
+ * that declares the attribute draw its value (magenta where absent).
+ */
+const LOOK_NAMES = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"] as const;
+/** Straight down on the fixtures' frame. */
+const FIXTURE_CAMERA = "lng=-74.0015&lat=40.706&z=14.7&p=0&b=0";
+const MAGENTA = [255, 0, 255] as const;
+const hexRGB = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const;
+const near = (c: readonly number[], e: readonly number[], tol = 3) => c.every((v, k) => Math.abs(v - e[k]!) <= tol);
+const pixelAt = (img: PNG, x: number, y: number) => {
+  const i = (Math.round(y) * img.width + Math.round(x)) * 4;
+  return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!] as const;
+};
+/** A probe's colour for a number attribute: rgb(v / scale, 1, 0). */
+const probeNumber = (v: number, scale: number) => [Math.round(Math.min(1, v / scale) * 255), 255, 0] as const;
+const project = (page: Page, points: Array<[number, number]>) =>
+  page.evaluate((pts) => pts.map((p) => (window as any).__look.map.project(p)), points) as Promise<Array<{ x: number; y: number }>>;
+const renderedAt = (page: Page, point: [number, number], layers: string[]) =>
+  page.evaluate(
+    ([p, ls]) => {
+      const map = (window as any).__look.map;
+      const xy = map.project(p);
+      return map.queryRenderedFeatures([xy.x, xy.y], { layers: ls.filter((l: string) => map.getLayer(l)) }).map((f: any) => f.properties);
+    },
+    [point, layers] as const
+  ) as Promise<Array<Record<string, unknown>>>;
+/** A box's centre: [west, south, east, north]. */
+const centre = (b: readonly number[]): [number, number] => [(b[0]! + b[2]!) / 2, (b[1]! + b[3]!) / 2];
+
+test.describe("binding profiles on the hermetic demo (maplibre-gl 5+)", () => {
+  test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
+
+  for (const name of LOOK_NAMES) {
+    test(`11a. ${name} with every effect binding absent still reads as itself`, async ({ page }, info) => {
+      test.setTimeout(150_000);
+      const { errors } = await guard(page);
+      // still frames, so the three can be compared pixel for pixel
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page, `look=${name}`);
+      const bound = await shot(page);
+      const withBindings = await nightState(page);
+      await open(page, `look=${name}&bind=0`);
+      const bare = await shot(page);
+      const s = await nightState(page);
+      await open(page, `look=${name}&fx=0`);
+      const plain = await shot(page);
+      for (const [what, img] of [["bound", bound], ["bare", bare], ["static", plain]] as const) {
+        writeFileSync(info.outputPath(`${name}-${what}.png`), PNG.sync.write(img));
+      }
+      // the same effects attach and draw, with or without their bindings
+      const kinds = (st: typeof s) => st.effects.map((e: any) => [e.layerId, e.type, e.active]);
+      expect(kinds(s)).toEqual(kinds(withBindings));
+      for (const fx of s.effects) expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+      expect(s.screen).toEqual(withBindings.screen);
+      const n = bare.width * bare.height;
+      const fromStatic = differingPixels(bare, plain) / n;
+      const fromBound = differingPixels(bound, bare) / n;
+      console.log(`[profiles] ${name} bindings absent: ${(fromBound * 100).toFixed(2)}% px differ from the bound look, ${(fromStatic * 100).toFixed(1)}% from the static map`);
+      // still the look, not the static map, and nearer the bound look than the static map is
+      expect(fromStatic).toBeGreaterThan(0.1);
+      expect(fromBound).toBeLessThan(fromStatic / 2);
+      if (name === "ink") expect(fromBound).toBe(0); // Ink binds no attribute: nothing to lose
+      else expect(fromBound).toBeGreaterThan(0); // the bindings matter where the data has the tags
+      if (name === "gridrunner") {
+        const p = palette(bare);
+        expect(p.dark).toBeGreaterThan(0.25);
+        expect(p.cyan).toBeGreaterThan(0.08);
+      }
+      if (name === "night" || name === "night-kodachrome") {
+        const p = nightPalette(bare), q = nightPalette(bound);
+        console.log(`[profiles] ${name} bright ${p.bright.toFixed(4)} (bound ${q.bright.toFixed(4)})`);
+        expect(p.dark).toBeGreaterThan(0.45);
+        // the lit windows and a share of bright trails (roads picked by their hash, not by class)
+        expect(p.bright).toBeGreaterThan(0.35 * q.bright);
+        if (name === "night") expect(p.chroma).toBeLessThan(0.005);
+        else expect(p.blue).toBeGreaterThan(0.25);
+      }
+      if (name === "watercolour") {
+        // ochre lit faces and mauve shaded ones, as with the bindings
+        const a = watercolourClasses(bare), b = watercolourClasses(bound);
+        console.log(`[profiles] watercolour ochre ${share(a, 1).toFixed(3)} (bound ${share(b, 1).toFixed(3)}), mauve ${share(a, 2).toFixed(3)} (bound ${share(b, 2).toFixed(3)})`);
+        expect(Math.abs(share(a, 1) - share(b, 1))).toBeLessThan(0.05);
+        expect(Math.abs(share(a, 2) - share(b, 2))).toBeLessThan(0.05);
+      }
+      if (name === "ink") {
+        const p = inkPalette(bare);
+        expect(p.off).toBeLessThan(0.003);
+        expect(p.dark).toBeGreaterThan(0.06);
+      }
+      if (name === "isometric") expect(isoPalette(bare).off).toBeLessThan(0.0005);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+
+  for (const schema of ["protomaps", "overture"] as const) {
+    test(`11b. every look attaches on the ${schema} profile's fixture`, async ({ page }, info) => {
+      test.setTimeout(240_000);
+      const { errors } = await guard(page);
+      for (const name of LOOK_NAMES) {
+        await open(page, `look=${name}&profile=${schema}&fixture=1&${FIXTURE_CAMERA}`);
+        writeFileSync(info.outputPath(`${name}-${schema}.png`), PNG.sync.write(await shot(page)));
+        const s = await nightState(page);
+        const sources = await page.evaluate(() => Object.keys((window as any).__look.map.getStyle().sources));
+        console.log(`[profiles] ${name} on ${schema}: ${s.effects.map((e: any) => `${e.layerId}:${e.tilesDrawn}`).join(" ")}; sources ${sources.join(", ")}`);
+        const buildings = s.effects.find((e: any) => e.layerId === "buildings")!;
+        expect(buildings.active).toBe(true);
+        expect(buildings.tilesDrawn).toBeGreaterThan(0);
+        if (schema === "overture") expect(s.effects.find((e: any) => e.layerId === "buildings-parts")?.tilesDrawn).toBeGreaterThan(0);
+        // the buildings are the fixture's, on the profile's sources
+        expect(sources).toContain(`${schema === "protomaps" ? "protomaps--buildings" : "overture-buildings--building"}`);
+        expect(sources.some((src: string) => src === "protomaps" || (src.startsWith("overture-") && !src.includes("--")))).toBe(false);
+      }
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+
+  test("11c. Gridrunner: the arterials resolve from Protomaps' kind and kind_detail, and from Overture's class", async ({ page }) => {
+    test.setTimeout(120_000);
+    const { errors } = await guard(page);
+    const roads = {
+      // lat of each road; expected arterial (null: filtered out)
+      protomaps: [[40.706, 1], [40.705, 1], [40.704, 0], [40.703, 0], [40.702, null]],
+      overture: [[40.7045, 1], [40.7035, 0], [40.7025, null], [40.7015, null]],
+    } as const;
+    for (const schema of ["protomaps", "overture"] as const) {
+      await open(page, `look=gridrunner&profile=${schema}&fixture=1&probe=arterial:1&${FIXTURE_CAMERA}`);
+      const img = await shot(page);
+      const lng = -74.003;
+      const pts = await project(page, roads[schema].map(([lat]) => [lng, lat] as [number, number]));
+      const got: Array<string> = [];
+      for (const [k, [lat, want]] of roads[schema].entries()) {
+        const { x, y } = pts[k]!;
+        const column = Array.from({ length: 11 }, (_, d) => pixelAt(img, x, y - 5 + d));
+        const drawn = await renderedAt(page, [lng, lat], ["roads-glow"]);
+        got.push(`${lat}: ${JSON.stringify(column.map((c) => c.join(",")))}`);
+        if (want === null) {
+          expect(drawn, `${schema} road at ${lat} is filtered out`).toEqual([]);
+          continue;
+        }
+        // The line backend fades the stroke by the layer's blur, so the probe
+        // reads by hue: rgb(v, 1, 0) scaled. The brightest probe pixel across
+        // the road (blue-free: not the static core line drawn over it, not
+        // the ground) has r ≈ g for an arterial, r ≈ 0 for another road.
+        const probed = column.filter((c) => c[2] < 20).sort((a, b) => b[1] - a[1])[0]!;
+        const ratio = probed[0] / probed[1];
+        expect(probed[1], `${schema} road at ${lat}: no probe\n${got.at(-1)}`).toBeGreaterThan(30);
+        if (want === 1) expect(ratio, `${schema} road at ${lat}: arterial 1\n${got.at(-1)}`).toBeGreaterThan(0.85);
+        else expect(ratio, `${schema} road at ${lat}: arterial 0\n${got.at(-1)}`).toBeLessThan(0.15);
+        // never magenta (absent)
+        expect(column.some((c) => c[0] > 40 && c[1] < 0.3 * c[0] && c[2] > 0.6 * c[0]), `${schema} road at ${lat}: absent`).toBe(false);
+      }
+      console.log(`[profiles] gridrunner ${schema} arterial probe columns:\n${got.join("\n")}`);
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("11d. Isometric: the material and the height band resolve from Protomaps' height and from Overture's colours, materials, floors and parts", async ({ page }) => {
+    test.setTimeout(180_000);
+    const { errors } = await guard(page);
+    // [box, tone (null: absent), tall (null: absent)]
+    const row = (west: number, east: number, south: number, north: number) => [west, south, east, north] as const;
+    const cases = {
+      protomaps: [
+        [row(-74.0095, -74.0078, 40.7085, 40.71), null, 30],
+        [row(-74.006, -74.0043, 40.7085, 40.71), null, 64],
+        [row(-74.0025, -74.0008, 40.7085, 40.71), null, 45],
+        [row(-73.999, -73.9973, 40.7085, 40.71), null, null],
+      ],
+      overture: [
+        [row(-74.0095, -74.00772, 40.7085, 40.70985), "#c4674a", 20],
+        [row(-74.00619, -74.00434, 40.70887, 40.71022), "#4c5672", 27],
+        [row(-74.0031, -74.00118, 40.70924, 40.71059), "#e8e6dc", 34],
+        [row(-73.99979, -73.9978, 40.7085, 40.70985), null, 41],
+        [row(-73.9967, -73.99464, 40.70887, 40.71022), "#7a869e", 48],
+        [row(-73.99339, -73.99126, 40.70924, 40.71059), null, 55],
+        // the parts: 10 floors of stone on a 20 m base; 18 m, untagged
+        [row(-74.009, -74.0075, 40.706, 40.7072), "#b89a6c", 32],
+        [row(-74.006, -74.0045, 40.706, 40.7072), null, 18],
+      ],
+    } as const;
+    for (const schema of ["protomaps", "overture"] as const) {
+      for (const [attr, scale] of [["tone", 1], ["tall", 100]] as const) {
+        await open(page, `look=isometric&profile=${schema}&fixture=1&probe=${attr}:${scale}&${FIXTURE_CAMERA}`);
+        const img = await shot(page);
+        const pts = await project(page, cases[schema].map(([box]) => centre(box)));
+        const seen = cases[schema].map((_, k) => pixelAt(img, pts[k]!.x, pts[k]!.y).join(","));
+        console.log(`[profiles] isometric ${schema} ${attr}: ${seen.join(" | ")}`);
+        for (const [k, [, tone, tall]] of cases[schema].entries()) {
+          const want = attr === "tone" ? tone : tall;
+          const expected = want === null ? MAGENTA : typeof want === "string" ? hexRGB(want) : probeNumber(want, scale);
+          expect(near(pixelAt(img, pts[k]!.x, pts[k]!.y), expected), `${schema} building ${k} ${attr}: ${seen[k]} vs ${expected}`).toBe(true);
+        }
+      }
+      if (schema === "overture") {
+        // the building drawn as its parts is not drawn itself, and the underground one not at all
+        const overParts = await renderedAt(page, centre(row(-74.006, -74.0045, 40.706, 40.7072)), ["buildings", "buildings-parts"]);
+        expect(overParts.map((p) => p.height)).toEqual([18]);
+        expect(await renderedAt(page, centre(row(-74.003, -74.0015, 40.706, 40.7072)), ["buildings", "buildings-parts"])).toEqual([]);
+      }
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
 });
 
 test.describe("the built effects gallery page", () => {

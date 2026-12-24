@@ -1,0 +1,71 @@
+# Gridrunner on OpenMapTiles (OpenFreeMap): the binding profile the look's
+# own document (/looks/gridrunner.yaml) is written in. A binding profile
+# holds only what ties the look to a schema — each layer's source, its
+# source-layer, its filter, the paint that reads the data, and the effect's
+# attribute bindings. Paste each entry over the layer with the same `id`, or
+# apply it with `applyProfile()` from /looks/profile.js. The guide: "Binding
+# effect attributes to any base data" (/guides/effect-attributes/).
+#
+# Gridrunner reads the buildings' heights (render_height,
+# render_min_height) and the roads' `class`: the filters, the arterials'
+# colour and width, and the datastreams' `arterial` binding.
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  parks:
+    source: omt
+    source-layer: park
+  water:
+    source: omt
+    source-layer: water
+  shoreline-glow:
+    source: omt
+    source-layer: water
+  shoreline:
+    source: omt
+    source-layer: water
+  roads-glow:
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    paint:
+      line-color: ["match", ["get", "class"], ["motorway", "trunk", "primary"], "#ff7a1a", "#13c8ff"]
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 4, 2]
+        - 18
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 26, ["secondary", "tertiary"], 18, 10]
+    effect:
+      arterial: ["match", ["get", "class"], ["motorway", "trunk", "primary"], 1, 0]
+  roads:
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    paint:
+      line-color: ["match", ["get", "class"], ["motorway", "trunk", "primary"], "#ffc48a", "#b5f6ff"]
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 0.8, 0.4]
+        - 18
+        - ["match", ["get", "class"], ["motorway", "trunk", "primary"], 3, ["secondary", "tertiary"], 2, 1.2]
+  buildings:
+    source: omt
+    source-layer: building
+    paint:
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
+  place-labels:
+    source: omt
+    source-layer: place
+    filter: ["match", ["get", "class"], ["neighbourhood", "suburb", "quarter"], true, false]
+    layout:
+      text-field: ["coalesce", ["get", "name:en"], ["get", "name"]]

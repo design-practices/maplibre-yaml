@@ -34,8 +34,9 @@
 # Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height` and
 # `render_min_height` (the buildings' own height expressions), the landcover
 # `class` (the parks), the roads' `class` (the streets) and the places'
-# `class` and names (the labels). On another schema, point those expressions
-# at its properties.
+# `class` and names (the labels). On the Protomaps basemap or Overture,
+# apply the look's binding profile for it (/looks/ink/profiles/;
+# /guides/effect-attributes/).
 type: map
 id: ink
 config:

@@ -46,7 +46,8 @@
 # `tone` binding: absent on some buildings, whose material then comes from
 # their hash), the landcover `class` (the lawns and woods), the roads'
 # `class` (the streets) and the places' `class` and names (the labels). On
-# another schema, point those expressions at its properties.
+# the Protomaps basemap or Overture, apply the look's binding profile for it
+# (/looks/isometric/profiles/; /guides/effect-attributes/).
 type: map
 id: isometric
 config:

@@ -26,7 +26,8 @@
  *  - `night-streaks`, on the avenues (`backends.lines`): long-exposure light
  *    trails, headlights on one side of the road and tail lights on the
  *    other (`i.across`), their density drifting slowly along it (`i.along`,
- *    `i.time`). Additive; `major` brightens the larger roads.
+ *    `i.time`). Additive; `major` brightens the larger roads (without it, a
+ *    share of roads picked by their hash).
  *  - `night-film`, a screen pass (`backends.screen`): halation — the bright
  *    parts of the frame bleed a tinted glow (`fx_glow`) — the film's grade,
  *    from colour to black and white (`mono`), and haze toward the top of the
@@ -204,7 +205,9 @@ vec4 effect_color(EffectInput i) {
   float s = i.along / u_spacing - dir * i.time * u_speed / u_spacing;
   float traffic = fx_noise(vec2(s * 3.0, i.feature * 97.0 + (left ? 0.0 : 41.0)));
   traffic = mix(0.3, 1.0, smoothstep(0.15, 0.85, traffic));
-  float weight = i.has.major ? mix(u_minor, 1.0, clamp(i.attr.major, 0.0, 1.0)) : u_minor;
+  // No road class in the data (major absent): about three roads in ten
+  // burn bright, picked by their hash.
+  float weight = mix(u_minor, 1.0, i.has.major ? clamp(i.attr.major, 0.0, 1.0) : step(0.7, fract(i.feature * 5.83)));
   vec3 c = u_gain * weight * traffic * (tint * lane + mix(tint, vec3(1.0), 0.6) * core * 0.8);
   return vec4(c, 1.0);
 }

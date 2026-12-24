@@ -146,9 +146,11 @@ vec4 effect_color(EffectInput i) {
  * continuous across tile seams), each road at its own phase and in its own
  * direction (`i.feature`). Arterials run in the accent colour: the document
  * binds `arterial` to its road classes (an attribute, so the shader never
- * names a schema). Additive: the streams brighten the blurred road glow
- * beneath them. Animated, under the library's one animation policy — no
- * frames in a hidden tab or off screen, and still under reduced motion.
+ * names a schema); where the data has no class, a share of roads picked by
+ * their hash runs in the accent instead. Additive: the streams brighten the
+ * blurred road glow beneath them. Animated, under the library's one
+ * animation policy — no frames in a hidden tab or off screen, and still
+ * under reduced motion.
  */
 function registerDatastream({ registerEffect, backends, z, hex }) {
   if (!backends.lines) return; // an effects package without the line backend: the roads stay static
@@ -190,7 +192,9 @@ function registerDatastream({ registerEffect, backends, z, hex }) {
     fallback: (_p, layer) => layer,
     fragment: /* glsl */ `
 vec4 effect_color(EffectInput i) {
-  bool arterial = i.has.arterial && i.attr.arterial > 0.5;
+  // No road class in the data (arterial absent): about one road in seven
+  // runs in the accent, picked by its hash.
+  bool arterial = i.has.arterial ? i.attr.arterial > 0.5 : fract(i.feature * 3.71) < 0.15;
   vec3 tint = arterial ? u_accent : u_color;
   // brightest on the centre line, fading to the stroke's edges
   float across = 1.0 - abs(i.across);

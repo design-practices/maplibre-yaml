@@ -82,9 +82,11 @@ Gridrunner runs on OpenMapTiles vector tiles, served by OpenFreeMap. It reads
 only `render_height` and `render_min_height`, through the building layer's
 own `fill-extrusion-height` and `fill-extrusion-base`, and the roads' `class`,
 through the road layers' filters and the `arterial` binding. That is the
-binding profile for OpenMapTiles. On another schema, such as the Protomaps
-basemap or Overture, point those expressions at that schema's properties.
-The effects follow them, because they draw what the static layers draw.
+binding profile for OpenMapTiles. Without a road class, a share of roads
+picked by their hash runs in the accent instead. To run Gridrunner on the
+Protomaps basemap or Overture, apply its profile for that schema
+([Make it yours](#run-a-look-on-other-base-data)); the effects follow the
+static layers' new expressions, because they draw what those layers draw.
 
 ## Night
 
@@ -129,8 +131,10 @@ Night runs on the same OpenMapTiles profile as Gridrunner:
 larger roads brighter. The buildings' `tone` binds to `colour`, the
 building colour OpenMapTiles carries on some buildings, and tints their
 mass faintly. Most buildings have no colour, and then each one's tone comes
-from its feature hash instead. Under reduced motion the trails and the
-grain hold still.
+from its feature hash instead; without a road class, a share of roads
+picked by their hash burns brighter. Under reduced motion the trails and the
+grain hold still. For the Protomaps basemap or Overture, see
+[Make it yours](#run-a-look-on-other-base-data).
 
 ## Watercolour
 
@@ -182,7 +186,8 @@ Watercolour runs on the OpenMapTiles profile too: `render_height` and
 `render_min_height` for the heights, the landcover `class` (`grass`,
 `wood`) for the lawns, and the roads' `class` for the streets, which are
 left as unpainted paper. The buildings' `tone` binds to `colour` where
-OpenMapTiles has one, and tints the pigment.
+OpenMapTiles has one, and tints the pigment. For the Protomaps basemap or
+Overture, see [Make it yours](#run-a-look-on-other-base-data).
 
 ## Ink
 
@@ -234,7 +239,8 @@ as lossy.
 Ink runs on the OpenMapTiles profile too: `render_height` and
 `render_min_height` for the heights, the landcover `class` (`grass`,
 `wood`) for the parks, the roads' `class` for the streets, and the places'
-`class` and names for the labels.
+`class` and names for the labels. For the Protomaps basemap or Overture,
+see [Make it yours](#run-a-look-on-other-base-data).
 
 ## Isometric
 
@@ -301,7 +307,10 @@ Isometric runs on the OpenMapTiles profile too: `render_height` and
 `render_min_height` for the heights and the height band, `colour` for the
 material, the landcover `class` (`grass`, `wood`) for the lawns and the
 woods, the roads' `class` for the streets, and the places' `class` and
-names for the labels.
+names for the labels. On Overture, the material also comes from
+`facade_material`; on the Protomaps basemap, which has no building colour,
+from each building's hash. See
+[Make it yours](#run-a-look-on-other-base-data).
 
 ## Register a look's effect
 
@@ -355,6 +364,29 @@ For Isometric, change the materials' tones (`brick`, `limestone`, `white`,
 `clutter` and `tanks`, the trees' `spacing`, `density` and `size`, or the
 palette's `colors` and `dither`. Keep every colour you use in the palette,
 or the pass snaps it to the nearest one.
+
+### Run a look on other base data
+
+Each look reads its data through a **binding profile**: the sources,
+filters, heights and effect attributes that tie it to one schema. The
+documents above use OpenMapTiles. To run a look on the Protomaps basemap or
+on Overture's buildings, paste its profile for that schema over the
+document's layers of the same `id`
+([how](/guides/effect-attributes/#quick-start-put-a-look-on-protomaps)).
+Where the new data lacks a field (Protomaps has no building colour), the
+look falls back to its own choices and still reads as itself.
+
+| Look | OpenMapTiles | Protomaps | Overture |
+|---|---|---|---|
+| Gridrunner | [openmaptiles.yaml](/looks/gridrunner/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/gridrunner/profiles/protomaps.yaml) | [overture.yaml](/looks/gridrunner/profiles/overture.yaml) |
+| Night (both presets) | [openmaptiles.yaml](/looks/night/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/night/profiles/protomaps.yaml) | [overture.yaml](/looks/night/profiles/overture.yaml) |
+| Watercolour | [openmaptiles.yaml](/looks/watercolour/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/watercolour/profiles/protomaps.yaml) | [overture.yaml](/looks/watercolour/profiles/overture.yaml) |
+| Ink | [openmaptiles.yaml](/looks/ink/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/ink/profiles/protomaps.yaml) | [overture.yaml](/looks/ink/profiles/overture.yaml) |
+| Isometric | [openmaptiles.yaml](/looks/isometric/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/isometric/profiles/protomaps.yaml) | [overture.yaml](/looks/isometric/profiles/overture.yaml) |
+
+[Binding effect attributes to any base data](/guides/effect-attributes/)
+has each schema's fields, the fallback rule, and how to write a profile for
+another schema.
 
 <details>
 <summary><code>gridrunner.yaml</code></summary>
