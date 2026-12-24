@@ -1566,6 +1566,53 @@ describe("a protomaps-key change is a fallback rebuild of the map on the hosted 
     expect(renderers).toHaveLength(count);
   });
 
+  it("a key and a policy change in one turn rebuild once, with both (one path with trust, ml-1lz)", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
+    el.setAttribute("protomaps-key", "pk_b");
+    el.setAttribute("trust", "");
+    await settle();
+    expect(renderers).toHaveLength(2);
+    expect(latest().options.protomapsKey).toBe("pk_b");
+    expect(latest().options.capabilities.trust).toBe("trusted");
+  });
+
+  it("a policy change during a swap: the old-policy map never shows, and the document queued behind it is the one rebuilt", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }));
+    el.config = block({}, { mapStyle: LIGHT }) as any;
+    const swapMap = latest();
+    const queued = el.update(block({}, { mapStyle: LIGHT, zoom: 3 }) as any);
+    el.setAttribute("trust", "");
+    expect(swapMap.destroyed).toBe(true);
+    await settle();
+    latest().load();
+    await settle();
+    const shown = el.getRenderer() as unknown as FakeRenderer;
+    expect(shown.options.capabilities.trust).toBe("trusted");
+    expect(shown.config.zoom).toBe(3);
+    expect(renderers.filter((r) => !r.destroyed)).toHaveLength(1);
+    await expect(queued).resolves.toMatchObject({ outcome: "fallback" });
+  });
+
+  it("a swap built with the key the attribute now gives again is kept (a key set and set back in one turn)", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
+    const swapped = el.update(block({}, { mapStyle: LIGHT }) as any);
+    const swapMap = latest();
+    el.setAttribute("protomaps-key", "pk_b");
+    // Dropped at once: built with pk_a, which the attribute no longer says.
+    expect(swapMap.destroyed).toBe(true);
+    el.setAttribute("protomaps-key", "pk_a");
+    await settle();
+    // The dropped swap's document is rebuilt once, with pk_a.
+    expect(renderers).toHaveLength(3);
+    expect(latest().options.protomapsKey).toBe("pk_a");
+    latest().load();
+    await settle();
+    const shown = el.getRenderer() as unknown as FakeRenderer;
+    expect(shown.config.mapStyle).toEqual(LIGHT);
+    expect(renderers.filter((r) => !r.destroyed)).toHaveLength(1);
+    await expect(swapped).resolves.toMatchObject({ outcome: "superseded" });
+  });
+
   it("no rebuild for a basemap that is not on the hosted tiles: a pmtiles: file, a style URL", async () => {
     const file = await mounted(block({}, { mapStyle: { pmtiles: "https://h/nyc.pmtiles" } }), { "protomaps-key": "pk_a" });
     file.el.setAttribute("protomaps-key", "pk_b");

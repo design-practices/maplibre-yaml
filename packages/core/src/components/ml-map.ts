@@ -573,10 +573,13 @@ export class MLMap extends BaseElement {
   /** The policy each renderer was built with: a different one is a rebuild (ml-1lz). */
   private rendererPolicies = new WeakMap<MapRenderer, CapabilityPolicy>();
 
+  /** The page's Protomaps key each renderer was built with (ml-wvt): one its basemap draws with differently is a rebuild. */
+  private rendererKeys = new WeakMap<MapRenderer, string | null>();
+
   /** `update()`s waiting on their `stac:` sources: each reads the policy again when it resumes. */
   private stacUpdates = 0;
 
-  /** A `trust` / `allowed-origins` change waiting for the end of the turn, so two changes rebuild once. */
+  /** A `trust` / `allowed-origins` / `allow-html` / `protomaps-key` change waiting for the end of the turn, so two changes rebuild once. */
   private policyChangePending = false;
 
   /** Whether the component has been initialized */
@@ -882,9 +885,19 @@ export class MLMap extends BaseElement {
     return { trust: this.trust ? "trusted" : "untrusted", allowHtml: this.allowHtml, ...(origins ? { allowedOrigins: origins } : {}) };
   }
 
-  /** Whether the renderer was built with the policy the attributes say now. */
-  private builtWithPolicy(renderer: MapRenderer): boolean {
-    return JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy());
+  /**
+   * Whether the renderer was built with what the attributes say now, for
+   * `mapBlock` (the document it shows or is given): the policy (ml-1lz,
+   * ml-wzd), and the key its basemap draws Protomaps' hosted tiles with
+   * (ml-wvt) — a `pmtiles:` or style-URL basemap has none, so a changed
+   * `protomaps-key` leaves it as built.
+   */
+  private builtWithAttributes(renderer: MapRenderer, mapBlock: MapBlock): boolean {
+    const basemap = basemapOf(mapBlock);
+    return (
+      JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy()) &&
+      hostedProtomapsKey(basemap, this.rendererKeys.get(renderer)) === hostedProtomapsKey(basemap, this.protomapsKey)
+    );
   }
 
   /**
@@ -1195,9 +1208,9 @@ export class MLMap extends BaseElement {
       return;
     }
 
-    if (name === "trust" || name === "allowed-origins" || name === "allow-html") {
-      // The map is rebuilt with the new policy, once, at the end of the turn.
-      if (this.initialized) this.schedulePolicyChange();
+    if (name === "trust" || name === "allowed-origins" || name === "allow-html" || name === "protomaps-key") {
+      // The map is rebuilt with the new policy or Protomaps key, once, at the end of the turn.
+      if (this.initialized) this.schedulePolicyChange(name === "protomaps-key" ? oldValue : undefined);
       return;
     }
 
@@ -1210,16 +1223,6 @@ export class MLMap extends BaseElement {
 
     // Only process changes after initialization
     if (!this.initialized) return;
-
-    if (name === "protomaps-key") {
-      // The basemap is a constructor-only option: a change to the key the
-      // hosted tiles are drawn with (ml-wvt) builds the newest document
-      // again, as a basemap change does. Any other basemap ignores it.
-      const target = this.queuedDocument?.mapBlock ?? this.swap?.mapBlock ?? this._config;
-      const basemap = basemapOf(target);
-      if (target && hostedProtomapsKey(basemap, oldValue) !== hostedProtomapsKey(basemap, newValue)) this.rekey(target);
-      return;
-    }
 
     if (name === "base") {
       // Every URL in the document may move: re-fetch `src` (its own path
@@ -1245,21 +1248,45 @@ export class MLMap extends BaseElement {
   }
 
   /**
-   * Apply a changed `trust` / `allowed-origins` (ml-1lz, ml-wzd) at the end
-   * of the turn: a map built with another policy is rebuilt with this one
-   * (the two-map rebuild, KTD8 — camera, state and visibility carry across).
-   * A map not built yet reads the attributes when it is.
+   * Apply a changed `trust` / `allowed-origins` / `allow-html` (ml-1lz,
+   * ml-wzd) or `protomaps-key` (ml-wvt) at the end of the turn: a map built
+   * with another policy, or whose basemap draws the hosted tiles with
+   * another key, is rebuilt (the two-map rebuild, KTD8 — camera, state and
+   * visibility carry across), once however many change. A swap in flight
+   * built the old way never shows: it is dropped now, before its map can
+   * load, and the newest document (one queued behind it, else its own) is
+   * the one rebuilt. A map not built yet reads the attributes when it is;
+   * for a `protomaps-key` change (`oldKey`), an error card's document
+   * renders afresh when the key its basemap draws with changed.
    */
-  private schedulePolicyChange(): void {
+  private schedulePolicyChange(oldKey?: string | null): void {
+    const swap = this.swap;
+    if (swap && !this.builtWithAttributes(swap.renderer, swap.mapBlock)) {
+      const queued = this.queuedDocument;
+      this.queuedDocument = null;
+      this.abandonSwap();
+      this.documentLoaded = swap.wasLoaded;
+      this.renderer?.resume();
+      // It waits as a queued document does, until the end of the turn; the swap's own update() was superseded.
+      this.queuedDocument = queued ?? { mapBlock: swap.mapBlock, hints: NO_HINTS, resolve: () => {} };
+    }
+    const shown = this._config;
+    if (oldKey !== undefined && shown && !this.renderer && hostedProtomapsKey(basemapOf(shown), oldKey) !== hostedProtomapsKey(basemapOf(shown), this.protomapsKey)) {
+      this.renderMap(shown);
+      return;
+    }
     if (this.policyChangePending) return;
     this.policyChangePending = true;
     queueMicrotask(() => {
       this.policyChangePending = false;
-      const showing = this.swap?.renderer ?? this.renderer;
-      // An update waiting on STAC reads the policy itself when it resumes.
-      if (!showing || this.stacUpdates || this.builtWithPolicy(showing)) return;
-      const current = this.swap?.mapBlock ?? this._config;
-      if (current) this.renderDocument(current);
+      // A swap still in flight was built as the attributes say: it commits, and what waits behind it follows.
+      if (this.swap) return;
+      if (this.queuedDocument) return this.drainQueued();
+      const renderer = this.renderer;
+      const current = this._config;
+      // An update waiting on STAC reads the attributes itself when it resumes.
+      if (!renderer || !current || this.stacUpdates || this.builtWithAttributes(renderer, current)) return;
+      this.renderDocument(current);
     });
   }
 
@@ -1505,6 +1532,9 @@ export class MLMap extends BaseElement {
       });
       return;
     }
+    // One left waiting by a dropped swap (schedulePolicyChange): this one is newer.
+    this.queuedDocument?.resolve({ outcome: "superseded" });
+    this.queuedDocument = null;
     const renderer = this.renderer;
     if (renderer) {
       this.lastUpdate = this.updateDocument(renderer, mapBlock, hints);
@@ -1544,7 +1574,7 @@ export class MLMap extends BaseElement {
    * otherwise handed to `renderer.update()`, whose outcome becomes
    * `ml-map:update-applied` or `ml-map:update-rejected`.
    */
-  private async updateDocument(renderer: MapRenderer, mapBlock: MapBlock, hints: DiffHints, rebuild = false): Promise<UpdateResult> {
+  private async updateDocument(renderer: MapRenderer, mapBlock: MapBlock, hints: DiffHints): Promise<UpdateResult> {
     const missing = this.basemapMissing(mapBlock);
     if (missing) return this.rejectUpdate("validation", toUpdateErrors("validation", missing), rejectedLine(missing));
     let model: MapModel;
@@ -1586,8 +1616,8 @@ export class MLMap extends BaseElement {
       next = { ...next, sources: stac.sources, layers: stac.layers };
     }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
-    // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd): the policy is the renderer's constructor's.
-    if (rebuild || !this.builtWithPolicy(renderer) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
+    // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd) or hosted Protomaps key (ml-wvt): the renderer's constructor's.
+    if (!this.builtWithAttributes(renderer, mapBlock) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
 
     this.rollback ??= { config: this._config, effects: this.effectsModel };
     this._config = mapBlock;
@@ -1809,26 +1839,6 @@ export class MLMap extends BaseElement {
     }
     this.queuedDocument?.resolve({ outcome: "superseded" });
     this.queuedDocument = null;
-  }
-
-  /**
-   * The page's Protomaps key changed (ml-wvt): `mapBlock`, the newest
-   * document, is rebuilt with it (KTD8). A swap in flight was built with
-   * the old key: it is dropped (superseded) and the old map runs until the
-   * next one loads; a document queued behind it is the one rebuilt.
-   */
-  private rekey(mapBlock: MapBlock): void {
-    const { swap, queuedDocument: queued, renderer } = this;
-    // The queued document's outcome is the rebuild's; the swap's is superseded.
-    this.queuedDocument = null;
-    this.abandonSwap();
-    if (swap) {
-      this.documentLoaded = swap.wasLoaded;
-      renderer?.resume();
-    }
-    if (!renderer) return this.renderMap(mapBlock);
-    const outcome = (this.lastUpdate = this.updateDocument(renderer, mapBlock, NO_HINTS, true));
-    queued?.resolve(outcome);
   }
 
   /** The document that waited for the swap, if any, goes next. */
@@ -2275,6 +2285,7 @@ export class MLMap extends BaseElement {
     );
     built = renderer;
     this.rendererPolicies.set(renderer, policy);
+    this.rendererKeys.set(renderer, pageKey);
 
     // Set up event forwarding
     this.setupEventForwarding(renderer, swapping);
