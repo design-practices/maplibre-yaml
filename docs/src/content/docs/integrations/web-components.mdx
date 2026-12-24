@@ -35,6 +35,9 @@ This page is for plain HTML pages. On an Astro site, use the
        <script type="importmap">
          { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
        </script>
+       <!-- Optional: starts the downloads in parallel instead of one after another -->
+       <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+       <link rel="preload" href="map.yaml" as="fetch" crossorigin />
        <!-- Registers <ml-map> -->
        <script
          type="module"
@@ -312,7 +315,8 @@ doesn't fit.
 For a page that must be one file, put the YAML in a `<script type="text/yaml">`
 inside the element. Start the YAML on the line after the opening tag, and
 keep every line at the same depth relative to the first (indenting the whole
-block to match your HTML is fine):
+block to match your HTML is fine). With no file to fetch, drop the quick
+start's `<link rel="preload" href="map.yaml">` line from the `<head>`:
 
 ```html
 <ml-map style="display: block; height: 400px;">

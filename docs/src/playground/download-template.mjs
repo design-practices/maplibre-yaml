@@ -27,6 +27,9 @@ export const mapPage = (file) => `<!DOCTYPE html>
     <script type="importmap">
       { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
     </script>
+    <!-- Optional: starts the downloads in parallel instead of one after another -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+    <link rel="preload" href="./${file}" as="fetch" crossorigin />
     <!-- Register the <ml-map> element -->
     <script
       type="module"
@@ -65,6 +68,9 @@ export const storyPage = (file) => `<!DOCTYPE html>
     <script type="importmap">
       { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
     </script>
+    <!-- Optional: starts the downloads in parallel instead of one after another -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+    <link rel="preload" href="${file}" as="fetch" crossorigin />
     <!-- Registers <ml-scrollytelling> (and <ml-map>) -->
     <script
       type="module"

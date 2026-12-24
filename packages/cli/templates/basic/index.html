@@ -14,6 +14,10 @@
     { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
   </script>
 
+  <!-- Optional: starts the downloads in parallel instead of one after another. -->
+  <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs">
+  <link rel="preload" href="map.yaml" as="fetch" crossorigin>
+
   <!-- Registers the <ml-map> element. "@{{coreMinor}}" means the newest {{coreMinor}}.x release. -->
   <script type="module" src="https://unpkg.com/@maplibre-yaml/core@{{coreMinor}}/register.js"></script>
 

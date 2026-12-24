@@ -48,6 +48,9 @@ bundling its own, so without the import map the page stays blank with
     <script type="importmap">
       { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
     </script>
+    <!-- Optional: starts the downloads in parallel instead of one after another -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+    <link rel="preload" href="./map.yaml" as="fetch" crossorigin />
     <!-- Register the <ml-map> element -->
     <script
       type="module"
@@ -85,6 +88,24 @@ the HTML file directly (a `file://` address) doesn't work: the browser blocks
 the page from fetching `map.yaml`. Another static server works too, but large
 data files (PMTiles, FlatGeobuf, GeoParquet, COG) need one that answers range
 requests, which `npx serve` does and `python -m http.server` doesn't.
+
+### The optional preload lines
+
+The two `<link>` lines under the import map change nothing about what the page
+shows. Without them the browser finds each file only once the one before it
+has arrived: `register.js`, then the bundle, then MapLibre, and only then
+`map.yaml`. With them, MapLibre and `map.yaml` start downloading with the
+page, which on a slow (Fast 3G) connection shows the map about two seconds
+sooner.
+
+A preload is used only when the later request asks for exactly the same
+address, so keep each `href` the same as the address it stands for: the
+import map's maplibre-gl URL, and your `<ml-map src>`. A preload that doesn't
+match is downloaded twice. That is also why there is no preload for the
+bundle or for MapLibre's second file (`maplibre-gl-shared.mjs`): unpkg
+redirects a release line such as `@6` to its newest release (`@6.12.0`,
+say), and those files are then asked for under that exact address, which a
+page that names release lines can't know ahead of time.
 
 ### Versions in CDN URLs
 

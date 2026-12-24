@@ -376,6 +376,9 @@ function htmlPage(version) {
     <script type="importmap">
       { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
     </script>
+    <!-- Optional: starts the downloads in parallel instead of one after another -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+    <link rel="preload" href="./map.yaml" as="fetch" crossorigin />
     <script type="module" src="https://unpkg.com/@maplibre-yaml/core@${majorMinor(version)}/register.js"></script>
     <style>
       body { margin: 0; }

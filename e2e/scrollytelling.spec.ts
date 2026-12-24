@@ -1513,7 +1513,12 @@ test.describe("docs: Scrollytelling in plain HTML, run verbatim", () => {
 
     // The inline-YAML variant, dropped into the same page in place of src.
     expect(inlineHtml).toContain('<script type="text/yaml">');
-    const inlinePage = html.replace('<ml-scrollytelling src="story.yaml"></ml-scrollytelling>', inlineHtml);
+    // With no story.yaml, the page drops its preload of it, as the docs say (ml-7qa.7).
+    const preload = /^[ \t]*<link rel="preload" href="story\.yaml"[^>]*>\n/m;
+    expect(html).toMatch(preload);
+    const inlinePage = html
+      .replace(preload, "")
+      .replace('<ml-scrollytelling src="story.yaml"></ml-scrollytelling>', inlineHtml);
     const errors2 = await serveDocs(page, baseURL!, { "index.html": inlinePage });
     await page.goto("/__docs/story/", { waitUntil: "domcontentloaded" });
     await page.evaluate(() => (document.querySelector("ml-scrollytelling") as any).mapReady().then(() => null));

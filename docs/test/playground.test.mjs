@@ -321,6 +321,11 @@ test("download: the folder holds the page, the document and a README, pinned to 
   const s = downloadFiles("type: scrollytelling\nid: s", "scrollytelling");
   assert.ok(s["my-map/story.yaml"].startsWith("# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/scrollytelling.schema.json\n"));
   assert.ok(s["my-map/index.html"].includes('<ml-scrollytelling src="story.yaml">'));
+  // ml-7qa.7: each page preloads exactly the file its element loads, and the import map's maplibre-gl.
+  for (const [html, file] of [[files["my-map/index.html"], "./map.yaml"], [s["my-map/index.html"], "story.yaml"]]) {
+    assert.ok(html.includes(`<link rel="preload" href="${file}" as="fetch" crossorigin />`), file);
+    assert.ok(html.includes('<link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />'));
+  }
   assert.match(s["my-map/README.txt"], /story\.yaml/);
 
   const zipped = unzipSync(downloadZip("type: map\nid: z\n", "map"));
