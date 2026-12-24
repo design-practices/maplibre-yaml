@@ -11,7 +11,13 @@
  *
  * The two cameras stay synced in both directions (the maplibre-gl-compare
  * pattern). Below 50rem the panes stack and stay synced.
+ *
+ * "Open in the playground" loads the same document there (`?src=`), where
+ * the playground loads the effects package because the document has an
+ * `effect:` block.
  */
+import { playgroundHref } from "../playground/starters.mjs";
+
 interface Props {
   /** File stem under public/classics/ */
   name: string;
@@ -23,6 +29,7 @@ interface Props {
 
 const { name, effect, height = "460px" } = Astro.props;
 const doc = `/classics/${name}.yaml`;
+const playground = playgroundHref(doc);
 const style = `/classics/${name}/exported/style.json`;
 ---
 
@@ -52,6 +59,8 @@ const style = `/classics/${name}/exported/style.json`;
     <a href={doc} download={`${name}.yaml`} data-download="document">Download <code>{name}.yaml</code></a>
     <span aria-hidden="true">·</span>
     <a href={style} download={`${name}.style.json`} data-download="exported">Download the exported <code>style.json</code></a>
+    <span aria-hidden="true">·</span>
+    <a href={playground} data-playground>Open <code>{name}.yaml</code> in the playground</a>
     <span aria-hidden="true">·</span>
     <span>effect: <code>{effect}</code></span>
   </p>

@@ -6,7 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { YAMLParser, YAML_PARSE_OPTIONS, parseDocumentText, convertDocument } from "@maplibre-yaml/core";
@@ -17,6 +17,7 @@ import { encodeShare, decodeShare, shareLink, hostsOf, safeSrc, SHARE_MAX_LENGTH
 import { rewriteSiteUrls, downloadFiles, downloadZip } from "../src/playground/download.mjs";
 import { unzipSync, strFromU8 } from "fflate";
 import { CURATED, DEFAULT_SRC, galleryStarters, playgroundHref } from "../src/playground/starters.mjs";
+import { effectTypes, hasEffect, mentionsEffect } from "../src/playground/effects.mjs";
 import { allEntries } from "../src/data/gallery.mjs";
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -373,6 +374,93 @@ test("starters: the story starter is near the top, short, and the docs' complete
 
 test("starters: playground links", () => {
   assert.equal(playgroundHref("/configs/gallery/display-a-map.yaml"), "/playground/?src=/configs/gallery/display-a-map.yaml");
+});
+
+// ---- the effects package: loaded only for a document with `effect:` -------
+
+const CLASSICS = readdirSync(join(PUBLIC, "classics")).filter((f) => f.endsWith(".yaml"));
+
+test("classics: each opens in the playground (ClassicViewer's link), and only classic documents do", () => {
+  assert.deepEqual(CLASSICS.sort(), ["blueprint.yaml", "crosshatch.yaml"]);
+  for (const file of CLASSICS) {
+    const src = `/classics/${file}`;
+    assert.equal(playgroundHref(src), `/playground/?src=/classics/${file}`);
+    assert.equal(safeSrc(src), src, `${src} is loadable with ?src=`);
+  }
+  // Only a document directly under /classics/: not the exported style, not a path out.
+  for (const bad of ["/classics/crosshatch/exported/style.json", "/classics/crosshatch/x.yaml", "/classics/../configs/x.yaml", "/classics/.yaml"]) {
+    assert.equal(safeSrc(bad), null, bad);
+  }
+});
+
+test("effects: the classics name their effect, read from the parsed document", async () => {
+  const want = { "crosshatch.yaml": ["tonal-hatch"], "blueprint.yaml": ["blueprint"] };
+  for (const file of CLASSICS) {
+    const parsed = await parseDocumentText(readFileSync(join(PUBLIC, "classics", file), "utf8"), { kind: "any", format: "yaml" });
+    assert.equal(parsed.result.success, true, file);
+    assert.deepEqual(effectTypes(parsed.result.data), want[file], file);
+    assert.equal(hasEffect(parsed.result.data), true);
+    // Without the package, the parser's note says it is not loaded: what the playground's load removes.
+    assert.ok(parsed.result.warnings.some((w) => /is not loaded/.test(w.message)), `${file}: the not-loaded note`);
+  }
+});
+
+test("effects: v1 layers[i].effect and v2 runtime.effect, in a map or a story's chapters", async () => {
+  const layer = { id: "b", type: "fill-extrusion", source: "s" };
+  assert.deepEqual(effectTypes({ layers: [{ ...layer, effect: { type: "tonal-hatch" } }] }), ["tonal-hatch"]);
+  assert.deepEqual(effectTypes({ version: 2, style: { layers: [{ ...layer, runtime: { effect: { type: "blueprint" } } }] } }), ["blueprint"]);
+  assert.deepEqual(effectTypes({ chapters: [{ layers: [{ ...layer, effect: { type: "tonal-hatch" } }] }] }), ["tonal-hatch"]);
+  // Not an effect: a key named `effect` outside a layer, or a non-object value.
+  assert.deepEqual(effectTypes({ config: { effect: { type: "x" } }, layers: [{ ...layer, effect: "tonal-hatch" }] }), []);
+  // A real v2 document, through the front door.
+  const v2 = `version: 2
+type: map
+id: fx
+style:
+  center: [-74.01, 40.70]
+  zoom: 15
+  basemap: "https://example.com/style.json"
+  sources:
+    omt:
+      type: vector
+      tiles: ["https://example.com/{z}/{x}/{y}.pbf"]
+  layers:
+    - id: buildings
+      type: fill-extrusion
+      source: omt
+      source-layer: building
+      paint:
+        fill-extrusion-color: "#cccccc"
+      runtime:
+        effect:
+          type: tonal-hatch
+`;
+  const parsed = await parseDocumentText(v2, { kind: "any", format: "yaml" });
+  assert.equal(parsed.result.success, true, JSON.stringify(parsed.result.errors));
+  assert.deepEqual(effectTypes(parsed.result.data), ["tonal-hatch"]);
+});
+
+test("effects: no starter has an effect, so opening one never loads the package", () => {
+  for (const s of [...CURATED, ...galleryStarters().flatMap((g) => g.starters)]) {
+    if (s.broken) continue;
+    const { result } = YAMLParser.safeParseAny(config(s.src.slice(1)));
+    assert.equal(hasEffect(result.data), false, s.src);
+  }
+});
+
+test("effects: a document that doesn't read is judged by its text, in any format", () => {
+  for (const text of [
+    "layers:\n  - id: b\n    effect:\n      type: tonal-hatch\n",
+    "layers:\n  - effect: {type: tonal-hatch}\n",
+    '{"layers": [{"id": "b", "effect": {"type": "tonal-hatch"}}]}',
+    '[[layers]]\nid = "b"\neffect = { type = "tonal-hatch" }\n',
+    '[[layers]]\nid = "b"\n[layers.effect]\ntype = "tonal-hatch"\n',
+  ]) {
+    assert.equal(mentionsEffect(text), true, text);
+  }
+  for (const text of ["layers:\n  - id: effects-free\n    paint: {}\n", "# no effect here\nid: x\n", '{"id": "side-effect"}']) {
+    assert.equal(mentionsEffect(text), false, text);
+  }
 });
 
 test("download: a JSON or TOML document keeps its format, with its schema hint and site paths", async () => {

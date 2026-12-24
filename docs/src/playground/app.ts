@@ -21,6 +21,7 @@ import {
 import { toDiagnostics, trustNotes, holdWhileTyping, summarize, type Diagnostic } from "./diagnostics.mjs";
 import { decodeShare, shareLink, hostsOf, safeSrc } from "./share.mjs";
 import { schemaNameFor } from "./schema-assist.mjs";
+import { hasEffect, mentionsEffect } from "./effects.mjs";
 import type { EditorHandle, Format } from "./editor";
 
 /** Re-render this long after typing stops (design D4). */
@@ -92,8 +93,49 @@ export function start(): void {
 
   const text = () => (editor ? editor.getValue() : pendingText);
   // Read-only, for the browser suite (e2e/playground.spec.ts): CodeMirror
-  // only renders the lines in view, so the DOM can't give the whole text.
-  (window as any).__playground = { getText: text };
+  // only renders the lines in view, so the DOM can't give the whole text;
+  // `effects()` is what the effects package has attached to the preview map
+  // (empty until the package loads).
+  (window as any).__playground = {
+    getText: text,
+    effects: () => (effectsModule && preview?.getMap?.() ? effectsModule.getAttachedEffects(preview.getMap()) : []),
+  };
+
+  // ---- the optional effects package ---------------------------------------
+
+  type EffectsModule = typeof import("@maplibre-yaml/effects");
+  let effectsModule: EffectsModule | null = null;
+  let effectsLoad: Promise<boolean> | null = null;
+  /** Loaded or failed: either way, nothing more to wait for. */
+  let effectsSettled = false;
+  /**
+   * Load @maplibre-yaml/effects once, the first time a document has an
+   * `effect:` block (the classics page loads it the same way). Registering
+   * it changes what the parser says about `effect:` (no "is not loaded"
+   * note, and the params are validated), so the caller reads again; read()
+   * keys its cache on whether the package is in. A failed load keeps the
+   * static fallback and says so once.
+   */
+  function loadEffects(): Promise<boolean> {
+    effectsLoad ??= (async () => {
+      root.dataset.effects = "loading";
+      try {
+        await import("@maplibre-yaml/effects/register");
+        effectsModule = await import("@maplibre-yaml/effects");
+        root.dataset.effects = "loaded";
+        return true;
+      } catch (err) {
+        console.warn("[playground] the effects package failed to load; effect: layers show their static fallback", err);
+        root.dataset.effects = "failed";
+        message.textContent =
+          "The effects package didn't load, so effect: layers show their static fallback. Reload the page to try again.";
+        return false;
+      } finally {
+        effectsSettled = true;
+      }
+    })();
+    return effectsLoad;
+  }
 
   // ---- status line ------------------------------------------------------
 
@@ -167,12 +209,15 @@ export function start(): void {
    * result. It never rejects; a TOML reader that couldn't be downloaded is
    * an error result, and the next edit tries again.
    */
-  let lastRead: { source: string; format: Format; result: Promise<DocumentTextResult> } | null = null;
+  let lastRead: { source: string; format: Format; fx: boolean; result: Promise<DocumentTextResult> } | null = null;
   function read(source: string, fmt: Format): Promise<DocumentTextResult> {
-    if (lastRead && lastRead.source === source && lastRead.format === fmt) return lastRead.result;
+    // A read made before the effects package registered is stale after it.
+    const fx = effectsModule !== null;
+    if (lastRead && lastRead.source === source && lastRead.format === fmt && lastRead.fx === fx) return lastRead.result;
     const entry = {
       source,
       format: fmt,
+      fx,
       result: parseDocumentText(source, { kind: "any", format: fmt }).catch((): DocumentTextResult => {
         if (lastRead === entry) lastRead = null;
         return {
@@ -201,9 +246,20 @@ export function start(): void {
     const source = text();
     const fmt = format;
     const t0 = performance.now();
-    const parsed = await read(source, fmt);
+    let parsed = await read(source, fmt);
     // A newer edit, document or format is being read: this result is old.
     if (gen !== generation) return;
+    // A document with an `effect:` block gets the effects package before it
+    // is validated or drawn, and is then read again with it registered.
+    const wantsEffects = parsed.result.success ? hasEffect(parsed.result.data) : mentionsEffect(source);
+    if (wantsEffects && !effectsSettled) {
+      const loaded = await loadEffects();
+      if (gen !== generation) return;
+      if (loaded) {
+        parsed = await read(source, fmt);
+        if (gen !== generation) return;
+      }
+    }
     const value = parsed.result.success ? parsed.result.data : undefined;
     const diagnostics = [...toDiagnostics(source, parsed, fmt), ...trustNotes(source, value, fmt)];
     root.dataset.parseMs = (performance.now() - t0).toFixed(1);

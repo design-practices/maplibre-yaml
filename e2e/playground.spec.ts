@@ -37,7 +37,7 @@
  * are answered locally, and any other off-box request fails the test.
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -768,5 +768,167 @@ test.describe("playground at 390×844 (phone)", () => {
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+});
+
+/**
+ * The effects package (@maplibre-yaml/effects) in the playground: loaded
+ * only when the document has an `effect:` block, before it is validated or
+ * drawn, so a Mapzen classic runs its effect here as on the classics page
+ * (ClassicViewer's "Open in the playground" link), with no "is not loaded"
+ * note. A document without one never downloads the package.
+ *
+ * The classics name their real hosts. The playground runs the document as
+ * written, so its production-origin URLs (glyphs, the hatch atlas) are
+ * answered from the docs build, and OpenFreeMap's tiles from the vendored
+ * lower-Manhattan fixture e2e/classics.spec.ts uses.
+ */
+test.describe("playground: the effects package, only for documents with effect:", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const ORIGIN = `http://localhost:${Number(process.env.VERIFY_PORT ?? 4174)}`;
+  /** maplibre-gl 4 (the CI matrix leg) declares the effect absent instead of drawing it. */
+  const V5 =
+    Number(JSON.parse(readFileSync(join(REPO, "docs/node_modules/maplibre-gl/package.json"), "utf8")).version.split(".")[0]) >= 5;
+  /**
+   * The docs build's chunks only the effects package needs: its code (the
+   * chunks that name its mesh worker or define getAttachedEffects) and the
+   * worker itself. Pages' own entry scripts are not the package, even when
+   * they call into it.
+   */
+  const effectsChunks = (): string[] => {
+    const dir = join(DIST, "_astro");
+    return readdirSync(dir).filter(
+      (f) =>
+        f.endsWith(".js") &&
+        !f.includes("_astro_type_script_") &&
+        (f.startsWith("extrusions-worker") || /extrusions-worker|getAttachedEffects/.test(readFileSync(join(dir, f), "utf8"))),
+    );
+  };
+
+  async function guardClassic(page: Page): Promise<{ errors: string[]; requests: string[] }> {
+    const errors: string[] = [];
+    const requests: string[] = [];
+    page.on("request", (r) => requests.push(r.url()));
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(`console: ${m.text()}`);
+    });
+    await page.route("**/*", async (route: Route) => {
+      const url = new URL(route.request().url());
+      const cors = { "access-control-allow-origin": "*" };
+      if (/^(localhost|127\.0\.0\.1)$/.test(url.hostname) || /^(data|blob):/.test(url.protocol)) return route.continue();
+      if (url.origin === "https://docs.maplibre-yaml.org") {
+        const file = join(DIST, decodeURIComponent(url.pathname));
+        if (!file.startsWith(DIST) || !existsSync(file)) {
+          errors.push(`not in the docs build: ${url.href}`);
+          return route.fulfill({ status: 404, headers: cors, body: "not found" });
+        }
+        return route.fulfill({ status: 200, headers: cors, body: readFileSync(file) });
+      }
+      if (url.href === "https://tiles.openfreemap.org/planet") {
+        return route.fulfill({
+          status: 200,
+          headers: cors,
+          contentType: "application/json",
+          body: JSON.stringify({
+            tilejson: "3.0.0",
+            tiles: [`${ORIGIN}/examples/gallery/fixtures/omt/{z}/{x}/{y}.pbf`],
+            minzoom: 13,
+            maxzoom: 14,
+            bounds: [-74.035, 40.695, -73.985, 40.735],
+          }),
+        });
+      }
+      if (url.origin === "https://tiles.openfreemap.org" && url.pathname.startsWith("/styles/")) {
+        return route.fulfill({ json: LOCAL_STYLE });
+      }
+      if (url.origin === "https://tiles.openfreemap.org" && url.pathname.startsWith("/fonts/")) {
+        return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/x-protobuf" }, body: Buffer.alloc(0) });
+      }
+      if (url.hostname === "earthquake.usgs.gov") return route.fulfill({ json: QUAKES });
+      errors.push(`external request (suite must stay hermetic): ${url.href}`);
+      return route.abort();
+    });
+    return { errors, requests };
+  }
+
+  /** The effects attached to the preview map. */
+  const attached = (page: Page) =>
+    page.evaluate(() =>
+      (window as any).__playground
+        .effects()
+        .map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, tiles: e.handle?.stats?.tilesDrawn ?? 0 })),
+    );
+
+  /** The crosshatch buildings run tonal-hatch (maplibre-gl 5+) or declare it absent (4), and the parser has no note. */
+  async function expectCrosshatchEffect(page: Page): Promise<void> {
+    await expect(page.locator(".pg-root")).toHaveAttribute("data-effects", "loaded", { timeout: 60_000 });
+    await waitForLayer(page, "buildings");
+    await expect.poll(() => attached(page), { timeout: 60_000 }).toHaveLength(1);
+    if (V5) {
+      await expect
+        .poll(async () => (await attached(page))[0], { timeout: 60_000 })
+        .toMatchObject({ layerId: "buildings", type: "tonal-hatch", active: true });
+      await expect.poll(async () => (await attached(page))[0]!.tiles, { timeout: 60_000 }).toBeGreaterThan(0);
+    } else {
+      await expect
+        .poll(async () => (await attached(page))[0], { timeout: 60_000 })
+        .toMatchObject({ layerId: "buildings", type: "tonal-hatch", active: false });
+    }
+    // The parser had the package: no "Effect … is not loaded" note, no problems.
+    await expect(page.locator("#pg-status")).toHaveAttribute("data-state", "ok");
+    await expect(page.locator("#pg-status-text")).toHaveText("Map updated · no problems");
+  }
+
+  test("?src=/classics/crosshatch.yaml loads the package and runs tonal-hatch, with no 'is not loaded' note", async ({ page }) => {
+    requireBuild();
+    const { errors, requests } = await guardClassic(page);
+    await open(page, "?src=/classics/crosshatch.yaml");
+    await expectCrosshatchEffect(page);
+    const chunks = effectsChunks();
+    expect(chunks.length).toBeGreaterThan(0);
+    expect(requests.some((u) => chunks.some((c) => u.endsWith(`/_astro/${c}`)))).toBe(true);
+    await expect(page.locator("#pg-message")).toHaveText("");
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("a document without effect: never requests the package; changing to one with effect: loads it", async ({ page }) => {
+    requireBuild();
+    const { errors, requests } = await guardClassic(page);
+    await open(page, "?src=/configs/earthquakes.yaml", "earthquakes");
+    await expect(page.locator("#pg-status")).toHaveAttribute("data-state", "ok");
+    // Give a stray import time to show itself; nothing of the package was fetched.
+    await page.waitForTimeout(500);
+    const chunks = effectsChunks();
+    const fetched = () => requests.filter((u) => chunks.some((c) => u.endsWith(`/_astro/${c}`)));
+    expect(fetched()).toEqual([]);
+    expect(await page.locator(".pg-root").getAttribute("data-effects")).toBeNull();
+
+    // The document changes to one with an effect (a share link here; typing
+    // goes through the same read): the package loads and the effect runs.
+    const crosshatch = readFileSync(join(REPO, "docs/public/classics/crosshatch.yaml"), "utf8");
+    await page.evaluate((hash) => (location.hash = hash), shareHash("code", crosshatch));
+    await expectCrosshatchEffect(page);
+    expect(fetched().length).toBeGreaterThan(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("a package that fails to load keeps the static fallback and says so", async ({ page }) => {
+    requireBuild();
+    const { errors } = await guardClassic(page);
+    const chunks = effectsChunks();
+    await page.route(/\/_astro\/.*\.js$/, (route) =>
+      chunks.some((c) => route.request().url().endsWith(`/_astro/${c}`)) ? route.abort() : route.fallback(),
+    );
+    await open(page, "?src=/classics/crosshatch.yaml");
+    await expect(page.locator(".pg-root")).toHaveAttribute("data-effects", "failed", { timeout: 60_000 });
+    await waitForLayer(page, "buildings");
+    await expect(page.locator("#pg-message")).toHaveText(/effects package didn't load.*static fallback/);
+    // The parser's note stays, and is accurate: the effect is not loaded.
+    await expect(page.locator("#pg-status")).toHaveAttribute("data-state", "warning");
+    expect(await page.evaluate(() => (window as any).__playground.effects())).toEqual([]);
+    // The aborted chunk's own load error is the expected console noise.
+    expect(errors.filter((e) => !/Failed to (load|fetch)|ERR_FAILED|dynamically imported module/i.test(e)), errors.join("\n")).toEqual([]);
   });
 });
