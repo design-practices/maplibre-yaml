@@ -1,0 +1,43 @@
+{
+  "$comment": "tests/size-budgets.test.ts (ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed); SIZE_BUDGETS_RECORD=1 re-records from the current build. The CDN entry is gated in size-baseline.json.",
+  "recordedAt": "75e30fc0",
+  "measuredWith": "node:zlib gzipSync level 9 (chunks, tooling); raw bytes (dts)",
+  "allowance": {
+    "pct": 3,
+    "minBytes": 512
+  },
+  "tightenBelowPct": 5,
+  "chunks": {
+    "chunks/classify.js": 16627,
+    "chunks/cog-deflate.js": 8521,
+    "chunks/cog-jpeg.js": 4802,
+    "chunks/cog-lerc.js": 47933,
+    "chunks/cog-zstd.js": 33116,
+    "chunks/cog.js": 144547,
+    "chunks/convert.js": 3493,
+    "chunks/extras.js": 7805,
+    "chunks/flatgeobuf.js": 21416,
+    "chunks/flow.js": 14814,
+    "chunks/geoparquet-brotli.js": 68274,
+    "chunks/geoparquet.js": 36744,
+    "chunks/grid.js": 9626,
+    "chunks/live.js": 4367,
+    "chunks/messages.js": 6613,
+    "chunks/pmtiles.js": 9333,
+    "chunks/proj.js": 41671,
+    "chunks/protomaps-basemap.js": 10179,
+    "chunks/source-checks.js": 8767,
+    "chunks/stac.js": 6480,
+    "chunks/story.js": 15359,
+    "chunks/toml.js": 12304,
+    "chunks/update.js": 5605
+  },
+  "tooling": {
+    "npm: index.js + static imports": 301986,
+    "npm: register.js + static imports": 225445,
+    "index.browser.js": 694307
+  },
+  "dts": {
+    "total": 1210250
+  }
+}
