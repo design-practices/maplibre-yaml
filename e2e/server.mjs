@@ -49,6 +49,10 @@
  *                                  cell-cap notices (grid source U6,
  *                                  e2e/grid-sources.spec.ts), without
  *                                  committing a bad binary; see `gridFixture`
+ *  - `/unpkg/<pkg>@<version>/<file>`  unpkg as the docs' CDN snippets name it
+ *                                  (ml-7qa.7): a range (`@0.11`, `@6`)
+ *                                  302-redirects to the exact version, which
+ *                                  serves the file gzipped; see `UNPKG`
  *  - `/my-repo/*`                  examples/verification/base-path/site, as
  *                                  GitHub Pages serves a project site
  *                                  (ml-aot.30); `/my-repo/cloud-native/*`
@@ -62,12 +66,12 @@
  *                                  HOSTING_SEGMENT
  */
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, join, normalize, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import { buildPng } from "../scripts/lib/png-bytes.mjs";
 
 const require = createRequire(import.meta.url);
@@ -375,6 +379,16 @@ function hillsTile(z, x, y) {
  * Prefixes combine in any order (`/norange/oversize/60/…`).
  */
 const HOSTING_SEGMENT = /^\/(norange|nocors|oversize\/(\d+)|suffix416|noexpose|fastly|brotlirange)(?=\/)/;
+
+/**
+ * unpkg's URL shape, `/unpkg/<package>@<version>/<file>`, for the two
+ * packages the snippets load: maplibre-yaml's core (packages/core, its built
+ * dist/ included) and the installed maplibre-gl. A range (`@0.11`, `@6`) that
+ * the installed version satisfies 302-redirects to that exact version, as
+ * unpkg does; the exact version serves the file, gzipped when asked, so a
+ * throttled page downloads what it would from the CDN (ml-7qa.7).
+ */
+const UNPKG = /^\/unpkg\/(@maplibre-yaml\/core|maplibre-gl)@([^/]+)(\/.*)$/;
 
 /** Strip the hosting prefixes off `path`; what they ask for. */
 function hostingOf(path) {
@@ -712,6 +726,36 @@ const server = createServer(async (req, res) => {
       const file = join(SITE, rel);
       if (!file.startsWith(SITE)) return send(403, "forbidden", "text/plain");
       return send(200, await readFile(file), TYPES[extname(file)] ?? "application/octet-stream");
+    }
+
+    // unpkg as the snippets name it (ml-7qa.7). The redirect is the point:
+    // a module's imports resolve against its RESPONSE URL (the exact
+    // version) while the module map is keyed by the URL it was asked for,
+    // so only a preload naming a URL the page itself names is ever used.
+    const unpkg = UNPKG.exec(path);
+    if (unpkg) {
+      const [, name, version, sub] = unpkg;
+      const dir = name === "maplibre-gl" ? MAPLIBRE_DIR : join(ROOT, "packages", "core");
+      const exact = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version;
+      if (version !== exact) {
+        if (!exact.startsWith(`${version}.`)) return send(404, `no ${name}@${version} here`, "text/plain");
+        res.writeHead(302, { location: `/unpkg/${name}@${exact}${sub}`, ...corsHeaders, "cache-control": "no-store" });
+        return res.end();
+      }
+      const rel = normalize(sub).replace(/^(\.\.[/\\])+/, "");
+      const file = join(dir, rel);
+      if (!file.startsWith(dir)) return send(403, "forbidden", "text/plain");
+      const body = await readFile(file);
+      const gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? gzipSync(body) : null;
+      res.writeHead(200, {
+        "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+        ...corsHeaders,
+        // Never from the HTTP cache: a second download is a second request.
+        "cache-control": "no-store",
+        ...(gz ? { "content-encoding": "gzip" } : {}),
+        "content-length": (gz ?? body).length,
+      });
+      return res.end(req.method === "HEAD" ? undefined : (gz ?? body));
     }
 
     // The package as a CDN serves it (ml-cnv.5): unpkg/jsDelivr serve the

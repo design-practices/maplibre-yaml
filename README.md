@@ -39,6 +39,9 @@ developers prototyping a map, and people learning web mapping.
     <script type="importmap">
       { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
     </script>
+    <!-- Optional: starts the downloads in parallel instead of one after another -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+    <link rel="preload" href="./map.yaml" as="fetch" crossorigin />
     <!-- Register the <ml-map> web component -->
     <script
       type="module"

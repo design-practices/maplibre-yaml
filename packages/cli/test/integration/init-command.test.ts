@@ -53,6 +53,17 @@ describe('init command (integration)', () => {
       expect(html).toContain(`src="https://unpkg.com/@maplibre-yaml/core@${CORE_MINOR}/register.js"`);
       // The import map must come before the module that needs it.
       expect(html.indexOf('type="importmap"')).toBeLessThan(html.indexOf('register.js'));
+      // ml-7qa.7: optional preloads that start maplibre-gl and the document
+      // with the page. Each names exactly the URL the page later asks for
+      // (the import map's target, the element's src), or it downloads twice;
+      // after the import map, before the script.
+      expect(html).toContain('<link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs">');
+      expect(html).toContain('<link rel="preload" href="map.yaml" as="fetch" crossorigin>');
+      expect(html.match(/rel="(?:module)?preload"/g)).toHaveLength(2);
+      expect(/rel="modulepreload" href="([^"]+)"/.exec(html)![1]).toBe(/"maplibre-gl": "([^"]+)"/.exec(html)![1]);
+      expect(/rel="preload" href="([^"]+)"/.exec(html)![1]).toBe(/<ml-[a-z]+ src="([^"]+)"/.exec(html)![1]);
+      expect(html.indexOf('type="importmap"')).toBeLessThan(html.indexOf('rel="modulepreload"'));
+      expect(html.indexOf('rel="preload"')).toBeLessThan(html.indexOf('register.js'));
       expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
       expect(html).toMatch(/ml-map\s*\{[^}]*display:\s*block;[^}]*height:\s*100vh/);
       expect(html).toContain('<ml-map src="map.yaml"></ml-map>');
@@ -155,6 +166,17 @@ describe('init command (integration)', () => {
       expect(html).toContain('href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.css"');
       expect(html).toContain(`src="https://unpkg.com/@maplibre-yaml/core@${CORE_MINOR}/register.js"`);
       expect(html.indexOf('type="importmap"')).toBeLessThan(html.indexOf('register.js'));
+      // ml-7qa.7: optional preloads that start maplibre-gl and the document
+      // with the page. Each names exactly the URL the page later asks for
+      // (the import map's target, the element's src), or it downloads twice;
+      // after the import map, before the script.
+      expect(html).toContain('<link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs">');
+      expect(html).toContain('<link rel="preload" href="story.yaml" as="fetch" crossorigin>');
+      expect(html.match(/rel="(?:module)?preload"/g)).toHaveLength(2);
+      expect(/rel="modulepreload" href="([^"]+)"/.exec(html)![1]).toBe(/"maplibre-gl": "([^"]+)"/.exec(html)![1]);
+      expect(/rel="preload" href="([^"]+)"/.exec(html)![1]).toBe(/<ml-[a-z]+ src="([^"]+)"/.exec(html)![1]);
+      expect(html.indexOf('type="importmap"')).toBeLessThan(html.indexOf('rel="modulepreload"'));
+      expect(html.indexOf('rel="preload"')).toBeLessThan(html.indexOf('register.js'));
       expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
       expect(html).toContain('<ml-scrollytelling src="story.yaml"></ml-scrollytelling>');
       expect(html).toContain('base="/my-repo/"');

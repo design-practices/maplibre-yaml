@@ -40,6 +40,14 @@ test("llms.txt names the current core version and its CDN release line", () => {
   assert.ok(llms.includes(`@maplibre-yaml/core@${line}/register.js`), `CDN pin is @${line}`);
 });
 
+test("llms.txt's CDN page preloads the import map's maplibre-gl and its own map.yaml (ml-7qa.7)", () => {
+  const mapped = /"maplibre-gl": "([^"]+)"/.exec(llms)[1];
+  assert.ok(llms.includes(`<link rel="modulepreload" href="${mapped}" />`));
+  assert.ok(llms.includes('<link rel="preload" href="./map.yaml" as="fetch" crossorigin />'));
+  assert.ok(llms.includes('<ml-map src="./map.yaml">'));
+  assert.ok(llms.indexOf('rel="modulepreload"') > llms.indexOf('type="importmap"'), "after the import map");
+});
+
 test("llms.txt recommends format v1 and has no root (pages:) schema (ml-cxo)", () => {
   assert.ok(!RECOMMENDED_BLOCKS.includes("root"));
   assert.ok(!llms.includes("root.schema.json"), "the removed root schema is not named");

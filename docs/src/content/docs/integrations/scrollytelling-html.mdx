@@ -38,6 +38,9 @@ renders, so a story file works unchanged in both.
        <script type="importmap">
          { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
        </script>
+       <!-- Optional: starts the downloads in parallel instead of one after another -->
+       <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+       <link rel="preload" href="story.yaml" as="fetch" crossorigin />
        <!-- Registers <ml-scrollytelling> (and <ml-map>) -->
        <script
          type="module"
@@ -362,7 +365,8 @@ Instead of `src`, put the YAML in a `<script type="text/yaml">` inside the
 element. Start the YAML on the line after the opening tag and keep every line
 at the same depth relative to the first: indentation is part of YAML.
 (`type="application/yaml"` works too, and `type="application/json"` takes the
-story written as JSON.)
+story written as JSON.) With no file to fetch, drop the quick start's
+`<link rel="preload" href="story.yaml">` line from the `<head>`.
 
 ```html
 <ml-scrollytelling>

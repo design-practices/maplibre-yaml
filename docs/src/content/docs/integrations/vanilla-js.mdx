@@ -36,6 +36,9 @@ maps, or parse documents without drawing them.
        <script type="importmap">
          { "imports": { "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" } }
        </script>
+       <!-- Optional: starts the downloads in parallel instead of one after another -->
+       <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs" />
+       <link rel="preload" href="map.yaml" as="fetch" crossorigin />
        <style>
          body { margin: 0; }
          #map { height: 100vh; }
