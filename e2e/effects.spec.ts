@@ -22,7 +22,9 @@
  *     yields a new map with the effect re-attached; removal restores the
  *     static layer and leaks no frames;
  *  7. the tile-seam fix: walls crossing a tile edge share one
- *     parametrisation in every tile that draws them.
+ *     parametrisation in every tile that draws them;
+ *  9. WebGL context loss: after restore the effect draws again and the
+ *     frame matches the pre-loss frame (ml-o6il).
  *
  * On a maplibre-gl 4 matrix leg the backend's feature check fails (no v5
  * custom-layer projection data) and every effect must declare absence with
@@ -415,6 +417,96 @@ test.describe("effects (maplibre-gl 5+)", () => {
     const diff = differingPixels(stitched, unstitched);
     console.log(`[effects] seam fix changes ${diff} px at the corner`);
     expect(diff).toBeGreaterThan(5000);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("9. WebGL context loss: after restore the effect draws again, the frame matches the pre-loss frame, and detach still restores the static layer (ml-o6il)", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await open(page, "doc=crosshatch");
+    const before = await shot(page);
+
+    // MapLibre destroys its style on loss and rebuilds it (new tile managers,
+    // no custom layers) on restore; the effect must re-acquire all of it.
+    const state = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      const map = s.map;
+      const ext = map.getCanvas().getContext("webgl2").getExtension("WEBGL_lose_context");
+      const lost = new Promise((r) => map.once("webglcontextlost", r));
+      ext.loseContext();
+      await lost;
+      await new Promise((r) => setTimeout(r, 200));
+      const restored = new Promise((r) => map.once("webglcontextrestored", r));
+      ext.restoreContext();
+      await restored;
+      // Bounded wait for the effect to draw again; on failure the state below says what is missing.
+      const fxLayer = () => (map.getLayersOrder() as string[]).find((id) => id.includes("::fx-"));
+      const deadline = performance.now() + 30_000;
+      while (performance.now() < deadline) {
+        const e = s.effects()[0];
+        if (fxLayer() && e?.handle?.stats.tilesDrawn > 0 && map.loaded()) break;
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await s.whenEffectsReady();
+      await s.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      const order: string[] = map.getLayersOrder();
+      const e = s.effects()[0];
+      return {
+        losses: s.contextLosses,
+        active: e?.active,
+        reason: e?.reason,
+        fxLayer: fxLayer() ?? null,
+        below: fxLayer() ? order[order.indexOf(fxLayer()!) - 1] : null,
+        tilesDrawn: e?.handle?.stats.tilesDrawn ?? 0,
+        placementOk: e?.handle?.stats.placementOk,
+        opacity: map.getPaintProperty("buildings", "fill-extrusion-opacity"),
+      };
+    });
+    console.log(`[effects] after context restore: ${JSON.stringify(state)}`);
+    expect(state).toMatchObject({
+      losses: 1,
+      active: true,
+      fxLayer: "buildings::fx-tonal-hatch",
+      below: "buildings",
+      placementOk: 1,
+      opacity: 0,
+    });
+    expect(state.tilesDrawn).toBeGreaterThan(0);
+
+    // The recovered frame is the pre-loss frame (the HUD's fps text masked out).
+    const after = await shot(page);
+    let changed = 0, max = 0;
+    for (let y = 0; y < before.height; y++) {
+      for (let x = 0; x < before.width; x++) {
+        if (y >= before.height - 120 && x < 640) continue;
+        const i = (y * before.width + x) * 4;
+        const d = Math.max(
+          Math.abs(before.data[i]! - after.data[i]!),
+          Math.abs(before.data[i + 1]! - after.data[i + 1]!),
+          Math.abs(before.data[i + 2]! - after.data[i + 2]!)
+        );
+        if (d > 2) changed++;
+        max = Math.max(max, d);
+      }
+    }
+    console.log(`[effects] context restore: ${changed} px differ by > 2 (max ${max}/255)`);
+    expect(changed).toBeLessThan(before.width * before.height * 0.001);
+
+    // The rebuilt style serialized the hidden static layer at opacity 0;
+    // detaching must still give back the layer's own (unset) opacity.
+    const detached = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      for (const e of s.effects()) e.detach();
+      await new Promise((r) => setTimeout(r, 300));
+      return {
+        opacity: s.map.getPaintProperty("buildings", "fill-extrusion-opacity") ?? null,
+        fxLayers: (s.map.getLayersOrder() as string[]).filter((id) => id.includes("::fx-")),
+      };
+    });
+    expect(detached).toEqual({ opacity: null, fxLayers: [] });
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });
