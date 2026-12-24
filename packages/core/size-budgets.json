@@ -16,10 +16,10 @@
     "chunks/cog.js": 144547,
     "chunks/convert.js": 3493,
     "chunks/extras.js": 7805,
-    "chunks/flatgeobuf.js": 21416,
+    "chunks/flatgeobuf.js": 24732,
     "chunks/flow.js": 14814,
     "chunks/geoparquet-brotli.js": 68274,
-    "chunks/geoparquet.js": 36744,
+    "chunks/geoparquet.js": 39295,
     "chunks/grid.js": 9626,
     "chunks/live.js": 4367,
     "chunks/messages.js": 6613,
@@ -45,6 +45,8 @@
     "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0.",
     "chunks/sun.js": "3379 = #260 (light.sun) as measured on main at 4847eea3. #260 landed after #255 without a budget, so main's size-budgets test failed on it; caught up at its measured size.",
     "npm: register.js + static imports": "232327 = main as measured at 4847eea3: the 0.12 merges after the 75e30fc0 record (#253, #256, #260, #263) left it 118 bytes over budget. Caught up to measured, in line with the maintainer-approved 0.12 raise (#280); re-recorded exactly at the release commit.",
-    "npm: index.js + static imports": "310362 = main as measured at 4847eea3 (684 bytes from its budget after the same merges); re-recorded with the register closure."
+    "npm: index.js + static imports": "310362 = main as measured at 4847eea3 (684 bytes from its budget after the same merges); re-recorded with the register closure.",
+    "chunks/flatgeobuf.js": "24732 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 21416.",
+    "chunks/geoparquet.js": "39295 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 36744."
   }
 }
