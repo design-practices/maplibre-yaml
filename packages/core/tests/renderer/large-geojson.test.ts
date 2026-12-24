@@ -250,3 +250,201 @@ describe("LayerManager: a GeoJSON url: past the threshold", () => {
     expect(map.addSource).toHaveBeenCalledWith("c", expect.objectContaining({ type: "geojson", cluster: true }));
   });
 });
+
+/**
+ * A fetch Response the way the browser's behaves under its signal: `chunks`
+ * arrive, then the body stalls until the request is aborted, which errors
+ * it (and a fetch not yet answered rejects) with an AbortError.
+ */
+function abortableFetch(chunks: string[], { stall = true } = {}) {
+  const signals: AbortSignal[] = [];
+  const impl = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+    const signal = init!.signal!;
+    signals.push(signal);
+    const aborted = () => new DOMException("The operation was aborted.", "AbortError");
+    if (signal.aborted) return Promise.reject(aborted());
+    let i = 0;
+    let stop: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const body = new ReadableStream<Uint8Array>({
+      // As a browser's fetch: an abort errors the body at once, wherever its reader is.
+      start(controller) {
+        signal.addEventListener("abort", () => {
+          controller.error(aborted());
+          stop();
+        });
+      },
+      pull(controller) {
+        if (i < chunks.length) return controller.enqueue(enc.encode(chunks[i++]!));
+        if (!stall) return controller.close();
+        return stopped;
+      },
+    });
+    return Promise.resolve({ ok: true, status: 200, statusText: "", headers: new Headers(), body } as unknown as Response);
+  });
+  return { impl, signals };
+}
+
+describe("DataFetcher.fetchOrStream: aborts and retries (ml-r89)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a caller's abort while the head downloads rejects, with no retry", async () => {
+    const { impl, signals } = abortableFetch(collection(1).slice(0, 1));
+    vi.stubGlobal("fetch", impl);
+    const fetcher = new DataFetcher({ retry: { enabled: true, maxRetries: 3, initialDelay: 1, maxDelay: 2 } as never });
+    const caller = new AbortController();
+    const load = fetcher.fetchOrStream("/big.geojson", { signal: caller.signal }, 1_000_000);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    caller.abort();
+    await expect(load).rejects.toThrow(/abort/i);
+    expect(impl).toHaveBeenCalledTimes(1);
+  });
+
+  it("a timeout while the head downloads still retries", async () => {
+    let calls = 0;
+    const stalled = abortableFetch(collection(1).slice(0, 1));
+    const whole = abortableFetch(collection(3), { stall: false });
+    vi.stubGlobal("fetch", (url: string, init: { signal?: AbortSignal }) => (calls++ === 0 ? stalled.impl(url, init) : whole.impl(url, init)));
+    const fetcher = new DataFetcher({ timeout: 30, retry: { enabled: true, maxRetries: 2, initialDelay: 1, maxDelay: 2 } as never });
+    const result = await fetcher.fetchOrStream("/big.geojson", {}, 1_000_000);
+    expect(calls).toBe(2);
+    expect((result as { featureCount: number }).featureCount).toBe(3);
+  });
+});
+
+describe("LayerManager: a large GeoJSON's read and the map's teardown (ml-r89) and live policy", () => {
+  let map: any;
+  let callbacks: any;
+  const LARGE = { threshold: 200, addProtocol: vi.fn(), version: "6.12.0" };
+
+  beforeEach(() => {
+    const sources = new Map<string, any>();
+    map = {
+      addSource: vi.fn((id: string, spec: any) => sources.set(id, { ...spec, setData: vi.fn() })),
+      getSource: vi.fn((id: string) => sources.get(id)),
+      addLayer: vi.fn(),
+      getLayer: vi.fn(),
+      removeLayer: vi.fn(),
+      removeSource: vi.fn((id: string) => sources.delete(id)),
+      getStyle: () => ({ sources: {}, layers: [] }),
+    };
+    callbacks = { onDataLoading: vi.fn(), onDataLoaded: vi.fn(), onDataError: vi.fn(), onSourceError: vi.fn() };
+    tiler.open = null;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A tiler whose read streams the body to its end, as the real one does. */
+  function streamingTiler() {
+    const file = {
+      source: vi.fn(() => ({ type: "vector", tiles: ["mlym-geojson://f1/{z}/{x}/{y}"], tileSize: 512, maxzoom: 18 })),
+      read: vi.fn(async (body: LargeResponse) => {
+        try {
+          for (;;) if ((await body.reader.read()).done) break;
+          return { count: 50 };
+        } finally {
+          body.done();
+        }
+      }),
+      rows: vi.fn(),
+      dispose: vi.fn(),
+    };
+    tiler.open = vi.fn(async () => file);
+    return file;
+  }
+
+  it("destroy while the head downloads aborts the download; its layer is never added, nothing is reported", async () => {
+    streamingTiler();
+    const { impl, signals } = abortableFetch(collection(1).slice(0, 1));
+    vi.stubGlobal("fetch", impl);
+    const manager = new LayerManager(map, callbacks, { largeGeoJSON: LARGE });
+    manager.registerSources({ big: { type: "geojson", url: "/big.geojson" } });
+    const adding = manager.addLayer({ id: "lots", type: "fill", source: "big" } as never);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    manager.destroy();
+    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    await expect(adding).resolves.toBeUndefined();
+    expect(impl).toHaveBeenCalledTimes(1);
+    expect(map.addSource).not.toHaveBeenCalled();
+    expect(map.addLayer).not.toHaveBeenCalled();
+    expect(callbacks.onDataError).not.toHaveBeenCalled();
+    expect(tiler.open).not.toHaveBeenCalled();
+  });
+
+  it("destroy while the worker reads the file: its download is aborted and its tiler disposed, nothing more reported", async () => {
+    const file = streamingTiler();
+    const { impl, signals } = abortableFetch(collection(50).slice(0, 30));
+    vi.stubGlobal("fetch", impl);
+    const manager = new LayerManager(map, callbacks, { largeGeoJSON: LARGE });
+    manager.registerSources({ big: { type: "geojson", url: "/big.geojson" } });
+    await manager.addLayer({ id: "lots", type: "fill", source: "big" } as never);
+    expect(map.addSource).toHaveBeenCalledWith("big", expect.objectContaining({ type: "vector" }));
+    await vi.waitFor(() => expect(file.read).toHaveBeenCalled());
+    manager.destroy();
+    expect(file.dispose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    await expect(file.read.mock.results[0]!.value).rejects.toThrow(/abort/i);
+    expect(callbacks.onDataError).not.toHaveBeenCalled();
+    expect(callbacks.onDataLoaded).not.toHaveBeenCalled();
+  });
+
+  it("a layer waiting on its source's placement is not added once the map is torn down", async () => {
+    // A download that ignores its signal: it lands after the teardown.
+    let answer!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const manager = new LayerManager(map, callbacks, { largeGeoJSON: LARGE });
+    manager.registerSources({ big: { type: "geojson", url: "/big.geojson" } });
+    const adding = manager.addLayer({ id: "lots", type: "fill", source: "big" } as never);
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    manager.destroy();
+    answer(streamed(collection(1)));
+    await expect(adding).resolves.toBeUndefined();
+    expect(map.addSource).not.toHaveBeenCalled();
+    expect(map.addLayer).not.toHaveBeenCalled();
+    expect(callbacks.onDataLoaded).not.toHaveBeenCalled();
+  });
+
+  it("a prefetched large body for a source parsed here is cancelled, not read, when the map is torn down first", async () => {
+    let answer!: (body: LargeResponse) => void;
+    const body = { large: true, url: "/big.geojson", head: [], reader: {}, readRest: vi.fn(), done: vi.fn(), cancel: vi.fn() } as unknown as LargeResponse;
+    const pending = new Promise<LargeResponse>((resolve) => (answer = resolve));
+    const manager = new LayerManager(map, callbacks, { largeGeoJSON: LARGE, pending: { big: pending } });
+    // cluster: keeps the geojson source, so the body would be parsed on the main thread.
+    manager.registerSources({ big: { type: "geojson", url: "/big.geojson", cluster: true } });
+    manager.destroy();
+    answer(body);
+    await vi.waitFor(() => expect(body.cancel).toHaveBeenCalled());
+    expect(body.readRest).not.toHaveBeenCalled();
+    expect(callbacks.onDataLoaded).not.toHaveBeenCalled();
+    expect(callbacks.onDataError).not.toHaveBeenCalled();
+  });
+
+  it("allowedOrigins is read as it is now: a large file the policy no longer allows is never requested, nor tiled", async () => {
+    streamingTiler();
+    const { impl } = abortableFetch(collection(50), { stall: false });
+    vi.stubGlobal("fetch", impl);
+    let origins = ["https://data.example.com"];
+    const policy = {
+      trust: "untrusted" as const,
+      get allowedOrigins() {
+        return origins;
+      },
+    };
+    const manager = new LayerManager(map, callbacks, { largeGeoJSON: LARGE, capabilities: policy });
+    manager.registerSources({ big: { type: "geojson", url: "https://data.example.com/big.geojson" } });
+    await manager.addLayer({ id: "lots", type: "fill", source: "big" } as never);
+    await vi.waitFor(() => expect(callbacks.onDataLoaded).toHaveBeenCalledWith("big", 50));
+    expect(impl).toHaveBeenCalledTimes(1);
+    expect(tiler.open).toHaveBeenCalledTimes(1);
+
+    // The host narrows the policy while the map runs; the source is rebuilt (a url: edit).
+    origins = ["https://other.example.com"];
+    manager.removeLayer("lots");
+    manager.removeSource("big");
+    manager.registerSources({ big: { type: "geojson", url: "https://data.example.com/big.geojson" } });
+    await manager.addLayer({ id: "lots", type: "fill", source: "big" } as never);
+    expect(impl).toHaveBeenCalledTimes(1);
+    expect(tiler.open).toHaveBeenCalledTimes(1);
+    expect(callbacks.onSourceError).toHaveBeenCalledWith("big", expect.objectContaining({ name: "OriginRefused" }));
+    expect(map.getSource("big")?.type).not.toBe("vector");
+  });
+});

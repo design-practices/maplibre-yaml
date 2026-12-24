@@ -1762,6 +1762,8 @@ export class LayerManager {
           waited = placing;
           await placing;
         }
+        // Torn down while its source was placed: the map is gone (ml-r89).
+        if (this.destroyed) return;
         if (!this.map.getSource(sourceId)) {
           // Name the nearest source that does exist — the document's own or
           // the basemap style's — since a typo is the usual cause (ml-aot.15).
@@ -2062,7 +2064,9 @@ export class LayerManager {
       // A load the host already started (the `fitTo` prefetch) is awaited, not repeated.
       const pending = this.pendingData.get(sourceId);
       this.pendingData.delete(sourceId);
-      let data = await (pending ?? loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, large: limit }));
+      // The download stops with the map (ml-r89): a body handed to the tiler errors there too.
+      let data = await (pending ??
+        loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, large: limit, signal: this.teardown.signal }));
       if (isLargeResponse(data)) {
         if (!current()) {
           data.cancel();
@@ -2159,7 +2163,9 @@ export class LayerManager {
         this.pendingData.delete(sourceId);
         const loaded = await (pending ??
           loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: this.teardown.signal }));
-        // A prefetch that left a large body unparsed, for a source this map parses here.
+        // A prefetch that left a large body unparsed, for a source this map parses here —
+        // not read on for a map torn down or a source that moved on meanwhile (ml-r89).
+        if (isLargeResponse(loaded) && (this.destroyed || !this.isCurrent(sourceId, generation))) return loaded.cancel();
         const data = isLargeResponse(loaded) ? await loaded.readRest() : loaded;
         if (!this.isCurrent(sourceId, generation)) return;
         this.sourceData.set(sourceId, data);
