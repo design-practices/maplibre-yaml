@@ -71,6 +71,8 @@ export interface ScreenLayerSpec {
   /** Run below this layer; undefined: the top of the stack. */
   before?: string;
   passes: ScreenPassSpec[];
+  /** Whether a layer effect draws this layer (see {@link opaqueLayersAbove}). */
+  drawnByEffect?: (layerId: string) => boolean;
 }
 
 /** The id prefix every screen layer carries (placement upkeep leaves its peers alone). */
@@ -192,8 +194,17 @@ function opaqueColor(value: unknown): boolean {
  * background layers with a constant opaque color, opacity 1 and no pattern,
  * below the first 3D layer. Empty when the screen layer is above that
  * layer (nothing above it is in the opaque pass) or at the top.
+ *
+ * `drawnByEffect` names the layers a layer effect draws: the effect hides
+ * the static layer and draws in its slot (a custom layer, in order), so it
+ * is not in the opaque pass even while its backend is still loading and
+ * the static layer still shows.
  */
-export function opaqueLayersAbove(map: MapLibreMap, screenId: string): string[] {
+export function opaqueLayersAbove(
+  map: MapLibreMap,
+  screenId: string,
+  drawnByEffect: (layerId: string) => boolean = () => false
+): string[] {
   const order = layerOrder(map);
   const at = order.indexOf(screenId);
   if (at < 0) return [];
@@ -212,6 +223,7 @@ export function opaqueLayersAbove(map: MapLibreMap, screenId: string): string[] 
     const type = layer?.type;
     if (type !== "fill" && type !== "background") continue;
     if (map.getLayoutProperty(id, "visibility") === "none") continue;
+    if (drawnByEffect(id)) continue;
     const opacity = constant(map.getPaintProperty(id, `${type}-opacity`));
     const pattern = map.getPaintProperty(id, `${type}-pattern`);
     const color = constant(map.getPaintProperty(id, `${type}-color`));
@@ -259,6 +271,7 @@ export class ScreenLayer {
   private readonly passes: ScreenPassSpec[];
   private readonly custom: CustomLayerInterface;
   private readonly onAbsent: (reason: string) => void;
+  private readonly drawnByEffect: ((layerId: string) => boolean) | undefined;
   private gl: WebGL2RenderingContext | null = null;
   private programs: Program[] = [];
   private bright: Program | null = null;
@@ -275,6 +288,7 @@ export class ScreenLayer {
     this.id = spec.id;
     this.before = spec.before;
     this.passes = spec.passes;
+    this.drawnByEffect = spec.drawnByEffect;
     this.onAbsent = onAbsent;
     this.custom = {
       id: this.id,
@@ -306,7 +320,7 @@ export class ScreenLayer {
       this.on("terrain", () => this.onEnvironmentChange());
       this.status = "active";
       this.install();
-      this.opaqueAbove = this.before ? opaqueLayersAbove(this.map, this.id) : [];
+      this.opaqueAbove = this.before ? opaqueLayersAbove(this.map, this.id, this.drawnByEffect) : [];
       if (this.opaqueAbove.length > 0) {
         const n = this.opaqueAbove.length;
         warnOnce(

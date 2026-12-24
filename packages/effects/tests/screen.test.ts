@@ -14,6 +14,7 @@ import {
   validateEffect,
   validateScene,
   attachScene,
+  attachEffects,
   resolveUniform,
   bloom,
   grain,
@@ -587,6 +588,43 @@ describe("caps and third-party definitions (P3)", () => {
       '[effects] screen pass 3 ("test-screen") is not drawn: at most 3 distinct before: layers ("b" would be a fourth).'
     );
     placed.detach();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("a fill whose own effect draws it is not reported as processed by a pass below it, though its effect has not hidden it yet", async () => {
+    // A fill layer effect hides its static layer once its backend chunk has
+    // loaded, and draws in the layer's slot (a custom layer, in order). A
+    // screen pass that installs first must not count the still-visible
+    // static fill as an opaque layer MapLibre will draw before the pass.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = new EffectRegistry();
+    r.register(screenFx());
+    const pending = { active: false, reason: undefined, ready: () => new Promise<void>(() => {}), detach() {} };
+    r.register({
+      type: "test-fill",
+      description: "a fill effect still loading",
+      backend: { name: "fills", attach: () => pending } as never,
+      params: z.object({}).strict(),
+      fallback: (_p: unknown, layer: unknown) => layer,
+      fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }",
+    } as never);
+    const map = liveMap();
+    const base = map.getLayer;
+    map.getLayer = (id: string) => (id === "parks" || id === "lawns" ? { type: "fill" } : base(id)) as never;
+    map.getPaintProperty = ((id: string, p: string) => (p === "fill-color" && (id === "parks" || id === "lawns") ? "#00ff00" : undefined)) as never;
+    map.addLayer({ id: "parks" } as never, "labels");
+    map.addLayer({ id: "lawns" } as never, "labels");
+    const fx = attachEffects(map as never, [{ layerId: "parks", effect: { type: "test-fill" } }], {}, r);
+    const scene = attachScene(map as never, { screen: [{ type: "test-screen", before: "parks" }] }, { registry: r });
+    await scene.ready();
+    // lawns has no effect: MapLibre's opaque pass draws it before the screen pass, as warned
+    expect(scene.screen[0]!.opaqueAbove).toEqual(["lawns"]);
+    const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /opaque fill/.test(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[effects\] screen pass before "parks": "lawns" is an opaque fill/);
+    scene.detach();
+    fx.detach();
     warn.mockRestore();
     vi.unstubAllGlobals();
   });

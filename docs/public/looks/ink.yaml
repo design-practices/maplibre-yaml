@@ -1,0 +1,205 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Effects gallery look: Ink — the gallery-page document (docs
+# /examples/effects-gallery/). Lower Manhattan drawn as a pen-and-ink
+# elevation on cream paper: dense cellular walls hatched by the light,
+# column stripes, white voids and crisp outlines. The mood follows Paolo
+# Soleri's arcology elevation drawings; the shaders are original, and
+# nothing is traced from them.
+#
+# Every layer is plain style spec, so the document is its own static
+# fallback: a cream ground with paper-white streets, grey-cream water and
+# parks, and pale blocks shaded by `light:`, under spaced uppercase labels.
+# Four statements of intent upgrade it:
+#
+#  - `effect: ink-elevation` on the buildings: a cellular texture in each
+#    wall's own metres, its hatching and stipple dense in shade and sparse
+#    where the light falls (`i.lit`), column stripes, white voids, and ink
+#    lines at the corners, the roofline, the ground line and the roof's edge;
+#  - `effect: ink-ruling` on the water (ruled lines) and the parks (a
+#    stipple);
+#  - a built-in `edges` screen pass below the water: every street, block and
+#    park edge inked in one pass, before the buildings stand on them;
+#  - an `ink-paper` screen pass below the labels: the frame mapped onto ink
+#    and paper, the pen skipping on the paper's tooth. The labels stay crisp
+#    above it.
+#
+# None of the three look effects is a built-in. The page registers them from
+# /looks/ink/effect.js with `registerEffect()` (documents never carry shader
+# code). Without them — no effects package, no effect.js, or where they
+# cannot run (globe, terrain, no WebGL2, maplibre-gl 4) — the map renders
+# exactly as authored below. `mlym emit` (--with-fallbacks, the default)
+# ships the static layers with one lossy warning per effect and one for the
+# screen passes (and one for the `maxPitch` map option); `--strict` refuses.
+#
+# Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height` and
+# `render_min_height` (the buildings' own height expressions), the landcover
+# `class` (the parks), the roads' `class` (the streets) and the places'
+# `class` and names (the labels). On another schema, point those expressions
+# at its properties.
+type: map
+id: ink
+config:
+  center: [-74.0102, 40.7058]
+  zoom: 16.1
+  pitch: 72
+  bearing: -28
+  maxPitch: 80
+  # Inline base style: OpenFreeMap's glyphs for the labels; the document
+  # owns every layer.
+  mapStyle:
+    version: 8
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    sources: {}
+    layers: []
+# Fixed to the world, from the south-south-east and fairly low, so the faces of
+# a block separate into light and shade.
+light:
+  anchor: map
+  position: [1.15, 150, 60]
+  color: "#ffffff"
+  intensity: 0.5
+# The sky is the paper.
+sky:
+  sky-color: "#f4ecd8"
+  horizon-color: "#f4ecd8"
+  fog-color: "#f4ecd8"
+  sky-horizon-blend: 0.5
+  horizon-fog-blend: 0.5
+  fog-ground-blend: 0.35
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  # The paper; the city blocks a shade under it.
+  - id: ground
+    type: background
+    paint:
+      background-color: "#ece3cc"
+  # The streets: paper left blank between the blocks. The `edges` pass inks
+  # both of their sides (it runs below the parks, so it inks nothing else).
+  - id: streets
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#f4ecd8"
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - 1
+        - 18
+        - 26
+  # The lawns and trees. Live, a stipple of dots (the page's `ink-ruling`
+  # fill effect); exported, the flat fill authored here.
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: landcover
+    filter: ["match", ["get", "class"], ["grass", "wood"], true, false]
+    paint:
+      fill-color: "#e0d7bd"
+    effect:
+      type: ink-ruling
+      ink: "#1b1815"
+      paper: "#f4ecd8"
+      dots: true
+      spacing: 3
+      minPx: 5
+      weight: 0.7
+      density: 0.35
+  # The water. Live, ruled lines running east–west (the `ink-ruling` fill
+  # effect); exported, the flat fill authored here.
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#dcd3bb"
+    effect:
+      type: ink-ruling
+      ink: "#1b1815"
+      paper: "#f4ecd8"
+      spacing: 5
+      minPx: 4
+      weight: 0.8
+      angle: 0
+  - id: shoreline
+    type: line
+    source: omt
+    source-layer: water
+    paint:
+      line-color: "#1b1815"
+      line-width: 1.2
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    minzoom: 13
+    paint:
+      # The static fallback: pale blocks, shaded by `light:`.
+      fill-extrusion-color: "#ebe4d2"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
+      fill-extrusion-vertical-gradient: false
+    # The runtime upgrade, at the same heights: it evaluates this layer's
+    # own expressions, and its light is the document's `light:` (`i.lit`).
+    effect:
+      type: ink-elevation
+      ink: "#1b1815"
+      paper: "#f4ecd8"
+      bay: 3.2          # metres between the cells' columns
+      floor: 3.4        # metres between their rows
+      cellPx: 8         # the smallest a cell is drawn: finer grids coarsen
+      light: 0.08       # ink on a face the light falls on squarely
+      dark: 0.88        # ink on a face in full shade
+      voids: 0.14       # share of cells left as white voids
+      hatch: 4          # hatch lines across one opening
+      columns: 4        # bays between column stripes, at the fewest
+      gridWidth: 0.55
+      lineWidth: 1.1
+      distance: 0.5     # how much the texture fades in the distance
+      corner: 4         # shorter wall segments (curves) draw no corner lines
+  - id: place-labels
+    type: symbol
+    source: omt
+    source-layer: place
+    filter: ["match", ["get", "class"], ["neighbourhood", "suburb", "quarter"], true, false]
+    layout:
+      text-field: ["coalesce", ["get", "name:en"], ["get", "name"]]
+      text-font: ["Noto Sans Regular"]
+      text-size: 13
+      text-transform: uppercase
+      text-letter-spacing: 0.45
+      text-max-width: 12
+      text-pitch-alignment: viewport
+    paint:
+      text-color: "#1b1815"
+      text-halo-color: "#f4ecd8"
+      text-halo-width: 2.5
+# Over the frame, in order: ink on both sides of every street (below the
+# parks and the water, which ink themselves), then the paper (below the
+# labels, which stay crisp above it).
+screen:
+  - type: edges
+    before: parks
+    color: "#1b1815"
+    threshold: 0.035
+    width: 1
+    opacity: 0.9
+  - type: ink-paper
+    before: place-labels
+    ink: "#1b1815"
+    paper: "#f4ecd8"
+    contrast: 0.35
+    skip: 0.18
+    bleed: 0.25
+    mottle: 0.05
+    grain: 1.6

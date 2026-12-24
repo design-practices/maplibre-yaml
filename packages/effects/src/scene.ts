@@ -490,9 +490,13 @@ function attachScreenPasses(
   let inner: ScreenAttachment | null = null;
   let detached = false;
   let failure: string | undefined;
+  // A layer whose effect draws it (pending or active: not absent) is out of
+  // MapLibre's opaque pass, though the effect may not have hidden it yet.
+  const drawnByEffect = (layerId: string) =>
+    getAttachedEffects(map).some((e) => e.layerId === layerId && e.handle !== undefined && e.handle.reason === undefined);
   const loading = loadScreenImpl().then(
     ({ attachScreen }) => {
-      if (!detached) inner = attachScreen(map, valid, registry, notDrawn);
+      if (!detached) inner = attachScreen(map, valid, registry, notDrawn, drawnByEffect);
     },
     (err: unknown) => {
       failure = `the screen backend failed to load: ${err instanceof Error ? err.message : String(err)}`;

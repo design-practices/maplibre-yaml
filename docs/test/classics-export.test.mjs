@@ -211,6 +211,30 @@ const LOOKS = [
       assert.equal(registered.find((d) => d.type === "watercolour-paper").backend, screen);
     },
   },
+  // Ink: a pen-and-ink elevation. Its own elevation, ruling and paper
+  // effects; the built-in `edges` pass inks the streets below the parks.
+  // Besides its effects and passes, its export reports the map option
+  // (maxPitch) once.
+  {
+    name: "ink",
+    effects: [
+      ["parks", "ink-ruling"],
+      ["water", "ink-ruling"],
+      ["buildings", "ink-elevation"],
+    ],
+    screen: ["edges", "ink-paper"],
+    extra: ["runtime.map:"],
+    credit: /Ink.*maplibre-yaml.*MIT/s,
+    check(registered, lines, screen, fills) {
+      assert.equal(registered.find((d) => d.type === "ink-elevation").animated, false);
+      const ruling = registered.find((d) => d.type === "ink-ruling");
+      assert.equal(ruling.backend, fills);
+      assert.equal(ruling.animated, false);
+      assert.equal(registered.find((d) => d.type === "ink-paper").backend, screen);
+      // edges is the library's built-in, not the look's
+      assert.equal(registered.some((d) => d.type === "edges"), false);
+    },
+  },
 ];
 
 for (const { name, effects, credit, check, script = name, screen: passes = [], extra = [] } of LOOKS) {

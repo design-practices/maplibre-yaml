@@ -119,7 +119,8 @@ export function attachScreen(
   map: MapLibreMap,
   blocks: ReadonlyArray<{ block: ScreenPassBlock; index: number }>,
   registry: EffectRegistry,
-  notDrawn: (reason: string) => void
+  notDrawn: (reason: string) => void,
+  drawnByEffect?: (layerId: string) => boolean
 ): ScreenAttachment {
   const resolved = blocks
     .map(({ block, index }) => resolvePass(block, index, registry))
@@ -139,7 +140,7 @@ export function attachScreen(
   }).then(() => {
     if (detached) return;
     layers = groupPasses(resolved, (id) => !!map.getLayer(id)).map((group) =>
-      createScreenLayer(map, { id: `::fx-screen-${nextId++}`, ...group }, notDrawn)
+      createScreenLayer(map, { id: `::fx-screen-${nextId++}`, ...group, drawnByEffect }, notDrawn)
     );
   });
   return {

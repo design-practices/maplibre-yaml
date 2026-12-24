@@ -10,6 +10,7 @@ import gridrunner from '../../../../public/looks/gridrunner.yaml?raw';
 import night from '../../../../public/looks/night.yaml?raw';
 import nightKodachrome from '../../../../public/looks/night-kodachrome.yaml?raw';
 import watercolour from '../../../../public/looks/watercolour.yaml?raw';
+import ink from '../../../../public/looks/ink.yaml?raw';
 
 The [Mapzen classics](/examples/classics/) use the two effects that ship in
 the experimental [effects package](/guides/effects/). The looks on this page
@@ -182,6 +183,58 @@ Watercolour runs on the OpenMapTiles profile too: `render_height` and
 left as unpainted paper. The buildings' `tone` binds to `colour` where
 OpenMapTiles has one, and tints the pigment.
 
+## Ink
+
+Lower Manhattan as a pen-and-ink elevation on cream paper: black ink, a
+dense cellular texture on every wall, column stripes, white voids and crisp
+outlines. The mood follows Paolo Soleri's arcology elevation drawings. The
+shaders are original, and nothing is traced from them.
+
+Live, three effects and two screen passes draw it:
+
+- `ink-elevation` on the buildings: each wall is a grid of cells in its own
+  metres (`uv × faceSize`), one cell per bay and floor. The grid coarsens in
+  powers of two, so a cell never shrinks below a few pixels. Each cell is an
+  opening in the wall, and how much ink it carries follows the light
+  (`i.lit`). Where the light falls squarely there's only the grid and a fine
+  window outline; in shade the openings are hatched, then cross-hatched,
+  the wall between them stippled, and the deepest openings are solid ink.
+  Some blocks of cells are left as white voids. Every few bays, a column
+  stripe runs the wall's full height, each building with its own rhythm
+  from `i.feature`. Ink lines draw the corners, the roofline and the ground
+  line, and the roof's true outline from `i.edge`. A wall segment shorter
+  than `corner` metres, such as a facet of a curved wall, draws no corner
+  lines, so a round tower reads as one surface. The distance pales, as an
+  elevation's background does.
+- `ink-ruling` on the water and the parks, through the
+  [fills backend](/guides/effects/#fills): ruled lines running east–west on
+  the water and a stipple of dots on the lawns, in world metres. Both
+  coarsen with distance so they never grey into mush.
+- The built-in [`edges`](/guides/effects/#screen-passes) pass, placed
+  `before: parks`: it inks both sides of every street before the parks, the
+  water and the buildings are drawn over the ground.
+- `ink-paper`, a screen pass placed `before: place-labels`: it maps the
+  whole frame onto the line from the ink to the paper, so the drawing stays
+  monochrome whatever is drawn below it. It also lets the pen skip on the
+  paper's tooth, bleeds a little ink into the fibres and mottles the paper.
+  It's a procedural pass rather than a CSS overlay, so a canvas export or a
+  screenshot carries the paper too. The labels stay crisp above it, in
+  spaced capitals (`text-transform: uppercase`, `text-letter-spacing`).
+
+Exported, the buildings are pale blocks shaded by the document's `light:`,
+the water and parks are flat fills, and there's no paper or street ink.
+`mlym emit` reports the effects, the passes and the `maxPitch` map option
+as lossy.
+
+<ClassicViewer name="ink" effect="ink-elevation" dir="looks" register="/looks/ink/effect.js" height="520px" />
+
+### Base data
+
+Ink runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights, the landcover `class` (`grass`,
+`wood`) for the parks, the roads' `class` for the streets, and the places'
+`class` and names for the labels.
+
 ## Register a look's effect
 
 A look's effect is page JavaScript. Load the effects package, register the
@@ -225,6 +278,10 @@ hours the control plays (the `hour` parameter's `values`), the pigments
 (`ochre`, `sienna`, `mauve`), the shadows' `color` and `opacity`, or the
 paper's `wobble`, `edge` and `granulation`.
 
+For Ink, change the cells' `bay` and `floor`, how much ink the light leaves
+(`light`, `dark`), the share of white `voids`, the `columns` rhythm, the
+water's ruling `spacing`, or the paper's `skip`, `bleed` and `mottle`.
+
 <details>
 <summary><code>gridrunner.yaml</code></summary>
 
@@ -253,7 +310,15 @@ paper's `wobble`, `edge` and `granulation`.
 
 </details>
 
+<details>
+<summary><code>ink.yaml</code></summary>
+
+<Code code={ink} lang="yaml" title="ink.yaml" />
+
+</details>
+
 <small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
 OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
-Mapzen); its shader is original. Night's and Watercolour's shaders are
-original.</small>
+Mapzen); its shader is original. Night's, Watercolour's and Ink's shaders
+are original; Ink's mood follows Paolo Soleri's arcology elevations, and
+nothing is traced from them.</small>

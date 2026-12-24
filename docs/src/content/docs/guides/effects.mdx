@@ -266,8 +266,10 @@ package is loaded.
 `fill-extrusion`, or an extrusion effect) in a separate pass *before*
 everything else, whatever their order. A screen pass therefore processes
 those layers even when they sit above its `before:`. Symbols, lines,
-circles, extrusions and translucent fills above `before:` are drawn after
-the pass and stay crisp, so `before: <your labels>` works as expected. When
+circles, extrusions, translucent fills and fills that carry their own
+[fill effect](#fills) (the effect draws in the layer's slot, in order) above
+`before:` are drawn after the pass and stay crisp, so `before: <your labels>`
+works as expected. When
 an opaque fill or background sits between `before:` and the first 3D
 layer, the page warns once and names it; move `before:` below it, or make
 the layer translucent, to keep it untouched.

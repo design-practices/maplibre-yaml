@@ -16,7 +16,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/looks/index.html?look=gridrunner
     Query params:
-      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour
+      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour | ink
       fx       = 1 (default) | 0     0 = no effects package: the static fallback
       register = <url>               the look's effect.js (default: the docs site's file);
                                      a URL that fails to load shows the static fallback
@@ -40,7 +40,7 @@
 <body>
   <script type="module">
     const q = new URLSearchParams(location.search);
-    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour"];
+    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {

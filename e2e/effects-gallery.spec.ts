@@ -38,6 +38,14 @@
  *     moves, so an idle map schedules no frames; export ships the static
  *     layers lit by the default hour's sun.
  *
+ *  9. the Ink look: its elevation, ruling and paper effects and the built-in
+ *     edges pass attach (the parks' and water's fill effects draw after the
+ *     edges pass, and nothing is reported as processed by it); the frame is
+ *     near-monochrome, ink on cream, with outlines the static map lacks; the
+ *     hatching follows the light (lit from the opposite side, the ink's tone
+ *     changes the way MapLibre's own shading does); fx=0 is the static map;
+ *     an idle map schedules no frames; export ships the static layers.
+ *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
@@ -689,6 +697,232 @@ test("8e. watercolour export: --strict refuses, --with-fallbacks ships the stati
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
+/** Ink's ink and paper (the document's), and the line between them every colour should sit on. */
+const INK = [0x1b, 0x18, 0x15] as const;
+const PAPER = [0xf4, 0xec, 0xd8] as const;
+
+/**
+ * Ink's palette over the frame minus the bottom strip (the attribution):
+ * `off` is the share of pixels farther than 12 (RGB units) from the line
+ * between the ink and the paper — any colour that isn't ink, paper or a
+ * tone between them; `dark` the share of near-ink pixels (lines, hatching).
+ */
+function inkPalette(img: PNG): { off: number; dark: number; luma: number } {
+  const d = [PAPER[0] - INK[0], PAPER[1] - INK[1], PAPER[2] - INK[2]] as const;
+  const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  let off = 0, dark = 0, luma = 0;
+  const n = img.width * (img.height - 40);
+  for (let p = 0; p < n; p++) {
+    const r = img.data[p * 4]!, g = img.data[p * 4 + 1]!, b = img.data[p * 4 + 2]!;
+    const v = [r - INK[0], g - INK[1], b - INK[2]] as const;
+    const t = Math.min(1, Math.max(0, (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd));
+    if (Math.hypot(v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]) > 12) off++;
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (l < 70) dark++;
+    luma += l;
+  }
+  return { off: off / n, dark: dark / n, luma: luma / n };
+}
+
+/** Mean luma of each `size`-pixel block (the frame minus the bottom strip): the drawing's tone, its hatching averaged out. */
+function blockLuma(img: PNG, size = 10): number[] {
+  const out: number[] = [];
+  for (let by = 0; by + size <= img.height - 40; by += size) {
+    for (let bx = 0; bx + size <= img.width; bx += size) {
+      let s = 0;
+      for (let y = by; y < by + size; y++) {
+        for (let x = bx; x < bx + size; x++) {
+          const i = (y * img.width + x) * 4;
+          s += 0.2126 * img.data[i]! + 0.7152 * img.data[i + 1]! + 0.0722 * img.data[i + 2]!;
+        }
+      }
+      out.push(s / (size * size));
+    }
+  }
+  return out;
+}
+
+function correlation(a: number[], b: number[]): number {
+  const n = a.length;
+  const ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n;
+  let sab = 0, saa = 0, sbb = 0;
+  for (let k = 0; k < n; k++) {
+    sab += (a[k]! - ma) * (b[k]! - mb);
+    saa += (a[k]! - ma) ** 2;
+    sbb += (b[k]! - mb) ** 2;
+  }
+  return sab / Math.sqrt(saa * sbb || 1);
+}
+
+/** Turn the document's light to an azimuth (degrees), and wait until the map has drawn it. */
+async function lightFrom(page: Page, azimuth: number): Promise<PNG> {
+  await page.evaluate(async (az) => {
+    const s = (window as any).__look;
+    const light = s.map.getLight();
+    s.map.setLight({ ...light, position: [light.position[0], az, light.position[2]] });
+    await s.idle();
+    await new Promise((r) => setTimeout(r, 500)); // MapLibre eases the light; the effects read its target
+    await s.idle();
+  }, azimuth);
+  return shot(page);
+}
+
+test.describe("the Ink look on the hermetic demo (maplibre-gl 5+)", () => {
+  test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
+
+  test("9a. ink: the elevation, the rulings, the street edges and the paper attach; the frame is ink on cream, with outlines", async ({ page }) => {
+    test.setTimeout(150_000);
+    const { errors, warnings } = await guard(page);
+    await open(page, "look=ink");
+    const s = await nightState(page);
+    const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
+    expect(s.effects).toEqual([
+      { layerId: "parks", type: "ink-ruling", active: true, reason: undefined, ...any },
+      { layerId: "water", type: "ink-ruling", active: true, reason: undefined, ...any },
+      { layerId: "buildings", type: "ink-elevation", active: true, reason: undefined, ...any },
+    ]);
+    for (const fx of s.effects) {
+      expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+      expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
+    }
+    // two placements: the built-in edges below the parks, the paper below the labels
+    expect(s.screen).toEqual([
+      { types: ["edges"], active: true, reason: undefined },
+      { types: ["ink-paper"], active: true, reason: undefined },
+    ]);
+    const placed = await page.evaluate(() => {
+      const look = (window as any).__look;
+      const order = look.map.getLayersOrder() as string[];
+      return look.scene().screen.map((l: any) => ({ before: l.before, next: order[order.indexOf(l.id) + 1], opaqueAbove: l.opaqueAbove }));
+    });
+    // the parks and the water carry fill effects, drawn in order after the edges pass: nothing to report
+    expect(placed).toEqual([
+      { before: "parks", next: "parks", opaqueAbove: [] },
+      { before: "place-labels", next: "place-labels", opaqueAbove: [] },
+    ]);
+    expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill/.test(w)), warnings.join("\n")).toEqual([]);
+    const effect = await shot(page);
+
+    await open(page, "look=ink&fx=0");
+    const fallback = await shot(page);
+    const changed = differingPixels(effect, fallback) / (effect.width * effect.height);
+    const look = inkPalette(effect), plain = inkPalette(fallback);
+    console.log(`[looks] ink: ${(changed * 100).toFixed(1)}% px differ from the fallback; effect ${JSON.stringify(look)} vs static ${JSON.stringify(plain)}`);
+    expect(changed).toBeGreaterThan(0.2);
+    // near-monochrome: every colour is ink, paper or a tone between them (the paper's tint is the only hue)
+    expect(look.off).toBeLessThan(0.003);
+    // ink lines, hatching and outlines, which the static map lacks
+    expect(look.dark).toBeGreaterThan(0.06);
+    expect(plain.dark).toBeLessThan(0.01);
+    // ... and it is a drawing on paper: mostly light
+    expect(look.luma).toBeGreaterThan(120);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("9b. ink: the hatching follows the light — faces it falls on are drawn lighter, faces in shade denser", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { errors } = await guard(page);
+    // The same frame lit from the south-south-east, then from the opposite
+    // side. MapLibre's own static shading (fx=0: one flat colour, no
+    // vertical gradient) is the reference: what lightens a face there must
+    // lighten its ink.
+    await open(page, "look=ink");
+    const inkA = blockLuma(await lightFrom(page, 150));
+    const inkB = blockLuma(await lightFrom(page, 330));
+    await open(page, "look=ink&fx=0");
+    const plainA = blockLuma(await lightFrom(page, 150));
+    const plainB = blockLuma(await lightFrom(page, 330));
+    const dInk = inkA.map((v, k) => v - inkB[k]!);
+    const dPlain = plainA.map((v, k) => v - plainB[k]!);
+    // only the blocks the light changes: the buildings' faces
+    const keep = dPlain.map((v) => Math.abs(v) > 4);
+    const lit = keep.filter(Boolean).length;
+    const r = correlation(dInk.filter((_, k) => keep[k]), dPlain.filter((_, k) => keep[k]));
+    let agree = 0, moved = 0;
+    for (let k = 0; k < dInk.length; k++) {
+      if (!keep[k] || Math.abs(dInk[k]!) < 4) continue;
+      moved++;
+      if (Math.sign(dInk[k]!) === Math.sign(dPlain[k]!)) agree++;
+    }
+    console.log(`[looks] ink hatching vs light: r=${r.toFixed(3)} over ${lit} blocks; ${agree}/${moved} change the same way`);
+    expect(lit).toBeGreaterThan(200);
+    expect(r).toBeGreaterThan(0.5);
+    expect(agree / moved).toBeGreaterThan(0.8);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("9c. ink with fx=0: the static map, no effect layer and no screen pass", async ({ page }) => {
+    const { errors } = await guard(page);
+    await open(page, "look=ink&fx=0");
+    const s = await nightState(page);
+    expect(s.effects).toEqual([]);
+    expect(s.screen).toEqual([]);
+    expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
+    // queried below the horizon: at this pitch the frame's top is sky
+    const buildings = await page.evaluate(
+      () => (window as any).__look.map.queryRenderedFeatures([[0, 150], [1000, 640]], { layers: ["buildings"] }).length
+    );
+    expect(buildings).toBeGreaterThan(100);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("9d. ink is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
+    const { errors } = await guard(page);
+    const countFor = (ms: number) =>
+      page.evaluate(async (dt) => {
+        const s = (window as any).__look;
+        s.counters.reset();
+        await new Promise((r) => setTimeout(r, dt));
+        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+      }, ms);
+    await open(page, "look=ink");
+    const idle = await countFor(1500);
+    const a = await shot(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "look=ink");
+    const still = await countFor(1500);
+    const b = await shot(page);
+    console.log(`[looks] ink: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    for (const c of [idle, still]) {
+      expect(c.triggerRepaint).toBe(0);
+      expect(c.raf).toBeLessThanOrEqual(2);
+    }
+    // nothing in the look moves, so reduced motion draws the same frame
+    expect(differingPixels(a, b)).toBe(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});
+
+test("9e. ink export: --strict refuses, --with-fallbacks ships the static layers, and they render in plain maplibre-gl", async ({ page }) => {
+  const { errors } = await guard(page);
+  const out = join(ROOT, "e2e/generated/looks/ink");
+  mkdirSync(out, { recursive: true });
+  const doc = join(out, "ink.yaml");
+  writeFileSync(doc, readFileSync(join(ROOT, "examples/verification/looks/ink.yaml"), "utf8").replaceAll("{{origin}}", ORIGIN));
+  const strict = spawnSync(process.execPath, [CLI, "emit", doc, "--strict", "--out", join(out, "strict.json")], { encoding: "utf8" });
+  // (the CLI colours its report when the environment forces colour)
+  const said = `${strict.stdout}${strict.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(strict.status, said).not.toBe(0);
+  expect(said).toContain('layers.buildings.effect: effect "ink-elevation"');
+  execFileSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { stdio: "pipe" });
+  const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
+  const text = JSON.stringify(style);
+  expect(text).not.toContain('"effect"');
+  expect(text).not.toContain("ink-paper");
+  expect(style.sky).toBeDefined();
+  expect(style.layers.find((l: any) => l.id === "water")).toMatchObject({ type: "fill", paint: { "fill-color": "#dcd3bb" } });
+  // the labels keep their spaced capitals: plain style spec
+  expect(style.layers.find((l: any) => l.id === "place-labels").layout).toMatchObject({ "text-transform": "uppercase", "text-letter-spacing": 0.45 });
+
+  await open(page, `style=/e2e/generated/looks/ink/style.json`);
+  const rendered = await page.evaluate(
+    () => (window as any).__look.map.queryRenderedFeatures([[0, 150], [1000, 640]], { layers: ["buildings"] }).length
+  );
+  console.log(`[looks] ink exported style renders ${rendered} buildings`);
+  expect(rendered).toBeGreaterThan(100);
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
 test.describe("the built effects gallery page", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -783,6 +1017,24 @@ test.describe("the built effects gallery page", () => {
     // the document's maxPitch reaches the exported pane too, so the shared camera isn't clamped
     expect(panes.exported).toBeCloseTo(panes.live, 3);
     expect(panes.live).toBeGreaterThan(60);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("5e. Ink's live pane runs its effects and its paper beside its exported pane", async ({ page }) => {
+    const { errors } = await guard(page);
+    await openDocs(page);
+    const section = 'section.classic[data-classic="ink"]';
+    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    const badge = page.locator(`${section} [data-fx-status]`);
+    if (DOCS_V5) {
+      await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
+      await expect(badge).toContainText("ink-elevation");
+      await expect(badge).toContainText("ink-ruling");
+    } else {
+      await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+    }
+    const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
+    expect(exported).not.toContain('"effect"');
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
