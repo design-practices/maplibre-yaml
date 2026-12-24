@@ -151,10 +151,12 @@ A host rendering with `MapRenderer` passes `largeGeoJSON: "main"` (or
 it: it is the page's choice.
 </Aside>
 
-The worker still downloads the whole file and parses all of it before the
-first tile draws: NYC's 856,687 parcels (359 MB of GeoJSON) draw citywide
-without freezing the page, but the worker needs several seconds and about
-as much memory as MapLibre's own `geojson` source. For the biggest data,
+On a desktop, NYC's 856,687 parcels (359 MB of GeoJSON) draw citywide in
+about 7 s with no task on the page longer than 60 ms, and the page keeps
+6 MB of them after garbage collection; handed to MapLibre's own `geojson`
+source the same file takes about 18 s, freezes the page for 5.5 s and
+keeps 487 MB. The worker still downloads the whole file and parses all of
+it before the first tile draws, and holds about 570 MB. For the biggest data,
 **PMTiles** is still the route that draws at once at every zoom
 ([below](#parcel-fabrics-pmtiles)).
 
