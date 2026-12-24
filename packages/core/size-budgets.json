@@ -30,7 +30,7 @@
     "chunks/source-checks.js": 8767,
     "chunks/stac.js": 6480,
     "chunks/story.js": 15359,
-    "chunks/sun.js": 3379,
+    "chunks/sun.js": 4265,
     "chunks/toml.js": 12304,
     "chunks/update.js": 5605
   },
@@ -44,7 +44,7 @@
   },
   "notes": {
     "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0.",
-    "chunks/sun.js": "3379 = #260 (light.sun) as measured on main at 4847eea3. #260 landed after #255 without a budget, so main's size-budgets test failed on it; caught up at its measured size.",
+    "chunks/sun.js": "4265 = the sun's time parameter (ml-3mwb U6) as measured on its branch: {key} templates in light.sun.date/time and their parse-time checks, over #260's 3379 (main at 4847eea3). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "npm: register.js + static imports": "235770 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e (+3443 over main's 232327, itself the catch-up for the 0.12 merges after 75e30fc0): the large-GeoJSON gate sits in the entry; the tiler is in the lazy chunks/geojson-tiler.js. Maintainer-approved raise to measured; re-recorded exactly at the 0.12 release commit.",
     "npm: index.js + static imports": "313406 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e (+3044 over main's 310362): the large-GeoJSON gate (size probe, streamed-body handoff, the tiled-source path in the layer manager) sits in the entry; the tiler itself is in the lazy chunks/geojson-tiler.js. Maintainer-approved raise to measured; re-recorded exactly at the 0.12 release commit.",
     "chunks/flatgeobuf.js": "24732 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 21416.",
