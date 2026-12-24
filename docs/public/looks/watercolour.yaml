@@ -1,0 +1,210 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Effects gallery look: Watercolour — the gallery-page document (docs
+# /examples/effects-gallery/). Lower Manhattan painted in washes on paper,
+# lit by the sun of any hour of a summer day, with the buildings' shadows
+# swinging round them as the hour plays.
+#
+# The sun is `light.sun`: a date, a time and a time zone, computed into
+# MapLibre's own `light` (and exported as one). Its `time` is "{hour}", filled
+# from the `hour` parameter, which `controls.playback` steps through the day:
+# each step is one state write that relights the map. The params panel and
+# the playback control are the library's chrome; the look builds no UI.
+#
+# Every layer is plain style spec, so the document is its own static
+# fallback: a warm paper ground, parks and water as flat washes, the streets
+# as unpainted paper, and ochre blocks shaded by the same sun. Four
+# statements of intent upgrade it:
+#
+#  - `effect: watercolour-facade` on the buildings: ochre washes on the faces
+#    in the sun, a mauve glaze in shade, pigment pooling at the edges, ink
+#    window grids with some windows lit;
+#  - `effect: watercolour-wash` on the parks and the water: blotchy,
+#    translucent washes;
+#  - `lighting.shadows`: the buildings cast soft mauve shadows on the ground,
+#    away from the sun;
+#  - `screen:` passes over the whole frame: `watercolour-paper` (wobbling
+#    edges, pooling where washes meet, the paper's tooth), then a still
+#    built-in `grain`.
+#
+# None of the three effects is a built-in. The page registers them from
+# /looks/watercolour/effect.js with `registerEffect()` (documents never carry
+# shader code). Without them — no effects package, no effect.js, or where
+# they cannot run (globe, terrain, no WebGL2, maplibre-gl 4) — the map
+# renders exactly as authored below, lit by the same sun, without shadows.
+# `mlym emit` (--with-fallbacks, the default) ships the static layers lit by
+# the 10:00 sun (the `hour` default) and says so, with one lossy warning
+# per effect, one for the screen passes and one for the shadows (and one
+# each for the parameters panel, the controls, the state key and the
+# `maxPitch` map option); `--strict` refuses.
+#
+# Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height`
+# and `render_min_height` (the buildings' own height expressions), `colour`
+# (the `tone` binding; absent on most buildings, and then each building's
+# pigment comes from its feature hash) and the roads' `class` (the filters).
+# On another schema, point those expressions at its properties.
+type: map
+id: watercolour
+config:
+  center: [-74.0145, 40.7045]
+  zoom: 15.7
+  pitch: 72
+  bearing: 10
+  maxPitch: 80
+  # Inline base style: the document owns every layer.
+  mapStyle:
+    version: 8
+    sources: {}
+    layers: []
+# The hour of the day, played by the playback control.
+state:
+  hour:
+    default: "10:00"
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"]
+controls:
+  parameters:
+    position: top-left
+  playback:
+    parameter: hour
+    position: bottom-left
+    interval: 1200
+    loop: true
+# Midsummer in New York: the sun rises in the north-east, stands high in
+# the south at one, and sets in the north-west.
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+  color: "#fff1d6"
+  intensity: 0.45
+# Soft mauve shadows on the ground, away from the sun.
+lighting:
+  shadows:
+    color: "#5d4a7e"
+    opacity: 0.38
+# A lilac sky at the horizon (shown when the camera sees it).
+sky:
+  sky-color: "#b9a6d9"
+  horizon-color: "#f1dfe9"
+  fog-color: "#ece1ee"
+  sky-horizon-blend: 0.6
+  horizon-fog-blend: 0.5
+  fog-ground-blend: 0.6
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  # The paper, with a first light wash over the city blocks.
+  - id: ground
+    type: background
+    paint:
+      background-color: "#e7dabf"
+  # The lawns and trees: a green wash. Live, blotchy and translucent (the
+  # page's `watercolour-wash` fill effect); exported, the flat fill authored
+  # here.
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: landcover
+    filter: ["match", ["get", "class"], ["grass", "wood"], true, false]
+    paint:
+      fill-color: "#b4c79a"
+    effect:
+      type: watercolour-wash
+      color: "#8fb27a"
+      ground: "#e7dabf"
+      bloom: "#c9c46c"
+      opacity: 0.7
+      scale: 45
+      blotch: 0.6
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#a9c6d3"
+    effect:
+      type: watercolour-wash
+      color: "#7fa8c4"
+      ground: "#e7dabf"
+      bloom: "#9a9fd0"
+      opacity: 0.85
+      scale: 120
+      blotch: 0.5
+  # The streets: the paper left unpainted.
+  - id: streets
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#f8f2e4"
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - 1
+        - 18
+        - 22
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    minzoom: 13
+    paint:
+      # The static fallback: ochre blocks, shaded by the same sun.
+      fill-extrusion-color: "#d8b07a"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
+      fill-extrusion-vertical-gradient: false
+    # The runtime upgrade, at the same heights: it evaluates this layer's
+    # own expressions, and its light is the document's sun (`i.lit`).
+    effect:
+      type: watercolour-facade
+      paper: "#f6efe0"
+      ochre: "#dca447"
+      sienna: "#cf7f55"
+      mauve: "#806e98"
+      roof: "#cda57c"
+      density: 0.62
+      shade: 0.7
+      wash: 14
+      blotch: 0.5
+      pool: 6
+      poolDepth: 0.3
+      ink: "#3a2a33"
+      inkWidth: 0.8
+      window: "#f2c14e"
+      lit: 0.1
+      floor: 3.6
+      bay: 3.2
+      toneMix: 0.2
+      dusk: "#4a3d66"
+      tone: ["get", "colour"]
+# Over the whole frame, in order: the paper, and a still grain in it.
+screen:
+  - type: watercolour-paper
+    paper: "#f6efe0"
+    wobble: 2.2
+    wobbleScale: 26
+    edge: 0.45
+    edgeWidth: 2
+    air: "#c4b1dc"
+    airTop: 0.35
+    tooth: 0.12
+    granulation: 0.35
+    grain: 2.2
+  - type: grain
+    amount: 0.035
+    size: 1.5
+    animate: false

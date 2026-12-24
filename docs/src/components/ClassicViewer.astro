@@ -273,6 +273,11 @@ const style = `/${dir}/${name}/exported/style.json`;
     });
 
     const live = await liveEl.mapReady();
+    // A document's camera limits (`config.maxPitch`, say) are map options —
+    // host decisions a style.json can't carry — so this host gives the
+    // exported map the live map's, or one pane would clamp the shared camera.
+    exported.setMinPitch(live.getMinPitch());
+    exported.setMaxPitch(live.getMaxPitch());
     // Start the exported pane on the live camera, then keep them together.
     exported.jumpTo({
       center: live.getCenter(),

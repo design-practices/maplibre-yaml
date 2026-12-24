@@ -30,6 +30,14 @@
  *     grain move while visible, schedule nothing in a hidden tab, and hold
  *     still under reduced motion; export ships the static layers.
  *
+ *  8. the Watercolour look: its wash, facade and paper effects and the
+ *     library's ground shadows attach; ochre and mauve trade faces between
+ *     10:00 and 17:00 (they follow the sun, i.lit); the shadows darken the
+ *     ground and move when the playback control steps the hour, one state
+ *     write per step; fx=0 is the static map lit by the same sun; nothing
+ *     moves, so an idle map schedules no frames; export ships the static
+ *     layers lit by the default hour's sun.
+ *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
@@ -443,6 +451,244 @@ for (const preset of ["night", "night-kodachrome"] as const) {
   });
 }
 
+/**
+ * Watercolour's palette, over the frame minus the bottom strip (the playback
+ * control and the attribution): warm ochre / sienna washes (lit faces) and
+ * cool mauve (shaded faces; also the lilac air and sky, which don't change
+ * with the hour). Per pixel: 1 ochre, 2 mauve, 0 neither.
+ */
+function watercolourClasses(img: PNG): Uint8Array {
+  const out = new Uint8Array(img.width * img.height);
+  for (let p = 0; p < img.width * (img.height - 60); p++) {
+    const r = img.data[p * 4]!, g = img.data[p * 4 + 1]!, b = img.data[p * 4 + 2]!;
+    if (r > 140 && r > g + 8 && g > b + 12 && r - b > 45) out[p] = 1;
+    else if (b > g + 6 && r > g + 4 && Math.abs(r - b) < 45) out[p] = 2;
+  }
+  return out;
+}
+const share = (c: Uint8Array, k: number) => c.filter((v) => v === k).length / c.length;
+
+/** Pixels where two frames differ by more than 30 (sum of channels), as a mask. */
+function diffMask(a: PNG, b: PNG): Uint8Array {
+  const m = new Uint8Array(a.width * a.height);
+  for (let p = 0; p < m.length; p++) {
+    const i = p * 4;
+    m[p] = Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 30 ? 1 : 0;
+  }
+  return m;
+}
+
+/** Step the playback control forward `n` times; record each step's state writes and setLight calls. */
+async function stepHours(page: Page, n: number): Promise<{ changes: string[][]; lights: number; hour: string }> {
+  await page.evaluate(() => {
+    const s = (window as any).__look;
+    const w = window as any;
+    w.__steps = { changes: [] as string[][], lights: 0 };
+    s.el.addEventListener("ml-map:state-change", (e: CustomEvent<{ changed: string[] }>) => w.__steps.changes.push(e.detail.changed));
+    const setLight = s.map.setLight.bind(s.map);
+    s.map.setLight = (...a: unknown[]) => {
+      w.__steps.lights++;
+      return setLight(...a);
+    };
+  });
+  const forward = page.locator(".ml-map-playback").getByRole("button", { name: "Step forward" });
+  for (let i = 1; i <= n; i++) {
+    await forward.click();
+    await expect.poll(() => page.evaluate(() => (window as any).__steps.lights)).toBe(i);
+  }
+  return page.evaluate(async () => {
+    const s = (window as any).__look;
+    await s.idle();
+    await new Promise((r) => setTimeout(r, 500)); // MapLibre eases the light; the effects read its target
+    await s.idle();
+    return { ...(window as any).__steps, hour: s.el.getState().hour };
+  });
+}
+
+test.describe("the Watercolour look on the hermetic demo (maplibre-gl 5+)", () => {
+  test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
+
+  test("8a. watercolour: the washes, the facades, the paper and the shadows attach; ochre and mauve trade faces with the hour", async ({ page }) => {
+    test.setTimeout(180_000);
+    const { errors, warnings } = await guard(page);
+    await open(page, "look=watercolour&hour=10:00");
+    const s = await nightState(page);
+    const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
+    expect(s.effects).toEqual([
+      { layerId: "parks", type: "watercolour-wash", active: true, reason: undefined, ...any },
+      { layerId: "water", type: "watercolour-wash", active: true, reason: undefined, ...any },
+      { layerId: "buildings", type: "watercolour-facade", active: true, reason: undefined, ...any },
+    ]);
+    // each effect sits above its static layer; the shadows just below the lowest caster, the buildings' effect
+    const order = s.order.filter((id) => id !== "::fx-shadows");
+    for (const fx of s.effects) {
+      expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+      expect(order[order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
+    }
+    const buildingsFx = s.effects.find((e: any) => e.layerId === "buildings")!.customLayerId;
+    expect(s.order[s.order.indexOf(buildingsFx) - 1]).toBe("::fx-shadows");
+    expect(s.screen).toEqual([{ types: ["watercolour-paper", "grain"], active: true, reason: undefined }]);
+    expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+    // the light is the document's sun: 21 June, 10:00 New York (NOAA: azimuth ~101°, ~41° up)
+    const light = await page.evaluate(() => (window as any).__look.map.getLight());
+    expect(light.anchor).toBe("map");
+    expect(Math.abs(light.position[1] - 101)).toBeLessThan(1.5);
+    const morning = await shot(page);
+
+    await open(page, "look=watercolour&hour=17:00");
+    const evening = await shot(page);
+    await open(page, "look=watercolour&hour=10:00&fx=0");
+    const fallback = await shot(page);
+
+    const m = watercolourClasses(morning), e = watercolourClasses(evening);
+    const changed = differingPixels(morning, fallback) / (morning.width * morning.height);
+    // faces that were in the sun at 10:00 and in shade at 17:00, and the other way round
+    let toShade = 0, toSun = 0;
+    for (let p = 0; p < m.length; p++) {
+      if (m[p] === 1 && e[p] === 2) toShade++;
+      if (m[p] === 2 && e[p] === 1) toSun++;
+    }
+    const summary = {
+      changed: +changed.toFixed(3),
+      morning: { ochre: +share(m, 1).toFixed(3), mauve: +share(m, 2).toFixed(3) },
+      evening: { ochre: +share(e, 1).toFixed(3), mauve: +share(e, 2).toFixed(3) },
+      toShade: +(toShade / m.length).toFixed(4),
+      toSun: +(toSun / m.length).toFixed(4),
+    };
+    console.log(`[looks] watercolour: ${JSON.stringify(summary)}`);
+    expect(changed).toBeGreaterThan(0.15);
+    for (const frame of [summary.morning, summary.evening]) {
+      expect(frame.ochre).toBeGreaterThan(0.02);
+      expect(frame.mauve).toBeGreaterThan(0.05);
+    }
+    // the warm and the cool follow the sun: both ways, faces trade them between the hours
+    expect(summary.toShade).toBeGreaterThan(0.01);
+    expect(summary.toSun).toBeGreaterThan(0.01);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("8b. watercolour: the buildings cast shadows, and a playback step (one state write each) moves them", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { errors } = await guard(page);
+    await open(page, "look=watercolour&hour=10:00");
+    expect(await page.evaluate(() => Boolean((window as any).__look.scene()?.shadows))).toBe(true);
+    const lit10 = await shot(page);
+    // 10:00 → 17:00: seven steps of the library's playback control
+    const steps = await stepHours(page, 7);
+    expect(steps.hour).toBe("17:00");
+    expect(steps.changes).toEqual(Array.from({ length: 7 }, () => ["hour"]));
+    expect(steps.lights).toBe(7);
+    const lit17 = await shot(page);
+    // the document keeps its template: the hour is state, not an edit
+    expect(await page.evaluate(() => JSON.stringify((window as any).__look.el.getDocument()))).toContain('"time":"{hour}"');
+
+    await open(page, "look=watercolour&hour=10:00&shadows=0");
+    const bare10 = await shot(page);
+    await open(page, "look=watercolour&hour=17:00&shadows=0");
+    const bare17 = await shot(page);
+
+    // the shadows: where the same frame differs with and without `lighting:`
+    const s10 = diffMask(lit10, bare10), s17 = diffMask(lit17, bare17);
+    let moved = 0;
+    for (let p = 0; p < s10.length; p++) if (s10[p] !== s17[p]) moved++;
+    const n = s10.length;
+    const sum = (m: Uint8Array) => m.reduce((a, v) => a + v, 0);
+    console.log(`[looks] watercolour shadows: 10:00 ${(sum(s10) / n).toFixed(3)}, 17:00 ${(sum(s17) / n).toFixed(3)} of the frame; ${(moved / n).toFixed(3)} moved`);
+    expect(sum(s10) / n).toBeGreaterThan(0.01);
+    expect(sum(s17) / n).toBeGreaterThan(0.01);
+    expect(moved / n).toBeGreaterThan(0.01);
+    // ... and they are shadows: the ground they fall on is darker
+    let darker = 0, lighter = 0;
+    for (let p = 0; p < n; p++) {
+      if (!s10[p]) continue;
+      const i = p * 4;
+      const d = lit10.data[i]! + lit10.data[i + 1]! + lit10.data[i + 2]! - (bare10.data[i]! + bare10.data[i + 1]! + bare10.data[i + 2]!);
+      if (d < 0) darker++;
+      else lighter++;
+    }
+    expect(darker).toBeGreaterThan(4 * lighter);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("8c. watercolour with fx=0: the static map lit by the same sun, no effect layer, no shadows, no screen pass", async ({ page }) => {
+    const { errors } = await guard(page);
+    await open(page, "look=watercolour&fx=0");
+    const s = await nightState(page);
+    expect(s.effects).toEqual([]);
+    expect(s.screen).toEqual([]);
+    expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
+    // Queried below the horizon: at this pitch the frame's top is sky, where
+    // MapLibre's whole-viewport query finds nothing.
+    const buildings = await page.evaluate(
+      () => (window as any).__look.map.queryRenderedFeatures([[0, 250], [1000, 640]], { layers: ["buildings"] }).length
+    );
+    expect(buildings).toBeGreaterThan(100);
+    const light = await page.evaluate(() => (window as any).__look.map.getLight());
+    expect(Math.abs(light.position[1] - 101)).toBeLessThan(1.5);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("8d. watercolour is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
+    const { errors } = await guard(page);
+    const countFor = (ms: number) =>
+      page.evaluate(async (dt) => {
+        const s = (window as any).__look;
+        s.counters.reset();
+        await new Promise((r) => setTimeout(r, dt));
+        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+      }, ms);
+    await open(page, "look=watercolour");
+    const idle = await countFor(1500);
+    const a = await shot(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "look=watercolour");
+    const still = await countFor(1500);
+    const b = await shot(page);
+    console.log(`[looks] watercolour: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    for (const c of [idle, still]) {
+      expect(c.triggerRepaint).toBe(0);
+      expect(c.raf).toBeLessThanOrEqual(2);
+    }
+    // nothing in the look moves, so reduced motion draws the same frame
+    expect(differingPixels(a, b)).toBe(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});
+
+test("8e. watercolour export: --strict refuses, --with-fallbacks ships the static layers lit by the 10:00 sun, and they render in plain maplibre-gl", async ({ page }) => {
+  const { errors } = await guard(page);
+  const out = join(ROOT, "e2e/generated/looks/watercolour");
+  mkdirSync(out, { recursive: true });
+  const doc = join(out, "watercolour.yaml");
+  writeFileSync(doc, readFileSync(join(ROOT, "examples/verification/looks/watercolour.yaml"), "utf8").replaceAll("{{origin}}", ORIGIN));
+  const strict = spawnSync(process.execPath, [CLI, "emit", doc, "--strict", "--out", join(out, "strict.json")], { encoding: "utf8" });
+  // (the CLI colours its report when the environment forces colour)
+  const said = `${strict.stdout}${strict.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(strict.status, said).not.toBe(0);
+  expect(said).toContain('layers.buildings.effect: effect "watercolour-facade"');
+  expect(said).toContain("lighting: lighting");
+  expect(said).toContain("light.sun follows time parameter hour");
+  execFileSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { stdio: "pipe" });
+  const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
+  const text = JSON.stringify(style);
+  expect(text).not.toContain('"effect"');
+  expect(text).not.toContain("watercolour-paper");
+  expect(text).not.toContain('"sun"');
+  expect(style.sky).toBeDefined();
+  // the sun of the `hour` default, as MapLibre's own light
+  expect(style.light.anchor).toBe("map");
+  expect(Math.abs(style.light.position[1] - 101)).toBeLessThan(1.5);
+  expect(style.layers.find((l: any) => l.id === "parks")).toMatchObject({ type: "fill", paint: { "fill-color": "#b4c79a" } });
+
+  await open(page, `style=/e2e/generated/looks/watercolour/style.json`);
+  const rendered = await page.evaluate(
+    () => (window as any).__look.map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length
+  );
+  console.log(`[looks] watercolour exported style renders ${rendered} buildings`);
+  expect(rendered).toBeGreaterThan(300);
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
 test.describe("the built effects gallery page", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -511,6 +757,32 @@ test.describe("the built effects gallery page", () => {
       const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
       expect(exported).not.toContain('"effect"');
     }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("5d. Watercolour's live pane runs its effects and the library's playback control beside its exported pane", async ({ page }) => {
+    const { errors } = await guard(page);
+    await openDocs(page);
+    const section = 'section.classic[data-classic="watercolour"]';
+    await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+    const badge = page.locator(`${section} [data-fx-status]`);
+    if (DOCS_V5) {
+      await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
+      await expect(badge).toContainText("watercolour-facade");
+      await expect(badge).toContainText("watercolour-wash");
+    } else {
+      await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+    }
+    // the hour is the library's chrome, inside the live pane: no UI of the look's own
+    await expect(page.locator(`${section} ml-map .ml-map-playback`)).toHaveCount(1);
+    const panes = await page.evaluate((sel) => {
+      const { live, exported } = (document.querySelector(sel) as any).__maps;
+      return { style: JSON.stringify(exported.getStyle()), live: live.getPitch(), exported: exported.getPitch() };
+    }, section);
+    expect(panes.style).not.toContain('"effect"');
+    // the document's maxPitch reaches the exported pane too, so the shared camera isn't clamped
+    expect(panes.exported).toBeCloseTo(panes.live, 3);
+    expect(panes.live).toBeGreaterThan(60);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 

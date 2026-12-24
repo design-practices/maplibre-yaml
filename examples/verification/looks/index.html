@@ -16,12 +16,14 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/looks/index.html?look=gridrunner
     Query params:
-      look     = gridrunner (default) | night (Metropolis) | night-kodachrome
+      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour
       fx       = 1 (default) | 0     0 = no effects package: the static fallback
       register = <url>               the look's effect.js (default: the docs site's file);
                                      a URL that fails to load shows the static fallback
       style    = <url>               instead of <ml-map>: plain maplibre-gl over an
                                      exported style.json (mlym emit --with-fallbacks)
+      hour     = HH:MM               the `hour` state default (Watercolour's sun)
+      shadows  = 0                   drop the document's `lighting:` (no ground shadows)
       z, b, p, lng, lat              camera overrides
     No controls: the page is the map (the looks build no UI of their own).
   -->
@@ -38,7 +40,7 @@
 <body>
   <script type="module">
     const q = new URLSearchParams(location.search);
-    const LOOKS = ["gridrunner", "night", "night-kodachrome"];
+    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
@@ -83,6 +85,8 @@
       }
       const doc = parsed.data;
       camera(doc.config);
+      if (q.has("hour") && doc.state?.hour) doc.state.hour.default = q.get("hour");
+      if (q.get("shadows") === "0") delete doc.lighting;
       const el = document.createElement("ml-map");
       el.config = doc;
       document.body.appendChild(el);

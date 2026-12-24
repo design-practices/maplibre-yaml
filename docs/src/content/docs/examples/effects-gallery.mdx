@@ -9,6 +9,7 @@ import { Code } from '@astrojs/starlight/components';
 import gridrunner from '../../../../public/looks/gridrunner.yaml?raw';
 import night from '../../../../public/looks/night.yaml?raw';
 import nightKodachrome from '../../../../public/looks/night-kodachrome.yaml?raw';
+import watercolour from '../../../../public/looks/watercolour.yaml?raw';
 
 The [Mapzen classics](/examples/classics/) use the two effects that ship in
 the experimental [effects package](/guides/effects/). The looks on this page
@@ -129,6 +130,58 @@ mass faintly. Most buildings have no colour, and then each one's tone comes
 from its feature hash instead. Under reduced motion the trails and the
 grain hold still.
 
+## Watercolour
+
+Lower Manhattan painted in washes on paper, on a midsummer day. The light
+comes from the sun: the document sets
+[`light.sun`](/schema/map-config/#the-sun) to 21 June 2026 in New York, and
+fills its `time` from an `hour` parameter. Press play on the control at the
+bottom left, or pick an hour from it, and the sun crosses the sky. The
+faces it falls on turn warm, the rest cool, and the buildings' shadows swing
+round them across the park. Each step is one state write that relights the
+map. Nothing is remeshed, and the document keeps its `"{hour}"`. The
+playback control and the parameters panel are the library's own controls,
+positioned in the YAML; the look builds no UI.
+
+Live, three effects and the library's shadows paint the city:
+
+- `watercolour-facade` on the buildings: each face is a wash of pigment over
+  the paper. Where the sun falls on it, from `i.lit`, the wash is warm ochre
+  or sienna, and each building mixes its own from `i.feature`. In shade it
+  takes a cool mauve glaze. The wash is uneven, with blots of more and less
+  pigment in metres, and the pigment pools darker toward each face's edges:
+  a wall's from its `uv`, a roof's from `i.edge`. Ink draws the corners,
+  the roofline and a window grid in metres, with a few windows lit. Once the
+  sun is below the horizon (`i.sun.z`), the city turns to dusk and more
+  windows light.
+- `watercolour-wash` on the lawns and the water, through the
+  [fills backend](/guides/effects/#fills): a blotchy wash in world metres,
+  a little darker when the sun is low.
+- [Ground shadows](/guides/effects/#shadows): `lighting.shadows` casts a
+  soft mauve shadow from every building, away from the sun.
+- `watercolour-paper`, a screen pass over the whole frame: the colour's
+  edges wobble, the pigment pools where one wash meets another, a lilac wash
+  of air lies over the distance, and the paper's tooth shows through,
+  catching pigment in its hollows. A still built-in `grain` finishes it.
+
+MapLibre's own `sky` paints the lilac sky above the horizon. Exported, the
+`light.sun` becomes a plain `light` for the `hour` default, 10:00, so the
+static blocks are shaded by the same sun. The lawns and water are flat
+fills, the frame has no paper and there are no shadows. A style.json can't
+step the hour: `mlym emit` says so, and reports the shadows and the passes
+as lossy. MapLibre's `light` shades only extrusions, so in the export the
+sun falls on the buildings alone.
+
+<ClassicViewer name="watercolour" effect="watercolour-facade" dir="looks" register="/looks/watercolour/effect.js" height="520px" />
+
+### Base data
+
+Watercolour runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights, the landcover `class` (`grass`,
+`wood`) for the lawns, and the roads' `class` for the streets, which are
+left as unpainted paper. The buildings' `tone` binds to `colour` where
+OpenMapTiles has one, and tints the pigment.
+
 ## Register a look's effect
 
 A look's effect is page JavaScript. Load the effects package, register the
@@ -167,6 +220,11 @@ For Night, change the window colours (`window`, `cool`), the share of lit
 windows (`lit`), the haze (`haze`, `hazeNear`, `hazeFar`), the trails'
 `head` and `tail` colours, or the film's `mono`, `halation` and `contrast`.
 
+For Watercolour, change the day (`light.sun.date`), the place (`at:`), the
+hours the control plays (the `hour` parameter's `values`), the pigments
+(`ochre`, `sienna`, `mauve`), the shadows' `color` and `opacity`, or the
+paper's `wobble`, `edge` and `granulation`.
+
 <details>
 <summary><code>gridrunner.yaml</code></summary>
 
@@ -188,6 +246,14 @@ windows (`lit`), the haze (`haze`, `hazeNear`, `hazeFar`), the trails'
 
 </details>
 
+<details>
+<summary><code>watercolour.yaml</code></summary>
+
+<Code code={watercolour} lang="yaml" title="watercolour.yaml" />
+
+</details>
+
 <small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
 OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
-Mapzen); its shader is original. Night's shaders are original.</small>
+Mapzen); its shader is original. Night's and Watercolour's shaders are
+original.</small>

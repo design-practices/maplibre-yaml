@@ -188,9 +188,32 @@ const LOOKS = [
       assert.equal(registered.find((d) => d.type === "night-film").backend, screen);
     },
   })),
+  // Watercolour: the sun of any hour (light.sun from the `hour` parameter,
+  // played by controls.playback) and ground shadows. Besides its effects and
+  // passes, its export reports the sun held at one hour, the map option
+  // (maxPitch), the parameters panel, the controls, the shadows and the
+  // state key — each once.
+  {
+    name: "watercolour",
+    effects: [
+      ["parks", "watercolour-wash"],
+      ["water", "watercolour-wash"],
+      ["buildings", "watercolour-facade"],
+    ],
+    screen: ["watercolour-paper", "grain"],
+    extra: ["light.sun: light.sun follows time parameter hour", "runtime.map:", "parameters:", "controls:", "lighting:", "state:"],
+    credit: /Watercolour.*maplibre-yaml.*MIT/s,
+    check(registered, lines, screen, fills) {
+      assert.equal(registered.find((d) => d.type === "watercolour-facade").animated, false);
+      const wash = registered.find((d) => d.type === "watercolour-wash");
+      assert.equal(wash.backend, fills);
+      assert.equal(wash.animated, false);
+      assert.equal(registered.find((d) => d.type === "watercolour-paper").backend, screen);
+    },
+  },
 ];
 
-for (const { name, effects, credit, check, script = name, screen: passes = [] } of LOOKS) {
+for (const { name, effects, credit, check, script = name, screen: passes = [], extra = [] } of LOOKS) {
   const doc = join(PUBLIC, "looks", `${name}.yaml`);
   const shipped = join(PUBLIC, "looks", name, "exported");
   const emit = (out) =>
@@ -224,7 +247,10 @@ for (const { name, effects, credit, check, script = name, screen: passes = [] } 
     const run = emit(fresh);
     assert.equal(run.status, 0, run.output);
     const warnings = run.output.split("\n").filter((l) => /\bwarn\b/i.test(l));
-    assert.equal(warnings.length, effects.length + (passes.length ? 1 : 0), run.output);
+    assert.equal(warnings.length, effects.length + (passes.length ? 1 : 0) + extra.length, run.output);
+    // each extra report once, by the path it starts with (after the `WARN` / `[warn]` tag)
+    const paths = warnings.map((w) => w.replace(/^.*?\bwarn\b\]?\s*/i, ""));
+    for (const what of extra) assert.equal(paths.filter((w) => w.startsWith(what)).length, 1, `${what}:\n${run.output}`);
     if (passes.length) assert.ok(warnings.some((w) => w.includes(`screen: screen (${passes.join(", ")})`) && /lossy/.test(w)), run.output);
     for (const [layer, effect] of effects) {
       const warning = warnings.find((w) => w.includes(`layers.${layer}.effect: effect "${effect}"`));
@@ -250,6 +276,7 @@ for (const { name, effects, credit, check, script = name, screen: passes = [] } 
     assert.deepEqual(twin.light, look.light);
     assert.deepEqual(twin.sky, look.sky);
     assert.deepEqual(twin.screen, look.screen);
+    for (const key of ["state", "parameters", "controls", "lighting"]) assert.deepEqual(twin[key], look[key], key);
     assert.deepEqual((look.screen ?? []).map((p) => p.type), passes);
     assert.deepEqual(Object.keys(twin.sources), Object.keys(look.sources));
     assert.deepEqual(
@@ -268,9 +295,10 @@ for (const { name, effects, credit, check, script = name, screen: passes = [] } 
     const registered = [];
     const lines = { name: "lines" };
     const screen = { kind: "screen" };
-    mod.register({ registerEffect: (d) => registered.push(d), backends: { extrusions: {}, lines, screen }, z });
+    const fills = { name: "fills" };
+    mod.register({ registerEffect: (d) => registered.push(d), backends: { extrusions: {}, lines, screen, fills }, z });
     const own = passes.filter((t) => registered.some((d) => d.type === t));
-    assert.deepEqual(registered.map((d) => d.type).sort(), [...effects.map(([, e]) => e), ...own].sort());
+    assert.deepEqual(registered.map((d) => d.type).sort(), [...new Set(effects.map(([, e]) => e)), ...own].sort());
     const layers = parseYAML(readFileSync(doc, "utf8")).layers;
     for (const [layer, effect] of effects) {
       const def = registered.find((d) => d.type === effect);
@@ -288,8 +316,8 @@ for (const { name, effects, credit, check, script = name, screen: passes = [] } 
       const { type: _t, before: _b, ...params } = pass;
       assert.ok(def.params.safeParse(params).success, JSON.stringify(def.params.safeParse(params).error?.issues));
     }
-    check(registered, lines, screen);
-    // an effects package without the line or screen backend: the buildings' effect only, the rest stays static
+    check(registered, lines, screen, fills);
+    // an effects package without the line, fill or screen backend: the buildings' effect only, the rest stays static
     const older = [];
     mod.register({ registerEffect: (d) => older.push(d), backends: { extrusions: {} }, z });
     assert.deepEqual(older.map((d) => d.type), [effects.find(([layer]) => layer === "buildings")[1]]);
