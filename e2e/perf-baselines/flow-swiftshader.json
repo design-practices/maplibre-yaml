@@ -1,8 +1,8 @@
 {
   "$comment": "SwiftShader regression tripwire for the flow layer (e2e/flow-perf.spec.ts). The spec fails on CI when the flow/static frame-rate ratio of the null.earth page drops more than `tolerance` below `ratio`. One ratio is compared across the CI matrix's maplibre-gl legs (5.24, 6.12, 6.19); the flow layer needs >= 5, so 4.x skips. Re-record with FLOW_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/flow-perf.spec.ts after an intended performance change, and say why in the PR. A `provisional` baseline (recorded on a developer box) is reported, not enforced: CI emits a ::warning:: and a test annotation while it stands. The first baseline is recorded from CI before the 0.12 release: every CI leg uploads its measurement as the `flow-perf-<matrix leg>` artifact (e2e/generated/flow-perf-<maplibre version>.json; also a ::notice in the run summary) — fetch the ^6.12.0 leg's with gh run download <run-id> -n 'flow-perf-^6.12.0' and copy its fields into this file with source 'CI: run <run-id>' and provisional: false.",
   "tolerance": 0.15,
-  "provisional": true,
-  "source": "local",
+  "provisional": false,
+  "source": "CI: run 51425924534 (main 75e30fc0, browser-verification ^6.12.0); other legs same run: 5.24.2 ratio 0.844, 6.23.1 ratio 0.838",
   "method": "median of 5 paired 5 s samples (flow fps / hidden-flow fps, camera panning every frame, fresh browser context per sample)",
   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "maplibre": "6.12.0",
@@ -13,26 +13,26 @@
   "rounds": 5,
   "sampleMs": 5000,
   "recorded": "2026-12-23",
-  "ratio": 0.739,
+  "ratio": 0.85,
   "ratios": [
-    0.764,
-    0.745,
-    0.733,
-    0.739,
-    0.738
+    0.916,
+    0.814,
+    0.85,
+    0.831,
+    0.877
   ],
   "staticFps": [
-    15.11,
-    15.07,
-    15.21,
-    15.11,
-    15.15
+    11.07,
+    12.64,
+    12.16,
+    11.97,
+    11.61
   ],
   "flowFps": [
-    11.55,
-    11.23,
-    11.15,
-    11.17,
-    11.18
+    10.14,
+    10.29,
+    10.33,
+    9.95,
+    10.18
   ]
 }

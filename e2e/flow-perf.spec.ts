@@ -157,7 +157,7 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
   if (baseline.provisional) {
     const note =
       `flow-perf baseline is provisional (recorded locally): ratio ${ratio} vs ${baseline.ratio}, floor ${floor.toFixed(3)} ` +
-      "— not enforced; record it from CI (FLOW_PERF_RECORD=1, provisional: false) before release";
+      "— not enforced; record it from the CI artifact (flow-perf-<leg>, provisional: false) before release";
     test.info().annotations.push({ type: "warning", description: note });
     if (process.env.CI) console.log(`::warning title=flow-perf baseline provisional::${note}`);
   }
