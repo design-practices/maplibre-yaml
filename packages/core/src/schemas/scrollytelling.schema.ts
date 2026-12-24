@@ -66,6 +66,8 @@ const MediaURLSchema = (what: "image" | "video") =>
  * - `setFilter` - Update layer filter
  * - `setPaintProperty` - Update layer paint property
  * - `setLayoutProperty` - Update layer layout property
+ * - `setGlobalStateProperty` - Set a `state:` key (`property`) to `value`,
+ *   as the params panel or playback would (ml-3mwb U6)
  * - `flyTo` - Fly to location (handled by chapter config)
  * - `easeTo` - Ease to location (handled by chapter config)
  * - `fitBounds` - Fit to bounds
@@ -88,6 +90,14 @@ const MediaURLSchema = (what: "image" | "video") =>
  *     value: ["get", "height"]
  * ```
  *
+ * @example Set Global State (a time parameter's hour, which moves a `light.sun`)
+ * ```yaml
+ * onChapterEnter:
+ *   - action: setGlobalStateProperty
+ *     property: hour
+ *     value: "18:00"
+ * ```
+ *
  * @example Fit Bounds
  * ```yaml
  * onChapterEnter:
@@ -105,6 +115,7 @@ export const ChapterActionSchema = z
         "setFilter",
         "setPaintProperty",
         "setLayoutProperty",
+        "setGlobalStateProperty",
         "flyTo",
         "easeTo",
         "fitBounds",
@@ -115,7 +126,7 @@ export const ChapterActionSchema = z
     property: z
       .string()
       .optional()
-      .describe("Property name (for setPaintProperty/setLayoutProperty)"),
+      .describe("Property name (for setPaintProperty/setLayoutProperty), or the state: key (setGlobalStateProperty)"),
     value: z.any().optional().describe("Property value"),
     filter: ExpressionSchema.nullable()
       .optional()

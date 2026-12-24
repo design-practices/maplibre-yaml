@@ -1,5 +1,5 @@
 /**
- * @file What the parser says about `light.sun`, and where (ml-3mwb U3, R1)
+ * @file What the parser says about `light.sun`, and where (ml-3mwb U3, R1; U6, R4)
  * @module @maplibre-yaml/core/sun/checks
  *
  * @description
@@ -19,13 +19,16 @@
  * | no `timezone` and no offset in `time` (D2); both | `sun` / `timezone` |
  * | a `timezone` Intl doesn't know | `timezone` |
  * | an `at` outside [−180…180, −90…90]; no `at` and no map centre | `at` / `sun` |
+ * | a `{word}` in `date` / `time` that is no `type: time` parameter's key (U6) | the key |
+ * | a time parameter's value (or `state:` default) that, filled in, isn't a date / time (U6, AE8) | the first such value |
  *
  * Its errors replace the schema's at the same path (a `time: "3pm"` fails
  * the pattern too), so each mistake reads once, in these words.
  */
 
 import type { Document, LineCounter } from "yaml";
-import { positionForKey } from "../parser/validation-utils";
+import { positionForKey, positionForPath } from "../parser/validation-utils";
+import { SUN_TEMPLATED, SUN_WORD } from "./light";
 import { BAD_TIME, isTimeZone, parseSunDate, parseSunTime } from "./time";
 
 /** An error this check found (the parser's ParseError shape). */
@@ -114,10 +117,25 @@ export function sunProblems(light: Obj, center: unknown): Array<[string, string]
   return out;
 }
 
+/** What each templated field must parse as, worded for the author. */
+const FORMATS = {
+  date: { ok: (s: string) => parseSunDate(s) !== undefined, is: 'a date (write YYYY-MM-DD, e.g. "2026-06-21")' },
+  time: { ok: (s: string) => parseSunTime(s) !== undefined, is: 'a time (write HH:MM, e.g. "15:00")' },
+};
+
 /**
  * The `light.sun` errors of a document: v1 at the root (`light`, centre
  * `config.center`), v2 in the style half (`style.light`, `style.center`).
- * `version` as the source checks take it.
+ * `version` as the source checks take it (1 for a story too).
+ *
+ * `date` and `time` may name a `type: time` parameter's key as `{key}`
+ * (ml-3mwb U6, R4): the declared-key fill rule of source `url`/`tiles`,
+ * widened to exactly these two fields. A word that is no time key is an
+ * error at the field; otherwise every value of the parameter, and its
+ * `state:` default, filled in (the other keys at their defaults) must parse
+ * in the field's format, and the first that doesn't is the error, at its
+ * own line. The sun's other rules then read the field filled with the
+ * defaults, as the first frame is lit.
  */
 export function checkSun(value: unknown, version: 1 | 2, positions?: { doc: Document; lineCounter: LineCounter }): SunCheckError[] {
   if (!isObject(value)) return [];
@@ -126,10 +144,80 @@ export function checkSun(value: unknown, version: 1 | 2, positions?: { doc: Docu
   const base: Path = version === 2 ? ["style", "light"] : ["light"];
   const config = version === 2 ? holder : value["config"];
   const center = isObject(config) ? config["center"] : undefined;
-  return sunProblems(holder["light"], center).map(([key, message]) => {
-    const keys = key.split(".");
-    const path = [...base, ...keys];
-    const p = positions && positionForKey(positions.doc, positions.lineCounter, path.slice(0, -1), keys[keys.length - 1]!);
-    return { path: path.join("."), message, ...(p ? { line: p.line, column: p.column } : {}) };
-  });
+  const out: SunCheckError[] = [];
+  const push = (path: Path, message: string) => {
+    const last = path[path.length - 1]!;
+    const p = !positions
+      ? undefined
+      : typeof last === "number"
+        ? positionForPath(positions.doc, positions.lineCounter, path)
+        : positionForKey(positions.doc, positions.lineCounter, path.slice(0, -1), last);
+    out.push({ path: path.join("."), message, ...(p ? { line: p.line, column: p.column } : {}) });
+  };
+
+  // The time parameters (v2: `runtime.parameters`, `style.state`), as the time checks read them.
+  const light = holder["light"];
+  const sun = light["sun"];
+  const runtime = version === 2 && isObject(value["runtime"]) ? value["runtime"] : value;
+  const paramsPath: Path = version === 2 ? ["runtime", "parameters"] : ["parameters"];
+  const statePath: Path = version === 2 ? ["style", "state"] : ["state"];
+  const params = isObject(runtime["parameters"]) ? runtime["parameters"] : {};
+  const state = isObject(holder["state"]) ? holder["state"] : {};
+  const times = new Map<string, unknown[]>();
+  for (const [key, meta] of Object.entries(params)) {
+    if (isObject(meta) && meta["type"] === "time" && Array.isArray(meta["values"]) && meta["values"].length) times.set(key, meta["values"]);
+  }
+  const fallback = (key: string) => {
+    const entry = state[key];
+    return isObject(entry) && entry["default"] !== undefined ? entry["default"] : undefined;
+  };
+  const frame = (key: string) => {
+    const values = times.get(key);
+    if (!values) return undefined;
+    const d = fallback(key);
+    return String(values.includes(d) ? d : values[0]);
+  };
+
+  const said = new Set<string>();
+  let filled: unknown = sun;
+  if (isObject(sun)) {
+    const copy: Obj = (filled = { ...sun });
+    for (const field of SUN_TEMPLATED) {
+      const text = sun[field];
+      const keys = typeof text === "string" ? [...text.matchAll(SUN_WORD)].map((m) => m[1]!) : [];
+      if (!keys.length) continue;
+      const fieldPath = [...base, "sun", field];
+      const loose = keys.find((key) => !times.has(key));
+      if (loose !== undefined) {
+        said.add(`sun.${field}`);
+        const named = [...times.keys()].map((k) => `{${k}}`).join(", ");
+        push(
+          fieldPath,
+          `light.sun.${field} names {${loose}}, which is not a type: time parameter's key, so nothing fills it: ` +
+            (named ? `use ${named}.` : `declare one under parameters: (type: time, values: […]) with its state: default.`)
+        );
+        continue;
+      }
+      const { ok, is } = FORMATS[field];
+      const fill = (key: string, v: unknown) => (text as string).replace(SUN_WORD, (_, k: string) => (k === key ? String(v) : frame(k)!));
+      const bad = (key: string, v: unknown, path: Path) => {
+        said.add(`sun.${field}`);
+        const whole = fill(key, v);
+        const shown = whole === String(v) ? show(String(v)) : `${show(String(v))} (making it ${show(whole)})`;
+        push(path, `light.sun.${field} is filled from time parameter \`${key}\`, but ${shown} isn't ${is}.`);
+      };
+      for (const key of keys) {
+        const values = times.get(key)!;
+        const i = values.findIndex((v) => !ok(fill(key, v)));
+        if (i >= 0) bad(key, values[i], [...paramsPath, key, "values", i]);
+        const d = fallback(key);
+        if (d !== undefined && !values.includes(d) && !ok(fill(key, d))) bad(key, d, [...statePath, key, "default"]);
+      }
+      copy[field] = (text as string).replace(SUN_WORD, (_, k: string) => frame(k)!);
+    }
+  }
+  for (const [key, message] of sunProblems({ ...light, sun: filled }, center)) {
+    if (!said.has(key)) push([...base, ...key.split(".")], message);
+  }
+  return out;
 }

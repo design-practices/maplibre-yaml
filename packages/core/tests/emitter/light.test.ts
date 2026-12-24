@@ -225,4 +225,26 @@ style:
     const v1 = parse(SUN_DOC('{ date: 2026-06-21, time: "15:00", timezone: America/New_York }'));
     expect(projectStyle(v2, "strict").style["light"]).toEqual(projectStyle(v1, "strict").style["light"]);
   });
+
+  it("a sun filled from a time parameter exports at the state default (else the first value), with one contract warning (ml-3mwb U6)", () => {
+    const params = (state: string) => `state:
+${state}parameters:
+  hour:
+    type: time
+    values: ["06:00", "15:00", "18:00"]
+`;
+    const templated = SUN_DOC('{ date: 2026-06-21, time: "{hour}", timezone: America/New_York }', params('  hour: { default: "15:00" }\n'));
+    const fixed = projectStyle(parse(SUN_DOC('{ date: 2026-06-21, time: "15:00", timezone: America/New_York }')), "strict").style["light"];
+    const { style, warnings } = projectStyle(parse(templated), "strict");
+    expect(style["light"]).toEqual(fixed);
+    expect(validateStyleMin(style as never)).toEqual([]);
+    // One about the sun (beside emit's usual note that `parameters` is UI surface).
+    expect(warnings.filter((w) => w.path.startsWith("light")), JSON.stringify(warnings)).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ kind: "contract", path: "light.sun" });
+    expect(warnings[0]!.message).toContain('`hour` (exported at "15:00")');
+    // No default: the first value.
+    const first = projectStyle(parse(SUN_DOC('{ date: 2026-06-21, time: "{hour}", timezone: America/New_York }', params("  hour: {}\n"))), "strict");
+    const six = projectStyle(parse(SUN_DOC('{ date: 2026-06-21, time: "06:00", timezone: America/New_York }')), "strict").style["light"];
+    expect(first.style["light"]).toEqual(six);
+  });
 });

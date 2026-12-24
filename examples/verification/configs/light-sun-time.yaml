@@ -1,0 +1,51 @@
+# Assertion (ml-3mwb U6): the sun follows a `type: time` parameter.
+# `light.sun.time` is "{hour}", filled from the `hour` parameter, which
+# `controls.playback` steps through 06:00 … 20:00 on 21 June 2026 (New York
+# time) over a 40 m white block in Lower Manhattan. At 09:00 NOAA puts the sun
+# due east (azimuth 90.2°, 37.8° up), so the east face is the brightest; at
+# 17:00 it is due west (270.5°), so the west face is. Each playback step is one
+# state write: the map is relit through `map.setLight` (no document update,
+# the document keeps "{hour}"), on every maplibre-gl (below 5.6 too, where
+# MapLibre has no global state). `mlym emit` lights the export with the 09:00
+# sun (the state default) and says so.
+type: map
+id: light-sun-time
+config:
+  center: [-74.011, 40.7069]
+  zoom: 18
+  pitch: 60
+  mapStyle: "/examples/verification/configs/local-style.json"
+state:
+  hour: { default: "09:00" }
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"]
+controls:
+  playback:
+    parameter: hour
+    position: bottom-left
+    interval: 1000
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+layers:
+  - id: block
+    type: fill-extrusion
+    source:
+      type: geojson
+      data:
+        type: Feature
+        properties: {}
+        geometry:
+          type: Polygon
+          coordinates:
+            [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]]
+    paint:
+      fill-extrusion-color: "#ffffff"
+      fill-extrusion-height: 40
+      fill-extrusion-opacity: 1
+      fill-extrusion-vertical-gradient: false

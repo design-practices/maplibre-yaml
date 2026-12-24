@@ -748,6 +748,8 @@ export class StoryElement {
       onProblem: (message) => this.el.mapElement?._reportNotice(message),
       // A flow or field layer is a custom layer: its paint goes through the renderer.
       setPaint: (...paint) => this.el.mapElement?.getRenderer()?.setFlowLayerPaint(...paint),
+      // A setGlobalStateProperty action writes through the renderer (ml-3mwb U6): declared keys and values, the panel follows, time keys below 5.6.
+      setState: (key, value) => this.el.mapElement?.getRenderer()?.setState({ [key]: value }),
       mapSize: () => {
         const box = this.el.querySelector(":scope > .scrolly-map-container")?.getBoundingClientRect();
         return box && box.width > 0 ? { width: box.width, height: box.height } : undefined;

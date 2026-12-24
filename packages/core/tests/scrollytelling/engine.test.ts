@@ -57,7 +57,7 @@ describe("runChapterAction covers every action the schema accepts", () => {
 
   it("the schema's action list is the one this suite covers", () => {
     expect([...actions].sort()).toEqual(
-      ["custom", "easeTo", "fitBounds", "flyTo", "setFilter", "setLayoutProperty", "setPaintProperty"].sort()
+      ["custom", "easeTo", "fitBounds", "flyTo", "setFilter", "setGlobalStateProperty", "setLayoutProperty", "setPaintProperty"].sort()
     );
   });
 
@@ -113,6 +113,61 @@ describe("runChapterAction covers every action the schema accepts", () => {
       ["temps", "field-opacity", 1],
     ]);
     expect(calls.filter((c) => c[0] === "setPaintProperty")).toEqual([["setPaintProperty", "quakes", "circle-color", "#f00"]]);
+  });
+
+  it("setGlobalStateProperty writes through the host's setState, enter and exit (ml-3mwb U6, AE7)", () => {
+    const { map, calls } = fakeMap();
+    const written: unknown[][] = [];
+    const story = ScrollytellingBlockSchema.parse({
+      type: "scrollytelling",
+      id: "s",
+      config: { center: [0, 0], zoom: 1, mapStyle: "https://x/style.json" },
+      layers: [],
+      chapters: [
+        {
+          id: "a",
+          title: "A",
+          center: [0, 0],
+          zoom: 1,
+          onChapterEnter: [{ action: "setGlobalStateProperty", property: "hour", value: "18:00" }],
+          onChapterExit: [{ action: "setGlobalStateProperty", property: "hour", value: "06:00" }],
+        },
+        { id: "b", title: "B", center: [0, 0], zoom: 1 },
+      ],
+    });
+    const setState = (key: string, value: unknown) => void written.push([key, value]);
+    const controller = createStoryController(container(), story, map, { reducedMotion: () => true, setState });
+    controller.activate("a");
+    controller.activate("b");
+    expect(written).toEqual([
+      ["hour", "18:00"],
+      ["hour", "06:00"],
+    ]);
+    expect(calls.filter((c) => c[0] === "setGlobalStateProperty")).toEqual([]);
+  });
+
+  it("setGlobalStateProperty the host refuses (an undeclared key) reports a chapter problem and doesn't throw", () => {
+    const { map } = fakeMap();
+    const problems: string[] = [];
+    const setState = () => {
+      throw new Error('[maplibre-yaml] setState: the document\'s `state:` block declares no "nope"');
+    };
+    expect(() =>
+      runChapterAction(
+        map,
+        { action: "setGlobalStateProperty", property: "nope", value: 1 },
+        { ...ctx(), setState, onProblem: (m: string) => problems.push(m) }
+      )
+    ).not.toThrow();
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^Chapter `c1`: its setGlobalStateProperty action did nothing: .*declares no "nope"/);
+  });
+
+  it("setGlobalStateProperty without a host setState goes to MapLibre's own method", () => {
+    const { map, calls } = fakeMap();
+    (map as any).setGlobalStateProperty = (...args: unknown[]) => void calls.push(["setGlobalStateProperty", ...args]);
+    runChapterAction(map, { action: "setGlobalStateProperty", property: "hour", value: "12:00" }, ctx());
+    expect(calls).toEqual([["setGlobalStateProperty", "hour", "12:00"]]);
   });
 
   it("a layer action on a missing layer warns instead of throwing", () => {

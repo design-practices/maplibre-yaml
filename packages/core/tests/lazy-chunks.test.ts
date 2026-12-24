@@ -221,7 +221,8 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
   ],
   // `light.sun` (ml-3mwb U3): NOAA's refraction constants and the sun's
   // checks' wording. A map without `light.sun` downloads none of it.
-  sun: ["-20.774", "isn't a time zone", "already has its offset"],
+  // U6: the template rule over a time parameter's values (sun/checks.ts).
+  sun: ["-20.774", "isn't a time zone", "already has its offset", "is filled from time parameter"],
   // The source checks and the STAC resolver (ml-7qa.5 U2): the COG ramp,
   // grid, STAC and cloud-format checks' own wording.
   "source-checks": [

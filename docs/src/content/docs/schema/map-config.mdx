@@ -376,6 +376,12 @@ The sun fixes the light to the map, so you can't use `position` or
 the horizon the light comes from beneath, so a night-time `sun` leaves
 extrusions dimly lit.
 
+`date` and `time` can follow a [`type: time` parameter](/guides/time/#the-sun):
+write `time: "{hour}"` and the sun moves whenever `hour` changes, from the
+params panel, `controls.playback`, a story chapter's `setGlobalStateProperty`
+or `setState()`. Every value of the parameter must be a time (or a date, for
+`date`); validation names the first one that isn't.
+
 On export `light.sun` is worked out once and written as the style spec's own
 light, `anchor: map` with `position: [1.15, azimuth, 90 − altitude]`. The
 exported style and the live map are lit the same way, and `mlym emit

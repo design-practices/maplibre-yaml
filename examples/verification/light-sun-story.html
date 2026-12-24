@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>A chapter sets the hour</title>
+  <!--
+    ml-3mwb U6 (AE7): a story whose `light.sun.time` is "{hour}", a
+    `type: time` parameter. The first chapter is morning (09:00, the state
+    default: the block's east face lit). The second chapter's
+    onChapterEnter runs `setGlobalStateProperty` with property: hour,
+    value: "17:00": scrolling to it relights the map (the west face lit)
+    and the params panel's "Time of day" row shows 17:00. Scrolling back
+    runs the second chapter's onChapterExit, back to 09:00.
+    Serve from the repo root (pnpm verify:serve), then open
+    /examples/verification/light-sun-story.html and scroll.
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <ml-scrollytelling id="story">
+    <script type="text/yaml">
+type: scrollytelling
+id: light-sun-story
+config:
+  center: [-74.011, 40.7069]
+  zoom: 18
+  pitch: 60
+  mapStyle: "/examples/verification/configs/local-style.json"
+state:
+  hour: { default: "09:00" }
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["09:00", "12:00", "17:00"]
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+layers:
+  - id: block
+    type: fill-extrusion
+    source:
+      type: geojson
+      data:
+        type: Feature
+        properties: {}
+        geometry:
+          type: Polygon
+          coordinates:
+            [[[-74.011237, 40.70672], [-74.010763, 40.70672], [-74.010763, 40.70708], [-74.011237, 40.70708], [-74.011237, 40.70672]]]
+    paint:
+      fill-extrusion-color: "#ffffff"
+      fill-extrusion-height: 40
+      fill-extrusion-opacity: 1
+      fill-extrusion-vertical-gradient: false
+chapters:
+  - id: morning
+    title: Morning
+    description: "<p>09:00: the sun rises over the East River, and lights the block's east face.</p>"
+    center: [-74.011, 40.7069]
+    zoom: 18
+    pitch: 60
+  - id: evening
+    title: Evening
+    description: "<p>17:00: this chapter sets the hour, and the sun is over New Jersey.</p>"
+    center: [-74.011, 40.7069]
+    zoom: 18
+    pitch: 60
+    onChapterEnter:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "17:00"
+    onChapterExit:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "09:00"
+  - id: after
+    title: After
+    description: "<p>The end.</p>"
+    center: [-74.011, 40.7069]
+    zoom: 18
+    pitch: 60
+    </script>
+  </ml-scrollytelling>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>
