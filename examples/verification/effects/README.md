@@ -23,7 +23,8 @@ flat-ink block and a label with real glyphs); `screen=bloom,grain` adds
 screen passes to any document, `before=<layer>` runs them below that layer,
 `aa=1` turns on antialiasing and `webgl=1` forces a WebGL1 context on
 maplibre-gl 5 (the screen backend's absence path) — e2e/effects-screen.spec.ts
-drives these. The HUD switches documents and
+drives these, and `story.html?screen=invert` (a scrollytelling story whose
+root `screen:` runs over its map). The HUD switches documents and
 effect on/off, shows fps, and runs the tour (rotate 360°, zoom out to z14,
 in to z17.5).
 

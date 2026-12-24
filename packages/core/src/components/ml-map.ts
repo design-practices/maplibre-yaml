@@ -3185,13 +3185,30 @@ export class MLMap extends BaseElement {
         attach();
         return;
       }
-      const types = [
+            const types = [
         ...new Set([...refs.map((r) => r.effect.type), ...screen.map((p) => p.type), ...(lighting ? ["lighting"] : [])]),
       ];
+      // One clause per kind the document has, so a single-kind document reads right.
+      const clauses: string[] = [];
+      if (refs.length > 0) {
+        const one = refs.length === 1;
+        clauses.push(
+          `${refs.length} layer effect${one ? "" : "s"} (${[...new Set(refs.map((r) => r.effect.type))].join(", ")}) ` +
+            `render${one ? "s as its" : " as their"} static fallback`
+        );
+      }
+      if (screen.length > 0) {
+        const one = screen.length === 1;
+        clauses.push(
+          `the screen pass${one ? "" : "es"} (${[...new Set(screen.map((p) => p.type))].join(", ")}) ` +
+            `${one ? "is" : "are"} not drawn`
+        );
+      }
+      if (lighting) clauses.push("the ground shadows (runtime.lighting) are not drawn");
       console.warn(
         `[maplibre-yaml] the document declares effects (${types.join(", ")}) but ` +
-          "@maplibre-yaml/effects is not loaded — layers render as their static " +
-          'fallback, without screen passes. Import "@maplibre-yaml/effects/register" to enable them.'
+          `@maplibre-yaml/effects is not loaded: ${clauses.join(" and ")}. ` +
+          'Import "@maplibre-yaml/effects/register" to enable them.'
       );
       this.effectsWait = onEffectsHost(() => {
         this.effectsWait = null;

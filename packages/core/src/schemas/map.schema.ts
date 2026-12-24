@@ -644,13 +644,47 @@ export const ScreenPassSchema = z
   .describe("A screen pass: `type` + flat params");
 markOpenSchema(ScreenPassSchema);
 
+/** The most screen passes a document runs (each is a full-frame draw every frame). */
+export const SCREEN_PASS_MAX = 8;
+
+/** The most distinct `before:` layers screen passes are placed at (each placement copies the frame again). */
+export const SCREEN_BEFORE_MAX = 3;
+
 /**
- * The `screen:` list (v1 root, v2 `runtime.screen`): full-frame passes in
- * order. Runtime-only: `mlym emit` drops it with a lossy warning.
+ * The `screen:` list (v1 root, v2 `runtime.screen`, a story's root):
+ * full-frame passes in order, at most {@link SCREEN_PASS_MAX}, placed below
+ * at most {@link SCREEN_BEFORE_MAX} distinct `before:` layers. Runtime-only:
+ * `mlym emit` drops it with a lossy warning.
  */
 export const ScreenSchema = z
   .array(ScreenPassSchema)
   .superRefine((passes, ctx) => {
+    if (passes.length > SCREEN_PASS_MAX) {
+      // At the first pass over the cap, so the error has its line.
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [SCREEN_PASS_MAX],
+        message:
+          `at most ${SCREEN_PASS_MAX} screen passes run over a frame (this list has ${passes.length}): each is a ` +
+          "full-frame draw on every frame. Remove passes, or combine them into one effect.",
+      });
+    }
+    const befores = new Set<string>();
+    passes.forEach((pass, i) => {
+      const before = pass.before;
+      if (before === undefined || befores.has(before)) return;
+      if (befores.size < SCREEN_BEFORE_MAX) {
+        befores.add(before);
+        return;
+      }
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [i, "before"],
+        message:
+          `at most ${SCREEN_BEFORE_MAX} distinct before: layers ("${before}" is a fourth): each placement ` +
+          `copies the frame again. Place this pass below one of ${[...befores].map((b) => `"${b}"`).join(", ")}.`,
+      });
+    });
     const host = getEffectsHost();
     if (!host?.validateScene) return;
     // Issue paths are scene-relative (["screen", i, ...]): drop the "screen".

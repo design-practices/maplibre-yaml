@@ -13,6 +13,7 @@ import { toModel } from "../../src/model";
 import { denormalizeOptions } from "../../src/model/normalize";
 import { projectStyle, EmitError } from "../../src/emitter/project";
 import { exportClasses } from "../../src/export/registrations";
+import { STORY_MAP_KEYS, storyMapDocument } from "../../src/scrollytelling";
 import {
   registerEffectsHost,
   resetEffectsHostForTests,
@@ -154,6 +155,83 @@ describe("screen: schema (v1 root, v2 runtime.screen)", () => {
   it("a pass needs a type, and before is a layer id string", () => {
     expect(YAMLParser.safeParseMapBlock(V1.replace("  - type: bloom\n    threshold: 0.6\n", "  - threshold: 0.6\n")).success).toBe(false);
     expect(YAMLParser.safeParseMapBlock(V1.replace("before: ground", "before: 3")).success).toBe(false);
+  });
+});
+
+describe("caps: passes and placements (each full-frame pass costs a frame's worth of fill)", () => {
+  const passes = (n: number, before?: (i: number) => string | undefined) =>
+    Array.from({ length: n }, (_, i) => {
+      const b = before?.(i);
+      return `  - type: bloom${b ? `\n    before: ${b}` : ""}\n`;
+    }).join("");
+  const doc = (list: string) => V1.replace(/screen:[\s\S]*$/, `screen:\n${list}`);
+
+  it("at most 8 passes: a ninth is a positioned, worded error", () => {
+    expect(YAMLParser.safeParseMapBlock(doc(passes(8))).success).toBe(true);
+    const r = YAMLParser.safeParseMapBlock(doc(passes(9)));
+    expect(r.success).toBe(false);
+    const e = r.errors.find((x) => /at most 8 screen passes/.test(x.message));
+    expect(e, JSON.stringify(r.errors)).toBeDefined();
+    expect(e!.line).toBeGreaterThan(0);
+  });
+
+  it("at most 3 distinct before: layers: the fourth is an error at its before:", () => {
+    const three = passes(5, (i) => ["a", "b", "c", "a", undefined][i]);
+    expect(YAMLParser.safeParseMapBlock(doc(three)).success).toBe(true);
+    const r = YAMLParser.safeParseMapBlock(doc(passes(4, (i) => ["a", "b", "c", "d"][i])));
+    expect(r.success).toBe(false);
+    const e = r.errors.find((x) => /at most 3 distinct before: layers/.test(x.message));
+    expect(e, JSON.stringify(r.errors)).toBeDefined();
+    expect(e!.path).toMatch(/screen\.3\.before$/);
+    expect(e!.line).toBe(V1.split("\n").findIndex((l) => l.startsWith("screen:")) + 1 + 8);
+  });
+});
+
+describe("the not-loaded note fires only where screen: is read", () => {
+  const notes = (r: { warnings: { kind?: string; message: string }[] }) =>
+    r.warnings.filter((w) => w.kind === "unimplemented" && /Screen passes are not loaded/.test(w.message));
+
+  it("a v2 document's root screen: (it belongs under runtime:) gets no not-loaded hint", () => {
+    const misplaced = V2.replace("runtime:\n  screen:", "runtime: {}\nscreen:").replace(/\n {4}/g, "\n  ");
+    const r = YAMLParser.safeParseMapBlock(misplaced);
+    expect(notes(r), JSON.stringify(r.warnings)).toEqual([]);
+  });
+
+  it("a v1 document's runtime.screen (a v2 position) gets no not-loaded hint", () => {
+    const r = YAMLParser.safeParseMapBlock(`${V1.replace(/screen:[\s\S]*$/, "")}runtime:\n  screen:\n    - type: bloom\n`);
+    expect(notes(r)).toEqual([]);
+  });
+
+  it("a story's root screen: is read (its map attaches it) and gets the hint", () => {
+    const r = YAMLParser.safeParseScrollytellingBlock(STORY);
+    expect(r.success, JSON.stringify(r.errors)).toBe(true);
+    expect(notes(r)).toHaveLength(1);
+    expect(r.warnings.some((w) => /Unknown key "screen"/.test(w.message))).toBe(false);
+  });
+});
+
+const STORY = `type: scrollytelling
+id: s
+config: { center: [0, 0], zoom: 1, mapStyle: "https://example.com/s.json" }
+chapters:
+  - { id: a, title: A, center: [0, 0], zoom: 1 }
+screen:
+  - type: bloom
+    threshold: 0.5
+`;
+
+describe("stories carry screen: to their map", () => {
+  it("screen is a story map key, and the story's map document carries it", () => {
+    expect(STORY_MAP_KEYS).toContain("screen");
+    const r = YAMLParser.safeParseScrollytellingBlock(STORY);
+    expect(storyMapDocument(r.data as never).screen).toEqual([{ type: "bloom", threshold: 0.5 }]);
+  });
+
+  it("with a host, a story's pass validates like a map's (positioned errors)", () => {
+    registerEffectsHost(fakeHost());
+    const r = YAMLParser.safeParseScrollytellingBlock(STORY.replace("threshold: 0.5", "threshold: 3"));
+    expect(r.success).toBe(false);
+    expect(r.errors.find((e) => e.path.endsWith("screen.0.threshold"))?.line).toBe(8);
   });
 });
 

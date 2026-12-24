@@ -377,6 +377,43 @@ describe("<ml-map> effects auto-attach", () => {
       warn.mockRestore();
     });
 
+    it("without a host the note names only what the document has (layer effects, screen passes, or both)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const note = () => {
+        const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /@maplibre-yaml\/effects is not loaded/.test(l));
+        warn.mockClear();
+        expect(lines).toHaveLength(1);
+        return lines[0]!;
+      };
+      // layer effects only
+      let el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", DOC(true));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(renderers.length - 1);
+      const layersOnly = note();
+      expect(layersOnly).toMatch(/1 layer effect \(tonal-hatch\) renders as its static fallback/);
+      expect(layersOnly).not.toMatch(/screen/);
+      el.remove();
+      // screen passes only
+      el = await mountScreen([{ type: "vignette" }, { type: "grain" }]);
+      fireLoad(renderers.length - 1);
+      const screenOnly = note();
+      expect(screenOnly).toMatch(/: the screen passes \(vignette, grain\) are not drawn\. /);
+      expect(screenOnly).not.toMatch(/layer effect|static fallback/);
+      el.remove();
+      // both
+      el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", JSON.stringify({ ...JSON.parse(DOC(true)), screen: [{ type: "bloom" }] }));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(renderers.length - 1);
+      const both = note();
+      expect(both).toMatch(/1 layer effect \(tonal-hatch\) renders as its static fallback and the screen pass \(bloom\) is not drawn/);
+      el.remove();
+      warn.mockRestore();
+    });
+
     it("without a host it says the passes are not drawn, and attaches once one registers", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       await mountScreen([{ type: "vignette" }]);

@@ -50,6 +50,9 @@ export function checkUniformName(effect: string, name: string): void {
   }
 }
 
+/** The most colors a list uniform takes (a vec3 array uses one uniform vector per entry). */
+export const UNIFORM_LIST_MAX = 64;
+
 /** Infer one uniform's GLSL type from its value. @experimental */
 export function resolveUniform(effect: string, name: string, value: UniformValue): ResolvedUniform {
   checkUniformName(effect, name);
@@ -69,6 +72,12 @@ export function resolveUniform(effect: string, name: string, value: UniformValue
     return { name, type: `vec${value.length}` as UniformType, value: [...(value as readonly number[])] };
   }
   if (Array.isArray(value) && value.length >= 1 && value.every((v) => typeof v === "string")) {
+    if (value.length > UNIFORM_LIST_MAX) {
+      throw new Error(
+        `[effects] ${effect}: uniform "${name}" lists ${value.length} colors; ` +
+          `a list uniform takes at most ${UNIFORM_LIST_MAX} colors.`
+      );
+    }
     const colors = (value as readonly string[]).map(parseHexColor);
     const bad = colors.indexOf(null);
     if (bad >= 0) {

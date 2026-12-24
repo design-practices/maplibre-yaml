@@ -24,7 +24,11 @@ import { createScreenLayer, type ScreenLayer, type ScreenPassSpec } from "./laye
 
 let nextId = 0;
 
-/** One pass resolved: params parsed, uniforms inferred; null (with a warning) when it can't draw. */
+/**
+ * One pass resolved: params parsed, uniforms inferred; null (with a warning)
+ * when it can't draw. A registered definition is third-party code: any of
+ * its hooks throwing drops that pass, never the scene.
+ */
 function resolvePass(
   block: ScreenPassBlock,
   i: number,
@@ -34,19 +38,21 @@ function resolvePass(
   const definition = registry.getScreen(type);
   if (!definition) return null;
   const { type: _t, before, ...raw } = block;
-  const params = definition.params.parse(raw);
-  let uniforms: ResolvedUniform[];
   try {
-    uniforms = Object.entries(definition.uniforms?.(params) ?? {}).map(([name, value]) => resolveUniform(type, name, value));
+    const params = definition.params.parse(raw);
+    const uniforms: ResolvedUniform[] = Object.entries(definition.uniforms?.(params) ?? {}).map(([name, value]) =>
+      resolveUniform(type, name, value)
+    );
+    const animated = typeof definition.animated === "function" ? definition.animated(params) : definition.animated === true;
+    const glow = definition.glow?.(params) ?? null;
+    return {
+      before: typeof before === "string" ? before : undefined,
+      pass: { type, fragment: definition.fragment, uniforms, glow, animated: animated === true },
+    };
   } catch (err) {
     warnOnce(`[effects] screen pass ${i} ("${type}") is not drawn (${err instanceof Error ? err.message : String(err)}).`);
     return null;
   }
-  const animated = typeof definition.animated === "function" ? definition.animated(params) : definition.animated === true;
-  return {
-    before: typeof before === "string" ? before : undefined,
-    pass: { type, fragment: definition.fragment, uniforms, glow: definition.glow?.(params) ?? null, animated },
-  };
 }
 
 /**
@@ -100,6 +106,8 @@ function view(layer: ScreenLayer): AttachedScreenLayer {
 
 /** The live placements `attachScene` delegates to. */
 export interface ScreenAttachment {
+  /** How many passes resolved (0: every one was dropped, nothing will draw). */
+  readonly passes: number;
   readonly layers: ScreenLayer[];
   readonly screen: AttachedScreenLayer[];
   ready(): Promise<void>;
@@ -135,6 +143,7 @@ export function attachScreen(
     );
   });
   return {
+    passes: resolved.length,
     get layers() {
       return layers;
     },

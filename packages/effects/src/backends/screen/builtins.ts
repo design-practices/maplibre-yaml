@@ -18,12 +18,12 @@ const hex = z.string().regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i, "expected a hex co
 /** Params of `bloom`. @experimental */
 export const BloomParams = z
   .object({
-    /** Luminance (0–1) above which the frame glows. */
-    threshold: z.number().min(0).max(1).default(0.6),
+    /** Luminance (0–0.99) above which the frame glows (below 1: the bright pass ramps from it to 1). */
+    threshold: z.number().min(0).max(0.99).default(0.6),
     /** How much of the glow is added back. */
     intensity: z.number().min(0).max(8).default(0.9),
-    /** Blur width, in quarter-resolution texels. */
-    radius: z.number().min(0).max(8).default(1.5),
+    /** Blur step, in quarter-resolution texels (0–3: the 9-tap blur leaves gaps past 3). */
+    radius: z.number().min(0).max(3).default(1.5),
   })
   .strict();
 export type BloomParams = z.infer<typeof BloomParams>;

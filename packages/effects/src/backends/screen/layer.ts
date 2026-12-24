@@ -28,9 +28,19 @@
  * their order, so the pass processes them too. The layer warns once when
  * such a layer sits between `before:` and the first 3D layer.
  *
+ * **One target pool per GL context.** Placements run one after another in
+ * a frame, so every screen layer on a context shares one pair of
+ * full-resolution targets and one pair of quarter-resolution ones (glow):
+ * the GPU memory is fixed, however many placements a document has. The
+ * full-resolution pair is RGB8 on an `alpha: false` context (the copy can't
+ * fill an RGBA8 texture from an RGB framebuffer); the first copy into a
+ * fresh pool is checked for a GL error, and one declares absence.
+ *
  * Animated passes (grain) follow the animation policy every animated
  * backend shares (`AnimationGate`, R19). Globe and terrain suspend the
- * layer; a lost WebGL context re-adds it on restore.
+ * layer; a lost WebGL context re-adds it on restore, unless the context is
+ * lost again within {@link RELOSS_MS} of a restore: then the passes are the
+ * likely cause, and the layer declares absence instead of looping.
  */
 
 import type { CustomLayerInterface, Map as MapLibreMap } from "maplibre-gl";
@@ -74,6 +84,46 @@ interface Target {
   w: number;
   h: number;
 }
+
+/** The frame targets every screen layer on one GL context shares (they run one after another). */
+interface Pool {
+  /** Full-resolution ping-pong pair; [0] receives the copy. */
+  full: Target[];
+  /** Quarter-resolution pair for glow. */
+  quarter: Target[];
+  /** RGB8 on an `alpha: false` context, else RGBA8. */
+  format: number;
+  /** The first copy into these targets raised no GL error. */
+  copyChecked: boolean;
+  /** The layers holding the pool; the last one out frees it. */
+  users: Set<object>;
+}
+
+const pools = new WeakMap<WebGL2RenderingContext, Pool>();
+
+function poolFor(gl: WebGL2RenderingContext): Pool {
+  let pool = pools.get(gl);
+  if (!pool) {
+    pool = {
+      full: [],
+      quarter: [],
+      format: gl.getContextAttributes?.()?.alpha === false ? gl.RGB8 : gl.RGBA8,
+      copyChecked: false,
+      users: new Set(),
+    };
+    pools.set(gl, pool);
+  }
+  return pool;
+}
+
+/** A context lost again this soon after a restore declares absence (the passes may be the cause). */
+export const RELOSS_MS = 10_000;
+
+/** The widest glow blur step, in quarter-resolution texels (a 9-tap kernel past this leaves gaps). */
+export const GLOW_RADIUS_MAX = 3;
+
+/** The highest glow threshold (smoothstep(1, 1, l) is undefined). */
+export const GLOW_THRESHOLD_MAX = 0.99;
 
 interface Program {
   program: WebGLProgram;
@@ -119,12 +169,14 @@ function constant(value: unknown): unknown {
   return Array.isArray(value) || (value !== null && typeof value === "object") ? Symbol.for("expr") : value;
 }
 
-/** Whether a color string is certainly opaque (rgba/hsla with alpha < 1 and `transparent` are not). */
+/** Whether a color string is certainly opaque (rgba/hsla or #rgba/#rrggbbaa with alpha < 1, and `transparent`, are not). */
 function opaqueColor(value: unknown): boolean {
   if (value === undefined) return true;
   if (typeof value !== "string") return false;
   const v = value.trim().toLowerCase();
   if (v === "transparent") return false;
+  const hex = /^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/.exec(v);
+  if (hex) return hex[1] !== undefined ? hex[1] === "f" : hex[2] === "ff";
   const m = /^(?:rgba|hsla)\((.*)\)$/.exec(v);
   if (m) {
     const parts = m[1]!.split(/[\s,/]+/).filter(Boolean);
@@ -212,8 +264,9 @@ export class ScreenLayer {
   private bright: Program | null = null;
   private blur: Program | null = null;
   private vao: WebGLVertexArrayObject | null = null;
-  private full: Target[] = [];
-  private quarter: Target[] = [];
+  private pool: Pool | null = null;
+  /** When the context was last restored (performance.now()), for the re-loss guard. */
+  private restoredAt: number | undefined;
   private gate: AnimationGate | null = null;
   private readonly listeners: Array<[string, (...args: unknown[]) => void]> = [];
 
@@ -228,7 +281,7 @@ export class ScreenLayer {
       type: "custom",
       renderingMode: "2d",
       onAdd: (_map, gl) => {
-        this.gl = gl as WebGL2RenderingContext;
+        this.join(gl as WebGL2RenderingContext);
       },
       render: (gl, args) => this.render(gl as WebGL2RenderingContext, args),
       onRemove: () => this.freeGl(),
@@ -342,16 +395,27 @@ export class ScreenLayer {
   }
 
   private onContextLost(): void {
-    // Every GL handle died with the context.
-    this.programs = [];
-    this.bright = null;
-    this.blur = null;
-    this.vao = null;
-    this.full = [];
-    this.quarter = [];
+    // Every GL handle died with the context, the shared targets' too.
+    this.dropHandles();
+    const pool = this.gl ? pools.get(this.gl) : undefined;
+    if (pool) {
+      pool.full = [];
+      pool.quarter = [];
+      pool.copyChecked = false;
+    }
+    // Lost again right after a restore: the passes may be what loses it
+    // (an over-budget GPU, a driver bug). Re-installing would loop.
+    if (this.restoredAt !== undefined && performance.now() - this.restoredAt < RELOSS_MS) {
+      this.absent(
+        `the WebGL context was lost again within ${RELOSS_MS / 1000} s of a restore; ` +
+          "the passes stay off so they cannot lose it again"
+      );
+    }
   }
 
   private onContextRestored(): void {
+    if (this.status === "absent" || this.status === "detached") return;
+    this.restoredAt = performance.now();
     // MapLibre restores its own style but drops custom layers.
     const again = () => {
       if (this.status !== "active" || this.map.getLayer(this.id)) return;
@@ -378,7 +442,34 @@ export class ScreenLayer {
     this.vao = gl.createVertexArray();
   }
 
-  private target(gl: WebGL2RenderingContext, list: Target[], i: number, w: number, h: number): Target {
+  /** Hold the context's shared target pool. */
+  private join(gl: WebGL2RenderingContext): Pool {
+    if (this.pool && this.gl === gl) return this.pool;
+    this.leave();
+    this.gl = gl;
+    this.pool = poolFor(gl);
+    this.pool.users.add(this);
+    return this.pool;
+  }
+
+  /** Let go of the pool; the last layer out deletes its textures. */
+  private leave(): void {
+    const pool = this.pool;
+    const gl = this.gl;
+    this.pool = null;
+    if (!pool || !gl) return;
+    pool.users.delete(this);
+    if (pool.users.size > 0) return;
+    if (!gl.isContextLost()) {
+      for (const t of [...pool.full, ...pool.quarter]) {
+        gl.deleteTexture(t.tex);
+        gl.deleteFramebuffer(t.fbo);
+      }
+    }
+    pools.delete(gl);
+  }
+
+  private target(gl: WebGL2RenderingContext, list: Target[], i: number, w: number, h: number, format: number): Target {
     const have = list[i];
     if (have && have.w === w && have.h === h) return have;
     if (have) {
@@ -387,7 +478,7 @@ export class ScreenLayer {
     }
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -430,29 +521,32 @@ export class ScreenLayer {
     }
   }
 
-  /** Bright pass and blur of `src` into `this.quarter[0]`, for a pass with `glow`. */
-  private glow(gl: WebGL2RenderingContext, src: Target, glow: { threshold: number; radius: number }): Target {
+  /** Bright pass and blur of `src` into the pool's quarter[0], for a pass with `glow`. */
+  private glow(gl: WebGL2RenderingContext, pool: Pool, src: Target, glow: { threshold: number; radius: number }): Target {
     const qw = Math.max(1, Math.ceil(src.w / 4));
     const qh = Math.max(1, Math.ceil(src.h / 4));
-    const q0 = this.target(gl, this.quarter, 0, qw, qh);
-    const q1 = this.target(gl, this.quarter, 1, qw, qh);
+    const q0 = this.target(gl, pool.quarter, 0, qw, qh, gl.RGBA8);
+    const q1 = this.target(gl, pool.quarter, 1, qw, qh, gl.RGBA8);
+    // A third-party definition's glow() is not params-validated: clamp here.
+    const threshold = Math.min(Math.max(glow.threshold, 0), GLOW_THRESHOLD_MAX);
+    const radius = Math.min(Math.max(glow.radius, 0), GLOW_RADIUS_MAX);
     const bright = this.bright!;
     gl.useProgram(bright.program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, src.tex);
     gl.uniform1i(uniform(gl, bright, "u_fx_frame"), 0);
     gl.uniform2f(uniform(gl, bright, "u_fx_texel"), 1 / src.w, 1 / src.h);
-    gl.uniform1f(uniform(gl, bright, "u_fx_threshold"), glow.threshold);
+    gl.uniform1f(uniform(gl, bright, "u_fx_threshold"), threshold);
     this.draw(gl, q0.fbo, qw, qh);
     const blur = this.blur!;
     gl.useProgram(blur.program);
     gl.uniform1i(uniform(gl, blur, "u_fx_frame"), 0);
     gl.uniform2f(uniform(gl, blur, "u_fx_texel"), 1 / qw, 1 / qh);
     gl.bindTexture(gl.TEXTURE_2D, q0.tex);
-    gl.uniform2f(uniform(gl, blur, "u_fx_dir"), glow.radius, 0);
+    gl.uniform2f(uniform(gl, blur, "u_fx_dir"), radius, 0);
     this.draw(gl, q1.fbo, qw, qh);
     gl.bindTexture(gl.TEXTURE_2D, q1.tex);
-    gl.uniform2f(uniform(gl, blur, "u_fx_dir"), 0, glow.radius);
+    gl.uniform2f(uniform(gl, blur, "u_fx_dir"), 0, radius);
     this.draw(gl, q0.fbo, qw, qh);
     return q0;
   }
@@ -465,7 +559,7 @@ export class ScreenLayer {
       setTimeout(() => this.absent("maplibre-gl 5 or later is required"));
       return;
     }
-    this.gl = gl;
+    const pool = this.join(gl);
     if (this.programs.length === 0) {
       try {
         this.initGl(gl);
@@ -490,8 +584,8 @@ export class ScreenLayer {
     let a: Target;
     let b: Target | null;
     try {
-      a = this.target(gl, this.full, 0, w, h);
-      b = this.passes.length > 1 ? this.target(gl, this.full, 1, w, h) : null;
+      a = this.target(gl, pool.full, 0, w, h, pool.format);
+      b = this.passes.length > 1 ? this.target(gl, pool.full, 1, w, h, pool.format) : null;
     } catch (err) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
       const message = err instanceof Error ? err.message : String(err);
@@ -503,7 +597,22 @@ export class ScreenLayer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, a.tex);
+    // The first copy into a fresh pool is checked: a framebuffer the copy
+    // can't read into these targets (a format the backend did not foresee)
+    // declares absence instead of drawing garbage every frame.
+    if (!pool.copyChecked) for (let n = 0; n < 8 && gl.getError() !== gl.NO_ERROR; n++);
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+    if (!pool.copyChecked) {
+      const e = gl.getError();
+      if (e !== gl.NO_ERROR && !gl.isContextLost()) {
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+        const reason = `the screen pass could not copy the drawn frame (GL error 0x${e.toString(16)})`;
+        setTimeout(() => this.absent(reason));
+        return;
+      }
+      pool.copyChecked = true;
+    }
     this.stats.copies++;
     this.sweep(gl, "copy");
 
@@ -522,7 +631,7 @@ export class ScreenLayer {
     this.passes.forEach((pass, i) => {
       const last = i === this.passes.length - 1;
       const dst = last ? null : src === a ? b! : a;
-      const glowTarget = pass.glow ? this.glow(gl, src, pass.glow) : null;
+      const glowTarget = pass.glow ? this.glow(gl, pool, src, pass.glow) : null;
       const program = this.programs[i]!;
       gl.useProgram(program.program);
       gl.activeTexture(gl.TEXTURE0);
@@ -561,17 +670,22 @@ export class ScreenLayer {
     if (this.gate?.running) this.map.triggerRepaint();
   }
 
+  /** Forget this layer's own GL handles (programs, VAO); the pool is shared. */
+  private dropHandles(): void {
+    this.programs = [];
+    this.bright = null;
+    this.blur = null;
+    this.vao = null;
+  }
+
   private freeGl(): void {
     const gl = this.gl;
     if (gl && !gl.isContextLost()) {
-      for (const t of [...this.full, ...this.quarter]) {
-        gl.deleteTexture(t.tex);
-        gl.deleteFramebuffer(t.fbo);
-      }
       for (const p of [...this.programs, this.bright, this.blur]) if (p) gl.deleteProgram(p.program);
       if (this.vao) gl.deleteVertexArray(this.vao);
     }
-    this.onContextLost();
+    this.dropHandles();
+    this.leave();
   }
 
   /** Its passes' types, in order. */

@@ -25,7 +25,7 @@ import { buildScreenShader, bayer, SCREEN_PRELUDE } from "../src/backends/screen
 import { padPalette, SCREEN_BUILTINS, PALETTE_MAX } from "../src/backends/screen/builtins";
 import { screenUnsupported } from "../src/scene";
 import { groupPasses } from "../src/backends/screen/impl";
-import { opaqueLayersAbove } from "../src/backends/screen/layer";
+import { opaqueLayersAbove, createScreenLayer } from "../src/backends/screen/layer";
 import { resetWarnings } from "../src/log";
 import type { ScreenEffectDefinition } from "../src/contract";
 
@@ -311,5 +311,306 @@ describe("absence decided before the chunk loads (R15, AE4)", () => {
     expect(handle.active).toBe(false);
     warn.mockRestore();
     vi.unstubAllGlobals();
+  });
+});
+
+// ---------------------------------------------------------------- review fixes
+
+/** A WebGL2 stand-in: every method a no-op, constants distinct, textures and formats recorded. */
+function fakeGl(opts: { alpha?: boolean; copyError?: boolean } = {}) {
+  const consts = new Map<string, number>();
+  const k = (name: string) => {
+    if (!consts.has(name)) consts.set(name, 0x1000 + consts.size);
+    return consts.get(name)!;
+  };
+  const log = { textures: 0, formats: [] as number[], deleted: 0 };
+  let pendingError = 0;
+  const impl: Record<string, unknown> = {
+    drawingBufferWidth: 100,
+    drawingBufferHeight: 80,
+    isContextLost: () => false,
+    getContextAttributes: () => ({ alpha: opts.alpha ?? true }),
+    getShaderParameter: () => true,
+    getProgramParameter: () => true,
+    checkFramebufferStatus: () => k("FRAMEBUFFER_COMPLETE"),
+    getParameter: (p: number) => (p === k("VIEWPORT") ? new Int32Array([0, 0, 100, 80]) : null),
+    getError: () => {
+      const e = pendingError;
+      pendingError = 0;
+      return e || k("NO_ERROR");
+    },
+    createTexture: () => ({ texture: ++log.textures }),
+    deleteTexture: () => void log.deleted++,
+    texStorage2D: (_t: number, _l: number, format: number) => void log.formats.push(format),
+    copyTexSubImage2D: () => {
+      if (opts.copyError) pendingError = k("INVALID_OPERATION");
+    },
+    getUniformLocation: () => ({}),
+    createShader: () => ({}),
+    createProgram: () => ({}),
+    createFramebuffer: () => ({}),
+    createVertexArray: () => ({}),
+  };
+  const gl = new Proxy(impl, {
+    get(target, name: string) {
+      if (name in target) return target[name];
+      if (/^[A-Z0-9_]+$/.test(name)) return k(name);
+      return () => undefined;
+    },
+  });
+  return { gl: gl as unknown as WebGL2RenderingContext, log, k };
+}
+
+/** A map stand-in for the screen layer: a layer list, events, custom layers rendered on demand. */
+function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "labels"]) {
+  const handlers = new Map<string, Set<(...a: unknown[]) => void>>();
+  const custom = new Map<string, { render: (gl: unknown, args: unknown) => void; onAdd?: (m: unknown, gl: unknown) => void; onRemove?: () => void }>();
+  const order = [...ids];
+  const map = {
+    version: "6.12.0",
+    isStyleLoaded: () => true,
+    triggerRepaint: () => {},
+    getContainer: () => ({}),
+    getCanvas: () => ({ getContext: () => null }),
+    getLayersOrder: () => [...order],
+    getLayer: (id: string) => (order.includes(id) ? { type: custom.has(id) ? "custom" : "symbol" } : undefined),
+    getPaintProperty: () => undefined,
+    getLayoutProperty: () => undefined,
+    addLayer(layer: { id: string; render: never; onAdd?: never }, before?: string) {
+      custom.set(layer.id, layer as never);
+      const at = before ? order.indexOf(before) : -1;
+      if (at >= 0) order.splice(at, 0, layer.id);
+      else order.push(layer.id);
+      (layer as { onAdd?: (m: unknown, g: unknown) => void }).onAdd?.(map, gl);
+    },
+    moveLayer(id: string, before?: string) {
+      order.splice(order.indexOf(id), 1);
+      const at = before ? order.indexOf(before) : -1;
+      if (at >= 0) order.splice(at, 0, id);
+      else order.push(id);
+    },
+    removeLayer(id: string) {
+      order.splice(order.indexOf(id), 1);
+      custom.get(id)?.onRemove?.();
+      custom.delete(id);
+    },
+    on(e: string, fn: (...a: unknown[]) => void) {
+      if (!handlers.has(e)) handlers.set(e, new Set());
+      handlers.get(e)!.add(fn);
+    },
+    off(e: string, fn: (...a: unknown[]) => void) {
+      handlers.get(e)?.delete(fn);
+    },
+    once(e: string, fn: (...a: unknown[]) => void) {
+      const once = (...a: unknown[]) => {
+        map.off(e, once);
+        fn(...a);
+      };
+      map.on(e, once);
+    },
+    fire(e: string) {
+      for (const fn of [...(handlers.get(e) ?? [])]) fn();
+    },
+    /** Draw a frame: every custom layer's render, in order. */
+    frame() {
+      for (const id of order) custom.get(id)?.render(gl, { shaderData: {} });
+    },
+    /** MapLibre on restore: a rebuilt style without custom layers. */
+    dropCustom() {
+      for (const id of [...custom.keys()]) {
+        order.splice(order.indexOf(id), 1);
+        custom.delete(id);
+      }
+    },
+  };
+  return map;
+}
+
+const passSpec = (type: string, glow = false) => ({
+  type,
+  fragment: "vec4 screen_color(ScreenInput s) { return s.color; }",
+  uniforms: [],
+  glow: glow ? { threshold: 0.6, radius: 1.5 } : null,
+  animated: false,
+});
+
+describe("one target pool per GL context (P2: resource exhaustion)", () => {
+  it("two placements with two passes each, glow on both, allocate one full-res pair and one quarter-res pair", () => {
+    const { gl, log } = fakeGl();
+    const map = fakeScreenMap(gl);
+    const onAbsent = vi.fn();
+    const top = createScreenLayer(map as never, { id: "::fx-screen-a", passes: [passSpec("bloom", true), passSpec("x")] }, onAbsent);
+    const below = createScreenLayer(map as never, { id: "::fx-screen-b", before: "labels", passes: [passSpec("bloom", true), passSpec("y")] }, onAbsent);
+    map.frame();
+    map.frame();
+    expect(onAbsent).not.toHaveBeenCalled();
+    expect(top.stats.frames).toBe(2);
+    expect(below.stats.frames).toBe(2);
+    expect(log.textures, "2 full-res + 2 quarter-res, shared").toBe(4);
+    // the pool outlives one placement and is freed with the last
+    below.detach();
+    expect(log.deleted).toBe(0);
+    top.detach();
+    expect(log.deleted).toBe(4);
+  });
+});
+
+describe("context restore cannot loop (P2)", () => {
+  it("a loss again soon after a restore declares absence once and stays off", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { gl } = fakeGl();
+    const map = fakeScreenMap(gl);
+    const onAbsent = vi.fn();
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const layer = createScreenLayer(map as never, { id: "::fx-screen-c", passes: [passSpec("x")] }, onAbsent);
+    map.frame();
+    // first loss + restore: back on
+    map.fire("webglcontextlost");
+    map.dropCustom();
+    now += 50;
+    map.fire("webglcontextrestored");
+    expect(map.getLayersOrder()).toContain("::fx-screen-c");
+    map.frame();
+    expect(layer.status).toBe("active");
+    // lost again 2 s after the restore: the pass is the likely cause; off, once
+    now += 2000;
+    map.fire("webglcontextlost");
+    map.dropCustom();
+    map.fire("webglcontextrestored");
+    expect(layer.status).toBe("absent");
+    expect(onAbsent).toHaveBeenCalledTimes(1);
+    expect(onAbsent.mock.calls[0]![0]).toMatch(/context was lost again/);
+    expect(map.getLayersOrder()).not.toContain("::fx-screen-c");
+    map.fire("webglcontextlost");
+    map.fire("webglcontextrestored");
+    expect(onAbsent).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+    vi.restoreAllMocks();
+  });
+
+  it("a loss long after a restore is an ordinary loss: it comes back again", () => {
+    const { gl } = fakeGl();
+    const map = fakeScreenMap(gl);
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const layer = createScreenLayer(map as never, { id: "::fx-screen-d", passes: [passSpec("x")] }, vi.fn());
+    for (let i = 0; i < 3; i++) {
+      map.fire("webglcontextlost");
+      map.dropCustom();
+      map.fire("webglcontextrestored");
+      map.frame();
+      now += 60_000;
+    }
+    expect(layer.status).toBe("active");
+    expect(map.getLayersOrder()).toContain("::fx-screen-d");
+    clock.mockRestore();
+  });
+});
+
+describe("alpha: false canvases (P2)", () => {
+  it("an RGB drawing buffer gets RGB8 frame targets (copyTexSubImage2D can't fill RGBA8 from RGB)", () => {
+    const { gl, log, k } = fakeGl({ alpha: false });
+    const map = fakeScreenMap(gl);
+    const onAbsent = vi.fn();
+    createScreenLayer(map as never, { id: "::fx-screen-e", passes: [passSpec("x"), passSpec("y")] }, onAbsent);
+    map.frame();
+    expect(log.formats).toEqual([k("RGB8"), k("RGB8")]);
+    expect(onAbsent).not.toHaveBeenCalled();
+  });
+
+  it("an RGBA drawing buffer keeps RGBA8", () => {
+    const { gl, log, k } = fakeGl();
+    const map = fakeScreenMap(gl);
+    createScreenLayer(map as never, { id: "::fx-screen-f", passes: [passSpec("x"), passSpec("y")] }, vi.fn());
+    map.frame();
+    expect(log.formats).toEqual([k("RGBA8"), k("RGBA8")]);
+  });
+
+  it("a first copy that raises a GL error declares absence with the standard reason", async () => {
+    const { gl } = fakeGl({ copyError: true });
+    const map = fakeScreenMap(gl);
+    const onAbsent = vi.fn();
+    const layer = createScreenLayer(map as never, { id: "::fx-screen-g", passes: [passSpec("x")] }, onAbsent);
+    map.frame();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(layer.status).toBe("absent");
+    expect(onAbsent.mock.calls[0]![0]).toMatch(/could not copy the drawn frame/);
+  });
+});
+
+describe("caps and third-party definitions (P3)", () => {
+  const liveMap = () => {
+    class FakeGL2 {}
+    vi.stubGlobal("WebGL2RenderingContext", FakeGL2);
+    const { gl } = fakeGl();
+    const map = fakeScreenMap(gl);
+    map.getCanvas = () => ({ getContext: (t: string) => (t === "webgl2" ? new FakeGL2() : null) }) as never;
+    return map;
+  };
+
+  it("a definition whose glow() throws: that pass is not drawn, with a warning; no rejection; inactive when nothing is left", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = new EffectRegistry();
+    r.register(screenFx({ type: "glowy", glow: () => { throw new Error("boom"); } }));
+    r.register(screenFx({ type: "moving", animated: () => { throw new Error("bang"); } }));
+    const handle = attachScene(liveMap() as never, { screen: [{ type: "glowy" }, { type: "moving" }] }, { registry: r });
+    await expect(handle.ready()).resolves.toBeUndefined();
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain('[effects] screen pass 0 ("glowy") is not drawn (boom).');
+    expect(lines).toContain('[effects] screen pass 1 ("moving") is not drawn (bang).');
+    expect(handle.active, "every pass was dropped").toBe(false);
+    expect(handle.reason).toMatch(/no screen pass could be drawn/);
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("attachScene draws at most 8 passes and 3 distinct before: layers, and says what it dropped", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = new EffectRegistry();
+    r.register(screenFx());
+    const map = liveMap();
+    const many = attachScene(map as never, { screen: Array.from({ length: 10 }, () => ({ type: "test-screen" })) }, { registry: r });
+    await many.ready();
+    expect(many.screen.flatMap((l) => l.types)).toHaveLength(8);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      "[effects] screen passes 8–9 are not drawn: at most 8 screen passes run over a frame."
+    );
+    many.detach();
+    const placed = attachScene(
+      map as never,
+      { screen: ["ground", "labels", "a", "b"].map((before) => ({ type: "test-screen", before })) },
+      { registry: r }
+    );
+    await placed.ready();
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      '[effects] screen pass 3 ("test-screen") is not drawn: at most 3 distinct before: layers ("b" would be a fourth).'
+    );
+    placed.detach();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("a colour-list uniform takes at most 64 colours", () => {
+    expect(() => resolveUniform("x", "u_list", Array(64).fill("#fff"))).not.toThrow();
+    expect(() => resolveUniform("x", "u_list", Array(65).fill("#fff"))).toThrow(/at most 64 colors/);
+  });
+
+  it("bloom's threshold stays below 1 (smoothstep(1, 1, l) is undefined) and its radius at most 3", () => {
+    expect(bloom.params.safeParse({ threshold: 0.99 }).success).toBe(true);
+    expect(bloom.params.safeParse({ threshold: 1 }).success).toBe(false);
+    expect(bloom.params.safeParse({ radius: 3 }).success).toBe(true);
+    expect(bloom.params.safeParse({ radius: 3.5 }).success).toBe(false);
+  });
+
+  it("an #rrggbbaa / #rgba color with alpha < 1 is translucent: no opaque-pass warning for it", () => {
+    const map = {
+      getLayersOrder: () => ["::fx-screen-0", "a", "b", "c", "d", "e"],
+      getLayer: (id: string) => ({ type: id.startsWith("::") ? "custom" : "fill" }),
+      getPaintProperty: (id: string, p: string) =>
+        p === "fill-color" ? ({ a: "#00000080", b: "#0008", c: "#000000ff", d: "#000f", e: "#000" } as Record<string, string>)[id] : undefined,
+      getLayoutProperty: () => undefined,
+    };
+    expect(opaqueLayersAbove(map as never, "::fx-screen-0")).toEqual(["c", "d", "e"]);
   });
 });

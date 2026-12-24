@@ -350,20 +350,64 @@ export function screenUnsupported(map: MapLibreMap): string | undefined {
   return undefined;
 }
 
+/**
+ * The most passes one scene runs (core's `screen:` schema says the same at
+ * parse time). Each is a full-frame draw every frame.
+ */
+export const SCREEN_PASS_MAX = 8;
+
+/**
+ * The most distinct `before:` layers one scene places passes at (core's
+ * schema agrees). Each placement copies the frame again; the targets are
+ * shared.
+ */
+export const SCREEN_BEFORE_MAX = 3;
+
+/** Keep the passes the caps allow, warning once for what they drop. */
+function capPasses(
+  valid: Array<{ block: ScreenPassBlock; index: number }>
+): Array<{ block: ScreenPassBlock; index: number }> {
+  const over = valid.slice(SCREEN_PASS_MAX);
+  if (over.length > 0) {
+    const first = over[0]!.index;
+    const last = over[over.length - 1]!.index;
+    warnOnce(
+      `[effects] screen ${over.length === 1 ? `pass ${first} is` : `passes ${first}–${last} are`} not drawn: ` +
+        `at most ${SCREEN_PASS_MAX} screen passes run over a frame.`
+    );
+  }
+  const befores = new Set<string>();
+  return valid.slice(0, SCREEN_PASS_MAX).filter(({ block, index }) => {
+    const before = block.before;
+    if (typeof before !== "string" || befores.has(before)) return true;
+    if (befores.size < SCREEN_BEFORE_MAX) {
+      befores.add(before);
+      return true;
+    }
+    warnOnce(
+      `[effects] screen pass ${index} ("${block.type}") is not drawn: at most ${SCREEN_BEFORE_MAX} distinct ` +
+        `before: layers ("${before}" would be a fourth).`
+    );
+    return false;
+  });
+}
+
 /** The screen part: every authored pass that validates, on the lazy backend. */
 function attachScreenPasses(
   map: MapLibreMap,
   passes: ScreenPassBlock[],
   registry: EffectRegistry
 ): ScenePart & { readonly screen: AttachedScreenLayer[] } {
-  const valid: Array<{ block: ScreenPassBlock; index: number }> = [];
+  const checked: Array<{ block: ScreenPassBlock; index: number }> = [];
   passes.forEach((block, index) => {
     const issues = validateScreen({ screen: [block] }, registry);
-    if (issues.length === 0) return void valid.push({ block, index });
+    if (issues.length === 0) return void checked.push({ block, index });
     const type = typeof block?.type === "string" ? block.type : "(untyped)";
     const reason = issues.map((x) => `${x.path.slice(2).join(".") || "type"}: ${x.message}`).join("; ");
     warnOnce(`[effects] screen pass ${index} ("${type}") is not drawn (${reason}).`);
   });
+
+  const valid = capPasses(checked);
 
   const notDrawn = (reason: string) =>
     warnOnce(
@@ -397,10 +441,15 @@ function attachScreenPasses(
   const layers = () => inner?.layers ?? [];
   return {
     get active() {
-      return !failure && !detached && (layers().length === 0 || layers().some((l) => l.status === "active" || l.status === "pending"));
+      if (failure || detached) return false;
+      if (!inner) return true; // still loading
+      if (inner.passes === 0) return false; // every pass was dropped
+      return layers().length === 0 || layers().some((l) => l.status === "active" || l.status === "pending");
     },
     get reason() {
-      return failure ?? layers().find((l) => l.reason)?.reason;
+      if (failure) return failure;
+      if (inner && inner.passes === 0) return "no screen pass could be drawn";
+      return layers().find((l) => l.reason)?.reason;
     },
     get screen() {
       return inner?.screen ?? [];

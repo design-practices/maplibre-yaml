@@ -15,8 +15,10 @@
  *   bounded zero-mean noise; vignette matches its formula on the CPU;
  *   palette leaves only palette colors (the nearest, with dither off);
  *   edges outlines the patches' edges and leaves their interiors alone.
- * - **Ping-pong in document order:** `[invert, half]` and `[half, invert]`
- *   equal their CPU compositions and differ from each other.
+ * - **Ping-pong in document order:** `[invert, half]`, `[half, invert]`
+ *   and `[invert, half, invert]` equal their CPU compositions; `[bloom,
+ *   invert]` is `invert` of bloom's own frame. Two placements in one frame
+ *   share the context's targets and both draw.
  * - **`before:` keeps labels crisp:** label-centre pixels within 5/255 of a
  *   do-nothing-layer baseline (antialiased glyph edges blend over the
  *   processed ground by design). Opaque fills above `before:` and below the
@@ -26,12 +28,18 @@
  *   effect's layer that installs later; a missing `before:` layer warns and
  *   runs over the whole frame; a resized canvas is followed.
  * - **Animation (R19, AE6):** animated grain repaints while visible and is
- *   still under reduced motion.
+ *   still (but grained) under reduced motion.
+ * - **`alpha: false`** (forced by a spec hook: MapLibre forces alpha on):
+ *   the RGB8 copy target is exact, and bloom glows.
+ * - **Context loss:** after WEBGL_lose_context lose + restore the pass is
+ *   back on top and the bloom ring is drawn again.
+ * - **Stories:** a story's root `screen:` runs over the story's map
+ *   (examples/verification/effects/story.html).
  * - **Lazy:** only a page with screen passes fetches `backends/screen*.js`.
  * - **Absence (R15, AE4):** on maplibre-gl 4.7.1, with the WebGL2 check
  *   forced to fail (a spec hook), and on a real WebGL1 context (maplibre-gl
  *   5's `contextType: webgl`), the map draws unprocessed with exactly one
- *   warning and the chunk is never fetched.
+ *   warning naming every pass, and the chunk is never fetched.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -124,6 +132,7 @@ const ORDER = () =>
 const PATCH_LOWER = [-74.004, 40.6985, -74.0025, 40.6995];
 const PATCH_UPPER = [-74.0015, 40.6985, -74.0, 40.6995];
 const LAMP = [-73.999, 40.7005, -73.9985, 40.701];
+const BLOCKS = [-74.0035, 40.7008, -74.0028, 40.7015];
 
 const px = (png: PNG, x: number, y: number) => {
   const i = (y * png.width + x) * 4;
@@ -321,6 +330,53 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
     expect(d1).toBeLessThanOrEqual(1);
     expect(d2).toBeLessThanOrEqual(1);
     expect(differingPixels(ih, hi)).toBeGreaterThan(W * H * 0.9);
+
+    // Three passes: the copy target is written as well as read (a -> b -> a -> frame).
+    await setScreen(page, [{ type: "invert" }, { type: "half" }, { type: "invert" }]);
+    const ihi = await shot(page);
+    const d3 = cpuDev(base, ihi, (c) => invert(half(invert(c))));
+    // A glow pass followed by another: the glow reads the pass's own input, then the next pass reads its output.
+    await setScreen(page, [{ type: "bloom", intensity: 1.5 }]);
+    const bloomed = await shot(page);
+    await setScreen(page, [{ type: "bloom", intensity: 1.5 }, { type: "invert" }]);
+    const bi = await shot(page);
+    const d4 = cpuDev(bloomed, bi, invert);
+    console.log(`[screen] ping-pong: [invert, half, invert] dev ${d3}, [bloom, invert] vs invert(bloom) dev ${d4}`);
+    expect(d3).toBeLessThanOrEqual(1);
+    expect(d4).toBeLessThanOrEqual(1);
+    expect(differingPixels(bloomed, base), "bloom did something to compose").toBeGreaterThan(100);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("two placements in one frame share the targets and both draw", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await noop(page, "labels");
+    const base = await shot(page);
+    await setScreen(page, [{ type: "invert", before: "labels" }, { type: "invert" }]);
+    const out = await shot(page);
+    const layers = await page.evaluate(() => (window as any).__fx.screen().map((l: any) => ({ before: l.before ?? null, frames: l.stats.frames })));
+    expect(layers.map((l: any) => l.before).sort()).toEqual(["labels", null].sort());
+    for (const l of layers) expect(l.frames).toBeGreaterThan(0);
+    // the ground went through both (inverted twice: itself); the label through the top one only
+    expect(maxDev(px(out, 20, 20), px(base, 20, 20))).toBeLessThanOrEqual(1);
+    const [lx, ly] = await page.evaluate(() => {
+      const p = (window as any).__fx.map.project([-74.0012, 40.702]);
+      return [Math.round(p.x), Math.round(p.y)];
+    });
+    let core = 0;
+    let flipped = 0;
+    for (let y = ly! - 28; y <= ly! + 28; y++) {
+      for (let x = lx! - 170; x <= lx! + 170; x++) {
+        const c = px(base, x, y);
+        if (maxDev(c, [17, 17, 17]) > 3 && maxDev(c, [255, 255, 255]) > 3) continue;
+        core++;
+        if (maxDev(px(out, x, y), invert(c)) <= 3) flipped++;
+      }
+    }
+    console.log(`[screen] two placements: ${flipped}/${core} label core px inverted once`);
+    expect(core).toBeGreaterThan(200);
+    expect(flipped / core).toBeGreaterThan(0.95);
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 
@@ -438,6 +494,145 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
     const a = await shot(page);
     await page.waitForTimeout(1000);
     expect(differingPixels(a, await shot(page))).toBe(0);
+    // still, not off: the frame is grained (it differs from the identity frame nearly everywhere)
+    await setScreen(page, [{ type: "identity" }]);
+    const grained = differingPixels(a, await shot(page));
+    console.log(`[screen] reduced motion: the still grain frame differs from identity at ${grained} px`);
+    expect(grained).toBeGreaterThan(W * H * 0.5);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  /** Mean red gain on a ring 6–8 px outside the lamp, `out` over `base`. */
+  async function bloomRing(page: Page, out: PNG, base: PNG): Promise<number> {
+    const lamp = await rect(page, LAMP);
+    let ring = 0;
+    let n = 0;
+    for (let x = lamp.x0 - 8; x <= lamp.x1 + 8; x++) {
+      for (const y of [lamp.y0 - 6, lamp.y1 + 6]) {
+        ring += px(out, x, y)[0]! - px(base, x, y)[0]!;
+        n++;
+      }
+    }
+    return ring / n;
+  }
+
+  test("alpha: false (an RGB drawing buffer): the copy is exact and bloom glows", async ({ page }) => {
+    const g = await guard(page);
+    // Spec hook: maplibre-gl 5 and 6 force `alpha: true` on the context they
+    // create, whatever canvasContextAttributes says; the backend still copes
+    // with an RGB drawing buffer (a page that created the context first, a
+    // future MapLibre). Force it here so the RGB8 copy path runs on a real map.
+    await page.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, attrs?: object, ...rest: unknown[]) {
+        if (type === "webgl2" && this.classList.contains("maplibregl-canvas") && attrs) attrs = { ...attrs, alpha: false };
+        return (orig as (...a: unknown[]) => unknown).call(this, type, attrs, ...rest);
+      } as typeof orig;
+    });
+    await open(page, "");
+    const attrs = await page.evaluate(() => (window as any).__fx.map.painter?.context?.gl?.getContextAttributes?.() ?? null);
+    expect(attrs?.alpha).toBe(false);
+    await noop(page);
+    const base = await shot(page);
+    await setScreen(page, [{ type: "identity" }, { type: "identity" }, { type: "identity" }]);
+    const errors = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      const layer = s.screen()[0];
+      layer.debug.checkErrors(true);
+      s.map.triggerRepaint();
+      await s.idle();
+      layer.debug.checkErrors(false);
+      return { active: layer.active, errors: layer.debug.errors(), copies: layer.stats.copies };
+    });
+    expect(errors.errors, "GL errors inside the pass").toEqual([]);
+    expect(errors.active).toBe(true);
+    expect(errors.copies).toBeGreaterThan(0);
+    expect(differingPixels(base, await shot(page)), "identity x3 over an RGB buffer").toBe(0);
+    await setScreen(page, [{ type: "bloom", intensity: 1.5 }]);
+    const ring = await bloomRing(page, await shot(page), base);
+    console.log(`[screen] alpha: false: bloom ring +${ring.toFixed(1)} red`);
+    expect(ring).toBeGreaterThan(8);
+    expect(g.warnings.filter((w) => NOT_DRAWN.test(w))).toEqual([]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("WebGL context loss: after restore the pass draws again (the bloom ring is back)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await setScreen(page, [{ type: "identity" }]);
+    const base = await shot(page);
+    await setScreen(page, [{ type: "bloom", intensity: 1.5 }]);
+    const pre = await shot(page);
+    expect(await bloomRing(page, pre, base), "bloom before the loss").toBeGreaterThan(8);
+
+    // MapLibre drops custom layers on loss and rebuilds its style on restore; the pass must come back.
+    const state = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      const map = s.map;
+      const ext = map.getCanvas().getContext("webgl2").getExtension("WEBGL_lose_context");
+      const lost = new Promise((r) => map.once("webglcontextlost", r));
+      ext.loseContext();
+      await lost;
+      await new Promise((r) => setTimeout(r, 200));
+      const restored = new Promise((r) => map.once("webglcontextrestored", r));
+      ext.restoreContext();
+      await restored;
+      const order = (): string[] => (map.getLayersOrder ? map.getLayersOrder() : map.style._order);
+      const screenLayer = () => order().find((id) => id.startsWith("::fx-screen"));
+      const framesAt = s.screen()[0]?.stats.frames ?? 0;
+      const deadline = performance.now() + 30_000;
+      while (performance.now() < deadline) {
+        if (screenLayer() && (s.screen()[0]?.stats.frames ?? 0) > framesAt && map.loaded()) break;
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await s.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      const l = s.screen()[0];
+      return { losses: s.contextLosses, layer: screenLayer() ?? null, top: order()[order().length - 1], active: l?.active, frames: l?.stats.frames - framesAt };
+    });
+    console.log(`[screen] after context restore: ${JSON.stringify(state)}`);
+    expect(state.losses).toBe(1);
+    expect(state.active).toBe(true);
+    expect(state.layer).toMatch(/^::fx-screen-/);
+    expect(state.top).toBe(state.layer);
+    expect(state.frames).toBeGreaterThan(0);
+    const post = await shot(page);
+    const ring = await bloomRing(page, post, base);
+    // Outside the extrusion effect's block: the extrusions backend's own
+    // restore is ml-o6il (mariogiampieri/effects-context-restore), not on
+    // this branch, so the block may not come back here.
+    const block = await rect(page, BLOCKS, -48); // and its glow
+    let changed = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (x >= block.x0 && x <= block.x1 && y >= block.y0 && y <= block.y1) continue;
+        if (maxDev(px(pre, x, y), px(post, x, y)) > 2) changed++;
+      }
+    }
+    console.log(`[screen] context restore: bloom ring +${ring.toFixed(1)} red, ${changed} px (outside the block) differ from the pre-loss frame`);
+    expect(ring, "bloom after the restore").toBeGreaterThan(8);
+    expect(changed).toBeLessThan(W * H * 0.001);
+    expect(g.warnings.filter((w) => NOT_DRAWN.test(w))).toEqual([]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("a story's screen: passes run over the story's map", async ({ page }) => {
+    const g = await guard(page);
+    await page.goto("/examples/verification/effects/story.html?screen=invert", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => (window as any).__story?.ready, undefined, { timeout: 60_000 });
+    const state = await page.evaluate(async () => {
+      const s = (window as any).__story;
+      await Promise.all(s.scenes().map((x: any) => x.ready()));
+      await s.idle();
+      const scenes = s.scenes();
+      return { scenes: scenes.length, active: scenes[0]?.active ?? null, types: scenes.flatMap((x: any) => x.screen.flatMap((l: any) => l.types)) };
+    });
+    expect(state).toEqual({ scenes: 1, active: true, types: ["invert"] });
+    const png = PNG.sync.read(await page.locator("#story canvas.maplibregl-canvas").screenshot());
+    // the ground, inverted: #20242c -> #dfdbd3
+    expect(maxDev(px(png, 20, 20), [0xdf, 0xdb, 0xd3])).toBeLessThanOrEqual(2);
+    expect(g.warnings.filter((w) => /Screen passes are not loaded|Unknown key|not drawn/.test(w))).toEqual([]);
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 });
@@ -470,7 +665,7 @@ test(`absence: ${V5 ? "the WebGL2 check forced to fail" : `maplibre-gl ${VENDOR_
       } as typeof orig;
     });
   }
-  await open(page, "screen=bloom");
+  await open(page, "screen=bloom,grain");
   const state = await page.evaluate(() => {
     const s = (window as any).__fx;
     return {
@@ -484,8 +679,8 @@ test(`absence: ${V5 ? "the WebGL2 check forced to fail" : `maplibre-gl ${VENDOR_
   const lines = g.warnings.filter((w) => NOT_DRAWN.test(w));
   expect(lines).toEqual([
     V5
-      ? "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom."
-      : `[effects] screen pass not drawn (maplibre-gl 5 or later is required (running ${VENDOR_VERSION})); the map draws without bloom.`,
+      ? "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom, grain."
+      : `[effects] screen pass not drawn (maplibre-gl 5 or later is required (running ${VENDOR_VERSION})); the map draws without bloom, grain.`,
   ]);
   expect(g.chunks).toEqual([]);
   // the map itself drew: the ground's color in the corner
@@ -497,14 +692,14 @@ test(`absence: ${V5 ? "the WebGL2 check forced to fail" : `maplibre-gl ${VENDOR_
 test("absence on a real WebGL1 context (maplibre-gl 5 contextType: webgl, AE4)", async ({ page }) => {
   test.skip(MAJOR !== 5, "maplibre-gl 5 only: 4 is covered above, 6 is WebGL2-only");
   const g = await guard(page);
-  await open(page, "screen=bloom&webgl=1");
+  await open(page, "screen=bloom,grain&webgl=1");
   const isGl2 = await page.evaluate(() => {
     const gl = (window as any).__fx.map.painter?.context?.gl;
     return gl ? gl instanceof WebGL2RenderingContext : null;
   });
   expect(isGl2).not.toBe(true);
   expect(g.warnings.filter((w) => NOT_DRAWN.test(w))).toEqual([
-    "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom.",
+    "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom, grain.",
   ]);
   expect(g.chunks).toEqual([]);
   expect(g.errors, g.errors.join("\n")).toEqual([]);
