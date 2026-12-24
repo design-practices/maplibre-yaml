@@ -21,7 +21,14 @@
  *     static layer, and that style renders in plain maplibre-gl;
  *  5. the built docs page: the live pane runs the look's effect beside the
  *     exported pane in plain maplibre-gl, and a missing effect.js turns the
- *     live pane's badge into the static-fallback notice.
+ *     live pane's badge into the static-fallback notice;
+ *  7. the Night look, both presets — Metropolis (black and white) and
+ *     Kodachrome (deep blue): its two layer effects and its screen passes
+ *     attach, and each preset reads as itself (a near-black, colourless
+ *     frame with bright lights; a dark blue frame with warm lights); with
+ *     fx=0 the static map draws with no effect layer; the streaks and the
+ *     grain move while visible, schedule nothing in a hidden tab, and hold
+ *     still under reduced motion; export ships the static layers.
  *
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
@@ -272,6 +279,170 @@ test("4. export: --strict refuses, --with-fallbacks ships the static layer, and 
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
+
+/**
+ * Shares of a frame's pixels: near-black, coloured (any chroma), bright,
+ * blue-dominant and warm-lit. The bottom strip, where the attribution
+ * control's white box sits, is left out.
+ */
+function nightPalette(img: PNG): { dark: number; chroma: number; bright: number; blue: number; warm: number } {
+  let dark = 0, chroma = 0, bright = 0, blue = 0, warm = 0;
+  const rows = img.height - 40;
+  const n = img.width * rows;
+  for (let i = 0; i < img.width * rows * 4; i += 4) {
+    const r = img.data[i]!, g = img.data[i + 1]!, b = img.data[i + 2]!;
+    if (r + g + b < 120) dark++;
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 16) chroma++;
+    if (0.2126 * r + 0.7152 * g + 0.0722 * b > 170) bright++;
+    if (b > r + 12 && b > g + 4) blue++;
+    if (r > 140 && r > 1.4 * b && r >= g) warm++;
+  }
+  return { dark: dark / n, chroma: chroma / n, bright: bright / n, blue: blue / n, warm: warm / n };
+}
+
+const nightState = (page: Page) =>
+  page.evaluate(() => {
+    const s = (window as any).__look;
+    const scene = s.fxOn ? s.scene() : undefined;
+    return {
+      order: s.map.getLayersOrder() as string[],
+      buildings: s.map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length as number,
+      effects: s.effects().map((e: any) => ({
+        layerId: e.layerId,
+        type: e.type,
+        active: e.active,
+        reason: e.reason,
+        customLayerId: e.handle?.customLayerId,
+        tilesDrawn: e.handle?.stats?.tilesDrawn ?? 0,
+      })),
+      screen: (scene?.screen ?? []).map((l: any) => ({ types: l.types, active: l.active, reason: l.reason })),
+    };
+  });
+
+test.describe("the Night look on the hermetic demo (maplibre-gl 5+)", () => {
+  test.skip(!V5, `the effect backends need maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
+
+  for (const preset of ["night", "night-kodachrome"] as const) {
+    test(`7a. ${preset}: the windows, the streaks and the film attach, and the frame reads as its preset`, async ({ page }) => {
+      const { errors, warnings } = await guard(page);
+      await open(page, `look=${preset}`);
+      const s = await nightState(page);
+      const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
+      expect(s.effects).toEqual([
+        { layerId: "avenues-glow", type: "night-streaks", active: true, reason: undefined, ...any },
+        { layerId: "buildings", type: "night-windows", active: true, reason: undefined, ...any },
+      ]);
+      for (const fx of s.effects) {
+        expect(fx.tilesDrawn, fx.layerId).toBeGreaterThan(0);
+        expect(s.order[s.order.indexOf(fx.customLayerId) - 1]).toBe(fx.layerId);
+      }
+      expect(s.screen).toEqual([{ types: ["night-film", "grain", "vignette"], active: true, reason: undefined }]);
+      // every effect was registered by the time the task ended: nothing reported unknown
+      expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+      const effect = await shot(page);
+
+      await open(page, `look=${preset}&fx=0`);
+      const fallback = await shot(page);
+      const changed = differingPixels(effect, fallback) / (effect.width * effect.height);
+      const look = nightPalette(effect), plain = nightPalette(fallback);
+      console.log(`[looks] ${preset}: ${(changed * 100).toFixed(1)}% px differ from the fallback; effect ${JSON.stringify(look)} vs static ${JSON.stringify(plain)}`);
+      expect(changed).toBeGreaterThan(0.1);
+      // a dark city with lights in it: the effects add the lights
+      expect(look.dark).toBeGreaterThan(0.45);
+      expect(look.bright).toBeGreaterThan(0.004);
+      expect(look.bright).toBeGreaterThan(1.4 * plain.bright);
+      if (preset === "night") {
+        // Metropolis: a black-and-white still — no colour anywhere in the frame
+        expect(look.chroma).toBeLessThan(0.005);
+      } else {
+        // Kodachrome: a deep-blue night with warm lights
+        expect(look.blue).toBeGreaterThan(0.25);
+        expect(look.warm).toBeGreaterThan(0.002);
+        expect(look.warm).toBeGreaterThan(2 * plain.warm);
+      }
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+
+  test("7b. night with fx=0: the static map, no effect layer and no screen pass", async ({ page }) => {
+    const { errors } = await guard(page);
+    await open(page, "look=night-kodachrome&fx=0");
+    const s = await nightState(page);
+    expect(s.effects).toEqual([]);
+    expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
+    expect(s.buildings).toBeGreaterThan(100);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("7c. night moves while visible, schedules nothing in a hidden tab, and holds still under reduced motion", async ({ page }) => {
+    const { errors } = await guard(page);
+    const countFor = (ms: number) =>
+      page.evaluate(async (dt) => {
+        const s = (window as any).__look;
+        s.counters.reset();
+        await new Promise((r) => setTimeout(r, dt));
+        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
+      }, ms);
+    await open(page, "look=night-kodachrome");
+    const moving = await countFor(1000);
+    const a = await shot(page);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    const b = await shot(page);
+    const moved = differingPixels(a, b);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    const hidden = await countFor(2000);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "look=night-kodachrome");
+    const still = await countFor(2000);
+    const c = await shot(page);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    const d = await shot(page);
+    console.log(
+      `[looks] night: visible 1 s ${JSON.stringify(moving)}, ${moved} px moved in 0.4 s; hidden 2 s ${JSON.stringify(hidden)}; reduced motion 2 s ${JSON.stringify(still)}, ${differingPixels(c, d)} px moved`
+    );
+    expect(moving.triggerRepaint).toBeGreaterThan(3);
+    expect(moved).toBeGreaterThan(200);
+    expect(hidden.triggerRepaint).toBe(0);
+    expect(hidden.raf).toBeLessThanOrEqual(2);
+    expect(still.triggerRepaint).toBe(0);
+    expect(still.raf).toBeLessThanOrEqual(2);
+    expect(differingPixels(c, d)).toBe(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});
+
+for (const preset of ["night", "night-kodachrome"] as const) {
+  test(`7d. ${preset} export: --strict refuses, --with-fallbacks ships the static layers, and they render in plain maplibre-gl`, async ({ page }) => {
+    const { errors } = await guard(page);
+    const out = join(ROOT, `e2e/generated/looks/${preset}`);
+    mkdirSync(out, { recursive: true });
+    const doc = join(out, `${preset}.yaml`);
+    writeFileSync(doc, readFileSync(join(ROOT, `examples/verification/looks/${preset}.yaml`), "utf8").replaceAll("{{origin}}", ORIGIN));
+    const strict = spawnSync(process.execPath, [CLI, "emit", doc, "--strict", "--out", join(out, "strict.json")], { encoding: "utf8" });
+    expect(strict.status, `${strict.stdout}${strict.stderr}`).not.toBe(0);
+    expect(`${strict.stdout}${strict.stderr}`).toContain('layers.buildings.effect: effect "night-windows"');
+    execFileSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { stdio: "pipe" });
+    const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
+    expect(JSON.stringify(style)).not.toContain('"effect"');
+    expect(JSON.stringify(style)).not.toContain("night-film");
+    expect(style.sky).toBeDefined();
+    expect(style.layers.find((l: any) => l.id === "avenues-glow")).toMatchObject({ type: "line" });
+
+    await open(page, `style=/e2e/generated/looks/${preset}/style.json`);
+    const rendered = await page.evaluate(
+      () => (window as any).__look.map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length
+    );
+    console.log(`[looks] ${preset} exported style renders ${rendered} buildings`);
+    expect(rendered).toBeGreaterThan(300);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+}
+
 test.describe("the built effects gallery page", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -323,6 +494,26 @@ test.describe("the built effects gallery page", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
+  test("5c. the Night presets' live panes run the look's effects beside their exported panes", async ({ page }) => {
+    const { errors } = await guard(page);
+    await openDocs(page);
+    for (const preset of ["night", "night-kodachrome"]) {
+      const section = `section.classic[data-classic="${preset}"]`;
+      await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-ready") === "true", section, { timeout: 60_000 });
+      const badge = page.locator(`${section} [data-fx-status]`);
+      if (DOCS_V5) {
+        await expect(badge).toHaveAttribute("data-state", "on", { timeout: 60_000 });
+        await expect(badge).toContainText("night-windows");
+        await expect(badge).toContainText("night-streaks");
+      } else {
+        await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+      }
+      const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
+      expect(exported).not.toContain('"effect"');
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
   test("5b. a missing effect.js: the live pane says it shows the static fallback, and why", async ({ page }) => {
     const { errors } = await guard(page);
     await page.route("**/looks/gridrunner/effect.js", (route) => route.fulfill({ status: 404, body: "not found" }));
@@ -358,5 +549,11 @@ test("6. maplibre-gl 4: the look declares absence and the static map renders", a
   expect(s.glowOpacity).toBe(0.4);
   expect(s.order.some((id) => id.includes("::fx-"))).toBe(false);
   expect(s.buildings).toBeGreaterThan(100);
+
+  await open(page, "look=night-kodachrome");
+  const n = await nightState(page);
+  expect(n.effects.map((e: any) => e.layerId)).toEqual(["avenues-glow", "buildings"]);
+  for (const e of n.effects) expect(e.active, e.layerId).toBe(false);
+  expect(n.order.some((id) => id.includes("::fx-"))).toBe(false);
   expect(errors, errors.join("\n")).toEqual([]);
 });

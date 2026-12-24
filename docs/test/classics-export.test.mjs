@@ -146,7 +146,10 @@ for (const { name, effect, effectOnlyImages } of CLASSICS) {
  * preset; its hermetic twin (examples/verification/looks/<name>.yaml, the
  * browser fixture) is pinned to it instead, and its effect.js carries the
  * licence credit of the style it follows. `effects` maps each effect layer
- * to the effect it carries, in document order.
+ * to the effect it carries, in document order; `screen` lists the
+ * document's screen passes (each look's own, or built-ins); `script` names
+ * the effect.js the look's documents share; `check` pins what each look's
+ * effects promise (still or animated, blend, backend).
  */
 const LOOKS = [
   {
@@ -156,10 +159,38 @@ const LOOKS = [
       ["buildings", "gridrunner"],
     ],
     credit: /tangrams\/tron-style.*MIT.*Mapzen/s,
+    check(registered, lines) {
+      // the buildings are still; the datastreams move, additively, on the line backend
+      assert.equal(registered.find((d) => d.type === "gridrunner").animated, false);
+      const stream = registered.find((d) => d.type === "datastream");
+      assert.equal(stream.animated, true);
+      assert.equal(stream.blend, "additive");
+      assert.equal(stream.backend, lines);
+    },
   },
+  // The Night look's two presets: one effect.js, two documents that differ
+  // only in colours and params.
+  ...["night", "night-kodachrome"].map((name) => ({
+    name,
+    script: "night",
+    effects: [
+      ["avenues-glow", "night-streaks"],
+      ["buildings", "night-windows"],
+    ],
+    screen: ["night-film", "grain", "vignette"],
+    credit: /Night.*maplibre-yaml.*MIT/s,
+    check(registered, lines, screen) {
+      assert.equal(registered.find((d) => d.type === "night-windows").animated, false);
+      const streaks = registered.find((d) => d.type === "night-streaks");
+      assert.equal(streaks.animated, true);
+      assert.equal(streaks.blend, "additive");
+      assert.equal(streaks.backend, lines);
+      assert.equal(registered.find((d) => d.type === "night-film").backend, screen);
+    },
+  })),
 ];
 
-for (const { name, effects, credit } of LOOKS) {
+for (const { name, effects, credit, check, script = name, screen: passes = [] } of LOOKS) {
   const doc = join(PUBLIC, "looks", `${name}.yaml`);
   const shipped = join(PUBLIC, "looks", name, "exported");
   const emit = (out) =>
@@ -193,7 +224,8 @@ for (const { name, effects, credit } of LOOKS) {
     const run = emit(fresh);
     assert.equal(run.status, 0, run.output);
     const warnings = run.output.split("\n").filter((l) => /\bwarn\b/i.test(l));
-    assert.equal(warnings.length, effects.length, run.output);
+    assert.equal(warnings.length, effects.length + (passes.length ? 1 : 0), run.output);
+    if (passes.length) assert.ok(warnings.some((w) => w.includes(`screen: screen (${passes.join(", ")})`) && /lossy/.test(w)), run.output);
     for (const [layer, effect] of effects) {
       const warning = warnings.find((w) => w.includes(`layers.${layer}.effect: effect "${effect}"`));
       assert.ok(warning, `no lossy warning for ${layer}'s ${effect}:\n${run.output}`);
@@ -203,7 +235,7 @@ for (const { name, effects, credit } of LOOKS) {
     assert.ok(!JSON.stringify(style).includes('"effect"'));
     // The static layers ship as authored.
     assert.equal(style.layers.find((l) => l.id === "buildings")?.type, "fill-extrusion");
-    assert.equal(style.layers.find((l) => l.id === "roads-glow")?.type, "line");
+    for (const [layer] of effects) assert.ok(style.layers.find((l) => l.id === layer), `${layer} is not in the emitted style`);
     assert.notEqual(mlym(["emit", doc, "--strict"]).status, 0, "--strict must refuse a document whose effect cannot export");
   });
 
@@ -216,6 +248,9 @@ for (const { name, effects, credit } of LOOKS) {
     assert.deepEqual({ ...b, glyphs: undefined }, { ...a, glyphs: undefined });
     assert.deepEqual(twin.layers, look.layers);
     assert.deepEqual(twin.light, look.light);
+    assert.deepEqual(twin.sky, look.sky);
+    assert.deepEqual(twin.screen, look.screen);
+    assert.deepEqual((look.screen ?? []).map((p) => p.type), passes);
     assert.deepEqual(Object.keys(twin.sources), Object.keys(look.sources));
     assert.deepEqual(
       look.layers.filter((l) => l.effect).map((l) => [l.id, l.effect.type]),
@@ -224,7 +259,7 @@ for (const { name, effects, credit } of LOOKS) {
   });
 
   test(`look ${name}: effect.js registers its effects and carries its licence credit`, async () => {
-    const file = join(PUBLIC, "looks", name, "effect.js");
+    const file = join(PUBLIC, "looks", script, "effect.js");
     const source = readFileSync(file, "utf8");
     assert.match(source, /^\/\*! @license/);
     assert.match(source, credit);
@@ -232,8 +267,10 @@ for (const { name, effects, credit } of LOOKS) {
     const { z } = createRequire(join(DOCS, "..", "packages/effects/package.json"))("zod/v3");
     const registered = [];
     const lines = { name: "lines" };
-    mod.register({ registerEffect: (d) => registered.push(d), backends: { extrusions: {}, lines }, z });
-    assert.deepEqual(registered.map((d) => d.type).sort(), effects.map(([, e]) => e).sort());
+    const screen = { kind: "screen" };
+    mod.register({ registerEffect: (d) => registered.push(d), backends: { extrusions: {}, lines, screen }, z });
+    const own = passes.filter((t) => registered.some((d) => d.type === t));
+    assert.deepEqual(registered.map((d) => d.type).sort(), [...effects.map(([, e]) => e), ...own].sort());
     const layers = parseYAML(readFileSync(doc, "utf8")).layers;
     for (const [layer, effect] of effects) {
       const def = registered.find((d) => d.type === effect);
@@ -243,15 +280,18 @@ for (const { name, effects, credit } of LOOKS) {
       assert.ok(def.params.safeParse(params).success, JSON.stringify(def.params.safeParse(params).error?.issues));
       assert.equal(def.fallback({}, { id: "x" }).id, "x");
     }
-    // the buildings are still; the datastreams move, additively, on the line backend
-    assert.equal(registered.find((d) => d.type === "gridrunner").animated, false);
-    const stream = registered.find((d) => d.type === "datastream");
-    assert.equal(stream.animated, true);
-    assert.equal(stream.blend, "additive");
-    assert.equal(stream.backend, lines);
-    // an effects package without the line backend: the buildings' effect only, the roads stay static
+    // the look's own screen passes parse the document's params, strictly
+    const doc_ = parseYAML(readFileSync(doc, "utf8"));
+    for (const pass of doc_.screen ?? []) {
+      const def = registered.find((d) => d.type === pass.type);
+      if (!def) continue; // a built-in
+      const { type: _t, before: _b, ...params } = pass;
+      assert.ok(def.params.safeParse(params).success, JSON.stringify(def.params.safeParse(params).error?.issues));
+    }
+    check(registered, lines, screen);
+    // an effects package without the line or screen backend: the buildings' effect only, the rest stays static
     const older = [];
     mod.register({ registerEffect: (d) => older.push(d), backends: { extrusions: {} }, z });
-    assert.deepEqual(older.map((d) => d.type), ["gridrunner"]);
+    assert.deepEqual(older.map((d) => d.type), [effects.find(([layer]) => layer === "buildings")[1]]);
   });
 }

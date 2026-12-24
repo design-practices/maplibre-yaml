@@ -7,6 +7,8 @@ tableOfContents: false
 import ClassicViewer from '../../../components/ClassicViewer.astro';
 import { Code } from '@astrojs/starlight/components';
 import gridrunner from '../../../../public/looks/gridrunner.yaml?raw';
+import night from '../../../../public/looks/night.yaml?raw';
+import nightKodachrome from '../../../../public/looks/night-kodachrome.yaml?raw';
 
 The [Mapzen classics](/examples/classics/) use the two effects that ship in
 the experimental [effects package](/guides/effects/). The looks on this page
@@ -81,6 +83,52 @@ binding profile for OpenMapTiles. On another schema, such as the Protomaps
 basemap or Overture, point those expressions at that schema's properties.
 The effects follow them, because they draw what the static layers draw.
 
+## Night
+
+A city after dark, in two presets from one shader file: **Metropolis**, a
+black-and-white film still, and **Kodachrome**, a deep-blue colour night
+with warm light trails. The two documents differ only in their colours and
+params.
+
+Live, three effects draw the night:
+
+- `night-windows` on the buildings: dark masses with a window grid in
+  metres. Each building lights its own random share of windows, from
+  `i.feature`, so some towers are nearly dark and a few blaze. The street
+  floor is lit more often, like shopfronts. The buildings haze over with
+  their distance from the camera, from `i.world` and `i.camera`.
+- `night-streaks` on the avenues: long-exposure light trails, headlights in
+  one lane and tail lights in the other, from `i.across`. The traffic's
+  density drifts slowly along each road, from `i.along` and `i.time`. It's
+  additive, so the trails brighten the glow beneath them.
+- `night-film`, a screen pass over the whole frame: halation, where the
+  bright parts bleed a tinted glow, then the film's grade, from colour to
+  black and white, and haze toward the top of the frame. The built-in
+  `grain` and `vignette` passes finish the frame.
+
+MapLibre's own `sky` colours the horizon. Exported, the buildings are dark
+blocks shaded by `light:`, the avenues glow steadily as `line-blur` lines,
+and the frame is ungraded.
+
+### Metropolis
+
+<ClassicViewer name="night" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+
+### Kodachrome
+
+<ClassicViewer name="night-kodachrome" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+
+### Base data
+
+Night runs on the same OpenMapTiles profile as Gridrunner:
+`render_height` and `render_min_height` for the heights, and the roads'
+`class` for the avenues' filter and the `major` binding, which burns the
+larger roads brighter. The buildings' `tone` binds to `colour`, the
+building colour OpenMapTiles carries on some buildings, and tints their
+mass faintly. Most buildings have no colour, and then each one's tone comes
+from its feature hash instead. Under reduced motion the trails and the
+grain hold still.
+
 ## Register a look's effect
 
 A look's effect is page JavaScript. Load the effects package, register the
@@ -104,7 +152,7 @@ package is installed must name registered effects, or it fails validation.
 So register the look in the same task that installs the package, before a
 map parses its document. If the look's file can't load, leave the package
 uninstalled, and the document renders as its static fallback. The live
-pane above does exactly this, and its badge says which one you're looking
+panes above do exactly this, and their badges say which one you're looking
 at.
 
 ## Make it yours
@@ -115,6 +163,10 @@ the datastreams' `spacing`, `length` and `speed`, and open it in a page that
 registers the effects as shown above. Run `mlym emit` on your copy to get
 your own exported style.
 
+For Night, change the window colours (`window`, `cool`), the share of lit
+windows (`lit`), the haze (`haze`, `hazeNear`, `hazeFar`), the trails'
+`head` and `tail` colours, or the film's `mono`, `halation` and `contrast`.
+
 <details>
 <summary><code>gridrunner.yaml</code></summary>
 
@@ -122,6 +174,20 @@ your own exported style.
 
 </details>
 
+<details>
+<summary><code>night.yaml</code> (Metropolis)</summary>
+
+<Code code={night} lang="yaml" title="night.yaml" />
+
+</details>
+
+<details>
+<summary><code>night-kodachrome.yaml</code></summary>
+
+<Code code={nightKodachrome} lang="yaml" title="night-kodachrome.yaml" />
+
+</details>
+
 <small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
 OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
-Mapzen); its shader is original.</small>
+Mapzen); its shader is original. Night's shaders are original.</small>
