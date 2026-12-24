@@ -212,8 +212,9 @@ chapters:
         value: 5
 ```
 
-`setGlobalStateProperty` is MapLibre's name for writing global state. Here it
-writes through the map, as the params panel and `controls.playback` do: the
+`setGlobalStateProperty` is MapLibre's name for writing global state.
+`property` is required: an action without it fails validation at its line.
+Here it writes through the map, as the params panel and `controls.playback` do: the
 key must be declared under `state:`, the panel's row follows, and a filter or
 paint expression reading `["global-state", key]` updates. A
 [`type: time` parameter](/guides/time/)'s key takes one of its `values` only;

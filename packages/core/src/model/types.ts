@@ -183,6 +183,12 @@ export interface RuntimeHalf {
   fitTo?: import("../schemas/map.schema").FitToConfig;
   /** Standalone popups open at a coordinate (U14) — not exported (class `no-export`). */
   popups?: import("../schemas/map.schema").StandalonePopupConfig[];
+  /**
+   * Scene lighting drawn by `@maplibre-yaml/effects` — ground shadows
+   * (ml-3mwb U7). v1 root `lighting:`, v2 `runtime.lighting`; dropped on
+   * export as lossy.
+   */
+  lighting?: import("../schemas/map.schema").LightingConfig;
 }
 
 /** A whole map document, normalized. */
@@ -224,4 +230,6 @@ export interface V1MapInput {
   projection?: import("../schemas/map.schema").ProjectionConfig;
   /** The style-spec light shading fill-extrusion faces, authored at the root. */
   light?: import("../schemas/map.schema").LightConfig;
+  /** Runtime scene lighting (ground shadows), authored at the root (v2: `runtime.lighting`). */
+  lighting?: import("../schemas/map.schema").LightingConfig;
 }

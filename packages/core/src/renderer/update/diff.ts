@@ -396,7 +396,8 @@ function optionOps(applied: AppliedDocument, next: AppliedDocument): UpdateOp[] 
   };
   for (const key of SETTABLE_CONFIG_KEYS) push(key as OptionKey, (applied.config as Obj)[key], (next.config as Obj)[key]);
   for (const key of OPTION_BLOCKS) push(key, (applied.options as Obj)[key], (next.options as Obj)[key]);
-  push("effects", effectsOf(applied), effectsOf(next));
+  // `lighting` (shadows) is attached with the effects, so it re-attaches them too.
+  push("effects", [effectsOf(applied), applied.options.lighting], [effectsOf(next), next.options.lighting]);
   return ops;
 }
 

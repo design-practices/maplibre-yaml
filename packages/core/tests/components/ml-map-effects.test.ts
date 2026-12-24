@@ -244,6 +244,69 @@ describe("<ml-map> effects auto-attach", () => {
     warn.mockRestore();
   });
 
+  describe("runtime.lighting (ml-3mwb U7)", () => {
+    const LIT = (effect: boolean) => {
+      const doc = JSON.parse(DOC(effect));
+      doc.lighting = { shadows: { opacity: 0.4 } };
+      return JSON.stringify(doc);
+    };
+    async function mountLit(effect: boolean): Promise<MLMap> {
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", LIT(effect));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      return el;
+    }
+    function sceneHost() {
+      const spy = spyHost();
+      const scenes: unknown[][] = [];
+      let sceneDetach = 0;
+      const host: EffectsHost = {
+        ...spy.host,
+        attachScene(map, scene) {
+          scenes.push([map, scene]);
+          return { detach: () => void sceneDetach++ };
+        },
+      };
+      return { host, calls: spy.calls, scenes, sceneDetaches: () => sceneDetach };
+    }
+
+    it("attaches the scene after the effects, with the lighting block, and detaches both on removal", async () => {
+      const { host, calls, scenes, sceneDetaches } = sceneHost();
+      registerEffectsHost(host);
+      const el = await mountLit(true);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(1);
+      expect(scenes).toEqual([[renderers[0]!.map, { lighting: { shadows: { opacity: 0.4 } } }]]);
+      el.remove();
+      expect(calls.detach).toBe(1);
+      expect(sceneDetaches()).toBe(1);
+    });
+
+    it("a document with lighting and no effect: layers still reaches the host (shadow-only casters)", async () => {
+      const { host, calls, scenes } = sceneHost();
+      registerEffectsHost(host);
+      await mountLit(false);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(0);
+      expect(scenes).toHaveLength(1);
+    });
+
+    it("an older host without attachScene: effects attach and one warning names the version", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { host, calls } = spyHost();
+      registerEffectsHost(host);
+      await mountLit(true);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(1);
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /runtime\.lighting/.test(l));
+      expect(lines).toEqual([
+        "[maplibre-yaml] runtime.lighting needs @maplibre-yaml/effects ≥ 0.2",
+      ]);
+      warn.mockRestore();
+    });
+  });
+
   it("a document without effect: never reaches the hook", async () => {
     const { host, calls } = spyHost();
     registerEffectsHost(host);

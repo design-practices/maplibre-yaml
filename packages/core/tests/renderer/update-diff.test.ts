@@ -419,13 +419,22 @@ describe("diff: effects", () => {
   it("adding an effect: block on a layer yields optionSet('effects') so re-sync knows to re-attach", () => {
     const next = doc({ layers: [lotsLayer({ effect: { type: "tonal-hatch" } })] });
     const result = diff(doc(), next, NO_HINTS);
-    expect(result.ops).toEqual([{ op: "optionSet", option: "effects", value: { lots: { type: "tonal-hatch" } } }]);
+    expect(result.ops).toEqual([{ op: "optionSet", option: "effects", value: [{ lots: { type: "tonal-hatch" } }, undefined] }]);
   });
 
   it("removing an effect: block on a layer yields optionSet('effects')", () => {
     const applied = doc({ layers: [lotsLayer({ effect: { type: "tonal-hatch" } })] });
     const result = diff(applied, doc(), NO_HINTS);
-    expect(result.ops).toEqual([{ op: "optionSet", option: "effects", value: {} }]);
+    expect(result.ops).toEqual([{ op: "optionSet", option: "effects", value: [{}, undefined] }]);
+  });
+
+  it("a changed runtime.lighting re-attaches too: the shadows attach with the effects (ml-3mwb U7)", () => {
+    const applied = doc({ options: { lighting: { shadows: { opacity: 0.4 } } } });
+    const next = doc({ options: { lighting: { shadows: { opacity: 0.6 } } } });
+    expect(diff(applied, next, NO_HINTS).ops).toEqual([
+      { op: "optionSet", option: "effects", value: [{}, { shadows: { opacity: 0.6 } }] },
+    ]);
+    expect(diff(applied, applied, NO_HINTS).ops).toEqual([]);
   });
 });
 

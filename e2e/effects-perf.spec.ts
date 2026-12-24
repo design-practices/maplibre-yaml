@@ -79,28 +79,42 @@ async function hermetic(page: Page): Promise<void> {
   );
 }
 
-/** One rotating-camera sample in a fresh context. */
-async function sample(browser: Browser, query: string): Promise<{ fps: number; lostDuring: number; renderer: string }> {
+/**
+ * One rotating-camera sample in a fresh context. `fence`: the shadow pass
+ * is timed with 1-px readPixels fences (gl.finish() does not fence in
+ * Chromium — S1), which slows the frame, so a fenced sample reports only
+ * the pass time, never an fps that enters a ratio.
+ */
+async function sample(
+  browser: Browser,
+  query: string,
+  fence = false
+): Promise<{ fps: number; lostDuring: number; renderer: string; fencedMs?: number }> {
   const ctx = await browser.newContext({ baseURL: ORIGIN, viewport: VIEWPORT });
   const page = await ctx.newPage();
   await hermetic(page);
   try {
     await page.goto(`${PAGE}?${query}`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 90_000 });
-    return await page.evaluate(async (ms) => {
+    return await page.evaluate(async ([ms, fence]) => {
       const s = (window as any).__fx;
       await s.whenEffectsReady();
       await s.idle();
+      const shadows = s.shadows?.();
+      if (fence) shadows?.set({}, { fence: true });
+      const fenced0 = shadows ? { ms: shadows.stats.fencedMs, n: shadows.stats.fencedFrames } : null;
       const before = s.contextLosses;
       const { fps } = await s.sampleFps(ms);
       const gl = s.map.getCanvas().getContext("webgl2");
       const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+      const frames = shadows && fenced0 ? shadows.stats.fencedFrames - fenced0.n : 0;
       return {
         fps,
         lostDuring: s.contextLosses - before,
         renderer: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown",
+        ...(fence && frames > 0 ? { fencedMs: (shadows.stats.fencedMs - fenced0!.ms) / frames } : {}),
       };
-    }, SAMPLE_MS);
+    }, [SAMPLE_MS, fence] as const);
   } finally {
     await ctx.close();
   }
@@ -149,7 +163,9 @@ test("KTD7: each effect's frame rate relative to its static fallback (D-A2 tripw
 
   if (GPU) return; // real-GPU numbers are the human-judgment input (D-A2), not a CI assertion
   if (RECORD) {
+    const previous = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, unknown>;
     const baseline = {
+      ...previous,
       $comment:
         "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire. An effect fails CI when its " +
         "effect/static frame-rate ratio drops more than `tolerance` below `ratio`. Re-record with " +
@@ -187,4 +203,93 @@ test("KTD7: each effect's frame rate relative to its static fallback (D-A2 tripw
       `${type}: effect/static ratio ${report[type]!.ratio} fell more than ${baseline.tolerance * 100}% below its baseline ${baseline.effects[type]!.ratio}`
     ).toBeGreaterThanOrEqual(floor);
   }
+});
+
+/**
+ * Ground shadows (ml-3mwb U7, S1): the frame rate with shadows over the
+ * same effect without them — the crosshatch document with and without
+ * `lighting.shadows` — plus the fenced time of the shadow pass itself (mask
+ * + composite). The go/no-go budget is the maintainer's real-GPU run:
+ * shadows / effect-only ≥ 0.85 at 1920×1200 (the M2), recorded with
+ *
+ *   EFFECTS_PERF_GPU=1 VERIFY_PORT=4174 pnpm exec playwright test e2e/effects-perf.spec.ts -g shadows
+ *
+ * which writes e2e/generated/effects-perf-gpu-shadows-1920x1200.json and
+ * prints the ratio against 0.85. On SwiftShader the ratio is a tripwire
+ * against `shadows` in the baseline, enforced as the effects' are.
+ */
+test("shadows: frame rate with ground shadows relative to the effect alone, and the shadow pass's fenced time", async ({ browser }) => {
+  test.skip(VENDOR_MAJOR < 5, "the extrusions backend needs maplibre-gl 5");
+  test.setTimeout(30 * 60_000);
+  const effectFps: number[] = [];
+  const shadowFps: number[] = [];
+  let renderer = "unknown";
+  for (let i = 0; i < ROUNDS; i++) {
+    const e = await sample(browser, "doc=crosshatch");
+    const s = await sample(browser, "doc=crosshatch&shadows=0.45");
+    renderer = s.renderer;
+    expect(e.lostDuring + s.lostDuring, "WebGL context lost during a sample").toBe(0);
+    effectFps.push(+e.fps.toFixed(2));
+    shadowFps.push(+s.fps.toFixed(2));
+  }
+  const fenced = await sample(browser, "doc=crosshatch&shadows=0.45", true);
+  const ratios = shadowFps.map((s, i) => +(s / effectFps[i]!).toFixed(3));
+  const result = {
+    renderer,
+    viewport: VIEWPORT,
+    rounds: ROUNDS,
+    recorded: new Date().toISOString().slice(0, 10),
+    effectFps,
+    shadowFps,
+    ratios,
+    ratio: +median(ratios).toFixed(3),
+    fencedPassMs: fenced.fencedMs !== undefined ? +fenced.fencedMs.toFixed(2) : null,
+  };
+  console.log(`[effects-perf shadows] ${JSON.stringify(result)}`);
+  mkdirSync(join(process.cwd(), "e2e/generated"), { recursive: true });
+  writeFileSync(
+    join(process.cwd(), `e2e/generated/effects-perf${GPU ? "-gpu" : ""}-shadows-${VW}x${VH}.json`),
+    JSON.stringify(result, null, 2)
+  );
+  expect(result.fencedPassMs, "the fenced sample timed no shadow pass").not.toBeNull();
+
+  if (GPU) {
+    console.log(
+      `[effects-perf shadows] real GPU: ratio ${result.ratio} against the 0.85 go/no-go (${result.ratio >= 0.85 ? "GO" : "NO-GO"})`
+    );
+    return;
+  }
+  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, any> & { tolerance: number };
+  if (RECORD) {
+    baseline["shadows"] = {
+      $comment:
+        "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired " +
+        "samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences). SwiftShader tripwire only; " +
+        "the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85).",
+      ratio: result.ratio,
+      ratios,
+      effectFps,
+      shadowFps,
+      fencedPassMs: result.fencedPassMs,
+      renderer,
+      viewport: VIEWPORT,
+      recorded: result.recorded,
+    };
+    writeFileSync(BASELINE, JSON.stringify(baseline, null, 2) + "\n");
+    return;
+  }
+  test.skip(!/swiftshader/i.test(renderer), `the tripwire baseline is SwiftShader's; this run rendered on ${renderer}`);
+  const floor = baseline["shadows"].ratio * (1 - baseline.tolerance);
+  if (!ENFORCE) {
+    if (result.ratio < floor) {
+      console.warn(
+        `[effects-perf] shadows: ratio ${result.ratio} is below the tripwire floor ${floor.toFixed(3)} (not enforced outside CI)`
+      );
+    }
+    return;
+  }
+  expect(
+    result.ratio,
+    `shadows/effect ratio ${result.ratio} fell more than ${baseline.tolerance * 100}% below ${baseline["shadows"].ratio}`
+  ).toBeGreaterThanOrEqual(floor);
 });

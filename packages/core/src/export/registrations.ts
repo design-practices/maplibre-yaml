@@ -20,7 +20,7 @@ import {
 } from "../emitter/lower-markers";
 import { buildFitToLowering } from "../emitter/lower-fit-to";
 import type { MarkerConfig, FitToConfig } from "../schemas/map.schema";
-import { lowerEffectLayer, EFFECT_ON_EMIT } from "../emitter/lower-effects";
+import { lowerEffectLayer, EFFECT_ON_EMIT, LIGHTING_ON_EMIT } from "../emitter/lower-effects";
 import {
   lowerSourceFormat,
   PMTILES_ON_EMIT,
@@ -349,6 +349,11 @@ exportClasses.register("popups", {
     "Standalone popups are DOM chrome with no style.json form; the emitted style " +
     "renders the map without them.",
 });
+
+// ml-3mwb U7: runtime scene lighting (ground shadows), drawn by the effects
+// package. No style form; the projection reports it lossy (the effect rule:
+// the live map shows something the export doesn't), so --strict refuses.
+exportClasses.register("lighting", { class: "no-export", onEmit: LIGHTING_ON_EMIT });
 
 // U14: the color-relief layer TYPE. A style-half construct (it compiles
 // through verbatim as a spec layer), registered so the docs table and

@@ -353,6 +353,88 @@ An `animated` effect follows the same repaint rules as the
 | `float fx_edge_px(vec2 uv, bool bottom)` | Distance in pixels to the nearest face edge. |
 | `float fx_noise(vec2 p)` | Smooth value noise in 0..1. |
 
+## Ground shadows \{#shadows}
+
+Buildings can cast shadows on the ground, away from the map's light. Add
+a `lighting:` block at the document root (`runtime.lighting` in a
+`version: 2` document) with `shadows:`. That block turns shadows on.
+
+```yaml
+type: map
+id: afternoon-shadows
+config:
+  center: [-74.0118, 40.7075]
+  zoom: 16
+  pitch: 50
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+light:
+  sun:
+    date: 2026-06-21
+    time: "16:00"
+    timezone: America/New_York
+lighting:
+  shadows:
+    color: "#1a2040"    # hex, default #1a1f2e
+    opacity: 0.4        # 0–1, default 0.45
+    layers: [landmarks] # plain fill-extrusion layers that cast too (optional)
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+layers:
+  - id: landmarks
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    filter: [">", ["coalesce", ["get", "render_height"], 0], 150]
+    paint:
+      fill-extrusion-color: "#c9b79c"
+      fill-extrusion-height: ["get", "render_height"]
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    filter: ["<=", ["coalesce", ["get", "render_height"], 0], 150]
+    paint:
+      fill-extrusion-color: "#e5e7eb"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+    effect: { type: tonal-hatch }
+```
+
+- **What casts.** Every `fill-extrusion` layer that carries an extrusion
+  effect casts. So does each plain `fill-extrusion` layer you list in
+  `layers`. A listed layer only casts: the effect doesn't hide it or
+  change how it looks.
+- **Where shadows fall.** Shadows fall on the ground: roads, fills and
+  the basemap beneath the buildings. They don't fall on other buildings,
+  which would need a shadow map. The shadows are drawn just below the
+  lowest casting layer.
+- **The light.** Shadows follow the map's live light, whatever sets it:
+  `light.position`, [`light.sun`](/schema/map-config/#the-sun), or a
+  `light.sun.time` that follows a
+  [`type: time` parameter](/guides/time/#the-sun). Moving the sun changes
+  one uniform. Nothing is meshed again, so `controls.playback` sweeps the
+  shadows round the day at full frame rate.
+- **Where shadows overlap.** Overlapping shadows, and the two halves of a
+  building that a tile edge splits, darken once.
+- **Low sun and night.** A low sun's shadow is capped at 8 × the
+  building's height. Past 4 × height it fades: half strength at the cap,
+  nothing at the horizon. With the sun at or below the horizon there are
+  no shadows. An effect can switch to a night look by reading `i.sun.z`.
+- **`opacity: 0`** keeps the shadow layer in the map and draws nothing
+  visible.
+- **Export.** `mlym emit` drops `lighting:`. A style.json can't carry
+  shadows, so the export is reported lossy and `--strict` refuses it.
+- **Where shadows don't draw.** Shadows have the backend's limits below:
+  maplibre-gl 5 or 6, WebGL2, Mercator. Where they can't draw, the map
+  renders without them and logs one console warning
+  (`[effects] ground shadows are not drawn (…)`). On maplibre-gl 4 the
+  effects and the shadows both declare absence. An `@maplibre-yaml/effects`
+  older than 0.2 doesn't know `lighting:`, and `<ml-map>` says so once.
+
+Shadows run on a page without `<ml-map>` too. After `attachEffects`, call
+`attachScene(map, { lighting: { shadows: { opacity: 0.4 } } })`.
+
 ## Limits of the `extrusions` backend
 
 - **Mercator only.** Under globe projection (or with 3D terrain on) the

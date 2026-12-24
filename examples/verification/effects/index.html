@@ -13,6 +13,7 @@
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
+      shadows = <opacity>               ground shadows from the effect layers (ml-3mwb U7; see shadows.html)
       seams=0, overlap=0                diagnostic A/Bs (see below)
       texture=<url>, allow=<origin>     allowedOrigins for an effect's texture (see below)
   -->
@@ -104,6 +105,8 @@
       if (q.has(k)) doc.config[key] = Number(q.get(k));
     }
     if (q.has("lng")) doc.config.center = [Number(q.get("lng")), Number(q.get("lat"))];
+    // shadows=<opacity>: ground shadows from the effect layers (ml-3mwb U7; the perf case)
+    if (q.has("shadows")) doc.lighting = { shadows: { opacity: Number(q.get("shadows")) } };
 
     const el = document.createElement("ml-map");
     el.id = "map";
@@ -250,7 +253,10 @@
       async whenEffectsReady() {
         const m = el.getMap();
         await Promise.all((fx && m ? fx.getAttachedEffects(m) : []).map((e) => e.handle?.ready()));
+        await (fx && m ? fx.getAttachedScene(m)?.ready() : undefined);
       },
+      /** The ground shadows (shadows=<opacity>), or null. */
+      shadows: () => (fx && el.getMap() ? fx.getAttachedScene(el.getMap())?.shadows ?? null : null),
       get contextLosses() { return contextLosses; },
       ready: true,
     };

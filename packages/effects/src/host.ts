@@ -17,6 +17,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { attachEffects, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
+import { attachScene, type Scene } from "./scene";
 
 /**
  * What core may pass to {@link EffectsHostV1.attach} — mirrors core's
@@ -37,6 +38,8 @@ export interface EffectsHostV1 {
   validate(effect: EffectBlock): EffectIssue[];
   attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsHostAttachOptions): { detach(): void };
   lower(effect: EffectBlock, layer: Record<string, unknown>): Record<string, unknown> | null | undefined;
+  /** The document's scene blocks: `runtime.lighting` (ground shadows, ml-3mwb U7). Additive to apiVersion 1. */
+  attachScene(map: MapLibreMap, scene: Scene): { detach(): void };
 }
 
 /** Build a host over a registry. @experimental */
@@ -47,6 +50,7 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
     validate: (effect) => validateEffect(effect, registry),
     attach: (map, layers, options) =>
       attachEffects(map, layers, options?.refuseUrl ? { refuseUrl: options.refuseUrl } : {}, registry),
+    attachScene: (map, scene) => attachScene(map, scene),
     lower(effect, layer) {
       const definition = registry.get(effect.type);
       if (!definition) return undefined;

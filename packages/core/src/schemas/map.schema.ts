@@ -883,6 +883,42 @@ export const LightSchema = z
 /** Inferred light type. */
 export type LightConfig = z.infer<typeof LightSchema>;
 
+/**
+ * Scene lighting drawn at runtime by `@maplibre-yaml/effects` (ml-3mwb U7,
+ * R9) — v2 `runtime.lighting`, v1 root `lighting:`.
+ *
+ * @remarks
+ * `shadows` turns on ground shadows cast away from the map's light (any
+ * `light:`, `light.sun` included) by every `fill-extrusion` layer with an
+ * extrusion effect, plus the plain `fill-extrusion` layers named in
+ * `layers` (their static layer stays as drawn). Presence turns them on.
+ * There is no style.json form: `mlym emit` drops the block as lossy.
+ * Closed objects, so no key can carry shader code (R20).
+ */
+export const LightingSchema = z
+  .object({
+    shadows: z
+      .object({
+        color: z
+          .string()
+          .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "use a hex colour: #rgb or #rrggbb")
+          .optional()
+          .describe("Shadow colour, #rgb or #rrggbb (default #1a1f2e)"),
+        opacity: z.number().min(0).max(1).optional().describe("Shadow opacity, 0–1 (default 0.45)"),
+        layers: z
+          .array(z.string())
+          .optional()
+          .describe("Plain fill-extrusion layer ids that also cast shadows (effect layers always do)"),
+      })
+      .strict()
+      .optional()
+      .describe("Ground shadows from extruded buildings, away from the light; needs @maplibre-yaml/effects"),
+  })
+  .strict();
+
+/** Inferred scene-lighting type. */
+export type LightingConfig = z.infer<typeof LightingSchema>;
+
 /** Inferred marker type. */
 export type MarkerConfig = z.infer<typeof MarkerSchema>;
 
@@ -1081,6 +1117,9 @@ export const MapBlockSchema: z.ZodObject<any> = z
     ),
     light: LightSchema.optional().describe(
       "The style-spec light shading fill-extrusion faces — map.setLight live, style.json `light` on export"
+    ),
+    lighting: LightingSchema.optional().describe(
+      "Runtime scene lighting: ground shadows (v2: `runtime.lighting`); needs @maplibre-yaml/effects, dropped on export"
     ),
   })
   .describe("Standard map block");

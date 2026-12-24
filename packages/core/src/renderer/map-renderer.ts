@@ -48,6 +48,7 @@ import type { ParamsBuilder, ParamsPanelConfig, ParameterMeta } from './params-b
 import type {
   ImageConfig,
   LightConfig,
+  LightingConfig,
   TerrainConfig,
   SkyConfig,
   ProjectionConfig,
@@ -433,6 +434,12 @@ export interface MapRendererOptions {
    * light cannot ride in on the style object.
    */
   light?: LightConfig;
+  /**
+   * Scene lighting (`lighting:` / `runtime.lighting`, ml-3mwb U7). Not drawn
+   * by the renderer: `<ml-map>` hands it to the effects host, and an update
+   * that changes it re-attaches the effects.
+   */
+  lighting?: LightingConfig;
   /**
    * `parameters:` presentation metadata — rendered as the params panel
    * (U8), each control writing its state key via `setGlobalStateProperty`.
@@ -1663,6 +1670,10 @@ export class MapRenderer {
       // defaults once.
       const setState = this.stateSetter();
       if (setState) for (const [key, { value }] of this.stateValues) setState.call(this.map, key, value);
+      // So does the light: the style a restored WebGL context rebuilds has
+      // none (maplibre-gl 5 and 6), which unlit the extrusions and turned
+      // the effects' sun and shadows to MapLibre's default (ml-3mwb U7).
+      if (this.lit) this.applyLight(this.lit[0], this.lit[1]);
       // The style a restored WebGL context rebuilt has loaded: its flow and field layers go back on.
       if (this.flowRestorePending) this.restoreFlowLayers();
     });

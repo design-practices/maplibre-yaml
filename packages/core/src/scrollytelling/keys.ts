@@ -32,4 +32,5 @@ export const STORY_MAP_KEYS = [
   "sky",
   "projection",
   "light",
+  "lighting",
 ] as const;

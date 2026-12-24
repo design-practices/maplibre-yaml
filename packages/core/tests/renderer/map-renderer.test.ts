@@ -522,6 +522,20 @@ describe("MapRenderer", () => {
       warn.mockRestore();
     });
 
+    it("a new style — the one a restored WebGL context rebuilds, with no light — gets the document light again (ml-3mwb U7)", () => {
+      const light = { anchor: "map" as const, position: [1.5, 135, 55] as [number, number, number] };
+      renderer = new MapRenderer(container, config, [], { light });
+      const map = renderer.getMap() as any;
+      map.setLight = vi.fn();
+      map.emit("style.load");
+      expect(map.setLight).not.toHaveBeenCalled(); // first load: the load handler applies it
+      map.emit("load");
+      expect(map.setLight).toHaveBeenCalledTimes(1);
+      map.emit("style.load");
+      expect(map.setLight).toHaveBeenCalledTimes(2);
+      expect(map.setLight).toHaveBeenLastCalledWith(light);
+    });
+
     it("touches nothing when no light was declared", () => {
       renderer = new MapRenderer(container, config, [], {});
       const map = renderer.getMap() as any;

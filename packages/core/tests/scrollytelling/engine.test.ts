@@ -53,7 +53,7 @@ const container = () => document.createElement("div");
 const ctx = () => ({ container: container(), chapterId: "c1", phase: "enter" as const });
 
 describe("runChapterAction covers every action the schema accepts", () => {
-  const actions = (ChapterActionSchema.shape.action as unknown as { options: string[] }).options;
+  const actions = (ChapterActionSchema.innerType().shape.action as unknown as { options: string[] }).options;
 
   it("the schema's action list is the one this suite covers", () => {
     expect([...actions].sort()).toEqual(

@@ -49,6 +49,7 @@ export type DocumentOptions = Pick<
   | "sky"
   | "projection"
   | "light"
+  | "lighting"
 >;
 
 /**

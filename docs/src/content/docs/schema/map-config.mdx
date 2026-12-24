@@ -391,6 +391,33 @@ exported style and the live map are lit the same way, and `mlym emit
 layers. [Shader effects](/guides/effects/#effectinput) read the same light
 as `i.sun`, so the sun lights them too.
 
+#### Shadows: `lighting:` \{#lighting}
+
+`lighting:` holds scene lighting that the map draws at runtime. In a
+`version: 2` document it is `runtime.lighting`. Its one key, `shadows:`,
+turns on ground shadows cast away from the light by extruded buildings. It
+needs [`@maplibre-yaml/effects`](/guides/effects/#shadows).
+
+```yaml
+lighting:
+  shadows:
+    color: "#1a2040"   # hex; default #1a1f2e
+    opacity: 0.4       # 0–1; default 0.45
+    layers: [towers]   # plain fill-extrusion layers that also cast (optional)
+```
+
+| Key | What it is |
+| --- | --- |
+| `color` | The shadow colour, `#rgb` or `#rrggbb`. |
+| `opacity` | How dark the shadows are, 0–1. `0` keeps them in the map but invisible. |
+| `layers` | Plain `fill-extrusion` layer ids that cast shadows too. Layers with an extrusion effect always cast. |
+
+The shadows follow whatever `light:` sets, so a `light.sun` that follows a
+time parameter moves them through the day. Without the effects package the
+map draws without shadows and says so once in the console. `mlym emit`
+drops `lighting:` and reports it as lossy, because a style.json can't carry
+shadows.
+
 ### On export
 
 Terrain, sky, projection and light all export to `style.json` as written,

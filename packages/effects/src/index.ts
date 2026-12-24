@@ -54,6 +54,23 @@ export {
 } from "./attach";
 export { createEffectsHost, installEffectsHost, type EffectsHostV1, type EffectsHostAttachOptions } from "./host";
 export {
+  attachScene,
+  validateScene,
+  getAttachedScene,
+  type Scene,
+  type SceneOptions,
+  type SceneHandle,
+  type ShadowsHandle,
+} from "./scene";
+export {
+  shadowVector,
+  SHADOW_MAX_LENGTH,
+  SHADOW_FADE_FROM,
+  DEFAULT_SHADOW_COLOR,
+  DEFAULT_SHADOW_OPACITY,
+  type ShadowStats,
+} from "./backends/extrusions/shadows";
+export {
   tonalHatch,
   TonalHatchParams,
   tangramExaggeration,

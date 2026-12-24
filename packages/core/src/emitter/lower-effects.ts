@@ -89,3 +89,22 @@ export function lowerEffectLayer(
     },
   };
 }
+
+/** The `lighting` registration's sentence (ml-3mwb U7). */
+export const LIGHTING_ON_EMIT =
+  "Ground shadows are drawn at runtime by @maplibre-yaml/effects and have no style.json form, " +
+  "so the emitted style renders without them — lossy, so --strict refuses it.";
+
+/**
+ * The emit report for `runtime.lighting`: dropped, and lossy — the shadows
+ * are on the live map, so the export looks different (the `effect:` rule).
+ */
+export function lightingWarning(): EmitWarning {
+  return {
+    path: "lighting",
+    kind: "lossy",
+    construct: "lighting",
+    exportClass: "no-export",
+    message: `\`lighting\` — ${LIGHTING_ON_EMIT}`,
+  };
+}

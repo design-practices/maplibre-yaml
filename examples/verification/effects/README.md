@@ -21,6 +21,24 @@ static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
 effect on/off, shows fps, and runs the tour (rotate 360°, zoom out to z14,
 in to z17.5).
 
+`index.html?shadows=<opacity>` adds ground shadows to any document (the
+`e2e/effects-perf.spec.ts` shadows case).
+
+## Ground shadows: `shadows.html`
+
+The demo and fixture for `lighting.shadows` (ml-3mwb U7,
+`e2e/effects-shadows.spec.ts`). Its seam scene has synthetic GeoJSON blocks
+on a flat warm ground. Two blocks straddle z16 tile edges, and two cast
+shadows that overlap. The page is hermetic. PASS = each block casts one
+hard-edged, even, blue-grey shadow north-west, away from a south-east sun.
+The shadow doesn't darken along a tile edge or where two shadows overlap.
+
+Query params: `scene=seam|crosshatch`, `shadows=0` (no `lighting:`),
+`opacity=0–1`, `az`/`alt` (the sun, degrees), `time=1` (the sun follows a
+`type: time` parameter, with `controls.playback`: step the hour and the
+shadows swing round), `layers=1` (a plain extrusion casts through
+`shadows.layers`), `failfb=1` (the absence path), `fx=0`.
+
 ## Assets and attribution
 
 | File | Source |

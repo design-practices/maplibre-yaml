@@ -1,0 +1,10 @@
+{
+  "version": 8,
+  "name": "effects-shadows-base",
+  "glyphs": "/examples/verification/base-path/site/protomaps-assets/fonts/{fontstack}/{range}.pbf",
+  "sources": {},
+  "layers": [],
+  "metadata": {
+    "comment": "Empty base for shadows.html (ml-3mwb U7): the document owns every layer; this supplies real vendored Noto Sans glyphs, so the leak probe has label pixels to compare."
+  }
+}

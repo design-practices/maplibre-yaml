@@ -63,6 +63,42 @@ describe("ChapterActionSchema", () => {
     expect(ChapterActionSchema.parse(action)).toMatchObject(action);
   });
 
+  it("setGlobalStateProperty requires property, with a worded error at property (ml-3mwb U7)", () => {
+    expect(ChapterActionSchema.safeParse({ action: "setGlobalStateProperty", property: "hour", value: "18:00" }).success).toBe(true);
+    const result = ChapterActionSchema.safeParse({ action: "setGlobalStateProperty", value: "18:00" });
+    expect(result.success).toBe(false);
+    const issue = result.error!.issues[0]!;
+    expect(issue.path).toEqual(["property"]);
+    expect(issue.message).toBe(
+      "setGlobalStateProperty needs `property`: the state: key to set (e.g. property: hour)"
+    );
+  });
+
+  it("a story chapter missing property fails to parse at that action's line", async () => {
+    const { YAMLParser } = await import("../../src/parser/yaml-parser");
+    const yaml = [
+      "type: scrollytelling",
+      "id: s",
+      "config:",
+      "  center: [0, 0]",
+      "  zoom: 2",
+      "  mapStyle: https://demotiles.maplibre.org/style.json",
+      "chapters:",
+      "  - id: c1",
+      "    title: One",
+      "    center: [0, 0]",
+      "    zoom: 2",
+      "    onChapterEnter:",
+      "      - action: setGlobalStateProperty",
+      '        value: "18:00"',
+    ].join("\n");
+    const result = YAMLParser.safeParseScrollytellingBlock(yaml);
+    expect(result.success).toBe(false);
+    const error = result.errors.find((e) => e.path.endsWith("property"));
+    expect(error?.message).toMatch(/setGlobalStateProperty needs `property`/);
+    expect(error?.line).toBe(13);
+  });
+
   it("rejects invalid action type", () => {
     expect(() =>
       ChapterActionSchema.parse({

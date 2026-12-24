@@ -95,6 +95,20 @@ export interface EffectsHost {
     effect: EffectBlock,
     layer: Record<string, unknown>
   ): Record<string, unknown> | null | undefined;
+  /**
+   * Attach the document's scene blocks — `runtime.lighting` (ground
+   * shadows, ml-3mwb U7) — to a live map, after {@link attach}. Optional
+   * (apiVersion 1, additive): a host without it predates scenes, and
+   * `<ml-map>` says so once. Must never throw for an unsupported
+   * environment, as `attach`.
+   */
+  attachScene?(map: MapLibreMap, scene: EffectsScene): EffectsAttachment;
+}
+
+/** The scene blocks a document hands the effects host. */
+export interface EffectsScene {
+  /** `runtime.lighting` (v1 root `lighting:`). */
+  lighting?: { shadows?: { color?: string; opacity?: number; layers?: string[] } };
 }
 
 const SLOT = Symbol.for("@maplibre-yaml/effects-host");

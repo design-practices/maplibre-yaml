@@ -3144,16 +3144,25 @@ export class MLMap extends BaseElement {
         refs.push({ layerId: id, effect: effect as EffectBlock });
       }
     }
-    if (refs.length === 0) return;
+    // Scene blocks (ml-3mwb U7): ground shadows can come from plain
+    // extrusions alone, so `lighting` reaches the host without effect layers.
+    const lighting = model.runtime.lighting;
+    if (refs.length === 0 && !lighting) return;
 
     const attach = () => {
       if (this.renderer !== renderer || this.effectsAttachment) return;
       const map = renderer.getMap();
       const host = getEffectsHost();
       if (!map || !host) return;
+      const parts: EffectsAttachment[] = [];
+      this.effectsAttachment = { detach: () => parts.forEach((p) => p.detach()) };
       try {
         // The renderer's allowedOrigins check, read per URL (ml-vhbt).
-        this.effectsAttachment = host.attach(map, refs, { refuseUrl: (url) => renderer.refuseUrl(url) });
+        if (refs.length) parts.push(host.attach(map, refs, { refuseUrl: (url) => renderer.refuseUrl(url) }));
+        if (lighting) {
+          if (host.attachScene) parts.push(host.attachScene(map, { lighting }));
+          else console.warn("[maplibre-yaml] runtime.lighting needs @maplibre-yaml/effects ≥ 0.2");
+        }
       } catch (error) {
         // A host must declare absence rather than throw; if one throws
         // anyway, the static layers are still on the map — say so, don't
@@ -3169,7 +3178,7 @@ export class MLMap extends BaseElement {
       }
       console.warn(
         `[maplibre-yaml] ${refs.length} layer(s) declare an effect ` +
-          `(${[...new Set(refs.map((r) => r.effect.type))].join(", ")}) but ` +
+          `(${[...new Set(refs.map((r) => r.effect.type))].join(", ")})${lighting ? " or runtime.lighting" : ""} but ` +
           "@maplibre-yaml/effects is not loaded — they render as their static " +
           'fallback. Import "@maplibre-yaml/effects/register" to enable them.'
       );

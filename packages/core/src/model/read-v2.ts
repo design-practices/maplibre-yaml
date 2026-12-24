@@ -203,6 +203,8 @@ export function readV2Block(doc: MapBlockV2): MapModel {
   const v2Popups = runtime["popups"] as MapModel["runtime"]["popups"];
   if (v2Popups !== undefined && v2Popups.length > 0)
     model.runtime.popups = v2Popups;
+  if (runtime["lighting"] !== undefined)
+    model.runtime.lighting = runtime["lighting"] as MapModel["runtime"]["lighting"];
   if (runtime["legend"] !== undefined)
     model.runtime.legend = runtime["legend"] as LegendConfig | false;
   if (runtime["container"] !== undefined)

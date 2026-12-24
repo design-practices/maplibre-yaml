@@ -55,6 +55,7 @@ import { VERTEX_BYTES, VB } from "./vertex-format";
 import { zoomFactor } from "./interp";
 import { SeamRegistry } from "./seams";
 import { selectTiles } from "./tile-select";
+import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 
 const EARTH_CIRCUMFERENCE = 40075016.68557849;
 
@@ -109,7 +110,8 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string, label: s
   return sh;
 }
 
-function link(gl: WebGL2RenderingContext, vsSource: string, fs: string, label: string): WebGLProgram {
+/** Compile and link a program; throws with the shader log. @internal */
+export function link(gl: WebGL2RenderingContext, vsSource: string, fs: string, label: string): WebGLProgram {
   const prog = gl.createProgram()!;
   const vs = compile(gl, gl.VERTEX_SHADER, vsSource, "vertex");
   const fsh = compile(gl, gl.FRAGMENT_SHADER, fs, label);
@@ -183,7 +185,7 @@ export async function resolveTexture(
   );
 }
 
-class ExtrusionEffect {
+class ExtrusionEffect implements ShadowCaster {
   status: Status = "pending";
   reason?: string;
   customLayerId: string;
@@ -206,7 +208,7 @@ class ExtrusionEffect {
   };
 
   private readonly map: MapLibreMap;
-  private readonly layerId: string;
+  readonly layerId: string;
   private readonly def: EffectDefinition<unknown>;
   private readonly params: unknown;
   private readonly cull: boolean;
@@ -257,7 +259,12 @@ class ExtrusionEffect {
   private readonly listeners: Array<[string, (...args: unknown[]) => void]> = [];
   private readonly custom: CustomLayerInterface;
 
-  constructor(ctx: BackendContext<unknown>) {
+  /**
+   * @param shadowOnly - a plain extrusion that only casts ground shadows
+   *   (`shadows.layers`, U7): no colour pass, no custom layer, the static
+   *   layer left as drawn; the shadow layer prepares its frames.
+   */
+  constructor(ctx: BackendContext<unknown>, readonly shadowOnly = false) {
     this.map = ctx.map;
     this.layerId = ctx.layerId;
     this.def = ctx.definition;
@@ -285,6 +292,11 @@ class ExtrusionEffect {
       render: (gl, args) => this.render(gl as WebGL2RenderingContext, args),
       onRemove: () => this.freeGl(),
     };
+  }
+
+  /** The layer the ground shadows go directly below: its own layer, or the static one when it only casts. */
+  get slotId(): string {
+    return this.shadowOnly ? this.layerId : this.customLayerId;
   }
 
   // ------------------------------------------------------------------ setup
@@ -402,6 +414,11 @@ class ExtrusionEffect {
   /** Add the custom layer in the static layer's slot and hide the static layer. */
   private install(): void {
     const map = this.map;
+    if (this.shadowOnly) {
+      this.stats.placementOk = 1;
+      addCaster(map, this);
+      return;
+    }
     const order = layerOrder(map);
     const idx = order.indexOf(this.layerId);
     this.beforeId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : undefined;
@@ -415,10 +432,12 @@ class ExtrusionEffect {
     const ok = after[at - 1] === this.layerId && (!this.beforeId || after[at + 1] === this.beforeId);
     this.stats.placementOk = ok ? 1 : 0;
     if (!ok) warnOnce(`[effects] ${this.def.type} on "${this.layerId}": could not take the static layer's slot`);
+    addCaster(map, this);
   }
 
   private uninstall(): void {
     const map = this.map;
+    removeCaster(map, this);
     try {
       if (map.getLayer(this.customLayerId)) map.removeLayer(this.customLayerId);
     } catch {
@@ -451,10 +470,13 @@ class ExtrusionEffect {
     if (this.status === "absent" || this.status === "detached") return;
     this.reason = reason;
     warnOnce(
-      `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
-        "the static layer renders instead — its declared fallback."
+      this.shadowOnly
+        ? `[effects] "${this.layerId}" casts no ground shadow (${reason}).`
+        : `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
+            "the static layer renders instead — its declared fallback."
     );
     this.status = "absent";
+    removeCaster(this.map, this, reason);
     this.teardown();
   }
 
@@ -508,7 +530,8 @@ class ExtrusionEffect {
       if (this.staticHidden && this.map.getLayer(this.layerId)) {
         this.map.setPaintProperty(this.layerId, "fill-extrusion-opacity", 0);
       }
-      if (this.status === "active" && !this.map.getLayer(this.customLayerId)) this.install();
+      // (Re-)registering as a caster puts the ground shadows back too.
+      if (this.status === "active" && (this.shadowOnly || !this.map.getLayer(this.customLayerId))) this.install();
     };
     again();
   }
@@ -615,29 +638,51 @@ class ExtrusionEffect {
   // ------------------------------------------------------------------ frame
 
   private render(gl: WebGL2RenderingContext, args: unknown): void {
+    const frame = this.prepareFrame(gl, args);
+    if (frame) this.drawColour(gl, frame);
+  }
+
+  /** This frame's prepared tiles; reset when the frame's task ends. */
+  private prepared: PreparedFrame | null | undefined = undefined;
+
+  /**
+   * Uploads under budget, seam patches, tile selection and the per-tile
+   * matrices — once per frame however many passes ask: this layer's
+   * `render`, and the shadow layer's `prerender`, which MapLibre runs first
+   * (its offscreen pass), so shadows and buildings always draw the same
+   * tiles (KTD4). MapLibre runs a frame's passes in one synchronous task,
+   * so a microtask marks the frame's end.
+   */
+  prepareFrame(gl: WebGL2RenderingContext, args: unknown): PreparedFrame | null {
+    if (this.prepared !== undefined) return this.prepared;
+    queueMicrotask(() => (this.prepared = undefined));
+    return (this.prepared = this.prepareFrameOnce(gl, args));
+  }
+
+  private prepareFrameOnce(gl: WebGL2RenderingContext, args: unknown): PreparedFrame | null {
     this.frame++;
     this.stats.tilesDrawn = 0;
     this.stats.overlapSkipped = 0;
     this.lastDrawn = [];
-    if (this.status !== "active") return;
+    if (this.status !== "active") return null;
     const map = this.map;
     const main = probeMainMatrix(args);
     if (!main) {
       setTimeout(() =>
         this.absent("the custom-layer render arguments carry no defaultProjectionData (maplibre-gl 5 required)")
       );
-      return;
+      return null;
     }
     const zoom = map.getZoom();
-    if (zoom < this.minzoom || zoom >= this.maxzoom) return;
+    if (zoom < this.minzoom || zoom >= this.maxzoom) return null;
     this.gl = gl;
-    if (!this.program) {
+    if (!this.program && !this.shadowOnly) {
       try {
         this.initGl(gl);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         setTimeout(() => this.absent(message));
-        return;
+        return null;
       }
     }
 
@@ -779,7 +824,7 @@ class ExtrusionEffect {
     if (loadedTiles > 0 && loadedWithoutBytes === loadedTiles) {
       if (++this.noRawFrames > 30) {
         setTimeout(() => this.absent("MapLibre's tiles expose no raw bytes (tile.latestRawTileData)"));
-        return;
+        return null;
       }
     } else this.noRawFrames = 0;
     this.stats.maxFrameUploadMs = Math.max(this.stats.maxFrameUploadMs, performance.now() - t0);
@@ -788,7 +833,7 @@ class ExtrusionEffect {
     const chosen = this.dedupe ? selectTiles(candidates) : candidates;
     this.stats.overlapSkipped = candidates.length - chosen.length;
     this.lastDrawn = chosen;
-    const draws: Array<{ mesh: GpuMesh; matrix: Float32Array; mpu: number; origin: [number, number] }> = [];
+    const draws: FrameDraw[] = [];
     const T = this.T, M = this.M;
     for (const { mesh, z, x, y, wrap } of chosen) {
       const n = 2 ** z;
@@ -812,6 +857,30 @@ class ExtrusionEffect {
       });
     }
 
+    this.pendingWork = pending + this.building.size + this.ready.size;
+    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || this.gate?.running) map.triggerRepaint();
+
+    // Evict meshes unused for ~10 s of frames once the cache grows.
+    if (this.meshes.size > 96) {
+      for (const [k, m] of this.meshes) {
+        if (!m || this.frame - m.lastUsed > 600) {
+          this.free(m);
+          this.meshes.delete(k);
+          this.seams.remove(k);
+          if (m) {
+            const c = k.split("/").slice(1).join("/");
+            if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
+          }
+        }
+      }
+    }
+    this.stats.meshes = this.meshes.size;
+    return { draws, zoom, zex };
+  }
+
+  /** The depth prepass and the effect's colour pass over a prepared frame. */
+  private drawColour(gl: WebGL2RenderingContext, { draws, zoom, zex }: PreparedFrame): void {
+    const map = this.map;
     if (this.cull) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
@@ -873,25 +942,6 @@ class ExtrusionEffect {
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
     gl.activeTexture(gl.TEXTURE0);
-
-    this.pendingWork = pending + this.building.size + this.ready.size;
-    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || this.gate?.running) map.triggerRepaint();
-
-    // Evict meshes unused for ~10 s of frames once the cache grows.
-    if (this.meshes.size > 96) {
-      for (const [k, m] of this.meshes) {
-        if (!m || this.frame - m.lastUsed > 600) {
-          this.free(m);
-          this.meshes.delete(k);
-          this.seams.remove(k);
-          if (m) {
-            const c = k.split("/").slice(1).join("/");
-            if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
-          }
-        }
-      }
-    }
-    this.stats.meshes = this.meshes.size;
   }
 
   // ------------------------------------------------------------------ handle
@@ -993,3 +1043,36 @@ export const extrusions: Backend = {
     } as BackendHandle;
   },
 };
+
+/** The definition behind a shadow-only caster: it is never compiled or drawn. */
+const CASTER: EffectDefinition<unknown> = {
+  type: "shadow-caster",
+  backend: extrusions,
+  params: { safeParse: () => ({ success: true, data: {} }) } as never,
+  fragment: "",
+  fallback: (_p, layer) => layer,
+};
+
+/**
+ * A plain `fill-extrusion` layer that casts ground shadows and nothing else
+ * (`shadows.layers`, ml-3mwb U7): meshed like an effect layer so the shadow
+ * pass can draw it, with no colour pass and its static layer left as drawn.
+ * Declares absence as an effect does (one warning). @internal
+ */
+export function attachShadowCaster(map: MapLibreMap, layerId: string, options: BackendContext<unknown>["options"] = {}) {
+  const fx = new ExtrusionEffect({ map, layerId, definition: CASTER, params: {}, options }, true);
+  fx.start();
+  return {
+    get active() {
+      return fx.status === "active" || fx.status === "pending";
+    },
+    get reason() {
+      return fx.reason;
+    },
+    get stats() {
+      return fx.stats;
+    },
+    ready: () => fx.readyPromise(),
+    detach: () => fx.detach(),
+  };
+}
