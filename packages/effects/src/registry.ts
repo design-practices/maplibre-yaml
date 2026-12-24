@@ -88,6 +88,30 @@ export function isScreenDefinition(
 export class EffectRegistry {
   private readonly definitions = new Map<string, EffectDefinition<unknown>>();
   private readonly screens = new Map<string, ScreenEffectDefinition<unknown>>();
+  private readonly listeners = new Set<(type: string) => void>();
+
+  /**
+   * Call `listener` with each type registered from now on, after it is
+   * registered. What lets a map that attached before a type existed attach
+   * it once the page registers it (ml-wyxo). Returns an unsubscribe.
+   *
+   * @experimental
+   */
+  onRegistered(listener: (type: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private registered(type: string): void {
+    for (const listener of [...this.listeners]) {
+      // A listener is a map's attachment: one that throws must not undo the registration or skip the others.
+      try {
+        listener(type);
+      } catch (err) {
+        console.error(`[effects] attaching "${type}" after it registered failed:`, err);
+      }
+    }
+  }
 
   /**
    * Register an effect: a layer effect, or a screen effect
@@ -112,6 +136,7 @@ export class EffectRegistry {
     }
     if (isScreenDefinition(definition as EffectDefinition<unknown>)) {
       this.registerScreen(definition as ScreenEffectDefinition<unknown>);
+      this.registered(type);
       return;
     }
     const layer = definition as EffectDefinition<P>;
@@ -140,6 +165,7 @@ export class EffectRegistry {
     }
     checkAttributes(type, layer as EffectDefinition<unknown>);
     this.definitions.set(type, layer as EffectDefinition<unknown>);
+    this.registered(type);
   }
 
   private registerScreen(definition: ScreenEffectDefinition<unknown>): void {

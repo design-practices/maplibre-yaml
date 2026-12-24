@@ -23,6 +23,9 @@
  *     exported pane in plain maplibre-gl, and a missing effect.js turns the
  *     live pane's badge into the static-fallback notice.
  *
+ * Effects reach a map that is already showing (ml-wyxo): the demo page
+ * loads the map first and the effects after, as the docs page may.
+ *
  * Hermetic: the demo runs on the vendored lower-Manhattan fixture
  * (OpenStreetMap, ODbL) and the e2e server's empty glyphs; the docs page's
  * OpenFreeMap requests are answered from the same fixture. Any other

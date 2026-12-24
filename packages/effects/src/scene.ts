@@ -392,19 +392,80 @@ function capPasses(
   });
 }
 
-/** The screen part: every authored pass that validates, on the lazy backend. */
-function attachScreenPasses(
+/** The one warning for a screen pass that is not drawn. */
+function warnPassNotDrawn(block: ScreenPassBlock, index: number, issues: EffectIssue[]): void {
+  const type = typeof block?.type === "string" ? block.type : "(untyped)";
+  const reason = issues.map((x) => `${x.path.slice(2).join(".") || "type"}: ${x.message}`).join("; ");
+  warnOnce(`[effects] screen pass ${index} ("${type}") is not drawn (${reason}).`);
+}
+
+/**
+ * The screen part, for passes whose types the page may still be registering
+ * (ml-wyxo): a look registered before the built-ins, or a map attached by the
+ * first `registerEffect()`. A pass of an unregistered type waits; when one
+ * registers, the passes are attached again with it. The "Unknown screen
+ * effect" warning waits one task, so only a type nothing registered by then
+ * is reported.
+ */
+function lateScreenPasses(
   map: MapLibreMap,
   passes: ScreenPassBlock[],
   registry: EffectRegistry
 ): ScenePart & { readonly screen: AttachedScreenLayer[] } {
+  const waiting = new Set(
+    passes.map((p) => p?.type).filter((t): t is string => typeof t === "string" && !registry.has(t))
+  );
+  let part = attachScreenPasses(map, passes, registry, waiting);
+  if (waiting.size === 0) return part;
+  let detached = false;
+  const unsubscribe = registry.onRegistered((type) => {
+    if (detached || !waiting.delete(type)) return;
+    if (waiting.size === 0) unsubscribe();
+    // Nothing to redraw where the backend can't run: the first part already said why.
+    if (screenUnsupported(map)) return;
+    part.detach();
+    part = attachScreenPasses(map, passes, registry, waiting);
+  });
+  const grace = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+    if (detached) return;
+    passes.forEach((block, index) => {
+      if (waiting.has(block.type)) warnPassNotDrawn(block, index, validateScreen({ screen: [block] }, registry));
+    });
+  });
+  return {
+    get active() {
+      return part.active;
+    },
+    get reason() {
+      return part.reason;
+    },
+    get screen() {
+      return part.screen;
+    },
+    ready: () => grace.then(() => part.ready()),
+    detach() {
+      if (detached) return;
+      detached = true;
+      unsubscribe();
+      part.detach();
+    },
+  };
+}
+
+/** The screen part: every authored pass that validates, on the lazy backend. */
+function attachScreenPasses(
+  map: MapLibreMap,
+  passes: ScreenPassBlock[],
+  registry: EffectRegistry,
+  waiting: ReadonlySet<string> = new Set()
+): ScenePart & { readonly screen: AttachedScreenLayer[] } {
   const checked: Array<{ block: ScreenPassBlock; index: number }> = [];
   passes.forEach((block, index) => {
+    // a type the page has not registered yet: skipped quietly (lateScreenPasses warns after the task)
+    if (waiting.has(block?.type)) return;
     const issues = validateScreen({ screen: [block] }, registry);
     if (issues.length === 0) return void checked.push({ block, index });
-    const type = typeof block?.type === "string" ? block.type : "(untyped)";
-    const reason = issues.map((x) => `${x.path.slice(2).join(".") || "type"}: ${x.message}`).join("; ");
-    warnOnce(`[effects] screen pass ${index} ("${type}") is not drawn (${reason}).`);
+    warnPassNotDrawn(block, index, issues);
   });
 
   const valid = capPasses(checked);
@@ -492,7 +553,7 @@ function attachScreenPasses(
 export function attachScene(map: MapLibreMap, scene: EffectScene, options: SceneOptions = {}): SceneHandle {
   scenes.get(map)?.detach();
   const lighting = attachLighting(map, scene, options);
-  const screen = scene.screen !== undefined ? attachScreenPasses(map, scene.screen, options.registry ?? effectRegistry) : null;
+  const screen = scene.screen !== undefined ? lateScreenPasses(map, scene.screen, options.registry ?? effectRegistry) : null;
   const parts: ScenePart[] = [lighting, screen].filter((p): p is NonNullable<typeof p> => p !== null);
   let detached = false;
 

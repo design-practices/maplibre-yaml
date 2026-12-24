@@ -67,24 +67,10 @@
     } else {
       await import("/packages/core/register.js");
 
-      // Register the look's effect BEFORE the effects host installs: with a
-      // host present, an unregistered `effect.type` fails the document's
-      // validation. A look that fails to load leaves the host uninstalled,
-      // so the document renders as its static fallback.
-      let fx = null;
-      if (q.get("fx") !== "0") {
-        const index = await import("/packages/effects/dist/index.browser.js");
-        const url = q.get("register") ?? `/docs/public/looks/${look}/effect.js`;
-        try {
-          const mod = await import(url);
-          mod.register({ registerEffect: index.registerEffect, backends: index.backends, z: index.z });
-          await import("/packages/effects/dist/register.browser.js");
-          fx = index;
-        } catch (err) {
-          console.warn(`[looks] ${look}: its effect (${url}) failed to load; showing the static fallback.`, String(err));
-        }
-      }
-
+      // The map first: it loads before any effect exists, so the effects
+      // reach a map already showing (ml-wyxo): it attaches when the effects
+      // package installs, and each effect registered after that attaches as
+      // it registers.
       const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
       const text = (await (await fetch(`./${look}.yaml`)).text()).replaceAll("{{origin}}", location.origin);
       const parsed = YAMLParser.safeParseMapBlock(text);
@@ -104,14 +90,36 @@
       const origRepaint = map.triggerRepaint.bind(map);
       map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
 
+      // Then the effects, as the docs page loads them: the look's module
+      // (it registers nothing on import), then the package with its
+      // built-ins — the map, already showing, attaches as it installs — and
+      // the look's effects through the public registerEffect() in that same
+      // task. A look that fails to load leaves the package uninstalled: the
+      // static fallback.
+      let fx = null;
+      if (q.get("fx") !== "0") {
+        const url = q.get("register") ?? `/docs/public/looks/${look}/effect.js`;
+        try {
+          const mod = await import(url);
+          const index = await import("/packages/effects/dist/register.browser.js");
+          mod.register({ registerEffect: index.registerEffect, backends: index.backends, z: index.z });
+          fx = index;
+        } catch (err) {
+          console.warn(`[looks] ${look}: its effect (${url}) failed to load; showing the static fallback.`, String(err));
+        }
+      }
+
       window.__look = {
         look, map, el, doc, mode: "live", fxOn: !!fx, counters,
         idle: () => settle(map),
         effects: () => (fx ? fx.getAttachedEffects(map) : []),
+        scene: () => (fx ? fx.getAttachedScene(map) : undefined),
         async whenEffectsReady() {
-          // <ml-map> attaches once the map has loaded; then wait for the tiles.
+          // <ml-map> attaches once the map has loaded; then wait for the
+          // tiles and the screen passes.
           for (let i = 0; fx && i < 40 && fx.getAttachedEffects(map).length === 0; i++) await new Promise((r) => setTimeout(r, 250));
           await Promise.all((fx ? fx.getAttachedEffects(map) : []).map((e) => e.handle?.ready()));
+          await fx?.getAttachedScene(map)?.ready();
         },
         ready: true,
       };

@@ -165,12 +165,100 @@ export function splitEffectBlock(
   return { params, bindings };
 }
 
+/** One problem list as the reason string an entry reports. */
+const describe = (issues: EffectIssue[]): string =>
+  issues.map((i) => `${i.path.join(".") || "effect"}: ${i.message}`).join("; ");
+
+/** The one warning for an effect that is not drawn. */
+const notDrawn = (layerId: string, reason: string): void =>
+  warnOnce(`[effects] effect on "${layerId}" is not drawn (${reason}); the static layer renders instead.`);
+
+/** A macrotask: what a page registering a look's effects one by one gets to finish first. */
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * One layer's effect. A type the registry does not know YET waits for it
+ * (ml-wyxo): the first `registerEffect()` installs the host, and a map that
+ * has already loaded attaches right then — before the page's later
+ * registrations. Until the type registers the entry is inactive with the
+ * worded "Unknown effect" reason; the warning waits one task, so only a type
+ * nothing registered by then is reported. When the type registers, the
+ * entry validates and attaches in place.
+ */
+function attachOne(
+  map: MapLibreMap,
+  { layerId, effect }: EffectLayerRef,
+  options: AttachOptions,
+  registry: EffectRegistry,
+  live: Set<AttachedEffect>
+): AttachedEffect & { ready(): Promise<void> } {
+  let handle: BackendHandle | undefined;
+  let failure: string | undefined;
+  let detached = false;
+  let unsubscribe: (() => void) | undefined;
+  let grace: Promise<void> | undefined;
+  const known = () => registry.get(effect.type) !== undefined || registry.getScreen(effect.type) !== undefined;
+
+  const resolve = (): void => {
+    const definition = registry.get(effect.type);
+    const issues = validateEffect(effect, registry);
+    if (!definition || issues.length) {
+      failure = describe(issues);
+      notDrawn(layerId, failure);
+      return;
+    }
+    const { params: raw, bindings } = splitEffectBlock(effect, definition);
+    const params = definition.params.parse(raw);
+    handle = definition.backend.attach({ map, layerId, definition, params, options, bindings });
+  };
+
+  if (known()) resolve();
+  else {
+    unsubscribe = registry.onRegistered((type) => {
+      if (type !== effect.type || detached) return;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      resolve();
+    });
+    grace = nextTask().then(() => {
+      if (!detached && !known()) notDrawn(layerId, describe(validateEffect(effect, registry)));
+    });
+  }
+
+  const entry = {
+    layerId,
+    type: effect.type,
+    get handle() {
+      return handle;
+    },
+    get reason() {
+      if (handle) return handle.reason;
+      // still waiting: the worded error, naming what is registered now
+      return failure ?? describe(validateEffect(effect, registry));
+    },
+    get active() {
+      return handle?.active ?? false;
+    },
+    // Only a drawn effect has a handle to wait on; one waiting for its type gets the task first.
+    ready: () => (grace ?? Promise.resolve()).then(() => handle?.ready()),
+    detach() {
+      detached = true;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      handle?.detach();
+      live.delete(entry);
+    },
+  };
+  return entry;
+}
+
 /**
  * Attach effects to layers already in the map's style.
  *
  * Never throws for an unsupported environment or a bad block: each effect
  * that cannot draw declares absence (one console warning) and its static
- * layer stays visible.
+ * layer stays visible. An effect whose type is not registered yet attaches
+ * when it registers; the "Unknown effect" warning waits one task for it.
  *
  * @experimental
  *
@@ -196,42 +284,16 @@ export function attachEffects(
     attached.set(map, set);
   }
   const live = set;
-  const effects: AttachedEffect[] = layers.map(({ layerId, effect }) => {
-    const definition = registry.get(effect.type);
-    const issues = validateEffect(effect, registry);
-    let entry: AttachedEffect;
-    if (!definition || issues.length) {
-      const reason = issues.map((i) => `${i.path.join(".") || "effect"}: ${i.message}`).join("; ");
-      warnOnce(`[effects] effect on "${layerId}" is not drawn (${reason}); the static layer renders instead.`);
-      entry = { layerId, type: effect.type, reason, active: false, detach: () => void live.delete(entry) };
-    } else {
-      const { params: raw, bindings } = splitEffectBlock(effect, definition);
-      const params = definition.params.parse(raw);
-      const handle = definition.backend.attach({ map, layerId, definition, params, options, bindings });
-      entry = {
-        layerId,
-        type: effect.type,
-        handle,
-        get reason() {
-          return handle.reason;
-        },
-        get active() {
-          return handle.active;
-        },
-        detach() {
-          handle.detach();
-          live.delete(entry);
-        },
-      };
-    }
+  const entries = layers.map((ref) => {
+    const entry = attachOne(map, ref, options, registry, live);
     live.add(entry);
     return entry;
   });
+  const effects: AttachedEffect[] = entries;
 
   return {
     effects,
-    // Only drawn effects have a handle to wait on; one not drawn is ready at once.
-    ready: () => Promise.all(effects.flatMap((e) => (e.handle ? [e.handle.ready()] : []))).then(() => undefined),
+    ready: () => Promise.all(entries.map((e) => e.ready())).then(() => undefined),
     detach() {
       for (const e of effects) e.detach();
     },

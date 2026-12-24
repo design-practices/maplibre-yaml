@@ -88,21 +88,24 @@ look, and the `<ml-map>` elements on the page pick it up:
 
 ```js
 import "@maplibre-yaml/core/register";
+import "@maplibre-yaml/effects/register";
 import { registerEffect, backends, z } from "@maplibre-yaml/effects";
 import { register } from "https://docs.maplibre-yaml.org/looks/gridrunner/effect.js";
 
 register({ registerEffect, backends, z });
-await import("@maplibre-yaml/effects/register");
 ```
 
-Register the look before `@maplibre-yaml/effects/register` runs, and before
-the page's `<ml-map>` loads its document. The first `registerEffect()`
-installs the effects package, and a map that has already loaded attaches its
-effects right then, before a look's other effects are registered. Once the
-effects package is installed, a document that names an unregistered effect
-fails validation. If the look's file can't load, leave the package
-uninstalled, and the document renders as its static fallback. The live pane
-above does exactly this, and its badge says which one you're looking at.
+The effects package installs when `@maplibre-yaml/effects/register` runs,
+or at the first `registerEffect()`. A map that has already loaded attaches
+its effects right then, and each effect registered after that attaches as
+it registers. Only a type that nothing has registered
+by the end of the task is reported as unknown. A document parsed while the
+package is installed must name registered effects, or it fails validation.
+So register the look in the same task that installs the package, before a
+map parses its document. If the look's file can't load, leave the package
+uninstalled, and the document renders as its static fallback. The live
+pane above does exactly this, and its badge says which one you're looking
+at.
 
 ## Make it yours
 

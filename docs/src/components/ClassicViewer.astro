@@ -20,11 +20,13 @@
  *
  * The effects gallery's looks (/examples/effects-gallery/) use the same
  * viewer from public/looks/ (`dir="looks"`). A look's effect is not a
- * built-in: `register` names its `effect.js`, which the page imports and
- * registers through the public `registerEffect()` before the effects host
- * installs — with a host present, an unregistered `effect.type` would fail
- * the document's validation. If a look's file fails to load, the host is
- * not installed and every live pane shows its static fallback, saying why.
+ * built-in: `register` names its `effect.js`, which the page registers
+ * through the public `registerEffect()` in the same task that installs the
+ * effects package, so a document parsed after that names only registered
+ * effects. The live maps mount at once: one already showing attaches each
+ * effect as it registers (ml-wyxo). If a look's file fails to load, the
+ * package is not installed and every live pane shows its static fallback,
+ * saying why.
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -127,8 +129,9 @@ const style = `/${dir}/${name}/exported/style.json`;
 
   /**
    * The effects package, loaded once for the page: progressive enhancement.
-   * Every look on the page registers its effect first (see the header), and
-   * only then does the host install.
+   * The looks' modules load first (they register nothing on import); then
+   * the package installs with its built-ins, and every look registers its
+   * effects in that same task (see the header).
    */
   let effects: Promise<Loaded> | null = null;
   function loadEffects(): Promise<Loaded> {
@@ -137,27 +140,29 @@ const style = `/${dir}/${name}/exported/style.json`;
         console.warn(`[classics] ${why}; showing the static fallback`, err);
         return { fx: null, why };
       };
-      let fx: Effects;
-      try {
-        fx = await import("@maplibre-yaml/effects");
-      } catch (err) {
-        return failed("the effects package failed to load", err);
-      }
-      const looks = new Set(
+      const urls = new Set(
         [...document.querySelectorAll<HTMLElement>("section.classic[data-register]")].map((s) => s.dataset.register!)
       );
-      for (const url of looks) {
+      const looks: Array<{ url: string; register: (api: unknown) => void }> = [];
+      for (const url of urls) {
         try {
-          const look = await import(/* @vite-ignore */ url);
-          look.register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+          looks.push({ url, ...(await import(/* @vite-ignore */ url)) });
         } catch (err) {
           return failed(`the look's effect (${url}) failed to load`, err);
         }
       }
+      let fx: Effects;
       try {
-        await import("@maplibre-yaml/effects/register");
+        fx = await import("@maplibre-yaml/effects/register");
       } catch (err) {
         return failed("the effects package failed to load", err);
+      }
+      for (const { url, register } of looks) {
+        try {
+          register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+        } catch (err) {
+          return failed(`the look's effect (${url}) failed to register`, err);
+        }
       }
       return { fx };
     })();
@@ -251,12 +256,6 @@ const style = `/${dir}/${name}/exported/style.json`;
 
   async function mount(section: HTMLElement): Promise<void> {
     const exportedEl = section.querySelector<HTMLElement>('[data-pane="exported"]')!;
-    // A look registers its effects one registerEffect() at a time, and the
-    // first one installs the effects host — at which a live map already on
-    // the page attaches at once, before the look's other effects exist. So a
-    // look's live map is created only once its effects are all registered
-    // (or have failed to load: it then shows the static fallback).
-    if (section.dataset.register) await loadEffects();
     const liveEl = await mountLive(section.querySelector<HTMLElement>('[data-pane-slot="live"]')!);
 
     // The honesty claim: this map is plain maplibre-gl fed the emitted file.
@@ -287,9 +286,10 @@ const style = `/${dir}/${name}/exported/style.json`;
     void watchEffect(section, live);
   }
 
-  for (const section of document.querySelectorAll<HTMLElement>("section.classic")) {
-    void mount(section);
-  }
+  const sections = [...document.querySelectorAll<HTMLElement>("section.classic")];
+  // Start loading the effects with the maps, not after them.
+  if (sections.length > 0) void loadEffects();
+  for (const section of sections) void mount(section);
 </script>
 
 <style>
