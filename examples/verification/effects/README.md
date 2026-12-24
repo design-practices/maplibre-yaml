@@ -12,10 +12,15 @@ pnpm verify:serve            # or VERIFY_PORT=4201 pnpm verify:serve
 open http://localhost:4174/examples/verification/effects/index.html
 ```
 
-Query params: `doc=crosshatch|blueprint|heights|sun|pulse` (`sun`: a 40 m
+Query params: `doc=crosshatch|blueprint|heights|sun|pulse|attributes|overture` (`sun`: a 40 m
 block under `light.sun`, painted by its `i.lit` — e2e/effects-sun.spec.ts
 moves the light and reads each face; `pulse`: an animated effect that
-pauses in a hidden tab, off screen and under reduced motion), `fx=0` (no effects package: the
+pauses in a hidden tab, off screen and under reduced motion; `attributes`:
+straight down on a z14 tile edge with `?probe=feature|height|edge|attr|camera|additive|additive-opaque`
+swapping in a debug effect for `i.feature`, `i.edge`, `i.attr`, `i.camera` and `blend`,
+`?bind=bad` a binding that doesn't compile — e2e/effects-attributes.spec.ts;
+`overture`: Overture-shaped GeoJSON buildings with `promoteId: id`, `?promote=0`
+without it), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
 `z`, `b`, `p`, `lng`, `lat` camera overrides. `doc=screen` is the screen
 backend's scene (a dark ground, two opaque patches, a bright lamp, a

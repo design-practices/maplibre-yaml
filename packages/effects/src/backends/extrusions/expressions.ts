@@ -22,8 +22,11 @@
 import {
   normalizePropertyExpression,
   featureFilter,
+  createExpression,
+  Color,
   type StylePropertySpecification,
 } from "@maplibre/maplibre-gl-style-spec";
+import type { AttributeSlot } from "./feature-table";
 
 /** How a value changes with zoom, for the main thread's interpolation. */
 export interface ZoomInterp {
@@ -95,4 +98,53 @@ export function compileFilter(filter: unknown, rootKey: string): (zoom: number, 
   if (filter === undefined || filter === null) return () => true;
   const compiled = featureFilter(filter as never, rootKey);
   return (zoom, feature) => compiled.filter({ zoom } as never, feature as never);
+}
+
+/** One attribute binding, compiled: its channel values for a feature, or null (absent). */
+export interface CompiledAttribute {
+  slot: AttributeSlot;
+  evaluate(zoom: number, feature: unknown): number[] | null;
+}
+
+/**
+ * Compile an attribute binding (R5): any style-spec expression, or a
+ * literal. The result is coerced by the attribute's type: a number, any
+ * style-spec colour (straight RGBA), or one of a category's declared values
+ * (its index). A value that doesn't coerce, null, or an evaluation error
+ * reads as absent.
+ *
+ * @throws with the style-spec's message when the binding doesn't compile.
+ */
+export function compileAttribute(slot: AttributeSlot, binding: unknown, rootKey: string): CompiledAttribute {
+  const parsed = createExpression(binding as never, rootKey);
+  if (parsed.result !== "success") {
+    throw new Error((parsed.value as Array<{ message: string }>).map((e) => e.message).join("; "));
+  }
+  const expr = parsed.value as unknown as { evaluate(globals: { zoom: number }, feature?: unknown): unknown };
+  const coerce = (v: unknown): number[] | null => {
+    if (v === null || v === undefined) return null;
+    if (slot.type === "number") {
+      const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+      return Number.isFinite(n) ? [n] : null;
+    }
+    if (slot.type === "category") {
+      const i = slot.values!.findIndex((c) => c === v || String(c) === String(v));
+      return i >= 0 ? [i] : null;
+    }
+    const c = v instanceof Color ? v : typeof v === "string" ? Color.parse(v) : undefined;
+    if (!c) return null;
+    // style-spec colours are premultiplied; attributes hand out straight RGBA
+    const a = c.a;
+    return a > 0 ? [c.r / a, c.g / a, c.b / a, a] : [0, 0, 0, 0];
+  };
+  return {
+    slot,
+    evaluate(zoom, feature) {
+      try {
+        return coerce(expr.evaluate({ zoom }, feature));
+      } catch {
+        return null;
+      }
+    },
+  };
 }

@@ -46,6 +46,45 @@ export type TextureSource =
   | ImageData
   | { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
 
+/**
+ * A per-feature attribute an effect declares (R5). The document binds it to
+ * a style-spec expression beside the params (`effect: { type, material:
+ * ["get", "facade_material"] }`); the mesh worker evaluates the binding per
+ * feature with MapLibre's evaluator.
+ *
+ * - `number` → `float i.attr.<name>`
+ * - `color` → `vec4 i.attr.<name>` (straight RGBA, 0–1; any style-spec colour)
+ * - `category` → `float i.attr.<name>`, the index of the value in `values`
+ *   (0, 1, …); a value not in `values` reads as absent
+ *
+ * `i.has.<name>` is false when the feature has no value: no binding in the
+ * document, the expression yields null, a value of the wrong kind or outside
+ * `values`, or a binding that does not compile (which warns once).
+ *
+ * @experimental
+ */
+export type AttributeSpec =
+  | { type: "number" }
+  | { type: "color" }
+  | { type: "category"; values: ReadonlyArray<string | number | boolean> };
+
+/**
+ * How an effect's fragments combine with what is already drawn (R7).
+ *
+ * - `opaque` (the default): a depth prepass, depth writes on, the effect's
+ *   front-most surface only.
+ * - `alpha`: premultiplied alpha blending (`ONE, ONE_MINUS_SRC_ALPHA`).
+ * - `additive`: `ONE, ONE`, glow that brightens whatever is behind.
+ *
+ * With `alpha` or `additive` the depth prepass is skipped and depth writes
+ * are off, while the depth test stays on: the effect's own surfaces all
+ * draw (a building behind another shows through), and MapLibre's other 3D
+ * layers still hide it.
+ *
+ * @experimental
+ */
+export type BlendMode = "opaque" | "alpha" | "additive";
+
 /** A style-spec layer object, as the fallback hook sees it. @experimental */
 export type LayerSpec = Record<string, unknown>;
 
@@ -67,8 +106,20 @@ export type LayerSpec = Record<string, unknown>;
  *   vec3  world;     // metres from the effect's anchor: x east, y north, z up
  *   vec3  sun;       // unit vector toward the map's light: x east, y north, z up
  *   float lit;       // max(dot(normal, sun), 0)
+ *   float feature;   // a per-building hash in [0, 1), identical across tile seams
+ *   vec3  camera;    // the camera position, in the same metre frame as world
+ *   float edge;      // roofs: metres to the nearest true roof edge; walls: 0
+ *   EffectAttributes attr;  // the declared attributes (only when the effect declares some)
+ *   EffectPresence   has;   // per attribute: does this feature have a value?
  * };
  * ```
+ *
+ * `feature` hashes the source's `promoteId` property when the source
+ * declares one (then it is also stable across zoom levels), else the
+ * building's geometry; either way both halves of a building split by a tile
+ * seam get the same value. `edge` never counts the tile square a roof was
+ * clipped to. `attr`/`has` exist only for an effect with `attributes`
+ * (see {@link AttributeSpec}).
  *
  * `sun` is read from the map's live light (`map.getLight()`), so it follows
  * whatever `light:` the document sets — `light.sun` or an authored
@@ -96,6 +147,11 @@ export interface EffectInputDoc {
   world: [number, number, number];
   sun: [number, number, number];
   lit: number;
+  feature: number;
+  camera: [number, number, number];
+  edge: number;
+  attr: Record<string, number | [number, number, number, number]>;
+  has: Record<string, boolean>;
 }
 
 /** Options a host passes when attaching (all optional). @experimental */
@@ -152,6 +208,12 @@ export interface BackendContext<P = unknown> {
   /** Params after zod parsing (defaults applied). */
   params: P;
   options: AttachOptions;
+  /**
+   * The document's attribute bindings: attribute name → style-spec
+   * expression, for the attributes the definition declares and the block
+   * binds (R5).
+   */
+  bindings?: Readonly<Record<string, unknown>>;
 }
 
 /** A backend's live attachment for one layer. @experimental */
@@ -238,6 +300,15 @@ export interface EffectDefinition<P = unknown> {
    * exaggeration). Default: 1.
    */
   heightScale?: (zoom: number, params: P) => number;
+  /**
+   * Per-feature attributes the shader reads as `i.attr.<name>` and
+   * `i.has.<name>` (R5). Names are GLSL identifiers and may not repeat a
+   * param name: the document writes bindings and params side by side. At
+   * most 8 channels (a colour takes 4).
+   */
+  attributes?: Readonly<Record<string, AttributeSpec>>;
+  /** How fragments combine with the frame (default `opaque`); see {@link BlendMode}. */
+  blend?: BlendMode;
   /** One line for docs and error messages. */
   description?: string;
 }

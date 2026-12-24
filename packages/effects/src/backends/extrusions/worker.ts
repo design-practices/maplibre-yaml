@@ -27,7 +27,7 @@ scope.onmessage = (e) => {
     const mesh = buildTileMesh(input);
     const ms = performance.now() - t0;
     if (mesh) {
-      scope.postMessage({ id, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer, mesh.cuts.buffer]);
+      scope.postMessage({ id, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer, mesh.cuts.buffer, mesh.table.buffer]);
     } else {
       scope.postMessage({ id, mesh: null, ms });
     }

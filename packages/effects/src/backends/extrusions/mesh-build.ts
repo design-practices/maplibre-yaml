@@ -18,24 +18,44 @@
  *   Where the vector-tile generator itself cut the edge (at the tile
  *   buffer), the true wall is longer than either tile knows: such walls are
  *   reported as {@link CutWall}s so the main thread can stitch them across
- *   tiles (seams.ts) — the tile-seam fix.
+ *   tiles (seams.ts) — the tile-seam fix. Every such wall is reported, with
+ *   its feature's row, whether or not the tile feature has an id;
+ * - roofs are per triangle (vertices not shared), each vertex carrying its
+ *   distances to the triangle's three edge lines, so the fragment knows how
+ *   far it is from the nearest TRUE roof edge (`i.edge`; never the tile
+ *   square, never an interior diagonal — vertex-format.ts, KTD12);
+ * - every extruded feature gets a row in the tile's feature table
+ *   (feature-table.ts): its `i.feature` hash (feature-hash.ts) and the
+ *   effect's declared attributes, evaluated from the document's bindings.
  *
- * Vertices are staged as 11 floats — x, y (tile units) · height lo/hi,
- * base lo/hi (metres) · u, v, normal x, normal y (north-up; (0, 0) = roof)
- * · wall length (metres) — and packed to 24 bytes for the GPU
- * (vertex-format.ts).
+ * Vertices are staged as {@link STAGING} floats — x, y (tile units) · height
+ * lo/hi, base lo/hi (metres) · u, v, normal x, normal y (north-up; (0, 0) =
+ * roof) · wall length (metres) · feature row — and packed to 24 bytes for
+ * the GPU (vertex-format.ts).
  */
 
 import { VectorTile, classifyRings } from "@mapbox/vector-tile";
 import Pbf from "pbf";
 import earcut from "earcut";
-import { compileExtrusionValue, compileFilter, type CompiledNumber, type ZoomInterp } from "./expressions";
-import { STAGING, packVertices, posScaleFor } from "./vertex-format";
+import type { AttributeSpec } from "../../contract";
+import {
+  compileAttribute,
+  compileExtrusionValue,
+  compileFilter,
+  type CompiledAttribute,
+  type CompiledNumber,
+  type ZoomInterp,
+} from "./expressions";
+import { EDGE_RANGE, STAGING, packVertices, posScaleFor } from "./vertex-format";
+import { attributeLayout, tableFloats } from "./feature-table";
+import { geometricHash, idHash } from "./feature-hash";
 
 /** Doubles per cut-wall record. */
 export const CUT_STRIDE = 12;
 
 const EARTH_CIRCUMFERENCE = 40075016.68557849;
+/** Height/base are hashed at this zoom when they vary with zoom. */
+const HASH_ZOOM = 16;
 
 /** What the worker needs to know about the static layer. */
 export interface LayerExpressions {
@@ -45,6 +65,12 @@ export interface LayerExpressions {
   base?: unknown;
   /** Diagnostics prefix for expression errors, e.g. `layers.buildings`. */
   rootKey?: string;
+  /** The source's `promoteId` property for this source layer, when it declares one. */
+  promoteId?: string;
+  /** The effect's declared attributes (R5). */
+  attributes?: Readonly<Record<string, AttributeSpec>>;
+  /** The document's bindings for them: name → style-spec expression. */
+  bindings?: Readonly<Record<string, unknown>>;
 }
 
 /** One tile to build. */
@@ -60,12 +86,13 @@ export interface BuildInput extends LayerExpressions {
 
 /**
  * A wall whose edge the tile generator cut at the tile buffer. Packed as
- * {@link CUT_STRIDE} doubles: fid, first vertex index, cutA, cutB, then the
- * clipped endpoints (ax, ay, bx, by) and the original edge (oax, oay, obx,
- * oby), all in tile units.
+ * {@link CUT_STRIDE} doubles: the feature's row, first vertex index, cutA,
+ * cutB, then the clipped endpoints (ax, ay, bx, by) and the original edge
+ * (oax, oay, obx, oby), all in tile units.
  */
 export interface CutWall {
-  fid: number;
+  /** The feature's row in the mesh's feature table. */
+  fidx: number;
   vi: number;
   cutA: boolean;
   cutB: boolean;
@@ -85,12 +112,21 @@ export interface MeshData {
   /** Packed {@link CutWall} records. */
   cuts: Float64Array;
   interp: { height: ZoomInterp; base: ZoomInterp };
+  /** The feature table (feature-table.ts): `tableTexels` RGBA texels per extruded feature. */
+  table: Float32Array;
+  tableTexels: number;
+  /** Extruded features (rows in the table). */
+  rows: number;
+  /** Rows whose hash came from `promoteId`. */
+  promoted: number;
+  /** Bindings that did not compile (each reads as absent). */
+  warnings: string[];
 }
 
 type Pt = { x: number; y: number };
 
 /** Sutherland–Hodgman against [0, E]². The ring may be closed. */
-function clipRing(ring: Pt[], E: number): number[] {
+export function clipRing(ring: Pt[], E: number): number[] {
   let pts: number[] = [];
   const closed =
     ring.length > 1 &&
@@ -162,23 +198,168 @@ export function metresPerTileUnit(z: number, y: number, extent: number): number 
   return (EARTH_CIRCUMFERENCE * Math.cos(lat)) / (n * extent);
 }
 
-/** Compiled expressions, cached per layer description. */
-const compiledCache = new Map<string, { filter: (z: number, f: unknown) => boolean; height: CompiledNumber; base: CompiledNumber }>();
+interface Compiled {
+  filter: (z: number, f: unknown) => boolean;
+  height: CompiledNumber;
+  base: CompiledNumber;
+  attributes: CompiledAttribute[];
+  texels: number;
+  warnings: string[];
+}
 
-function compiled(input: LayerExpressions) {
-  const key = JSON.stringify([input.filter ?? null, input.height ?? null, input.base ?? null]);
+/** Compiled expressions, cached per layer description. */
+const compiledCache = new Map<string, Compiled>();
+
+function compiled(input: LayerExpressions): Compiled {
+  const key = JSON.stringify([
+    input.filter ?? null,
+    input.height ?? null,
+    input.base ?? null,
+    input.attributes ?? null,
+    input.bindings ?? null,
+    input.rootKey ?? null,
+  ]);
   let c = compiledCache.get(key);
   if (!c) {
     const root = input.rootKey ?? "layer";
+    const layout = attributeLayout(input.attributes);
+    const attributes: CompiledAttribute[] = [];
+    const warnings: string[] = [];
+    for (const slot of layout.slots) {
+      const binding = input.bindings?.[slot.name];
+      if (binding === undefined) continue;
+      try {
+        attributes.push(compileAttribute(slot, binding, `${root}.effect.${slot.name}`));
+      } catch (err) {
+        warnings.push(
+          `${root}.effect.${slot.name}: the binding does not compile (${err instanceof Error ? err.message : String(err)}); ` +
+            `i.has.${slot.name} is false for every feature`
+        );
+      }
+    }
     c = {
       filter: compileFilter(input.filter, `${root}.filter`),
       height: compileExtrusionValue(input.height, `${root}.paint.fill-extrusion-height`),
       base: compileExtrusionValue(input.base, `${root}.paint.fill-extrusion-base`),
+      attributes,
+      texels: layout.texels,
+      warnings,
     };
     if (compiledCache.size > 32) compiledCache.clear();
     compiledCache.set(key, c);
   }
   return c;
+}
+
+/** How many ring edges either side of a triangle's vertices offer their line. */
+const EDGE_REACH = 2;
+/** Metres from a line within which its distance can draw an outline. */
+const OUTLINE_BAND = 2;
+/**
+ * The underestimate a neighbour's line may make inside {@link OUTLINE_BAND},
+ * metres. Tuned by spike S4 on the lower-Manhattan fixture: tighter budgets
+ * reject lines a sliver needs (it then overestimates), looser ones keep lines
+ * that run past their edge's end (0.25 m: 95.0% of outline samples within
+ * 0.5 m; 1 m: 95.8%; 2 m: 96.1%).
+ */
+const EDGE_ERROR = 2;
+
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * The part of a triangle where an affine value `d` (given at its corners)
+ * is at most `limit`, as flat (x, y, d) triples.
+ */
+function clipBelow(x: number[], y: number[], d: number[], limit: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    const di = d[i]!, dj = d[j]!;
+    if (di <= limit) out.push(x[i]!, y[i]!, di);
+    if ((di <= limit) !== (dj <= limit)) {
+      const t = (limit - di) / (dj - di);
+      out.push(x[i]! + (x[j]! - x[i]!) * t, y[i]! + (y[j]! - y[i]!) * t, limit);
+    }
+  }
+  return out;
+}
+
+/**
+ * Write one roof triangle (un-indexed) with its edge distances (KTD12).
+ *
+ * Each vertex stores its SIGNED distance to three lines, which is affine
+ * across the triangle and so interpolates exactly; the fragment takes the
+ * minimum. The lines are chosen from the true roof edges near the
+ * triangle — the ring edges within {@link EDGE_REACH} of its vertices, never
+ * an interior diagonal or the tile square — keeping the three closest that
+ * the whole triangle lies inside of. A triangle's own true edge is always a
+ * candidate (it runs through two of its vertices); the neighbours' lines
+ * cover earcut's slivers, which touch an edge only at a vertex or run along
+ * a curved wall a little inside it, and are kept only where they don't run
+ * on past their edge's end within reach of the triangle (beyond
+ * {@link EDGE_ERROR}). Unused slots hold {@link EDGE_RANGE}.
+ *
+ * @param p - the clipped rings' vertices, flat
+ * @param k - the triangle's three indices into `p`
+ * @param lines - candidate true edges: [from, to, the vertex before from, the vertex after to], indices into `p`
+ */
+function roofTriangle(
+  p: number[],
+  k: [number, number, number],
+  lines: Array<[number, number, number, number]>,
+  mpu: number,
+  emit: (x: number, y: number, e0: number, e1: number, e2: number) => void
+): void {
+  const x = [p[k[0] * 2]!, p[k[1] * 2]!, p[k[2] * 2]!];
+  const y = [p[k[0] * 2 + 1]!, p[k[1] * 2 + 1]!, p[k[2] * 2 + 1]!];
+  const cx = (x[0]! + x[1]! + x[2]!) / 3, cy = (y[0]! + y[1]! + y[2]!) / 3;
+  const scored: Array<{ d: [number, number, number]; score: number }> = [];
+  const seen = new Set<string>();
+  for (const [i, j] of lines) {
+    const ax = p[i * 2]!, ay = p[i * 2 + 1]!;
+    const dx = p[j * 2]! - ax, dy = p[j * 2 + 1]! - ay;
+    const len = Math.hypot(dx, dy);
+    if (len === 0) continue;
+    const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // signed distance, positive on the triangle's (the roof's) side
+    const side = (px: number, py: number) => ((px - ax) * dy - (py - ay) * dx) / len;
+    const sign = side(cx, cy) >= 0 ? 1 : -1;
+    const d = [0, 1, 2].map((v) => sign * side(x[v]!, y[v]!) * mpu) as [number, number, number];
+    // the triangle must lie inside the line, else its distance isn't a distance
+    if (Math.min(d[0], d[1], d[2]) < -0.05) continue;
+    // Past the segment's ends the line runs on where the edge doesn't, and
+    // the line distance underestimates (an outline that isn't there). The
+    // underestimate (distance to the segment minus distance to the line) is
+    // convex, so over the part of the triangle near enough to the line to
+    // matter (within OUTLINE_BAND) its worst is at a corner of that part:
+    // keep the line only where that worst is within the error budget.
+    // a triangle's own edge (through two of its corners) is always kept
+    const own = k.includes(i) && k.includes(j);
+    if (!own && Math.min(d[0], d[1], d[2]) < OUTLINE_BAND) {
+      const band = clipBelow(x, y, d, OUTLINE_BAND);
+      let worst = 0;
+      const bx = ax + dx, by = ay + dy;
+      for (let q = 0; q < band.length; q += 3) {
+        const px = band[q]!, py = band[q + 1]!, lineD = band[q + 2]!;
+        worst = Math.max(worst, segmentDistance(px, py, ax, ay, bx, by) * mpu - lineD);
+      }
+      if (worst > EDGE_ERROR) continue;
+    }
+    scored.push({ d, score: d[0] + d[1] + d[2] });
+  }
+  scored.sort((a, b) => a.score - b.score);
+  const slot = (n: number, v: number) => {
+    const e = scored[n];
+    return e ? Math.min(EDGE_RANGE, Math.max(0, e.d[v]!)) : EDGE_RANGE;
+  };
+  for (let v = 0; v < 3; v++) emit(x[v]!, y[v]!, slot(0, v), slot(1, v), slot(2, v));
 }
 
 /**
@@ -190,16 +371,24 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   const vt = new VectorTile(new Pbf(bytes));
   const layer = vt.layers[input.sourceLayer];
   if (!layer) return null;
-  const { filter, height, base } = compiled(input);
+  const { filter, height, base, attributes, texels, warnings } = compiled(input);
   const E = layer.extent;
   const mpu = metresPerTileUnit(input.z, input.y, E);
   const z0 = input.zoom, z1 = input.zoom + 1;
+  const tile = { z: input.z, x: input.x, y: input.y };
 
   // The tile generator's clip lines: a vertex outside the extent that sits
   // on the layer's outermost coordinate on that side was put there by
   // clipping (at the tile buffer) — the wall it ends continues beyond.
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const feats: Array<{ fid: number | undefined; polys: Pt[][][]; h0: number; h1: number; b0: number; b1: number }> = [];
+  const feats: Array<{
+    polys: Pt[][][];
+    h0: number; h1: number; b0: number; b1: number;
+    hash: number | undefined;
+    hashH: number; hashB: number;
+    values: Array<number[] | null>;
+  }> = [];
+  let promoted = 0;
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     if (feat.type !== 3) continue;
@@ -217,12 +406,18 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
         if (p.y > maxY) maxY = p.y;
       }
     }
+    const hash = input.promoteId ? idHash(feat.properties[input.promoteId]) : undefined;
+    if (hash !== undefined) promoted++;
     feats.push({
-      fid: typeof feat.id === "number" ? feat.id : undefined,
       polys: classifyRings(rings as never) as unknown as Pt[][][],
       h0, h1, b0, b1,
+      hash,
+      hashH: height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, feat) : h0,
+      hashB: base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, feat) : b0,
+      values: attributes.map((a) => a.evaluate(z0, feat)),
     });
   }
+  if (feats.length > 65535) feats.length = 65535; // a_fidx is uint16
   const isCut = (p: Pt) =>
     (minX < 0 && p.x === minX) ||
     (maxX > E && p.x === maxX) ||
@@ -232,13 +427,28 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   const v: number[] = [];
   const idx: number[] = [];
   const cuts: number[] = [];
+  const table = new Float32Array(tableFloats(feats.length, texels));
   let dropped = 0;
+  let fidx = -1;
   const vert = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) => {
-    v.push(x, y, hb[0], hb[1], hb[2], hb[3], u, w, nx, ny, facew);
+    v.push(x, y, hb[0], hb[1], hb[2], hb[3], u, w, nx, ny, facew, fidx);
     return v.length / STAGING - 1;
   };
 
-  for (const { fid, polys, h0, h1, b0, b1 } of feats) {
+  for (const { polys, h0, h1, b0, b1, hash, hashH, hashB, values } of feats) {
+    fidx++;
+    // --- the feature's table row -----------------------------------------
+    const row = fidx * texels * 4;
+    table[row] = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
+    let presence = 0;
+    attributes.forEach((a, i) => {
+      const value = values[i];
+      if (!value) return;
+      presence |= 1 << a.slot.bit;
+      for (let c = 0; c < value.length; c++) table[row + 4 + a.slot.channel + c] = value[c]!;
+    });
+    table[row + 1] = presence;
+
     const hb: [number, number, number, number] = [h0, h1, b0, b1];
     for (const poly of polys) {
       // The outer ring's signed area (tile coords, y down) fixes which edge
@@ -275,11 +485,13 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
           // Report every wall that leaves the tile square, not only the
           // generator-cut ones: the neighbouring tile very often holds the
           // WHOLE wall (both true corners inside its buffer) and is the one
-          // that can tell the cut side where the wall really ends.
+          // that can tell the cut side where the wall really ends. Reported
+          // whether or not the feature has an id: the seam fix and the
+          // i.feature union both group by geometry (KTD11).
           const cutA = isCut(a), cutB = isCut(b);
           const crosses = t[0] > 0 || t[1] < 1;
-          if ((cutA || cutB || crosses) && fid !== undefined) {
-            cuts.push(fid, i0, cutA ? 1 : 0, cutB ? 1 : 0, ax, ay, bx, by, a.x, a.y, b.x, b.y);
+          if (cutA || cutB || crosses) {
+            cuts.push(fidx, i0, cutA ? 1 : 0, cutB ? 1 : 0, ax, ay, bx, by, a.x, a.y, b.x, b.y);
           }
         }
       }
@@ -287,6 +499,8 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
       // --- roof: every ring clipped to the square, then earcut -----------
       const flat: number[] = [];
       const holes: number[] = [];
+      const ringOf: number[] = []; // per clipped vertex: its ring (an index into starts)
+      const starts: Array<[number, number]> = [];
       let ok = true;
       for (let r = 0; r < poly.length; r++) {
         const c = clipRing(poly[r]!, E);
@@ -294,15 +508,38 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
           if (r === 0) ok = false;
           continue;
         }
-        if (r > 0) holes.push(flat.length / 2);
+        const start = flat.length / 2;
+        if (r > 0) holes.push(start);
         for (const x of c) flat.push(x);
+        starts.push([start, c.length / 2]);
+        for (let i = 0; i < c.length / 2; i++) ringOf.push(starts.length - 1);
       }
       if (!ok) continue;
       const tris = earcut(flat, holes.length ? holes : undefined, 2);
-      const first = v.length / STAGING;
+      // True roof edges: consecutive vertices of one clipped ring, unless the
+      // segment lies on the tile square (where the roof was clipped).
+      const ringAt = (i: number, step: number): number => {
+        const [start, n] = starts[ringOf[i]!]!;
+        return start + ((((i - start + step) % n) + n) % n);
+      };
+      /** The true ring edges within EDGE_REACH of vertex k. */
+      const near = (k: number): Array<[number, number, number, number]> => {
+        const n = starts[ringOf[k]!]![1];
+        const out: Array<[number, number, number, number]> = [];
+        for (let s = -EDGE_REACH; s < EDGE_REACH && s < n; s++) {
+          const from = ringAt(k, s), to = ringAt(from, 1);
+          if (onSameBoundary(flat[from * 2]!, flat[from * 2 + 1]!, flat[to * 2]!, flat[to * 2 + 1]!, E)) continue;
+          out.push([from, to, ringAt(from, -1), ringAt(to, 1)]);
+        }
+        return out;
+      };
       const roofHb: [number, number, number, number] = [h0, h1, h0, h1];
-      for (let i = 0; i < flat.length; i += 2) vert(flat[i]!, flat[i + 1]!, roofHb, 0.5, 0.5, 0, 0, 0);
-      for (const k of tris) idx.push(first + k);
+      for (let t = 0; t < tris.length; t += 3) {
+        const k: [number, number, number] = [tris[t]!, tris[t + 1]!, tris[t + 2]!];
+        roofTriangle(flat, k, [...near(k[0]), ...near(k[1]), ...near(k[2])], mpu, (x, y, e0, e1, e2) => {
+          idx.push(vert(x, y, roofHb, e0, e1, 0, 0, e2));
+        });
+      }
     }
   }
   if (idx.length === 0) return null;
@@ -316,6 +553,11 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
     droppedBoundaryWalls: dropped,
     cuts: new Float64Array(cuts),
     interp: { height: height.interp, base: base.interp },
+    table,
+    tableTexels: texels,
+    rows: feats.length,
+    promoted,
+    warnings,
   };
 }
 
@@ -324,7 +566,7 @@ export function readCuts(cuts: Float64Array): CutWall[] {
   const out: CutWall[] = [];
   for (let i = 0; i + CUT_STRIDE <= cuts.length; i += CUT_STRIDE) {
     out.push({
-      fid: cuts[i]!, vi: cuts[i + 1]!, cutA: cuts[i + 2] === 1, cutB: cuts[i + 3] === 1,
+      fidx: cuts[i]!, vi: cuts[i + 1]!, cutA: cuts[i + 2] === 1, cutB: cuts[i + 3] === 1,
       ax: cuts[i + 4]!, ay: cuts[i + 5]!, bx: cuts[i + 6]!, by: cuts[i + 7]!,
       oax: cuts[i + 8]!, oay: cuts[i + 9]!, obx: cuts[i + 10]!, oby: cuts[i + 11]!,
     });

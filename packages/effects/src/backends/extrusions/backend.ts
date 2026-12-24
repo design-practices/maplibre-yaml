@@ -22,7 +22,16 @@
  *   tile offset/scale × metres→mercator), back-face culling and an optional
  *   depth prepass, then the effect's fragment shader.
  * - **Light:** `i.sun` is read from the map's live light each frame
- *   (light.ts; MapLibre's `setLight` repaints) and uploaded as `u_fx_sun`.
+ *   (light.ts; MapLibre's `setLight` repaints) and uploaded as `u_fx_sun`;
+ *   `i.camera` from the public camera state as `u_fx_camera`.
+ * - **Features:** each tile mesh carries a feature table (feature-table.ts:
+ *   `i.feature`, the declared attributes evaluated from the document's
+ *   bindings), bound as `u_fx_table` when the effect reads it. The seam
+ *   registry unifies the hash of a building split across tiles and the
+ *   affected tables are re-uploaded once per frame (KTD11).
+ * - **Blend:** `opaque` effects get the depth prepass; `alpha` and
+ *   `additive` skip it and draw with depth writes off and the depth test on
+ *   (R7).
  * - **Idle:** nothing repaints on its own unless uploads are pending or the
  *   effect is `animated` (KTD7's static clause) — and an animated effect
  *   asks for frames only while its AnimationGate runs: not in a hidden tab,
@@ -37,7 +46,8 @@
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
 import type { Backend, BackendContext, BackendHandle, EffectDefinition, TextureSource } from "../../contract";
 import {
-  VERTEX_SHADER,
+  buildVertexShader,
+  tableTexels,
   DEPTH_VERTEX_SHADER,
   DEPTH_FRAGMENT_SHADER,
   buildFragmentShader,
@@ -54,6 +64,7 @@ import { readCuts, type MeshData } from "./mesh-build";
 import { VERTEX_BYTES, VB } from "./vertex-format";
 import { zoomFactor } from "./interp";
 import { SeamRegistry } from "./seams";
+import { FeatureTable, attributeLayout, type AttributeLayout } from "./feature-table";
 import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 
@@ -80,6 +91,8 @@ interface GpuMesh {
   lastUsed: number;
   /** The static layer's filter/height/base generation it was built from. */
   gen: number;
+  /** The tile's feature table (null when the effect reads none). */
+  table: FeatureTable | null;
 }
 
 interface Texture {
@@ -207,6 +220,14 @@ class ExtrusionEffect implements ShadowCaster {
     placementOk: 0,
     /** Tiles skipped this frame because another tile level drew their area. */
     overlapSkipped: 0,
+    /** Feature-table rows uploaded (cumulative). */
+    featureRows: 0,
+    /** Rows whose `i.feature` came from the source's promoteId (cumulative). */
+    promotedRows: 0,
+    /** Row hashes the seam union changed (cumulative). */
+    unifiedFeatures: 0,
+    /** Feature tables re-uploaded after a seam union (cumulative). */
+    tablePatches: 0,
   };
 
   private readonly map: MapLibreMap;
@@ -226,6 +247,14 @@ class ExtrusionEffect implements ShadowCaster {
   /** Bumped when the static layer's filter, height or base changes: older meshes rebuild. */
   private gen = 0;
   private exprsKey = "";
+  /** The source's promoteId for this layer's source layer, when declared. */
+  private promoteId: string | undefined;
+  private readonly layout: AttributeLayout;
+  /** Feature-table texels the shaders fetch per row (0 = no table). */
+  private readonly texels: number;
+  private readonly bindings: Readonly<Record<string, unknown>>;
+  private readonly blend: "opaque" | "alpha" | "additive";
+  private camera: [number, number, number] = [0, 0, 0];
   private minzoom = 0;
   private maxzoom = 24;
   private uniforms: ResolvedUniform[] = [];
@@ -284,11 +313,22 @@ class ExtrusionEffect implements ShadowCaster {
     this.stitch = ctx.options.seams ?? true;
     this.dedupe = ctx.options.dedupeTiles ?? true;
     this.customLayerId = `${ctx.layerId}::fx-${ctx.definition.type}`;
-    this.seams = new SeamRegistry((meshKey, vi, verts) => {
-      const list = this.patches.get(meshKey) ?? [];
-      list.push({ vi, verts });
-      this.patches.set(meshKey, list);
-    });
+    this.layout = attributeLayout(ctx.definition.attributes);
+    this.texels = tableTexels(ctx.definition.fragment, this.layout);
+    this.bindings = ctx.bindings ?? {};
+    this.blend = ctx.definition.blend ?? "opaque";
+    this.seams = new SeamRegistry(
+      (meshKey, vi, verts) => {
+        const list = this.patches.get(meshKey) ?? [];
+        list.push({ vi, verts });
+        this.patches.set(meshKey, list);
+      },
+      // a building split across tiles: every piece takes the union's hash
+      (meshKey, fidx, hash) => {
+        this.meshes.get(meshKey)?.table?.setHash(fidx, hash);
+        this.stats.unifiedFeatures++;
+      }
+    );
     this.custom = {
       id: this.customLayerId,
       type: "custom",
@@ -343,7 +383,9 @@ class ExtrusionEffect implements ShadowCaster {
     }
     const sourceId = layer.source;
     const source = sourceId
-      ? (map.getStyle()?.sources?.[sourceId] as { type?: string; encoding?: string } | undefined)
+      ? (map.getStyle()?.sources?.[sourceId] as
+          | { type?: string; encoding?: string; promoteId?: string | Record<string, string> }
+          | undefined)
       : undefined;
     if (!source || (source.type !== "vector" && source.type !== "geojson")) {
       return `"${this.layerId}" must draw from a vector or geojson source`;
@@ -353,6 +395,14 @@ class ExtrusionEffect implements ShadowCaster {
     }
     this.sourceLayer = layer.sourceLayer ?? (source.type === "geojson" ? "_geojsonTileLayer" : "");
     if (!this.sourceLayer) return `"${this.layerId}" has no source-layer`;
+    // MapLibre's promoteId: one property name, or one per source layer
+    const promote = source.promoteId;
+    this.promoteId =
+      typeof promote === "string"
+        ? promote
+        : promote && typeof promote === "object"
+          ? (promote[layer.sourceLayer ?? ""] ?? undefined)
+          : undefined;
     if (!isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
     if (hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
     const canvas = map.getCanvas();
@@ -596,11 +646,15 @@ class ExtrusionEffect implements ShadowCaster {
     const fs = buildFragmentShader(
       this.def.fragment,
       this.uniforms,
-      this.textures.map((t) => t.name)
+      this.textures.map((t) => t.name),
+      this.layout
     );
-    this.program = link(gl, VERTEX_SHADER, fs, `effect "${this.def.type}"`);
+    this.program = link(gl, buildVertexShader(this.texels), fs, `effect "${this.def.type}"`);
     this.depthProgram = link(gl, DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER, "depth");
-    const names = ["u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun"];
+    const names = [
+      "u_fx_matrix", "u_fx_unit", "u_fx_zt", "u_fx_zex", "u_fx_mpu", "u_fx_origin",
+      "u_fx_time", "u_fx_sun", "u_fx_camera", "u_fx_table",
+    ];
     this.loc = {};
     this.depthLoc = {};
     for (const n of names) {
@@ -646,14 +700,25 @@ class ExtrusionEffect implements ShadowCaster {
     gl.vertexAttribPointer(3, 2, gl.BYTE, true, stride, VB.nrm);
     gl.enableVertexAttribArray(4);
     gl.vertexAttribPointer(4, 1, gl.HALF_FLOAT, false, stride, VB.facew);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribIPointer(5, 1, gl.UNSIGNED_SHORT, stride, VB.fidx);
     const ibo = gl.createBuffer()!;
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+    let table: FeatureTable | null = null;
+    if (this.texels > 0) {
+      table = new FeatureTable(m.table, m.tableTexels);
+      table.upload(gl);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
     this.stats.triangles += m.indices.length / 3;
     this.stats.droppedBoundaryWalls += m.droppedBoundaryWalls;
+    this.stats.featureRows += m.rows;
+    this.stats.promotedRows += m.promoted;
+    for (const w of m.warnings) warnOnce(`[effects] ${this.def.type} on "${this.layerId}": ${w}`);
     return {
-      key, vao, vbo, ibo,
+      key, vao, vbo, ibo, table,
       unit: 1 / m.posScale,
       count: m.indices.length,
       extent: m.extent,
@@ -671,6 +736,7 @@ class ExtrusionEffect implements ShadowCaster {
     gl.deleteVertexArray(m.vao);
     gl.deleteBuffer(m.vbo);
     gl.deleteBuffer(m.ibo);
+    m.table?.free(gl);
   }
 
   private freeGl(): void {
@@ -789,7 +855,8 @@ class ExtrusionEffect implements ShadowCaster {
           r.data.extent,
           cuts,
           r.data.vertices,
-          this.tiles.reencoded(r.coord) ? REENCODED_DRIFT_UNITS : 0
+          this.tiles.reencoded(r.coord) ? REENCODED_DRIFT_UNITS : 0,
+          mesh?.table ? (fidx) => mesh.table!.hash(fidx) : undefined
         );
       }
       this.ready.delete(key);
@@ -810,6 +877,11 @@ class ExtrusionEffect implements ShadowCaster {
     }
     this.stats.seamGroupsResolved = this.seams.resolvedGroups;
     this.stats.seamWallsPatched = this.seams.patchedWalls;
+    // Feature tables whose hashes the seam union changed: one upload each.
+    if (this.texels > 0) {
+      for (const m of this.meshes.values()) if (m?.table?.flush(gl)) this.stats.tablePatches++;
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
 
     // Heights: metres → mercator at the map centre (what fill-extrusion
     // does), × the effect's height scale.
@@ -882,6 +954,8 @@ class ExtrusionEffect implements ShadowCaster {
             sourceLayer: this.sourceLayer,
             ...this.exprs,
             rootKey: `layers.${this.layerId}`,
+            ...(this.promoteId ? { promoteId: this.promoteId } : {}),
+            ...(this.layout.slots.length ? { attributes: this.def.attributes, bindings: this.bindings } : {}),
             z, x, y,
             zoom: coord.overscaledZ,
           })
@@ -983,7 +1057,8 @@ class ExtrusionEffect implements ShadowCaster {
       gl.uniform1f(loc["u_fx_zt"]!, zoomFactor(height.zoomDependent ? height : base, zoom, d.mesh.zoom));
     };
 
-    if (this.prepass && draws.length) {
+    const opaque = this.blend === "opaque";
+    if (this.prepass && opaque && draws.length) {
       gl.useProgram(this.depthProgram);
       gl.uniform1f(this.depthLoc["u_fx_zex"]!, zex);
       gl.colorMask(false, false, false, false);
@@ -1000,6 +1075,8 @@ class ExtrusionEffect implements ShadowCaster {
     gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    this.camera = this.cameraMetres();
+    gl.uniform3f(this.loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
     for (const u of this.uniforms) {
       const l = this.loc[u.name];
       if (!l) continue;
@@ -1015,23 +1092,92 @@ class ExtrusionEffect implements ShadowCaster {
       const l = this.loc[t.name];
       if (l) gl.uniform1i(l, unit);
     });
+    const tableUnit = this.textures.length;
+    if (this.texels > 0) {
+      gl.activeTexture(gl.TEXTURE0 + tableUnit);
+      gl.uniform1i(this.loc["u_fx_table"]!, tableUnit);
+    }
+    if (!opaque) {
+      // R7: the effect's own surfaces all draw; MapLibre's depth still hides them
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, this.blend === "additive" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+    }
     for (const d of draws) {
       setCommon(this.loc, d);
       gl.uniform1f(this.loc["u_fx_mpu"]!, d.mpu);
       gl.uniform2f(this.loc["u_fx_origin"]!, d.origin[0], d.origin[1]);
+      if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, (d.mesh as GpuMesh).table?.tex ?? null);
       gl.bindVertexArray(d.mesh.vao);
       gl.drawElements(gl.TRIANGLES, d.mesh.count, gl.UNSIGNED_INT, 0);
+    }
+    if (!opaque) {
+      gl.depthMask(true);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     this.stats.tilesDrawn = draws.length;
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
+    if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /**
+   * The camera in `i.world`'s frame (R6): metres from the anchor, x east,
+   * y north, z up. MapLibre has no `getFreeCameraOptions()` (Mapbox GL's),
+   * and 6.x moved the transform off the map, so this is MapLibre's own
+   * camera placement from the public camera state: the camera sits
+   * `0.5 / tan(fov / 2) × height` pixels from the centre, tilted back by the
+   * pitch, opposite the bearing.
+   */
+  private cameraMetres(): [number, number, number] {
+    const map = this.map as unknown as {
+      getVerticalFieldOfView?(): number;
+      getCenterElevation?(): number;
+    };
+    const fov = map.getVerticalFieldOfView?.() ?? 36.87;
+    const height = this.map.getCanvas().clientHeight || this.map.getContainer().clientHeight;
+    if (!height || !Number.isFinite(fov)) return this.camera;
+    const c = this.map.getCenter();
+    const latRad = (c.lat * Math.PI) / 180;
+    const pixelsToCentre = (0.5 / Math.tan((fov * Math.PI) / 360)) * height;
+    const metresPerPixel = (EARTH_CIRCUMFERENCE * Math.cos(latRad)) / (512 * 2 ** this.map.getZoom());
+    const d = pixelsToCentre * metresPerPixel;
+    const pitch = (this.map.getPitch() * Math.PI) / 180;
+    const bearing = (this.map.getBearing() * Math.PI) / 180;
+    const mx = (c.lng + 180) / 360;
+    const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
+    const back = d * Math.sin(pitch);
+    return [
+      (mx - this.anchor[0]) * this.anchorMetresPerMerc - back * Math.sin(bearing),
+      -(my - this.anchor[1]) * this.anchorMetresPerMerc - back * Math.cos(bearing),
+      (map.getCenterElevation?.() ?? 0) + d * Math.cos(pitch),
+    ];
   }
 
   // ------------------------------------------------------------------ handle
 
+  /** The unified `i.feature` hash of a mesh's feature row, for tests. */
+  featureRows(): Array<{ meshKey: string; z: number; x: number; y: number; hashes: number[] }> {
+    const out = [];
+    for (const [key, m] of this.meshes) {
+      if (!m?.table) continue;
+      const [, z, x, y] = key.split("/").map(Number);
+      const n = Math.min(m.table.data.length / (m.table.texels * 4), 65535);
+      const hashes: number[] = [];
+      for (let i = 0; i < n; i++) hashes.push(m.table.hash(i));
+      out.push({ meshKey: key, z: z!, x: x!, y: y!, hashes });
+    }
+    return out;
+  }
+
   seamReport() {
     return this.seams.report();
+  }
+
+  /** The `i.camera` uploaded with the last frame. */
+  cameraVector() {
+    return this.camera;
   }
 
   /** The `i.sun` uploaded with the last frame. */
@@ -1120,6 +1266,8 @@ export const extrusions: Backend = {
         seams: () => fx.seamReport(),
         drawnTiles: () => fx.drawnTiles(),
         sun: () => [...fx.sunVector()],
+        camera: () => [...fx.cameraVector()],
+        features: () => fx.featureRows(),
         animation: () => fx.animation(),
       },
       ready: () => fx.readyPromise(),
