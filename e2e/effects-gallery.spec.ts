@@ -1174,6 +1174,48 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
+  test("10g. isometric: the water reads as water zoomed out — solid palette blue with sparse glints at z12, the full glints from z15 (ml-5ya9)", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { errors } = await guard(page);
+    const WATER = [0x3a, 0x6e, 0x9c];
+    const GLINT = [0xb4, 0xbc, 0xcb];
+    const is = (img: PNG, i: number, c: number[]) => img.data[i]! === c[0] && img.data[i + 1]! === c[1] && img.data[i + 2]! === c[2];
+    const report: string[] = [];
+    const shares: Record<number, { water: number; glint: number; n: number }> = {};
+    for (const z of [12, 15]) {
+      // the water's pixels: the static map's flat water fill, away from its edges (2 px), above the attribution
+      await open(page, `look=isometric&fx=0&z=${z}`);
+      const plain = await shot(page);
+      await open(page, `look=isometric&z=${z}`);
+      const look = await shot(page);
+      let n = 0, water = 0, glint = 0;
+      for (let y = 2; y < plain.height - 42; y++) {
+        for (let x = 2; x < plain.width - 2; x++) {
+          let inside = true;
+          for (let dy = -2; dy <= 2 && inside; dy++) for (let dx = -2; dx <= 2 && inside; dx++) inside = is(plain, ((y + dy) * plain.width + x + dx) * 4, WATER);
+          if (!inside) continue;
+          const i = (y * look.width + x) * 4;
+          n++;
+          if (is(look, i, WATER)) water++;
+          else if (is(look, i, GLINT)) glint++;
+        }
+      }
+      shares[z] = { water: water / n, glint: glint / n, n };
+      report.push(`z${z}: ${n} water px, ${((water / n) * 100).toFixed(1)}% water blue, ${((glint / n) * 100).toFixed(1)}% glint`);
+    }
+    console.log(`[looks] isometric water: ${report.join("; ")}`);
+    expect(shares[12]!.n).toBeGreaterThan(20_000);
+    expect(shares[15]!.n).toBeGreaterThan(20_000);
+    // zoomed out: the water is the palette's water blue, the glints a sprinkle
+    expect(shares[12]!.water).toBeGreaterThan(0.95);
+    expect(shares[12]!.glint).toBeLessThan(0.04);
+    // from z15 the glints keep their character: several times as many
+    expect(shares[15]!.glint).toBeGreaterThan(Math.max(0.06, 3 * shares[12]!.glint));
+    // and the water is nothing but water and glints
+    for (const z of [12, 15]) expect(shares[z]!.water + shares[z]!.glint).toBeGreaterThan(0.995);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
   test("10d. isometric is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
     const { errors } = await guard(page);
     const countFor = (ms: number) =>

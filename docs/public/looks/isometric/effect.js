@@ -345,7 +345,7 @@ function registerWater({ registerEffect, backends, z, hex }) {
         water: hex("#3a6e9c"),
         /** The glints. */
         glint: hex("#b4bccb"),
-        /** Metres between glints. */
+        /** Metres between glints (zoomed out, they thin out to stay a few pixels apart). */
         spacing: z.number().min(2).max(500).default(26),
         /** Share of the places a glint could be that have one, 0–1. */
         density: z.number().min(0).max(1).default(0.5),
@@ -363,12 +363,21 @@ vec4 effect_color(EffectInput i) {
   if (abs(determinant(J)) < 1e-9) return vec4(u_water, 1.0);
   mat2 Ji = inverse(J);
   vec3 c = u_water;
-  vec2 cell = floor(w / u_spacing);
+  // Zoomed out, a pixel covers many metres and glints every u_spacing would
+  // cover the water: past 8 m a pixel (zoomed out beyond about z15) they thin out
+  // so it reads as water. By 16 m a pixel the glints stand at least 8 pixels
+  // apart (the cells grow by doublings: steady within a doubling) and only a
+  // sixth of the places that could have one do.
+  float mpp = length(J[0]);                             // metres per pixel along screen x
+  float far = clamp((mpp - 8.0) / 8.0, 0.0, 1.0);
+  float spacing = u_spacing * exp2(max(0.0, ceil(log2(max(mpp * 8.0 * far, 1e-3) / u_spacing))));
+  float density = u_density * mix(1.0, 0.15, far);
+  vec2 cell = floor(w / spacing);
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       vec2 cc = cell + vec2(float(dx), float(dy));
-      if (iso_h2(cc + 0.61) > u_density) continue;
-      vec2 at = (cc + 0.5 + (vec2(iso_h2(cc + 2.3), iso_h2(cc + 5.9)) - 0.5) * 0.8) * u_spacing;
+      if (iso_h2(cc + 0.61) > density) continue;
+      vec2 at = (cc + 0.5 + (vec2(iso_h2(cc + 2.3), iso_h2(cc + 5.9)) - 0.5) * 0.8) * spacing;
       // in whole (picture) pixels, so the glint is a crisp pixel run
       vec2 d = floor(Ji * (w - at) + 0.5);
       float len = floor(mix(2.0, u_length, iso_h2(cc + 9.7)) + 0.5);
