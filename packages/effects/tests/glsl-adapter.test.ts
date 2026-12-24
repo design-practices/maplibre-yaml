@@ -38,6 +38,18 @@ describe("uniform inference", () => {
     expect(fs).toMatch(/fx_fragColor = effect_color\(i\);[\s\S]*#line 1\nvec4 effect_color/);
   });
 
+  it("supplies i.sun (u_fx_sun) and i.lit = max(dot(normal, sun), 0) beside the unchanged i.diffuse (R3)", () => {
+    const fs = buildFragmentShader("vec4 effect_color(EffectInput i) { return vec4(vec3(i.lit), 1.0); }", [], []);
+    expect(FRAGMENT_PRELUDE).toMatch(/struct EffectInput \{[^}]*\bvec3 sun;[^}]*\bfloat lit;[^}]*\}/);
+    expect(fs).toContain("uniform vec3 u_fx_sun;");
+    expect(fs).toContain("i.sun = u_fx_sun;");
+    expect(fs).toContain("i.lit = max(dot(fx_v_normal, u_fx_sun), 0.0);");
+    // the existing inputs are assembled exactly as before
+    expect(fs).toContain("i.diffuse = fx_v_diffuse;");
+    expect(fs).toContain("i.time = u_fx_time;");
+    expect(() => resolveUniform("fx", "u_fx_sun", [0, 0, 1])).toThrow(/reserved prefix/);
+  });
+
   it("the built-ins only use what the contract supplies", () => {
     for (const fx of [tonalHatch, blueprint]) {
       const used = [...fx.fragment.matchAll(/\b(u_[a-z_]+)\b/g)].map((m) => m[1]!);

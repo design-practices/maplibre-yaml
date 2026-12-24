@@ -61,10 +61,24 @@ export type LayerSpec = Record<string, unknown>;
  *   float height;    // metres above the ground, as drawn
  *   bool  isRoof;
  *   vec2  screen;    // gl_FragCoord.xy, device pixels, y up
- *   float time;      // seconds since attach (advances only when `animated`)
+ *   float time;      // seconds of animation since attach (only when `animated`; see below)
  *   vec3  world;     // metres from the effect's anchor: x east, y north, z up
+ *   vec3  sun;       // unit vector toward the map's light: x east, y north, z up
+ *   float lit;       // max(dot(normal, sun), 0)
  * };
  * ```
+ *
+ * `sun` is read from the map's live light (`map.getLight()`), so it follows
+ * whatever `light:` the document sets — `light.sun` or an authored
+ * `position` — and `map.setLight`; with no `light:` it is MapLibre's default
+ * light. Under `anchor: viewport` it turns with the bearing, as MapLibre's
+ * own light does. `sun.z < 0` is a sun below the horizon. `diffuse` is
+ * unchanged: two fixed lights, whatever the map's light.
+ *
+ * `time` follows the flow layer's repaint rules: it advances only while the
+ * map is visible (not in a hidden tab, not scrolled off screen), and under
+ * `prefers-reduced-motion: reduce` it freezes and the effect draws still
+ * frames. After a pause it resumes where it stopped.
  *
  * @experimental
  */
@@ -78,6 +92,8 @@ export interface EffectInputDoc {
   screen: [number, number];
   time: number;
   world: [number, number, number];
+  sun: [number, number, number];
+  lit: number;
 }
 
 /** Options a host passes when attaching (all optional). @experimental */
@@ -193,7 +209,10 @@ export interface EffectDefinition<P = unknown> {
   fallback: (params: P, layer: LayerSpec) => LayerSpec | null;
   /**
    * True when the shader reads `i.time`: the backend then repaints every
-   * frame while attached. False (the default) means the effect never calls
+   * frame while attached and the map is visible — never in a hidden tab or
+   * while the map is off screen, and under `prefers-reduced-motion: reduce`
+   * `i.time` freezes and only still frames are drawn (the flow layer's
+   * rules). False (the default) means the effect never calls
    * `triggerRepaint` on its own — an idle map stays idle (KTD7).
    */
   animated?: boolean;

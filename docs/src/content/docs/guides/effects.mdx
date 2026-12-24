@@ -276,7 +276,7 @@ time before they load; `registerEffect()` hooks the package into
 | `fallback` | yes | `(params, layer) => layer \| null` — the export lowering. Registration throws without it. |
 | `uniforms` | no | `(params) => ({ u_name: value })`. Names starting `gl_`, `fx_`, `u_fx_` are reserved. |
 | `textures` | no | `(params) => ({ u_sampler: "image-name" })` — names from the document's `images:` (or a URL, or decoded pixels). Mipmapped, repeating. |
-| `animated` | no | `true` when the shader reads `i.time`: the map then repaints every frame while the effect is attached. Default `false` — an idle map stays idle. |
+| `animated` | no | `true` when the shader reads `i.time`: the map then repaints every frame while the effect is attached and the map is visible (see [Animation](#animation)). Default `false` — an idle map stays idle. |
 | `heightScale` | no | `(zoom, params) => number`, multiplied onto the layer's heights (tonal-hatch's `exaggerate`). |
 
 ### `EffectInput`
@@ -290,9 +290,35 @@ struct EffectInput {
   float height;    // metres above the ground, as drawn
   bool  isRoof;
   vec2  screen;    // gl_FragCoord.xy, device pixels, y up
-  float time;      // seconds since attach (advances only when animated)
+  float time;      // seconds of animation since attach (only when animated)
   vec3  world;     // metres from the effect's anchor: x east, y north, z up
+  vec3  sun;       // unit vector toward the map's light: x east, y north, z up
+  float lit;       // max(dot(normal, sun), 0)
 };
+```
+
+`sun` is the map's **live** light (`map.getLight()`), so it follows
+whatever `light:` the document sets — a [`light.sun`](/schema/map-config/#the-sun)
+or an authored `position` — and any `map.setLight()` after load; effects
+need no sun API of their own. It reads MapLibre's `light.position`
+exactly as MapLibre does: the azimuth is the compass bearing the light
+comes from, the polar angle is measured from straight up. Under
+`anchor: viewport` (MapLibre's default) it turns with the bearing, and a
+map with no `light:` gets MapLibre's default light. `sun.z < 0.0` means a
+sun below the horizon — a cue for a night look. `lit` is the light on the
+face (roofs: `sun.z`). `diffuse` is unchanged — two fixed lights, whatever
+the map's light — so existing effects render exactly as before.
+
+A `light.position` written as an expression can't be read by the effect:
+it keeps the previous `sun` and warns once. MapLibre eases a light change
+over the style's transition (300 ms by default) while `sun` jumps to the
+new light, so the two briefly differ.
+
+```glsl
+// Lit by the map's own light (and so by light.sun).
+vec4 effect_color(EffectInput i) {
+  return vec4(u_color * (0.35 + 0.65 * i.lit), 1.0);
+}
 ```
 
 `uv.x` runs over the **whole** wall even where a tile edge cuts it: walls
@@ -300,6 +326,23 @@ the vector-tile generator cut at a tile's buffer are stitched across tiles,
 so a texture never jumps at a tile seam. `world` is anchored near the map
 centre (snapped to a 1 km grid), so a world-space pattern whose period
 divides 1 km stays put.
+
+### Animation \{#animation}
+
+An `animated` effect follows the same repaint rules as the
+[flow layer](/guides/flow-and-field/#a-flow-layer):
+
+- It asks for frames only while the map is visible: **nothing is scheduled
+  in a hidden tab**, nor while the map's container is **scrolled off
+  screen**.
+- Under **`prefers-reduced-motion: reduce`**, `i.time` freezes and the map
+  holds a still frame. A frame MapLibre draws anyway (a pan) draws the
+  effect at the frozen time.
+- A change to any of these — the tab shown again, the map scrolled back,
+  the preference switched — takes effect on the next frame.
+- `i.time` counts seconds of animation: after a pause it resumes where it
+  stopped, and a gap of more than a second between frames advances it by
+  one frame's worth, so the animation never jumps.
 
 ### Helpers
 

@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>maplibre-yaml effects (experimental) — tonal-hatch and blueprint</title>
+  <title>maplibre-yaml effects (experimental) — tonal-hatch, blueprint, i.sun and animation</title>
   <!--
     Demo AND browser fixture (e2e/effects.spec.ts, demos-as-regression-tests).
     Build first:  pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights
+      doc   = crosshatch | blueprint | heights | sun | pulse
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
@@ -38,7 +38,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -55,6 +55,27 @@
         params: fx.z.object({ color: fx.z.string().default("#c0392b") }).strict(),
         uniforms: (p) => ({ u_color: p.color }),
         fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * (0.55 + 0.45 * i.diffuse), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+      // sun.yaml: each face's i.lit (the map's own light) as grey, roof included.
+      fx.registerEffect({
+        type: "lit-probe",
+        backend: fx.backends.extrusions,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(i.lit), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+      // pulse.yaml: an animated effect (R19: frames only while the map is visible).
+      fx.registerEffect({
+        type: "pulse",
+        backend: fx.backends.extrusions,
+        animated: true,
+        params: fx.z.object({ color: fx.z.string().default("#f2c14e") }).strict(),
+        uniforms: (p) => ({ u_color: p.color }),
+        fragment: `vec4 effect_color(EffectInput i) {
+  float k = 0.35 + 0.65 * (0.5 + 0.5 * sin(i.time * 4.0));
+  return vec4(u_color * k * (0.35 + 0.65 * i.lit), 1.0);
+}`,
         fallback: (_p, layer) => layer,
       });
     }
