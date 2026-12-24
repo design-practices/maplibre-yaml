@@ -661,10 +661,10 @@ function streamPoints(req, res, url) {
   timer = setTimeout(tick, every);
 }
 
-/** Synthetic parcels by `n` and variant (see the file comment), generated once each. */
+/** Synthetic parcels as GeoJSON, by `n` and variant (see the file comment), generated once each. */
 const parcelFiles = new Map();
 
-function syntheticParcels(req, res, url, corsHeaders) {
+function syntheticParcelsGeoJSON(req, res, url, corsHeaders) {
   const n = Math.max(1, Math.min(1_000_000, Number(url.searchParams.get("n") ?? 1000) || 1000));
   const nested = url.searchParams.has("nested");
   const gzip = url.searchParams.get("encoding") === "gzip";
@@ -782,7 +782,7 @@ const server = createServer(async (req, res) => {
 
   try {
     if (path === "/sse/points") return streamPoints(req, res, url);
-    if (path === "/synthetic/parcels.geojson") return syntheticParcels(req, res, url, corsHeaders);
+    if (path === "/synthetic/parcels.geojson") return syntheticParcelsGeoJSON(req, res, url, corsHeaders);
     if (path === "/vendor/maplibre-gl.esm.js") {
       return send(200, ESM_SHIM, TYPES[".js"]);
     }
