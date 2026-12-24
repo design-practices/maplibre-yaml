@@ -608,7 +608,7 @@ const NO_STATE_SETTER = 'the running maplibre-gl has no setGlobalStateProperty (
 /** The document's option blocks, as `denormalizeOptions` names them. */
 const DOCUMENT_OPTION_KEYS = [
   'title', 'description', 'controls', 'legend', 'state', 'parameters', 'markers',
-  'popups', 'images', 'terrain', 'sky', 'projection', 'light', 'screen',
+  'popups', 'images', 'terrain', 'sky', 'projection', 'light', 'lighting', 'screen',
 ] as const satisfies readonly (keyof DocumentOptions)[];
 
 /**

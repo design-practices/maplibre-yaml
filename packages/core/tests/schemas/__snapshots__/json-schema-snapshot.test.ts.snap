@@ -4401,6 +4401,29 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
               "patternProperties": {
                 "^x-": {}
               }
+            },
+            "screen": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A registered screen effect, e.g. bloom"
+                  },
+                  "before": {
+                    "type": "string",
+                    "description": "Run the pass below this layer"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": true,
+                "description": "A screen pass: \`type\` + flat params"
+              },
+              "description": "Experimental full-frame screen passes (v2: runtime.screen)"
             }
           },
           "required": [
@@ -4835,6 +4858,9 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
             },
             "lighting": {
               "$ref": "#/$defs/any/oneOf/0/properties/lighting"
+            },
+            "screen": {
+              "$ref": "#/$defs/any/oneOf/0/properties/screen"
             }
           },
           "required": [
@@ -9255,6 +9281,29 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
           "patternProperties": {
             "^x-": {}
           }
+        },
+        "screen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A registered screen effect, e.g. bloom"
+              },
+              "before": {
+                "type": "string",
+                "description": "Run the pass below this layer"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": true,
+            "description": "A screen pass: \`type\` + flat params"
+          },
+          "description": "Experimental full-frame screen passes (v2: runtime.screen)"
         }
       },
       "required": [
@@ -13977,6 +14026,29 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
           "patternProperties": {
             "^x-": {}
           }
+        },
+        "screen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A registered screen effect, e.g. bloom"
+              },
+              "before": {
+                "type": "string",
+                "description": "Run the pass below this layer"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": true,
+            "description": "A screen pass: \`type\` + flat params"
+          },
+          "description": "Experimental full-frame screen passes (v2: runtime.screen)"
         }
       },
       "required": [

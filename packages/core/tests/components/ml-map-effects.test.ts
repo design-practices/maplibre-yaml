@@ -292,6 +292,21 @@ describe("<ml-map> effects auto-attach", () => {
       expect(scenes).toHaveLength(1);
     });
 
+    it("lighting and screen together reach the host as one scene (U7 + U8)", async () => {
+      const { host, scenes, sceneDetaches } = sceneHost();
+      registerEffectsHost(host);
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", JSON.stringify({ ...JSON.parse(LIT(true)), screen: [{ type: "bloom" }] }));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(0);
+      expect(scenes).toEqual([
+        [renderers[0]!.map, { lighting: { shadows: { opacity: 0.4 } }, screen: [{ type: "bloom" }] }],
+      ]);
+      el.remove();
+      expect(sceneDetaches()).toBe(1);
+    });
+
     it("an older host without attachScene: effects attach and one warning names the version", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const { host, calls } = spyHost();

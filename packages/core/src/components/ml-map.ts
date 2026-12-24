@@ -3185,7 +3185,7 @@ export class MLMap extends BaseElement {
         attach();
         return;
       }
-            const types = [
+      const types = [
         ...new Set([...refs.map((r) => r.effect.type), ...screen.map((p) => p.type), ...(lighting ? ["lighting"] : [])]),
       ];
       // One clause per kind the document has, so a single-kind document reads right.

@@ -55,7 +55,6 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
     validate: (effect) => validateEffect(effect, registry),
     attach: (map, layers, options) =>
       attachEffects(map, layers, options?.refuseUrl ? { refuseUrl: options.refuseUrl } : {}, registry),
-    attachScene: (map, scene) => attachScene(map, scene),
     lower(effect, layer) {
       const definition = registry.get(effect.type);
       if (!definition) return undefined;
@@ -65,7 +64,7 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
       return definition.fallback(parsed.data, layer);
     },
     validateScene: (scene) => validateScene(scene, registry),
-    attachScene: (map, scene) => attachScene(map, scene, registry),
+    attachScene: (map, scene) => attachScene(map, scene, { registry }),
   };
 }
 

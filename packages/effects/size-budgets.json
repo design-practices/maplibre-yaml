@@ -1,6 +1,6 @@
 {
-  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) \u2014 their budgets count the shared chunk they import \u2014 so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback). Raised at ml-3mwb U8 (screen backend): CDN entries +3,149 (31,164 -> 34,313), npm +3,985 \u2014 the five screen built-ins' GLSL and params schemas, scene validation and the host's scene methods, all needed to validate a document at parse time; the GL code is the new lazy backends/screen(.browser).js; .d.ts +13,883 (the screen contract and the built-ins' params types).",
-  "recordedAt": "6115626d",
+  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) \u2014 their budgets count the shared chunk they import \u2014 so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback). Raised at ml-3mwb U8 (screen backend): CDN entries +3,149 (31,164 -> 34,313), npm +3,985 \u2014 the five screen built-ins' GLSL and params schemas, scene validation and the host's scene methods, all needed to validate a document at parse time; the GL code is the new lazy backends/screen(.browser).js; .d.ts +13,883 (the screen contract and the built-ins' params types). Re-recorded for U7+U8 integrated (the screen backend cherry-picked onto ground shadows, one scene model { lighting?, screen? }): the main entries carry both features' additions (CDN 37,240 / npm 31,502, about the sum of U7's and U8's deltas); backends/extrusions-shadows(.browser).js +0.7-0.8 KB and backends/screen(.browser).js as at U8's review (their budgets count the shared chunk, which now holds both features' shared code); .d.ts 48,705 (both scene APIs).",
+  "recordedAt": "e4f33a20",
   "measuredWith": "node:zlib gzipSync level 9 (entry closures, worker, backends); raw bytes (dts)",
   "allowance": {
     "pct": 3,
@@ -8,19 +8,20 @@
   },
   "tightenBelowPct": 5,
   "entries": {
-    "cdn: index.browser.js + static imports": 34313,
-    "cdn: register.browser.js + static imports": 34372,
-    "npm: index.js + static imports": 27026,
-    "npm: register.js + static imports": 27102,
+    "cdn: index.browser.js + static imports": 37240,
+    "cdn: register.browser.js + static imports": 37301,
+    "npm: index.js + static imports": 31502,
+    "npm: register.js + static imports": 31577,
     "extrusions-worker.js": 34348
   },
   "backends": {
-    "backends/extrusions-shadows.browser.js": 18128,
-    "backends/extrusions-shadows.js": 24944,
-    "backends/screen.browser.js": 9783,
-    "backends/screen.js": 12230
+    "backends/extrusions-shadows.browser.js": 18819,
+    "backends/extrusions-shadows.js": 25769,
+    "backends/screen.browser.js": 10380,
+    "backends/screen.js": 13073
   },
   "dts": {
-    "total": 42652
-  }
+    "total": 48705
+  },
+  "raisedFor": "U7+U8 integrated"
 }
