@@ -161,8 +161,9 @@ export interface CapabilityPolicy {
    * A document-level guard, not a network policy: redirects are followed
    * to any origin, URLs inside a file fetched from an allowed origin (a
    * style, a TileJSON) are not checked, nor is `!html` popup markup a
-   * policy allows or a Protomaps basemap's RTL text plugin, and `<ml-map>`,
-   * `<ml-scrollytelling>` and the Astro components never pass a policy.
+   * policy allows or a Protomaps basemap's RTL text plugin. `<ml-map>`
+   * (and the Astro `Map` / `FullPageMap`) take the list from their
+   * `allowed-origins` attribute (ml-wzd); `<ml-scrollytelling>` passes none.
    * Enforcement the browser applies to every request is a page's
    * Content-Security-Policy (`connect-src`, `img-src`, `media-src`).
    */
@@ -242,7 +243,7 @@ export function allowsHostHook(policy: CapabilityPolicy): boolean {
  * relative URL with no page to resolve against (Node); `"null"` when it has
  * none (unparseable, `file:`, an unknown scheme).
  */
-function originOf(url: string): string {
+export function originOf(url: string): string {
   url = url.trim().replace(/^(pmtiles|cog):\/\//i, "");
   // A control character the URL parser keeps but a sink strips before
   // requesting (`ht\x01tps://…` reads as a relative path here): fail closed.
@@ -291,12 +292,14 @@ export function allowsOrigin(policy: CapabilityPolicy, url: string, container = 
 
 /**
  * Whether an `allowedOrigins` entry is usable: it starts with a scheme
- * (`https://…`). Any other entry is ignored, never resolved — a
- * protocol-relative `//host` or a bare `host` would resolve against the
- * page or its `<base href>`, possibly to another origin.
+ * (`https://…`) and has no `*` (there are no wildcards: `https://*.a.org`
+ * would never match, so it is reported, not silently kept). Any other
+ * entry is ignored, never resolved — a protocol-relative `//host` or a
+ * bare `host` would resolve against the page or its `<base href>`,
+ * possibly to another origin.
  */
 export function isOriginEntry(entry: unknown): boolean {
-  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\//i.test(entry);
+  return typeof entry === "string" && /^\s*[a-z][a-z\d+\-.]*:\/\/[^*]*$/i.test(entry);
 }
 
 /**

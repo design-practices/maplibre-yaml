@@ -549,3 +549,78 @@ describe("id and camera reach the element (live documents, U10)", () => {
     expect(openTag(html, "ml-map").camera).toBe("document");
   });
 });
+
+describe("trust and allowedOrigins reach the element (ml-1lz, ml-wzd)", () => {
+  it("Map: trust sets <ml-map trust>; without it, no attribute (untrusted)", async () => {
+    const on = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, trust: true } });
+    expect(openTag(on, "ml-map")).toHaveProperty("trust");
+    const off = await container.renderToString(Map as any, { props: { config: MAP_CONFIG } });
+    expect(openTag(off, "ml-map")).not.toHaveProperty("trust");
+    expect(openTag(off, "ml-map")).not.toHaveProperty("allowed-origins");
+  });
+
+  it("Map: allowedOrigins renders space-separated as allowed-origins; the rest stays untrusted", async () => {
+    const html = await container.renderToString(Map as any, {
+      props: { config: MAP_CONFIG, allowedOrigins: ["https://a.org", "https://b.org"] },
+    });
+    const tag = openTag(html, "ml-map");
+    expect(tag["allowed-origins"]).toBe("https://a.org https://b.org");
+    expect(tag).not.toHaveProperty("trust");
+  });
+
+  it("Map: an empty allowedOrigins is still a limit (the page's own origin only)", async () => {
+    const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, allowedOrigins: [] } });
+    expect(openTag(html, "ml-map")).toHaveProperty("allowed-origins");
+  });
+
+  it("FullPageMap: renders trust and allowed-origins", async () => {
+    const html = await container.renderToString(FullPageMap as any, {
+      props: { src: "/configs/x.yaml", trust: true, allowedOrigins: ["https://tiles.example.com"] },
+    });
+    const tag = openTag(html, "ml-map");
+    expect(tag).toHaveProperty("trust");
+    expect(tag["allowed-origins"]).toBe("https://tiles.example.com");
+  });
+});
+
+describe("security review: the policy props render only what they say (P3)", () => {
+  const INJECTION = `https://a.com/?&"><img src=x onerror=alert(1)>`;
+
+  it("SECURITY: an allowedOrigins entry can't break out of the attribute (astro skips escaping URL-looking strings with &)", async () => {
+    for (const allowedOrigins of [[INJECTION], INJECTION, [`https://b.org`, `x" onclick="alert(1)`]]) {
+      const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, allowedOrigins } });
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("onerror=alert");
+      const tag = openTag(html, "ml-map");
+      expect(Object.keys(tag).filter((k) => /^on/i.test(k) || k === "src")).toEqual([]);
+      expect(tag["allowed-origins"]).not.toMatch(/["<>&]/);
+    }
+    const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, allowedOrigins: [INJECTION, "https://b.org/tiles/"] } });
+    expect(openTag(html, "ml-map")["allowed-origins"]).toBe("https://a.com https://b.org");
+  });
+
+  it("each entry is its origin; a string is split on whitespace; a schemeless entry is kept for the element to warn about", async () => {
+    const html = await container.renderToString(Map as any, {
+      props: { config: MAP_CONFIG, allowedOrigins: "https://a.org/x  tiles.example.com" },
+    });
+    expect(openTag(html, "ml-map")["allowed-origins"]).toBe("https://a.org tiles.example.com");
+  });
+
+  it("SECURITY: trust and allowHtml render only for `true` — the string \"false\" trusts nothing", async () => {
+    const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, trust: "false", allowHtml: "false" } });
+    expect(openTag(html, "ml-map")).not.toHaveProperty("trust");
+    expect(openTag(html, "ml-map")).not.toHaveProperty("allow-html");
+    const full = await container.renderToString(FullPageMap as any, { props: { src: "/configs/x.yaml", trust: "yes", allowHtml: 1 } });
+    expect(openTag(full, "ml-map")).not.toHaveProperty("trust");
+    expect(openTag(full, "ml-map")).not.toHaveProperty("allow-html");
+  });
+
+  it("allowHtml renders <ml-map allow-html> on Map and FullPageMap, independently of trust", async () => {
+    const html = await container.renderToString(Map as any, { props: { config: MAP_CONFIG, allowHtml: true } });
+    expect(openTag(html, "ml-map")).toHaveProperty("allow-html");
+    expect(openTag(html, "ml-map")).not.toHaveProperty("trust");
+    const full = await container.renderToString(FullPageMap as any, { props: { src: "/configs/x.yaml", allowHtml: true, trust: true } });
+    expect(openTag(full, "ml-map")).toHaveProperty("allow-html");
+    expect(openTag(full, "ml-map")).toHaveProperty("trust");
+  });
+});

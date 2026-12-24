@@ -141,8 +141,11 @@ page explains that setup.
   `resetFeatureState(layerId)` clears hover state after you replace a
   layer's data, `detach(layerId)` removes one layer's listeners, and
   `destroy()` removes all of them and any open popup.
-- `hover.highlight` needs feature ids, as it does under `<ml-map>`: set
-  `promoteId` (or `generateId: true`) on the source.
+- `hover.highlight` and `hover.emit` need feature ids, as they do under
+  `<ml-map>`. The exported style has them for GeoJSON: a GeoJSON source such
+  a layer draws from is written with `generateId: true` unless it sets
+  `generateId` or `promoteId` itself (core 0.12 or later). Vector tiles need
+  `promoteId`, and a map your own code built needs ids on its own sources.
 
 The map can also be one your own code built, with its own sources and
 layers: the interactions bind to whichever layers have the ids the document
@@ -182,9 +185,22 @@ attachInteractions(map, projection, {
 ```
 
 Without the trusted policy, or without a handler of that name, nothing
-happens. Under `<ml-map>` a `click.emit` never fires: listen for the
-element's `ml-map:layer-click` event instead. The payload rules (`str`,
-`property`, `else`) are in
+happens. A map built with `MapRenderer` takes the same two things as
+options:
+
+```js
+const renderer = MapRenderer.fromModel(container, model, {
+  capabilities: { trust: "trusted" },
+  hostHandlers: {
+    "select-quake": (payload) => console.log(payload.id, payload.place),
+  },
+});
+```
+
+Under `<ml-map>`, the page sets the `trust` attribute instead, and every
+event arrives as one `ml-map:emit` DOM event
+([Host events under `<ml-map>`](/reference/elements/#host-events-clickemit-under-ml-map)).
+The payload rules (`str`, `property`, `else`) are in
 [Popups › Host events](/guides/popups/#emit).
 
 ## Large-data files in an exported style

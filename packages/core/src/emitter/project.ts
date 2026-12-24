@@ -43,6 +43,7 @@ import {
   lowerGridSource,
 } from "./lower-grid";
 import { isProtomapsBasemap } from "../schemas/basemap.schema";
+import { needsFeatureIds, withGeneratedIds } from "../interactions/feature-ids";
 
 /**
  * Sanitize every `sources.*.attribution` in an emitted style, in place on the
@@ -546,6 +547,14 @@ export function projectStyle(
   // Grid sources (ml-nb1.2): not MapLibre sources, so never copied into
   // `sources`; their declarations ride the style's root `metadata` instead.
   const gridSources: Record<string, unknown> = {};
+  // Named GeoJSON sources a `hover.highlight` / `hover.emit` layer draws
+  // from need feature ids, as at render time (ml-o30): the emitted source
+  // gets `generateId: true` unless its author chose an id strategy.
+  const sourcesNeedingIds = new Set<string>();
+  for (const layer of model.style.layers) {
+    const source = layer.spec["source"];
+    if (typeof source === "string" && needsFeatureIds({ interactive: layer.runtime["interactive"] })) sourcesNeedingIds.add(source);
+  }
 
   for (const [name, source] of Object.entries(model.style.sources)) {
     let spec: unknown = isPlainObject(source.spec) ? { ...source.spec } : source.spec;
@@ -579,7 +588,7 @@ export function projectStyle(
       warnings.push(...lowered.warnings);
       if (lowered.data) dataRefs.push(lowered.data);
     }
-    sources[name] = spec;
+    sources[name] = sourcesNeedingIds.has(name) && isPlainObject(spec) ? withGeneratedIds({ ...spec }) : spec;
     if (Object.keys(source.runtime).length > 0) {
       // A GeoJSON `url:` emits as `data: <url>` (lowerGeoJSONUrl): the style
       // loads it, once.
@@ -690,7 +699,11 @@ export function projectStyle(
       );
       warnings.push(...lowered.warnings);
       if (lowered.data) dataRefs.push(lowered.data);
-      sources[generated] = lowered.spec;
+      // An inline source under a hover.highlight / hover.emit layer: ids, as named ones get (ml-o30).
+      sources[generated] =
+        needsFeatureIds({ interactive: layer.runtime["interactive"] }) && isPlainObject(lowered.spec)
+          ? withGeneratedIds({ ...lowered.spec })
+          : lowered.spec;
       spec["source"] = generated;
     }
 

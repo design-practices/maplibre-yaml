@@ -36,6 +36,7 @@ import type { ControlsManager } from './controls-manager';
 import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
+import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
 import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
@@ -384,6 +385,19 @@ export interface MapRendererOptions {
    * the safe default without opting into it.
    */
   capabilities?: CapabilityPolicy;
+  /**
+   * The host's handlers for `click.emit` / `hover.emit` events, by event
+   * name (ml-1lz): `{ "select-site": (payload) => … }`.
+   *
+   * @remarks
+   * Called only when {@link capabilities} says `trust: "trusted"` — the
+   * policy opens the seam, this map says which events the host takes. An
+   * event the map has no own key for is not dispatched (one console
+   * warning); under an untrusted policy, or with no `capabilities`, every
+   * emit is inert whatever this holds. `<ml-map trust>` supplies a map that
+   * takes every event and re-dispatches it as `ml-map:emit`.
+   */
+  hostHandlers?: InteractionHostHandlers;
   /**
    * The document's `state:` block (`{ key: { default } }` per the style
    * spec). Applied on load via `setGlobalStateProperty` so `global-state`
@@ -909,8 +923,8 @@ export class MapRenderer {
     const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !isOriginEntry(entry));
     if (schemeless.length > 0) {
       console.warn(
-        `[maplibre-yaml] allowedOrigins entries without a scheme are ignored: ` +
-          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin with its scheme, such as "https://tiles.example.com".`
+        `[maplibre-yaml] allowedOrigins entries without a scheme, or with a wildcard, are ignored: ` +
+          `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin, such as "https://tiles.example.com".`
       );
     }
     // Read only under a list: a host without one never pays for the scan.
@@ -1258,7 +1272,7 @@ export class MapRenderer {
       },
     });
     this.classify = this.createClassify(layers, sources);
-    this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities);
+    this.eventHandler = new EventHandler(this.map, eventCallbacks, options.capabilities, options.hostHandlers);
     // The legend's builder and the controls' manager come from the `extras`
     // slot (ml-7qa.5 U3), created on first use.
     this.controlsTerrain = options.terrain;

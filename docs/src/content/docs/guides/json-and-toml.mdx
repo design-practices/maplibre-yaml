@@ -311,9 +311,9 @@ p = [{ str = { "$html" = "<em>new</em> this week" } }]
 { "p": [{ "str": { "$html": "<em>new</em> this week" } }] }
 ```
 
-It is the value `!html` produces, so it gets the same trust rule: markup
-only on a page that trusts the document, and escaped text everywhere else,
-including `<ml-map>` ([Popups](/guides/popups/#choose-what-the-popup-shows)).
+It is the value `!html` produces, so it gets the same rule: markup only
+where the page allows it (`<ml-map allow-html>`), and escaped text
+everywhere else ([Popups](/guides/popups/#choose-what-the-popup-shows)).
 Writing `$html` instead of `!html` grants nothing extra. YAML accepts the
 object form too (`str: { $html: "…" }`).
 

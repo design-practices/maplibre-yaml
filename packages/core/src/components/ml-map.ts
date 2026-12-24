@@ -123,6 +123,8 @@ import { absoluteUrl } from "../renderer/cloud-sources.js";
 import type { GridField } from "../renderer/grid-host.js";
 import { CHROME_CORNERS, type ChromeCorner } from "../renderer/chrome-layout.js";
 import { displayPath } from "../parser/validation-utils.js";
+import { isOriginEntry, originOf, originRefusal, type CapabilityPolicy } from "../capabilities.js";
+import type { EmitPayload, InteractionHostHandlers } from "../interactions/types.js";
 import {
   applyDocumentBase,
   applyDocumentBaseToLayer,
@@ -183,6 +185,72 @@ export interface MLMapEventMap {
   "ml-map:update-rejected": CustomEvent<MapRendererEvents["update:rejected"]>;
   "ml-map:state-change": CustomEvent<MapRendererEvents["state:change"]>;
   "ml-map:source-loaded": CustomEvent<MapRendererEvents["source:loaded"]>;
+  "ml-map:emit": CustomEvent<MLMapEmitDetail>;
+}
+
+/**
+ * The detail of `ml-map:emit` (ml-1lz): a `click.emit` or `hover.emit` the
+ * document fired on a `trust`ed map — the `event` name it gave and the
+ * `payload` it projected from the feature (plain, JSON-serialisable data).
+ */
+export interface MLMapEmitDetail {
+  event: string;
+  payload: EmitPayload;
+}
+
+/**
+ * `allowed-origins` read (ml-wzd): its space-separated entries, each one
+ * that names an origin normalised to `scheme://host[:port]`. An entry that
+ * doesn't (`tiles.example.com`, `//cdn.example.com`) is kept as written:
+ * the renderer ignores it, with one console warning naming it.
+ */
+function parseAllowedOrigins(value: string): string[] {
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((entry) => {
+      const origin = isOriginEntry(entry) ? originOf(entry) : "null";
+      return origin === "null" ? entry : origin;
+    });
+}
+
+/**
+ * The policy a renderer reads (security review P1): what it was `built`
+ * with, narrowed at every read by the element's attributes as they are now
+ * — trust and `!html` only while both allow them, an origin only when both
+ * list it (no list: no limit). A revoked attribute holds at once on the map
+ * showing, and re-granting one never widens a map built without it. It
+ * differs from `built` exactly when the attributes narrowed it.
+ */
+function livePolicy(built: CapabilityPolicy, el: MLMap): CapabilityPolicy {
+  return {
+    get trust() {
+      return el.trust ? built.trust : "untrusted";
+    },
+    get allowHtml() {
+      return el.allowHtml && built.allowHtml;
+    },
+    get allowedOrigins() {
+      const now = el.allowedOrigins;
+      const was = built.allowedOrigins;
+      return now && was ? was.filter((o) => now.includes(o)) : (now ?? was);
+    },
+  };
+}
+
+/**
+ * The host handlers a `trust`ed `<ml-map>` hands its renderer (ml-1lz):
+ * every event name resolves, as an own key, to a function that passes the
+ * name and payload to `dispatch`. The renderer's closed-world lookup
+ * (`dispatchEmit`) still runs; the element's embedder is the one that
+ * chooses which events it acts on, by `detail.event`.
+ */
+function emitBridge(dispatch: (event: string, payload: EmitPayload) => void): InteractionHostHandlers {
+  const handler = (event: string) => (payload: EmitPayload) => dispatch(event, payload);
+  return new Proxy({} as InteractionHostHandlers, {
+    get: (_target, key) => (typeof key === "string" ? handler(key) : undefined),
+    getOwnPropertyDescriptor: (_target, key) => (typeof key === "string" ? { value: handler(key), configurable: true } : undefined),
+  });
 }
 
 /**
@@ -400,11 +468,13 @@ type StacResolved = Pick<AppliedDocument, "sources" | "layers"> & { extents: Rec
  * source, so the map can be built already framed on it. `null` otherwise
  * (no `fitTo`, inline data, a tiled source, a name that matches nothing).
  */
-function startFitPrefetch(model: MapModel, stac: StacResolved | null): FitPrefetch | null {
+function startFitPrefetch(model: MapModel, stac: StacResolved | null, policy: CapabilityPolicy): FitPrefetch | null {
   const fitTo = model.runtime.fitTo;
   if (!fitTo) return null;
   const sources = stac?.sources ?? denormalizeSources(model);
   const source = sources?.[fitTo.source];
+  // A URL the page's allowedOrigins refuse (ml-wzd) is never requested: the renderer refuses the source and says so.
+  if (originRefusal(policy, [(source as { url?: unknown } | undefined)?.url])) return null;
   if (isCogFitSource(source)) return startCogFitPrefetch(fitTo.source, source);
   if (!isLoadedFromUrl(source)) return null;
   // A GeoParquet file is read for the columns the document references
@@ -486,11 +556,21 @@ function startCogFitPrefetch(sourceId: string, source: { url: string }): FitPref
  * @fires ml-map:update-rejected - A changed document was refused and the running map kept (detail: kind, errors)
  * @fires ml-map:state-change - The document's `state:` values changed (detail: values, changed)
  * @fires ml-map:source-loaded - A `type: grid` source was decoded and `getGrid(sourceId)` answers: on the first load and after every swap (detail: sourceId)
+ * @fires ml-map:emit - A `click.emit` or `hover.emit` fired, on a map whose embedder set `trust` (detail: event, payload)
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- the interface below only adds typed addEventListener overloads
 export class MLMap extends BaseElement {
   /** Internal MapRenderer instance */
   private renderer: MapRenderer | null = null;
+
+  /** The policy each renderer was built with: a different one is a rebuild (ml-1lz). */
+  private rendererPolicies = new WeakMap<MapRenderer, CapabilityPolicy>();
+
+  /** `update()`s waiting on their `stac:` sources: each reads the policy again when it resumes. */
+  private stacUpdates = 0;
+
+  /** A `trust` / `allowed-origins` change waiting for the end of the turn, so two changes rebuild once. */
+  private policyChangePending = false;
 
   /** Whether the component has been initialized */
   private initialized = false;
@@ -679,7 +759,96 @@ export class MLMap extends BaseElement {
    * Observed attributes that trigger attributeChangedCallback
    */
   static get observedAttributes(): string[] {
-    return ["src", "config", "quiet", "base", "debug", "camera"];
+    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html"];
+  }
+
+  /**
+   * Whether the page trusts the document this map renders. Reflects the
+   * boolean `trust` attribute (ml-1lz).
+   *
+   * @remarks
+   * Trust is the embedder's decision, never the document's: nothing a
+   * document says can set it. Set it only for documents your own site
+   * authors — a trusted document's `click.emit` and `hover.emit` fire as
+   * `ml-map:emit` events on the element. Without it (the default) emit is
+   * inert. It does not render `!html`: that is {@link allowHtml}. Changing
+   * it on a running map rebuilds the map with the new policy, as a basemap
+   * change does: the camera, `state:` values and layer visibility carry
+   * across. Removing it holds at once: the map showing emits nothing more,
+   * even before the rebuilt one loads, and if that one fails to load the
+   * element shows its error card rather than keep the trusted map.
+   */
+  get trust(): boolean {
+    return this.hasAttribute("trust");
+  }
+
+  set trust(value: boolean) {
+    this.toggleAttribute("trust", Boolean(value));
+  }
+
+  /**
+   * Whether the document's `!html` popup values render as markup. Reflects
+   * the boolean `allow-html` attribute.
+   *
+   * @remarks
+   * Its own opt-in, apart from {@link trust}: a document with `!html` can
+   * run script on the page, which `allowed-origins` can't contain. Without
+   * it (the default) `!html` is escaped, trusted or not. Changing it
+   * rebuilds the map, and removing it holds at once, as for `trust`.
+   */
+  get allowHtml(): boolean {
+    return this.hasAttribute("allow-html");
+  }
+
+  set allowHtml(value: boolean) {
+    this.toggleAttribute("allow-html", Boolean(value));
+  }
+
+  /**
+   * The origins the document's URLs may point at (ml-wzd), from the
+   * `allowed-origins` attribute — space-separated, each entry normalised to
+   * its origin (`https://tiles.example.com/v1` → `https://tiles.example.com`)
+   * — or `null` when the attribute is absent (no limit).
+   *
+   * @remarks
+   * Feeds only `CapabilityPolicy.allowedOrigins`: a document whose source,
+   * basemap, image, marker icon or popup image names a URL on another origin
+   * has that part refused before anything is requested, and the map's
+   * notice says so; the page's own origin is always allowed. An entry
+   * without a scheme (`tiles.example.com`, `//cdn.example.com`) is kept as
+   * written and ignored, with one console warning when the map is built,
+   * as `MapRenderer` does. An empty list allows only the page's own
+   * origin. The rest of the policy stays as `trust` sets it: an untrusted
+   * map stays untrusted, and a trusted one is trusted but origin-limited.
+   * Setting the property writes the attribute; changing it on a running map
+   * rebuilds the map, as {@link trust} does. A document-level guard, not a
+   * network policy: a page's Content-Security-Policy is what the browser
+   * enforces on every request.
+   */
+  get allowedOrigins(): string[] | null {
+    const value = this.getAttribute("allowed-origins");
+    return value === null ? null : parseAllowedOrigins(value);
+  }
+
+  set allowedOrigins(value: readonly string[] | string | null) {
+    if (value === null || value === undefined) this.removeAttribute("allowed-origins");
+    // A string is the attribute's own form: space-separated, never split into characters.
+    else this.setAttribute("allowed-origins", typeof value === "string" ? value : Array.from(value).join(" "));
+  }
+
+  /**
+   * The capability policy this element's next map is built with: `trust`
+   * and `allowed-origins`, read from the attributes — the embedder's, never
+   * the document's.
+   */
+  private capabilityPolicy(): CapabilityPolicy {
+    const origins = this.allowedOrigins;
+    return { trust: this.trust ? "trusted" : "untrusted", allowHtml: this.allowHtml, ...(origins ? { allowedOrigins: origins } : {}) };
+  }
+
+  /** Whether the renderer was built with the policy the attributes say now. */
+  private builtWithPolicy(renderer: MapRenderer): boolean {
+    return JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy());
   }
 
   /**
@@ -925,9 +1094,7 @@ export class MLMap extends BaseElement {
     // element class was registered) is an own data property that shadows the
     // accessor and would be silently ignored. Re-route it through the setter
     // (the standard custom-element `_upgradeProperty` pattern).
-    this.upgradeProperty("base");
-    this.upgradeProperty("camera");
-    this.upgradeProperty("config");
+    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "config"] as const) this.upgradeProperty(name);
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
@@ -949,7 +1116,7 @@ export class MLMap extends BaseElement {
    * Re-apply an own property set on the element before it was upgraded, so
    * it reaches the class accessor instead of shadowing it.
    */
-  private upgradeProperty(name: "config" | "base" | "camera"): void {
+  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins"): void {
     if (Object.prototype.hasOwnProperty.call(this, name)) {
       const self = this as unknown as Record<string, unknown>;
       const value = self[name];
@@ -992,6 +1159,12 @@ export class MLMap extends BaseElement {
       return;
     }
 
+    if (name === "trust" || name === "allowed-origins" || name === "allow-html") {
+      // The map is rebuilt with the new policy, once, at the end of the turn.
+      if (this.initialized) this.schedulePolicyChange();
+      return;
+    }
+
     if (name === "camera") {
       // From the next update on (KTD13); the next map is built with it.
       this.renderer?.setCameraOwner(this.camera);
@@ -1023,6 +1196,25 @@ export class MLMap extends BaseElement {
     } else if (name === "config" && newValue) {
       void this.readText(newValue);
     }
+  }
+
+  /**
+   * Apply a changed `trust` / `allowed-origins` (ml-1lz, ml-wzd) at the end
+   * of the turn: a map built with another policy is rebuilt with this one
+   * (the two-map rebuild, KTD8 — camera, state and visibility carry across).
+   * A map not built yet reads the attributes when it is.
+   */
+  private schedulePolicyChange(): void {
+    if (this.policyChangePending) return;
+    this.policyChangePending = true;
+    queueMicrotask(() => {
+      this.policyChangePending = false;
+      const showing = this.swap?.renderer ?? this.renderer;
+      // An update waiting on STAC reads the policy itself when it resumes.
+      if (!showing || this.stacUpdates || this.builtWithPolicy(showing)) return;
+      const current = this.swap?.mapBlock ?? this._config;
+      if (current) this.renderDocument(current);
+    });
   }
 
   /**
@@ -1332,13 +1524,24 @@ export class MLMap extends BaseElement {
         controller.abort();
         cancel?.();
       });
-      stac = await this.resolveStac(next, controller.signal);
+      this.stacUpdates++;
+      try {
+        stac = await this.resolveStac(next, controller.signal);
+      } finally {
+        this.stacUpdates--;
+      }
       if (controller.signal.aborted || this.renderer !== renderer) return { outcome: "superseded" };
       if (this.cancelDeferredRender === ours) this.cancelDeferredRender = cancel;
+      // A swap started meanwhile (another update's rebuild): this one waits for it, as any document does.
+      if (this.swap) {
+        this.renderDocument(mapBlock, hints);
+        return this.lastUpdate!;
+      }
       next = { ...next, sources: stac.sources, layers: stac.layers };
     }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
-    if (needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
+    // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd): the policy is the renderer's constructor's.
+    if (!this.builtWithPolicy(renderer) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
 
     this.rollback ??= { config: this._config, effects: this.effectsModel };
     this._config = mapBlock;
@@ -1432,6 +1635,8 @@ export class MLMap extends BaseElement {
    * assignment: a `mapReady()` called right after waits for the new map.
    */
   private startRebuild(old: MapRenderer, mapBlock: MapBlock, model: MapModel, next: AppliedDocument, stac: StacResolved | null = null): Promise<UpdateResult> {
+    // Never two next maps (a defensive guard): one already building is dropped.
+    if (this.swap) this.abandonSwap();
     return new Promise<UpdateResult>((resolve) => {
       const wasLoaded = this.documentLoaded;
       this.documentLoaded = false;
@@ -1452,9 +1657,13 @@ export class MLMap extends BaseElement {
           ...(keepCamera ? { initialCamera: currentCamera(old.getMap()) } : {}),
         }, true, stac).renderer;
       } catch (error) {
+        const errors = [{ path: "", message: `Failed to create map: ${error instanceof Error ? error.message : String(error)}` }];
+        if (this.failClosed(old, errors[0]!.message)) {
+          resolve({ outcome: "rejected", errors: toUpdateErrors("validation", errors) });
+          return;
+        }
         this.documentLoaded = wasLoaded;
         old.resume();
-        const errors = [{ path: "", message: `Failed to create map: ${error instanceof Error ? error.message : String(error)}` }];
         resolve(this.rejectUpdate("validation", toUpdateErrors("validation", errors), rejectedLine(errors)));
         return;
       }
@@ -1494,6 +1703,9 @@ export class MLMap extends BaseElement {
     if (swap.failed) return;
     swap.failed = true;
     this.swap = null;
+    // Out of MapLibre's event dispatch before tearing its map down.
+    setTimeout(() => swap.renderer.destroy(), 0);
+    if (this.failClosed(this.renderer, error.message)) return swap.resolve({ outcome: "rejected", errors: [{ kind: "style", message: error.message }] });
     // What a reader wrote on the map that never loaded lands on the one that stays (KTD8).
     const written = this.pendingStateWrites(swap);
     if (Object.keys(written).length) {
@@ -1503,8 +1715,6 @@ export class MLMap extends BaseElement {
         // Below the state floor (maplibre-gl < 5.6): nothing to carry.
       }
     }
-    // Out of MapLibre's event dispatch before tearing its map down.
-    setTimeout(() => swap.renderer.destroy(), 0);
     this.documentLoaded = swap.wasLoaded;
     // The old map stays: its pipelines run again.
     this.renderer?.resume();
@@ -1519,6 +1729,18 @@ export class MLMap extends BaseElement {
       )
     );
     this.drainQueued();
+  }
+
+  /**
+   * A rebuild that narrows the policy and fails (security review P1): the
+   * old, wider map is not kept — the error card takes its place. False,
+   * and nothing done, when the rebuild narrows nothing.
+   */
+  private failClosed(old: MapRenderer | null, message: string): boolean {
+    const built = old && this.rendererPolicies.get(old);
+    if (!built || JSON.stringify(livePolicy(built, this)) === JSON.stringify(built)) return false;
+    this.handleError([{ path: "", message }]);
+    return true;
   }
 
   /** The `state:` values a reader wrote on a swap's next map (`setState` routes there), as far as the old document declares them. */
@@ -1641,7 +1863,7 @@ export class MLMap extends BaseElement {
     let prefetch: FitPrefetch | null = null;
     if (MLMap.fitToWaitMs > 0 && model) {
       try {
-        prefetch = startFitPrefetch(model, stac);
+        prefetch = startFitPrefetch(model, stac, this.capabilityPolicy());
       } catch {
         prefetch = null;
       }
@@ -1740,7 +1962,7 @@ export class MLMap extends BaseElement {
     }
     try {
       const { resolveStacSources } = requireExtension("source-checks");
-      const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal });
+      const { document, resolved, failures, extents } = await resolveStacSources(doc, { baseUrl: pageUrl, signal, capabilities: this.capabilityPolicy() });
       // (A `stac` chunk that didn't load is a failure of every stac source, in the chunk error's words.)
       for (const { sourceId, error } of failures) {
         report(this.sourceLine(sourceId, error), { log: true, about: `source:${sourceId}` });
@@ -1853,6 +2075,24 @@ export class MLMap extends BaseElement {
       }
     }
 
+    // The embedder's policy (ml-1lz, ml-wzd), never the document's: set
+    // after the document's options below, so nothing a document says can
+    // reach it. A trusted map's emitted events become `ml-map:emit`, while
+    // this renderer is the one showing.
+    const policy = this.capabilityPolicy();
+    let built: MapRenderer | null = null;
+    const hostHandlers =
+      policy.trust === "trusted"
+        ? emitBridge((event, payload) => {
+            if (this.renderer !== built || !this.trust) return;
+            this.dispatchEvent(
+              new CustomEvent("ml-map:emit", {
+                bubbles: true,
+                detail: { event, payload },
+              })
+            );
+          })
+        : undefined;
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),
@@ -1871,6 +2111,8 @@ export class MLMap extends BaseElement {
         // layer (live documents, KTD6b): detach, then attach again from
         // the document the effects were last set up from.
         onReattachEffects: () => this.reattachEffects(),
+        capabilities: livePolicy(policy, this),
+        ...(hostHandlers ? { hostHandlers } : {}),
       onLoad: () => {
         // Load event is also emitted via the event system
       },
@@ -1961,6 +2203,8 @@ export class MLMap extends BaseElement {
       },
       sources
     );
+    built = renderer;
+    this.rendererPolicies.set(renderer, policy);
 
     // Set up event forwarding
     this.setupEventForwarding(renderer, swapping);

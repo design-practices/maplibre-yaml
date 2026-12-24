@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Embedder trust: ml-map trust and allowed-origins</title>
+    <!--
+    The embedding page decides how far it trusts a document (ml-1lz, ml-wzd).
+    The same document, with `click.emit` and `hover.emit` on its one point
+    layer, on three maps:
+
+      - Trusted (`<ml-map trust>`): clicking the red circle logs one
+        `ml-map:emit` event, `select-site` with the site's name; hovering it
+        logs `hover-site` once.
+      - Untrusted (no attribute): clicking logs nothing — emit is inert — and
+        `ml-map:layer-click` still fires. "Trust it" sets `trust`: the map is
+        rebuilt trusted, and a click logs again.
+      - Origin-limited (`allowed-origins` naming 127.0.0.1 only): the red
+        circle (this page's origin) and the blue one (127.0.0.1) draw; the
+        source on https://refused.example is never requested, and the map's
+        notice names it.
+      - Raw HTML (`<ml-map allow-html>`, no `trust`): clicking the circle
+        opens a popup whose `!html` value renders as markup (an italic
+        "rich"). "Trust only" swaps `allow-html` for `trust`: at once — before
+        the rebuilt map loads — the popup shows the tags as text, because
+        `trust` alone never renders `!html`.
+
+    PASS = the log reads as above and the network panel shows no request to
+    refused.example. Serve from the repo root (`pnpm verify:serve`) and open
+    http://localhost:4174/examples/verification/embedder-trust.html
+    -->
+    <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; font-size: 14px; }
+      main { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; padding: 12px; }
+      section h2 { font-size: 14px; margin: 0 0 6px; }
+      ml-map { display: block; height: 260px; }
+      #log { margin: 0 12px 12px; padding: 8px 12px 8px 32px; background: #f3f4f6; border-radius: 4px; min-height: 2em; }
+      code { font-size: 13px; }
+    </style>
+    <script type="importmap">
+      { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+    </script>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h2><code>&lt;ml-map trust&gt;</code></h2>
+        <ml-map id="trusted" trust></ml-map>
+      </section>
+      <section>
+        <h2>Untrusted <button id="trust-it" type="button">Trust it</button></h2>
+        <ml-map id="untrusted"></ml-map>
+      </section>
+      <section>
+        <h2><code>allowed-origins</code> (127.0.0.1 only)</h2>
+        <ml-map id="limited"></ml-map>
+      </section>
+      <section>
+        <h2><code>&lt;ml-map allow-html&gt;</code> <button id="trust-only" type="button">Trust only</button></h2>
+        <ml-map id="rich" allow-html></ml-map>
+      </section>
+    </main>
+    <ol id="log" aria-live="polite"></ol>
+
+    <script type="module">
+      import "/packages/core/register.js";
+
+      const SITES = {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", properties: { name: "Mill Creek" }, geometry: { type: "Point", coordinates: [0, 0] } }],
+      };
+      const background = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#e5e7eb" } }] };
+
+      // One document for the first two maps: the page decides what it may do.
+      const emitting = {
+        type: "map",
+        id: "sites",
+        config: { center: [0, 0], zoom: 3, mapStyle: background },
+        layers: [
+          {
+            id: "sites",
+            type: "circle",
+            source: { type: "geojson", data: SITES },
+            paint: { "circle-radius": 30, "circle-color": "#dc2626" },
+            interactive: {
+              click: { emit: { event: "select-site", payload: { name: { property: "name" } } } },
+              hover: { emit: { event: "hover-site", payload: { name: { property: "name" } } } },
+            },
+          },
+        ],
+      };
+
+      // The origin-limited map: the same file on this page's origin, on
+      // 127.0.0.1 (listed), and on refused.example (not listed).
+      const listed = `http://127.0.0.1:${location.port}`;
+      const limited = {
+        type: "map",
+        id: "limited",
+        config: { center: [-118.25, 34.05], zoom: 8, mapStyle: background },
+        sources: {
+          own: { type: "geojson", url: "/examples/verification/data/quakes-sample.geojson" },
+          listed: { type: "geojson", url: `${listed}/examples/verification/data/quakes-sample.geojson` },
+          refused: { type: "geojson", url: "https://refused.example/quakes.geojson" },
+        },
+        layers: [
+          { id: "own", type: "circle", source: "own", paint: { "circle-radius": 12, "circle-color": "#dc2626" } },
+          { id: "listed", type: "circle", source: "listed", paint: { "circle-radius": 6, "circle-color": "#2563eb" } },
+          { id: "refused", type: "circle", source: "refused", paint: { "circle-radius": 4, "circle-color": "#111827" } },
+        ],
+      };
+
+      // `!html` in a popup (JSON spells it `$html`): markup only under allow-html.
+      const rich = {
+        type: "map",
+        id: "rich",
+        config: { center: [0, 0], zoom: 3, mapStyle: background },
+        layers: [
+          {
+            id: "rich",
+            type: "circle",
+            source: { type: "geojson", data: SITES },
+            paint: { "circle-radius": 30, "circle-color": "#7c3aed" },
+            interactive: { click: { popup: [{ p: [{ str: { $html: '<em class="rich">rich</em> text' } }] }] } },
+          },
+        ],
+      };
+
+      const log = document.getElementById("log");
+      window.__emits = [];
+      window.__clicks = [];
+      // One listener for every map: ml-map:emit bubbles.
+      document.addEventListener("ml-map:emit", (e) => {
+        const { event, payload } = e.detail;
+        window.__emits.push({ map: e.target.id, event, payload });
+        const li = document.createElement("li");
+        li.textContent = `#${e.target.id}: ${event} ${JSON.stringify(payload)}`;
+        log.append(li);
+      });
+      document.addEventListener("ml-map:layer-click", (e) => window.__clicks.push(e.target.id));
+
+      document.getElementById("trusted").config = emitting;
+      document.getElementById("untrusted").config = emitting;
+      const limitedMap = document.getElementById("limited");
+      limitedMap.allowedOrigins = [listed];
+      limitedMap.config = limited;
+
+      document.getElementById("rich").config = rich;
+
+      document.getElementById("trust-it").addEventListener("click", () => {
+        document.getElementById("untrusted").trust = true;
+      });
+      document.getElementById("trust-only").addEventListener("click", () => {
+        const el = document.getElementById("rich");
+        el.allowHtml = false;
+        el.trust = true;
+      });
+    </script>
+  </body>
+</html>
