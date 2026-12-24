@@ -269,8 +269,6 @@ interface Job {
 export class DecodeClient {
   private readonly jobs = new Map<number, Job>();
   private nextId = 0;
-  /** Set once the worker died: every later read is the page's. */
-  broken = false;
 
   /**
    * A task of its own for handing over a result: receiving the features
@@ -336,7 +334,6 @@ export class DecodeClient {
 
   /** The worker died (or never really started): every job in flight is the page's again. */
   die(): void {
-    this.broken = true;
     for (const job of [...this.jobs.values()]) job.settle({ kind: "inline" });
   }
 
