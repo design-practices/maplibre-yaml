@@ -150,7 +150,7 @@ const PENDING_CSS = `ml-scrollytelling[${PENDING}]{display:block;min-height:var(
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- the interface below only adds typed addEventListener overloads
 export class MLScrollytelling extends BaseElement {
   static get observedAttributes(): string[] {
-    return ["src", "config", "base", "quiet", "debug"];
+    return ["src", "config", "base", "quiet", "debug", "protomaps-key"];
   }
 
   // The shell's bookkeeping: #private, so the element gains no enumerable

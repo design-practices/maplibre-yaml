@@ -205,6 +205,9 @@ export {
   PROTOMAPS_LANGUAGES,
   isProtomapsBasemap,
   protomapsBasemapOf,
+  // Protomaps' hosted tiles (ml-wvt)
+  PROTOMAPS_TILEJSON,
+  withPageProtomapsKey,
 } from "./basemap.schema";
 export type { ProtomapsBasemap, ProtomapsFlavor } from "./basemap.schema";
 

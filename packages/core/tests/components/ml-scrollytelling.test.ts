@@ -61,6 +61,7 @@ vi.mock("../../src/renderer/map-renderer", () => ({
       failedSources: () => new Set<string>(),
       // A base change that moves `mapStyle` is a basemap change: a rebuild (KTD8).
       pause: vi.fn(),
+      resume: vi.fn(),
       rebuildSeed: () => ({ initialState: {}, initialVisibility: {} }),
       // Grid sources (U4): the story forwards getGrid / hasGrid / gridReady to its map.
       getGrid: vi.fn(() => undefined),
@@ -936,5 +937,36 @@ describe("stories in any format: one ingest path, the newest wins (KTD8)", () =>
     for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter, .scrolly-error"); i++) await settle(5);
     expect(el.story?.id).toBe("ring-of-fire");
     expect(vi.mocked(getDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
+  });
+});
+
+describe("protomaps-key: the story hands the page's Protomaps key to its map (ml-wvt)", () => {
+  const keyless = () => ({
+    ...storyObject(),
+    config: { center: [0, 0], zoom: 2, mapStyle: { flavor: "dark" } },
+  });
+
+  it("forwards the story's key to its <ml-map>, which builds with it", async () => {
+    mute("warn");
+    const el = document.createElement("ml-scrollytelling");
+    el.setAttribute("protomaps-key", "pk_story_1111");
+    el.story = keyless() as never;
+    document.body.appendChild(el);
+    await settle();
+    expect(el.querySelector("ml-map")!.getAttribute("protomaps-key")).toBe("pk_story_1111");
+    expect(vi.mocked(MapRenderer).mock.calls.at(-1)![3]).toMatchObject({ protomapsKey: "pk_story_1111" });
+  });
+
+  it("a changed or removed story key reaches the map", async () => {
+    mute("warn");
+    const el = document.createElement("ml-scrollytelling");
+    el.setAttribute("protomaps-key", "pk_story_1111");
+    el.story = keyless() as never;
+    document.body.appendChild(el);
+    await settle();
+    el.setAttribute("protomaps-key", "pk_story_2222");
+    expect(el.querySelector("ml-map")!.getAttribute("protomaps-key")).toBe("pk_story_2222");
+    el.removeAttribute("protomaps-key");
+    expect(el.querySelector("ml-map")!.hasAttribute("protomaps-key")).toBe(false);
   });
 });

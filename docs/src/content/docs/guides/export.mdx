@@ -228,6 +228,11 @@ A `style.json` can carry a URL but not a file reader, so the
   path is written as it is, so it resolves against whichever page loads the
   style; give a full URL for a style used anywhere else. Labels are in `lang:`
   (English when unset: an exported style has no page language to follow).
+  On Protomaps' hosted tiles (`key:`) it reads
+  `https://api.protomaps.com/tiles/v4.json?key=YOUR_PROTOMAPS_KEY`, with a
+  warning: replace the placeholder with a key restricted to the domains that
+  serve the style, or emit with `--include-key` to write the document's key
+  ([Exporting a hosted basemap](/guides/host-your-own-basemap/#hosted-export)).
 - **FlatGeobuf** and **GeoParquet** sources are converted: `mlym emit` reads
   the file (next to the YAML, in the current folder or its `public/`, or over
   http(s)) and writes its features into the style as GeoJSON; for

@@ -511,6 +511,41 @@ describe("quiet reaches the element (ml-aot.64)", () => {
   });
 });
 
+describe("protomapsKey reaches the element as protomaps-key (ml-wvt.3)", () => {
+  const KEY = "pk_page_fedcba9876543210";
+  const KEYLESS = {
+    ...MAP_CONFIG,
+    config: { ...MAP_CONFIG.config, mapStyle: { flavor: "dark" } },
+  };
+  const STORY = {
+    type: "scrollytelling",
+    id: "k-story",
+    config: { center: [0, 0] as [number, number], zoom: 2, mapStyle: { flavor: "dark" } },
+    layers: [],
+    chapters: [{ id: "c1", title: "One", center: [0, 0] as [number, number], zoom: 3 }],
+  };
+
+  it("Map: protomapsKey sets <ml-map protomaps-key>, and a keyless document renders; without it, no attribute", async () => {
+    const on = await container.renderToString(Map as any, { props: { config: KEYLESS, protomapsKey: KEY } });
+    expect(openTag(on, "ml-map")["protomaps-key"]).toBe(KEY);
+    const off = await container.renderToString(Map as any, { props: { config: MAP_CONFIG } });
+    expect(openTag(off, "ml-map")).not.toHaveProperty("protomaps-key");
+  });
+
+  it("FullPageMap: protomapsKey sets <ml-map protomaps-key>", async () => {
+    const on = await container.renderToString(FullPageMap as any, { props: { src: "/configs/x.yaml", protomapsKey: KEY } });
+    expect(openTag(on, "ml-map")["protomaps-key"]).toBe(KEY);
+  });
+
+  it("Scrollytelling: protomapsKey sets it on <ml-scrollytelling> and the server-rendered story map", async () => {
+    const on = await container.renderToString(Scrollytelling as any, { props: { config: STORY, protomapsKey: KEY } });
+    expect(openTag(on, "ml-scrollytelling")["protomaps-key"]).toBe(KEY);
+    expect(openTag(on, "ml-map")["protomaps-key"]).toBe(KEY);
+    const src = await container.renderToString(Scrollytelling as any, { props: { src: "/stories/x.yaml", protomapsKey: KEY } });
+    expect(openTag(src, "ml-scrollytelling")["protomaps-key"]).toBe(KEY);
+  });
+});
+
 describe("id and camera reach the element (live documents, U10)", () => {
   it("Map: id replaces the generated id and camera renders as the attribute", async () => {
     const html = await container.renderToString(Map as any, {

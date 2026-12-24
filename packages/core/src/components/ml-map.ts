@@ -39,6 +39,7 @@
 
 import { consoleText } from "../utils/console-text";
 import { prefetchProtomapsBasemap } from "../formats/protomaps-style";
+import { hostedProtomapsKey, isProtomapsKeyWarning } from "../schemas/basemap.schema";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import {
   YAMLParser,
@@ -372,6 +373,12 @@ function currentCamera(map: MapLibreMap): NonNullable<MapRendererOptions["initia
   return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
 }
 
+/** A document's basemap: `config.mapStyle`, or `style.basemap` (v2). */
+function basemapOf(mapBlock: MapBlock | null | undefined): unknown {
+  const block = mapBlock as { config?: { mapStyle?: unknown }; style?: { basemap?: unknown } } | null | undefined;
+  return block?.config?.mapStyle ?? block?.style?.basemap;
+}
+
 /** A fallback rebuild in flight (KTD8): the next map, built off the page, until it loads or fails. */
 interface PendingSwap {
   renderer: MapRenderer;
@@ -566,10 +573,13 @@ export class MLMap extends BaseElement {
   /** The policy each renderer was built with: a different one is a rebuild (ml-1lz). */
   private rendererPolicies = new WeakMap<MapRenderer, CapabilityPolicy>();
 
+  /** The page's Protomaps key each renderer was built with (ml-wvt): one its basemap draws with differently is a rebuild. */
+  private rendererKeys = new WeakMap<MapRenderer, string | null>();
+
   /** `update()`s waiting on their `stac:` sources: each reads the policy again when it resumes. */
   private stacUpdates = 0;
 
-  /** A `trust` / `allowed-origins` change waiting for the end of the turn, so two changes rebuild once. */
+  /** A `trust` / `allowed-origins` / `allow-html` / `protomaps-key` change waiting for the end of the turn, so two changes rebuild once. */
   private policyChangePending = false;
 
   /** Whether the component has been initialized */
@@ -759,7 +769,7 @@ export class MLMap extends BaseElement {
    * Observed attributes that trigger attributeChangedCallback
    */
   static get observedAttributes(): string[] {
-    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html"];
+    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html", "protomaps-key"];
   }
 
   /**
@@ -837,6 +847,35 @@ export class MLMap extends BaseElement {
   }
 
   /**
+   * The page's Protomaps API key, for a Protomaps basemap on Protomaps'
+   * hosted tiles (ml-wvt). Reflects the `protomaps-key` attribute; `null`
+   * when unset.
+   *
+   * @remarks
+   * Keeps the key out of the document, which can then be shared: a
+   * `mapStyle: { flavor: dark }` with neither `key:` nor `pmtiles:` draws on
+   * the hosted tiles with this key. It wins over the document's own `key:`;
+   * a `pmtiles:` basemap keeps its file. A document with neither on a page
+   * without this key draws on a plain background, with the map's notice
+   * saying what to add. The key is never logged. A key in
+   * a page is visible to its visitors, as every browser key is: restrict it
+   * to your site's domains in your Protomaps account. Only this element's
+   * own key applies, never an ancestor's: `<ml-scrollytelling
+   * protomaps-key>` hands its own to its map, and the Astro components set
+   * it from their `protomapsKey` prop. Changing it builds the map again
+   * (camera and state kept), when the basemap is on the hosted tiles and
+   * the key it draws with changes.
+   */
+  get protomapsKey(): string | null {
+    return this.getAttribute("protomaps-key");
+  }
+
+  set protomapsKey(value: string | null) {
+    if (!value) this.removeAttribute("protomaps-key");
+    else this.setAttribute("protomaps-key", String(value));
+  }
+
+  /**
    * The capability policy this element's next map is built with: `trust`
    * and `allowed-origins`, read from the attributes — the embedder's, never
    * the document's.
@@ -846,9 +885,19 @@ export class MLMap extends BaseElement {
     return { trust: this.trust ? "trusted" : "untrusted", allowHtml: this.allowHtml, ...(origins ? { allowedOrigins: origins } : {}) };
   }
 
-  /** Whether the renderer was built with the policy the attributes say now. */
-  private builtWithPolicy(renderer: MapRenderer): boolean {
-    return JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy());
+  /**
+   * Whether the renderer was built with what the attributes say now, for
+   * `mapBlock` (the document it shows or is given): the policy (ml-1lz,
+   * ml-wzd), and the key its basemap draws Protomaps' hosted tiles with
+   * (ml-wvt) — a `pmtiles:` or style-URL basemap has none, so a changed
+   * `protomaps-key` leaves it as built.
+   */
+  private builtWithAttributes(renderer: MapRenderer, mapBlock: MapBlock): boolean {
+    const basemap = basemapOf(mapBlock);
+    return (
+      JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy()) &&
+      hostedProtomapsKey(basemap, this.rendererKeys.get(renderer)) === hostedProtomapsKey(basemap, this.protomapsKey)
+    );
   }
 
   /**
@@ -1094,7 +1143,7 @@ export class MLMap extends BaseElement {
     // element class was registered) is an own data property that shadows the
     // accessor and would be silently ignored. Re-route it through the setter
     // (the standard custom-element `_upgradeProperty` pattern).
-    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "config"] as const) this.upgradeProperty(name);
+    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "config"] as const) this.upgradeProperty(name);
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
@@ -1116,7 +1165,7 @@ export class MLMap extends BaseElement {
    * Re-apply an own property set on the element before it was upgraded, so
    * it reaches the class accessor instead of shadowing it.
    */
-  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins"): void {
+  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins" | "protomapsKey"): void {
     if (Object.prototype.hasOwnProperty.call(this, name)) {
       const self = this as unknown as Record<string, unknown>;
       const value = self[name];
@@ -1159,9 +1208,9 @@ export class MLMap extends BaseElement {
       return;
     }
 
-    if (name === "trust" || name === "allowed-origins" || name === "allow-html") {
-      // The map is rebuilt with the new policy, once, at the end of the turn.
-      if (this.initialized) this.schedulePolicyChange();
+    if (name === "trust" || name === "allowed-origins" || name === "allow-html" || name === "protomaps-key") {
+      // The map is rebuilt with the new policy or Protomaps key, once, at the end of the turn.
+      if (this.initialized) this.schedulePolicyChange(name === "protomaps-key" ? oldValue : undefined);
       return;
     }
 
@@ -1199,21 +1248,45 @@ export class MLMap extends BaseElement {
   }
 
   /**
-   * Apply a changed `trust` / `allowed-origins` (ml-1lz, ml-wzd) at the end
-   * of the turn: a map built with another policy is rebuilt with this one
-   * (the two-map rebuild, KTD8 — camera, state and visibility carry across).
-   * A map not built yet reads the attributes when it is.
+   * Apply a changed `trust` / `allowed-origins` / `allow-html` (ml-1lz,
+   * ml-wzd) or `protomaps-key` (ml-wvt) at the end of the turn: a map built
+   * with another policy, or whose basemap draws the hosted tiles with
+   * another key, is rebuilt (the two-map rebuild, KTD8 — camera, state and
+   * visibility carry across), once however many change. A swap in flight
+   * built the old way never shows: it is dropped now, before its map can
+   * load, and the newest document (one queued behind it, else its own) is
+   * the one rebuilt. A map not built yet reads the attributes when it is;
+   * for a `protomaps-key` change (`oldKey`), an error card's document
+   * renders afresh when the key its basemap draws with changed.
    */
-  private schedulePolicyChange(): void {
+  private schedulePolicyChange(oldKey?: string | null): void {
+    const swap = this.swap;
+    if (swap && !this.builtWithAttributes(swap.renderer, swap.mapBlock)) {
+      const queued = this.queuedDocument;
+      this.queuedDocument = null;
+      this.abandonSwap();
+      this.documentLoaded = swap.wasLoaded;
+      this.renderer?.resume();
+      // It waits as a queued document does, until the end of the turn; the swap's own update() was superseded.
+      this.queuedDocument = queued ?? { mapBlock: swap.mapBlock, hints: NO_HINTS, resolve: () => {} };
+    }
+    const shown = this._config;
+    if (oldKey !== undefined && shown && !this.renderer && hostedProtomapsKey(basemapOf(shown), oldKey) !== hostedProtomapsKey(basemapOf(shown), this.protomapsKey)) {
+      this.renderMap(shown);
+      return;
+    }
     if (this.policyChangePending) return;
     this.policyChangePending = true;
     queueMicrotask(() => {
       this.policyChangePending = false;
-      const showing = this.swap?.renderer ?? this.renderer;
-      // An update waiting on STAC reads the policy itself when it resumes.
-      if (!showing || this.stacUpdates || this.builtWithPolicy(showing)) return;
-      const current = this.swap?.mapBlock ?? this._config;
-      if (current) this.renderDocument(current);
+      // A swap still in flight was built as the attributes say: it commits, and what waits behind it follows.
+      if (this.swap) return;
+      if (this.queuedDocument) return this.drainQueued();
+      const renderer = this.renderer;
+      const current = this._config;
+      // An update waiting on STAC reads the attributes itself when it resumes.
+      if (!renderer || !current || this.stacUpdates || this.builtWithAttributes(renderer, current)) return;
+      this.renderDocument(current);
     });
   }
 
@@ -1459,6 +1532,9 @@ export class MLMap extends BaseElement {
       });
       return;
     }
+    // One left waiting by a dropped swap (schedulePolicyChange): this one is newer.
+    this.queuedDocument?.resolve({ outcome: "superseded" });
+    this.queuedDocument = null;
     const renderer = this.renderer;
     if (renderer) {
       this.lastUpdate = this.updateDocument(renderer, mapBlock, hints);
@@ -1540,8 +1616,8 @@ export class MLMap extends BaseElement {
       next = { ...next, sources: stac.sources, layers: stac.layers };
     }
     // A basemap change or a constructor-only option: the two-map rebuild (KTD8).
-    // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd): the policy is the renderer's constructor's.
-    if (!this.builtWithPolicy(renderer) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
+    // A changed `trust` / `allowed-origins` / `allow-html` (ml-1lz, ml-wzd) or hosted Protomaps key (ml-wvt): the renderer's constructor's.
+    if (!this.builtWithAttributes(renderer, mapBlock) || needsRebuild(renderer.getDocument().config, next.config)) return this.startRebuild(renderer, mapBlock, model, next, stac);
 
     this.rollback ??= { config: this._config, effects: this.effectsModel };
     this._config = mapBlock;
@@ -1646,8 +1722,7 @@ export class MLMap extends BaseElement {
       // them from there and moves them only when it loads (commit time).
       old.pause();
       const keepCamera = this.camera === "host" || !cameraChanged(old.getDocument().config, next.config);
-      const block = mapBlock as { config?: { mapStyle?: unknown }; style?: { basemap?: unknown } };
-      prefetchProtomapsBasemap(block.config?.mapStyle ?? block.style?.basemap);
+      prefetchProtomapsBasemap(basemapOf(mapBlock));
       const container = this.createMapContainer();
       let renderer: MapRenderer;
       try {
@@ -2093,12 +2168,17 @@ export class MLMap extends BaseElement {
             );
           })
         : undefined;
+    // The page's Protomaps key (ml-wvt): this element's own `protomaps-key`
+    // (a story hands its own to its map).
+    const pageKey = this.protomapsKey;
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),
       layers,
       {
         ...denormalizeOptions(model),
+        // The page's Protomaps key (ml-wvt): the renderer applies it.
+        ...(pageKey ? { protomapsKey: pageKey } : {}),
         chrome: slots.chrome,
         legendElement: slots.legendElement,
         ...(sourceData ? { sourceData } : {}),
@@ -2205,6 +2285,7 @@ export class MLMap extends BaseElement {
     );
     built = renderer;
     this.rendererPolicies.set(renderer, policy);
+    this.rendererKeys.set(renderer, pageKey);
 
     // Set up event forwarding
     this.setupEventForwarding(renderer, swapping);
@@ -2261,6 +2342,9 @@ export class MLMap extends BaseElement {
     this.documentNotices = [];
     if (!warnings || warnings.length === 0) return;
     for (const warning of warnings) {
+      // A Protomaps basemap waiting for the page's key (ml-wvt): the
+      // renderer checks that, with this element's key applied.
+      if (isProtomapsKeyWarning(warning)) continue;
       const location =
         warning.line !== undefined
           ? ` (line ${warning.line}${

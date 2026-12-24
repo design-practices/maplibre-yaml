@@ -53,6 +53,7 @@ import { injectScrollytellingStyles } from "../scrollytelling/styles";
 import { normalizeDocumentBase } from "../utils/document-base.js";
 import { serializeDocument } from "../parser/serialize-document.js";
 import { displayPath } from "../parser/validation-utils.js";
+import { isProtomapsKeyWarning } from "../schemas/basemap.schema.js";
 import { noteStoryImageRefs } from "../utils/image-refs.js";
 import { EXTRAS_NOTICE, ML_MAP_SLOTS, type MLMap } from "./ml-map.js";
 import { defaultStrings } from "../i18n/strings.js";
@@ -320,6 +321,12 @@ export class StoryElement {
       if (mapEl) mapEl.toggleAttribute("debug", newValue !== null);
       return;
     }
+    if (name === "protomaps-key") {
+      // The page's Protomaps key (ml-wvt): the story's map reads only its own.
+      const mapEl = this.el.mapElement;
+      if (mapEl) this.syncMapBase(mapEl);
+      return;
+    }
     if (oldValue === newValue || !this.initialized) return;
     if (name === "base") {
       // Every path in the story may move: re-fetch `src` (its own path
@@ -523,6 +530,9 @@ export class StoryElement {
         warning.line !== undefined
           ? ` (line ${warning.line}${warning.column !== undefined ? `, column ${warning.column}` : ""})`
           : "";
+      // A Protomaps basemap waiting for the page's key (ml-wvt): the story's
+      // map checks that itself, with the key the story hands it applied.
+      if (isProtomapsKeyWarning(warning)) continue;
       if (warning.onPage) this.pageWarnings.push(`${warning.message}${where}`);
       (warning.kind === "note" ? console.info : console.warn)(
         `[ml-scrollytelling] ${source ? `${source}: ` : ""}${displayPath(warning) ? `${displayPath(warning)}: ` : ""}${warning.message}${where}`
@@ -653,11 +663,16 @@ export class StoryElement {
     if (chapter !== null) this.goToChapter(chapter);
   }
 
-  /** The story's map resolves its document's paths against the story's base. */
+  /**
+   * The story's map resolves its document's paths against the story's base,
+   * and draws Protomaps' hosted tiles with the story's `protomaps-key` (ml-wvt).
+   */
   private syncMapBase(mapEl: MLMap): void {
-    const base = this.el.base;
-    if (base === null) mapEl.removeAttribute("base");
-    else if (mapEl.getAttribute("base") !== base) mapEl.setAttribute("base", base);
+    for (const name of ["base", "protomaps-key"]) {
+      const value = this.el.getAttribute(name);
+      if (value === null) mapEl.removeAttribute(name);
+      else if (mapEl.getAttribute(name) !== value) mapEl.setAttribute(name, value);
+    }
     // `quiet` on the story reaches its map (review F1): no on-page notice.
     mapEl.toggleAttribute("quiet", this.el.hasAttribute("quiet"));
     // So does `debug`: the story's hints show wherever it is served (ml-aot.57).

@@ -141,10 +141,10 @@ chapters:
     expect(messages(v1("pmtiles: data/nyc.mbtiles")).errors.join("\n")).toContain("pmtiles convert");
   });
 
-  it("missing pmtiles: says what to add; a misspelt one gets did-you-mean once", () => {
-    const missing = messages(v1("flavor: dark"));
-    expect(missing.ok).toBe(false);
-    expect(missing.errors.join("\n")).toMatch(/missing pmtiles: — add pmtiles: data\/basemap\.pmtiles/);
+  it("no pmtiles: (nor key:) is valid with a warning (the page may supply a key, ml-wvt); a misspelt one gets did-you-mean once", () => {
+    const missing = YAMLParser.safeParseMapBlock(v1("flavor: dark"));
+    expect(missing.success).toBe(true);
+    expect(missing.warnings.map((w) => w.message).join("\n")).toMatch(/neither key: nor pmtiles:/);
     const typo = messages(v1("pmtile: data/nyc.pmtiles"));
     expect(typo.ok).toBe(false);
     expect(typo.errors).toHaveLength(1);
@@ -177,7 +177,7 @@ chapters:
   it("style keys AND pmtiles: is refused rather than guessed at", () => {
     const r = MapStyleSchema.safeParse({ version: 8, sources: {}, layers: [], pmtiles: "x.pmtiles" });
     expect(r.success).toBe(false);
-    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* and pmtiles:/);
+    expect(r.error!.issues[0]!.message).toMatch(/both MapLibre style keys .* key: or pmtiles:/);
   });
 
   it("defaultMapStyle (the Astro site-wide defaults) takes the shorthand too", async () => {

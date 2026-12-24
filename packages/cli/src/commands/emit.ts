@@ -82,6 +82,11 @@ export async function emitStyle(
     headReader?: HeadReader;
     /** An injectable JSON fetch for the STAC resolution, for tests. */
     fetchJson?: StacFetchJson;
+    /**
+     * Write a Protomaps basemap's `key:` into the style (`--include-key`,
+     * ml-wvt). Default: a placeholder in its place, with a warning.
+     */
+    includeProtomapsKey?: boolean;
   } = {},
 ): Promise<{
   style: Record<string, unknown>;
@@ -145,7 +150,8 @@ export async function emitStyle(
     loweringWarnings = [...loweringWarnings, ...fitted.warnings];
   }
 
-  let projected = applyRuntimeGate(projectStyle(model, mode), policy);
+  const keyOptions = { includeProtomapsKey: options.includeProtomapsKey === true };
+  let projected = applyRuntimeGate(projectStyle(model, mode, keyOptions), policy);
   if (loweringAssets.length > 0) {
     projected = attachSpriteAssets(projected, loweringAssets);
   }
@@ -205,7 +211,7 @@ export async function emitStyle(
     };
   }
 
-  const base = await resolveBasemap(basemap);
+  const base = await resolveBasemap(basemap, undefined, keyOptions);
   const merged = mergeBasemap(base, projected);
   // The merge can ADD lossy warnings too (a document sprite shadowing a
   // basemap sprite id orphans basemap icons) — strict means strict over the
@@ -337,6 +343,12 @@ export const emitCommand = defineCommand({
         'when the document generates sprite assets — MapLibre rejects relative ' +
         'sprite URLs, so the emitted style must carry the deployed location)',
     },
+    'include-key': {
+      type: 'boolean',
+      description:
+        "Write the Protomaps basemap's key: into the style. Without it the " +
+        'style reads key=YOUR_PROTOMAPS_KEY, so a shared style.json never carries the key',
+    },
   },
   async run({ args, rawArgs }) {
     const filePath = resolve(args.file as string);
@@ -393,6 +405,7 @@ export const emitCommand = defineCommand({
       ({ style, warnings, assets, images } = await emitStyle(parsed.data, mode, policy, {
         loadData: createDataLoader(filePath),
         documentPath: filePath,
+        includeProtomapsKey: args['include-key'] === true,
       }));
     } catch (err) {
       if (err instanceof EmitError) {

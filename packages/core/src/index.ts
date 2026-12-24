@@ -149,6 +149,8 @@ export type {
   EmitResult,
   LayerPlacement,
   BasemapFetcher,
+  ResolveBasemapOptions,
+  ProjectStyleOptions,
 } from "./emitter";
 
 // Effects host hook (experimental, 0.7) — how @maplibre-yaml/effects plugs in

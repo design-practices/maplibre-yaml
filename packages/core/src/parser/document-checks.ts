@@ -24,7 +24,7 @@ import { suggest, spellingVariantOf } from "../utils/suggest";
 import { boundsOfPoints, swappedCenter as swappedPair } from "../utils/swapped-center";
 import { toFlatBounds } from "../utils/bounds";
 import { MapBlockSchema, MapConfigSchema } from "../schemas/map.schema";
-import { isPmtilesBasemapString } from "../schemas/basemap.schema";
+import { isPmtilesBasemapString, needsPageProtomapsKey, PROTOMAPS_KEYLESS_MESSAGE } from "../schemas/basemap.schema";
 import { ScrollytellingBlockSchema } from "../schemas/scrollytelling.schema";
 import { DEFAULT_STRINGS, STRINGS_PREFIX } from "../i18n/strings";
 import { localeOrigin } from "./normalize";
@@ -435,6 +435,8 @@ export function checkDocument(
     // with their other basemap checks).
     const note = pmtilesBasemapNote(value, 1, positions);
     if (note && !already.has(note.path)) warnings.push(note);
+    const keyless = protomapsKeyWarning(value, 1, positions);
+    if (keyless && !already.has(keyless.path)) warnings.push(keyless);
   }
 
   // ml-aot.48 — keys under config: that belong at the root, and keys no one reads.
@@ -640,6 +642,36 @@ export function pmtilesBasemapNote(
       `${key}: "${file}" names a .pmtiles file, so it is read as a Protomaps basemap (the light ` +
       `flavor, labels in the page's language). To choose a flavor or a language, write it as ` +
       `${key}: { pmtiles: ${file}, flavor: dark, lang: es }.`,
+    kind: "note",
+    ...atKey(positions, [parentKey], key),
+  };
+}
+
+/**
+ * A Protomaps basemap with neither `key:` nor `pmtiles:` (ml-wvt): valid on
+ * a page that supplies the key (`protomaps-key` on `<ml-map>`,
+ * `protomapsKey` on the Astro components), which keeps the key out of
+ * shared YAML — so a note (never promoted under `--strict`), not an error. The renderer checks the rule
+ * again once the page's key is applied, and without one the map gets the
+ * same words as its notice.
+ *
+ * @param version - 1 (`config.mapStyle`, maps and stories) or 2 (`style.basemap`).
+ */
+export function protomapsKeyWarning(
+  value: unknown,
+  version: 1 | 2,
+  positions?: Positions
+): ValidationWarning | undefined {
+  if (!isObject(value)) return undefined;
+  const parentKey = version === 2 ? "style" : "config";
+  const parent = value[parentKey];
+  const key = version === 2 ? "basemap" : "mapStyle";
+  if (!isObject(parent) || !needsPageProtomapsKey(parent[key])) return undefined;
+  return {
+    path: `${parentKey}.${key}`,
+    message: PROTOMAPS_KEYLESS_MESSAGE,
+    // A note: never promoted under `mlym validate --strict` (CI), since a
+    // document that leaves the key to the page is deliberate.
     kind: "note",
     ...atKey(positions, [parentKey], key),
   };

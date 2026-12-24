@@ -404,9 +404,9 @@ export const MapConfigSchema = z
     center: LngLatSchema.describe("Initial map center [longitude, latitude]"),
     zoom: ZoomLevelSchema.describe("Initial zoom level (0-24)"),
     mapStyle: MapStyleSchema.optional().describe(
-      "MapLibre style URL, style object, or a Protomaps basemap from a .pmtiles file " +
-        "({ pmtiles, flavor, lang }, or the file's path alone for the defaults). Optional when " +
-        "global config.defaultMapStyle is set.",
+      "MapLibre style URL, style object, or a Protomaps basemap ({ key or pmtiles, flavor, lang }: " +
+        "Protomaps' hosted tiles with an API key, or a .pmtiles file — whose path alone gives the defaults). " +
+        "Optional when global config.defaultMapStyle is set.",
     ),
 
     // View

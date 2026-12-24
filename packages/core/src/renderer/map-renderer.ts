@@ -73,7 +73,12 @@ import { isProtocolRegistered, pmtilesUnavailable, prepareProtocols } from './cl
 import { cogBoundsFor, cogHintFor } from '../formats/cog-protocol';
 import { basemapRequestTransformer, type RequestTransformer } from './basemap-urls';
 import { formatOfSource, schemeFormat, type CloudFormat } from '../formats/detect';
-import { protomapsBasemapOf, type ProtomapsBasemap } from '../schemas/basemap.schema';
+import {
+  PROTOMAPS_TILEJSON,
+  protomapsBasemapOf,
+  withPageProtomapsKey,
+  type ProtomapsBasemap,
+} from '../schemas/basemap.schema';
 import {
   ATTRIBUTION_RESERVE_NARROW,
   ATTRIBUTION_RESERVE_WIDE,
@@ -399,6 +404,13 @@ export interface MapRendererOptions {
    */
   hostHandlers?: InteractionHostHandlers;
   /**
+   * The page's Protomaps API key (`<ml-map protomaps-key>`, the Astro
+   * components' `protomapsKey`; ml-wvt). It wins over a Protomaps basemap's
+   * own `key:`, and gives one with neither `key:` nor `pmtiles:` the hosted
+   * tiles; a `pmtiles:` basemap keeps its file. Never logged.
+   */
+  protomapsKey?: string;
+  /**
    * The document's `state:` block (`{ key: { default } }` per the style
    * spec). Applied on load via `setGlobalStateProperty` so `global-state`
    * expressions read the declared defaults — the live style is built from
@@ -656,7 +668,12 @@ function urlStrings(value: unknown): string[] | null {
  * fetched style itself names.
  */
 function basemapUrls(style: unknown, protomaps: ProtomapsBasemap | undefined): [unknown[], unknown[]] | null {
-  if (protomaps) return [[protomaps.pmtiles], [protomaps.glyphs, protomaps.sprite]];
+  // Protomaps' hosted tiles (key:, ml-wvt) are checked as the TileJSON URL
+  // the map requests, its key redacted: the refusal quotes the URL.
+  if (protomaps) {
+    const tiles = protomaps.pmtiles ?? (protomaps.key && `${PROTOMAPS_TILEJSON}?key=…`);
+    return [[tiles], [protomaps.glyphs, protomaps.sprite]];
+  }
   if (!style || typeof style !== 'object') return [[], [style]];
   const root = style as Record<string, unknown>;
   const { glyphs, sprite, sources } = root;
@@ -708,6 +725,8 @@ interface PendingUpdate {
 
 export class MapRenderer {
   private map: MapLibreMap;
+  /** How a failed request for Protomaps' hosted tiles is worded (the basemap chunk's, once loaded; ml-wvt). */
+  private hostedFailure?: (message: string, key: string, status: unknown) => string;
   private layerManager: LayerManager;
   private eventHandler: EventHandler;
   /** The legend's builder, from the `extras` slot (ml-7qa.5 U3), created on the first legend. */
@@ -915,6 +934,9 @@ export class MapRenderer {
     // generated in the page, on demand, so the map is built without one and
     // given it when ready (below). `load` waits for it as for any style.
     let protomaps: ProtomapsBasemap | undefined = protomapsBasemapOf(mapStyle);
+    // The page's key (ml-wvt) wins over the document's `key:`.
+    if (protomaps) protomaps = withPageProtomapsKey(protomaps, options.protomapsKey);
+    const hostedKey = protomaps?.pmtiles ? undefined : protomaps?.key;
     // A basemap naming a URL the page's allowedOrigins refuse (ml-k8l): never
     // requested. The document's layers draw on a plain background — with the
     // basemap's glyphs when they are allowed, so text layers still draw — and
@@ -1647,6 +1669,12 @@ export class MapRenderer {
       if (typeof e.sourceId === 'string' && BASEMAP_FILE_FAILURE.test(message)) {
         return { kind: 'source', sourceId: e.sourceId, basemap: true };
       }
+      // Protomaps' hosted TileJSON that failed (a refused key, ml-wvt): the
+      // whole basemap is gone, so the map's notice. Its tiles' errors stay
+      // off the page, as other basemap tiles' do.
+      if (hostedKey && e.sourceId === PROTOMAPS_SOURCE_ID && !e.tile) {
+        return { kind: 'source', sourceId: PROTOMAPS_SOURCE_ID, basemap: true };
+      }
       return undefined;
     };
 
@@ -1737,6 +1765,16 @@ export class MapRenderer {
       }
       const hinted = withWorkerUrlHint(error.message, runtimeVersion());
       if (hinted !== error.message) error = Object.assign(new Error(hinted), { cause: raw });
+      // Protomaps' hosted tiles (ml-wvt): MapLibre quotes the URL, key and
+      // all. The key is redacted (no `cause` carries it on), and a refused
+      // key says what to check.
+      if (hostedKey && failed === PROTOMAPS_SOURCE_ID) {
+        // Worded by the basemap's chunk; without it (it failed to load), no URL to redact.
+        error = new Error(
+          this.hostedFailure?.(error.message, hostedKey, (raw as { status?: unknown } | undefined)?.status) ??
+            "Protomaps' hosted basemap didn't load."
+        );
+      }
       const context = classify(e as never, error.message);
       // A document tile or image source whose TileJSON or image request
       // failed (no `tile` on the event: not a tile's 404) — a `pmtiles://` or
@@ -1838,6 +1876,7 @@ export class MapRenderer {
     };
     getDecoder('protomaps-basemap').then((chunk) => {
       if (this.destroyed) return;
+      this.hostedFailure = chunk.hostedBasemapFailure;
       chunk.showProtomapsBasemap({
         map,
         spec,
