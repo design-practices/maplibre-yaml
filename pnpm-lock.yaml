@@ -334,9 +334,15 @@ importers:
       '@geomatico/maplibre-cog-protocol':
         specifier: 0.10.0
         version: 0.10.0(maplibre-gl@6.12.0)
+      '@maplibre/geojson-vt':
+        specifier: ^6.1.2
+        version: 6.1.2
       '@maplibre/maplibre-gl-style-spec':
         specifier: ^26.8.0
         version: 26.8.0
+      '@maplibre/vt-pbf':
+        specifier: ^4.3.2
+        version: 4.3.2
       '@protomaps/basemaps':
         specifier: ^5.7.2
         version: 5.7.2
@@ -11899,7 +11905,7 @@ snapshots:
 
   supercluster@8.0.1:
     dependencies:
-      kdbush: 4.0.2
+      kdbush: 4.1.0
 
   supports-color@10.2.2: {}
 

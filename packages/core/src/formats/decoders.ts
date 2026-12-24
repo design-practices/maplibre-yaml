@@ -198,6 +198,11 @@ const LOADERS = {
   // item lookup, asset rules and media-type map, awaited by a host for the
   // `stac:` sources of a document before its renderer is built.
   stac: () => import("./lib/stac"),
+  // Large GeoJSON (ml-37r.18): the tiler worker (geojson-vt and vt-pbf,
+  // inlined as a string) and the URL protocol its tiles are served under, awaited
+  // by the layer manager for the first GeoJSON `url:` whose body passes the
+  // size threshold (renderer/large-geojson.ts).
+  "geojson-tiler": () => import("./lib/geojson-tiler"),
   ...CORE_LOADERS,
 } satisfies Record<string, () => Promise<unknown>>;
 

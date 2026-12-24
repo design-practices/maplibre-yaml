@@ -77,7 +77,9 @@
   },
   "devDependencies": {
     "@geomatico/maplibre-cog-protocol": "0.10.0",
+    "@maplibre/geojson-vt": "^6.1.2",
     "@maplibre/maplibre-gl-style-spec": "^26.8.0",
+    "@maplibre/vt-pbf": "^4.3.2",
     "@protomaps/basemaps": "^5.7.2",
     "@types/geojson": "^7946.0.14",
     "@types/node": "^20.0.0",

@@ -1,6 +1,9 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { workerSourceStub } from "./scripts/worker-source";
 
 export default defineConfig({
+  // The tiler worker's inlined script (ml-37r.18): the suites test its code directly.
+  plugins: [workerSourceStub],
   test: {
     globals: true,
     environment: "jsdom",
