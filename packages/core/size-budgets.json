@@ -25,7 +25,7 @@
     "chunks/messages.js": 6613,
     "chunks/pmtiles.js": 9333,
     "chunks/proj.js": 41671,
-    "chunks/protomaps-basemap.js": 10179,
+    "chunks/protomaps-basemap.js": 10621,
     "chunks/source-checks.js": 8767,
     "chunks/stac.js": 6480,
     "chunks/story.js": 15359,
@@ -39,5 +39,8 @@
   },
   "dts": {
     "total": 1210250
+  },
+  "notes": {
+    "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0."
   }
 }
