@@ -179,6 +179,11 @@ beforeEach(() => {
   document.body.appendChild(container);
   // The grid manager is the grid's setter: record what it is handed, fetch nothing.
   gridUpdates = vi.spyOn(GridSourceManager.prototype, "update").mockImplementation(() => undefined);
+  // And its next-frame warm-up too: a real prefetch awaits the grid chunk's
+  // import, then calls fetch(). On a loaded runner (CI) that import lands
+  // tests later, so one test's prefetches reached a later test's fetch stub
+  // (the GeoJSON gatedFetch saw wind-t1.png, ok.test/w.png, ...).
+  vi.spyOn(GridSourceManager.prototype, "prefetch").mockImplementation(() => undefined);
 });
 afterEach(() => {
   engine.forceRebuild = false;
