@@ -2,14 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>maplibre-yaml effects (experimental) — tonal-hatch, blueprint, i.sun and animation</title>
+  <title>maplibre-yaml effects (experimental) — tonal-hatch, blueprint, i.sun, animation and screen passes</title>
   <!--
     Demo AND browser fixture (e2e/effects.spec.ts, demos-as-regression-tests).
     Build first:  pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen
+      screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
+      before = <layer-id>               ... run them below that layer
+      aa=1                              antialias: true (multisampled drawing buffer)
+      webgl=1                           force a WebGL1 context (maplibre-gl 5's contextType: the AE4 path)
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
@@ -40,7 +44,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -80,6 +84,19 @@
 }`,
         fallback: (_p, layer) => layer,
       });
+      // screen.yaml probes: three exact passes whose result the spec computes on the CPU.
+      for (const [type, body] of [
+        ["identity", "return s.color;"],
+        ["invert", "return vec4(s.color.a - s.color.rgb, s.color.a);"],
+        ["half", "return vec4(s.color.rgb * 0.5, s.color.a);"],
+      ]) {
+        fx.registerEffect({
+          type,
+          backend: fx.backends.screen,
+          params: fx.z.object({}).strict(),
+          fragment: `vec4 screen_color(ScreenInput s) { ${body} }`,
+        });
+      }
     }
 
     const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
@@ -107,6 +124,16 @@
     if (q.has("lng")) doc.config.center = [Number(q.get("lng")), Number(q.get("lat"))];
     // shadows=<opacity>: ground shadows from the effect layers (ml-3mwb U7; the perf case)
     if (q.has("shadows")) doc.lighting = { shadows: { opacity: Number(q.get("shadows")) } };
+    if (q.has("screen")) {
+      const before = q.get("before") ?? undefined;
+      doc.screen = q.get("screen").split(",").filter(Boolean).map((type) => ({ type, ...(before ? { before } : {}) }));
+    }
+    if (q.get("aa") === "1" || q.get("webgl") === "1") {
+      doc.config.canvasContextAttributes = {
+        ...(q.get("aa") === "1" ? { antialias: true } : {}),
+        ...(q.get("webgl") === "1" ? { contextType: "webgl" } : {}),
+      };
+    }
 
     const el = document.createElement("ml-map");
     el.id = "map";
@@ -246,8 +273,37 @@
       e.target.disabled = false;
     });
 
+    // --- screen passes (U8) ----------------------------------------------------
+    const scenes = () => {
+      const s = fx && el.getMap() ? fx.getAttachedScene(el.getMap()) : undefined;
+      return s ? [s] : [];
+    };
+    /** Replace the screen passes live (detach the scene, attach these), then wait for a drawn frame. */
+    async function setScreen(passes) {
+      for (const s of scenes()) s.detach();
+      removeNoop();
+      if (passes && passes.length) await fx.attachScene(map, { screen: passes }).ready();
+      await idle();
+    }
+    /** A custom layer that draws nothing, in a pass's slot: the baseline (any added layer moves MapLibre's depth range, S2). */
+    function noop(before) {
+      for (const s of scenes()) s.detach();
+      removeNoop();
+      map.addLayer({ id: "::noop", type: "custom", renderingMode: "2d", render() {} }, before && map.getLayer(before) ? before : undefined);
+      return idle();
+    }
+    function removeNoop() {
+      if (map.getLayer("::noop")) map.removeLayer("::noop");
+    }
+
     window.__fx = {
       map, el, doc, docName, fxOn, tiles, counters, sampleFps, idle, tour,
+      scenes, setScreen, noop,
+      /** The attached screen placements (first scene). */
+      screen: () => scenes().flatMap((s) => s.screen),
+      async whenScreenReady() {
+        await Promise.all(scenes().map((s) => s.ready()));
+      },
       // the CURRENT map: a re-render (new config) replaces it
       effects: () => (fx && el.getMap() ? fx.getAttachedEffects(el.getMap()) : []),
       async whenEffectsReady() {

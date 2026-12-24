@@ -1,22 +1,31 @@
 /**
- * @file Scene blocks — `runtime.lighting` (ground shadows) on a live map
+ * @file Scene-scoped effects: a document's `runtime.lighting` (ground shadows) and `runtime.screen` (full-frame passes) on a live map
  * @module @maplibre-yaml/effects
  *
  * @description
- * ml-3mwb U7 (R9, KTD15). A document's scene blocks are map-wide, not
- * per-layer: `runtime.lighting.shadows` (v1 root `lighting:`) turns on
- * ground shadows from every `fill-extrusion` layer with an extrusion effect
- * plus each plain `fill-extrusion` layer `shadows.layers` names (which
- * casts only: its static layer stays as drawn). Presence turns them on; an
- * `opacity: 0` keeps the shadow layer installed, drawing nothing visible.
+ * KTD15. A document's scene blocks are map-wide, not per-layer. Core's host
+ * calls {@link validateScene} / {@link attachScene} through its optional
+ * scene methods; a vanilla map over an exported style can call them by hand.
+ * One scene per map: attaching again replaces the last.
  *
- * `<ml-map>` calls {@link attachScene} through the effects host after
- * attaching the layer effects; a vanilla map over an exported style can
- * call it by hand.
+ * **`lighting`** (ml-3mwb U7, R9): `runtime.lighting.shadows` (v1 root
+ * `lighting:`) turns on ground shadows from every `fill-extrusion` layer
+ * with an extrusion effect plus each plain `fill-extrusion` layer
+ * `shadows.layers` names (which casts only: its static layer stays as
+ * drawn). Presence turns them on; an `opacity: 0` keeps the shadow layer
+ * installed, drawing nothing visible. The shadow pass itself (its custom
+ * layer and GLSL) is a lazy entry, imported only when the scene asks for
+ * shadows: {@link SceneHandle.shadows} is null until it has loaded, and
+ * {@link SceneHandle.ready} waits for it.
  *
- * The shadow pass itself (its custom layer and GLSL) is a lazy entry,
- * imported only when the scene asks for shadows: {@link SceneHandle.shadows}
- * is null until it has loaded, and {@link SceneHandle.ready} waits for it.
+ * **`screen`** (ml-3mwb U8, R13–R15): full-frame passes. Everything that
+ * decides *whether* the screen backend runs is here, synchronous and in the
+ * main bundle: the maplibre-gl 5 floor, WebGL2, each pass's type and params,
+ * placement. Only a map that will draw passes fetches the GL code
+ * (`backends/screen.js`). Where the backend can't run (maplibre-gl 4, a
+ * WebGL1 context, a shader or framebuffer failure, globe, terrain) the map
+ * draws without the passes and warns once: `[effects] screen pass not drawn
+ * (<reason>)` (R15, AE4).
  *
  * @experimental
  */
@@ -24,6 +33,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { z } from "zod/v3";
 import type { AttachOptions } from "./contract";
+import { effectRegistry, type EffectRegistry } from "./registry";
 import { parseHexColor } from "./glsl";
 import { warnOnce } from "./log";
 import { getAttachedEffects, type EffectIssue } from "./attach";
@@ -37,9 +47,20 @@ import {
   type ShadowStyle,
 } from "./backends/extrusions/shadows";
 import type { ShadowLayer } from "./backends/extrusions/shadow-layer";
+import { loadScreenImpl } from "./backends/screen/index";
+import type { ScreenAttachment } from "./backends/screen/impl";
 
-/** The scene blocks of a document. @experimental */
-export interface Scene {
+/** One authored screen pass: `type`, flat params, optional `before`. @experimental */
+export interface ScreenPassBlock {
+  type: string;
+  before?: string;
+  [param: string]: unknown;
+}
+
+/** A document's scene-scoped effects (core's `EffectScene`). Each key is present only when the document has it. @experimental */
+export interface EffectScene {
+  /** `runtime.screen` (v1 root `screen:`): full-frame passes, in order. */
+  screen?: ScreenPassBlock[];
   /** `runtime.lighting` (v1 root `lighting:`). */
   lighting?: {
     shadows?: { color?: string; opacity?: number; layers?: string[] };
@@ -48,6 +69,8 @@ export interface Scene {
 
 /** Options for {@link attachScene}. @experimental */
 export interface SceneOptions {
+  /** The registry screen passes resolve against (default: the shared one). */
+  registry?: EffectRegistry;
   /** Passed to the shadow-only casters (`workerUrl`, …). */
   attach?: AttachOptions;
   /** Test diagnostics (not API). @internal */
@@ -64,22 +87,71 @@ export interface ShadowsHandle {
   set(style: { color?: string; opacity?: number }, debug?: ShadowDebug): void;
 }
 
-/** What {@link attachScene} returns. @experimental */
+/** One screen placement as attached: where it runs and its passes. @experimental */
+export interface AttachedScreenLayer {
+  /** The custom layer's id. */
+  readonly id: string;
+  /** The layer it runs below, when not the top of the stack. */
+  readonly before?: string;
+  /** Its passes' types, in order. */
+  readonly types: string[];
+  /** False when it declared absence (the map draws without it). */
+  readonly active: boolean;
+  readonly reason?: string;
+  /** Counters for tests and the demo HUD. */
+  readonly stats: Record<string, number>;
+  /** Layers above `before` that the pass processes anyway (MapLibre's opaque pass). */
+  readonly opaqueAbove: string[];
+  /** Diagnostics for tests (shape may change freely). */
+  readonly debug: {
+    fence(on: boolean): void;
+    checkErrors(on: boolean): void;
+    errors(): string[];
+    animation(): unknown;
+  };
+}
+
+/** What {@link attachScene} attached to one map. @experimental */
 export interface SceneHandle {
+  /**
+   * False when nothing the scene asks for can draw here (the map draws
+   * without it); true while any part is drawing or still loading.
+   */
+  readonly active: boolean;
+  /** Why not, when it isn't (the first part's reason that declared absence). */
+  readonly reason?: string;
   /**
    * The ground shadows: null when the scene asks for none, and — the
    * shadow pass being a lazy chunk — until it has loaded ({@link ready}
    * waits for it).
    */
   readonly shadows: ShadowsHandle | null;
-  /** Resolves when the shadow pass has loaded and every shadow-only caster has built its visible tiles. */
+  /** The screen placements, once the backend has loaded (empty before, and when inactive). */
+  readonly screen: AttachedScreenLayer[];
+  /**
+   * Resolves when the shadow pass has loaded and every shadow-only caster
+   * has built its visible tiles, and the screen passes are installed (or
+   * immediately for a part that is inactive).
+   */
   ready(): Promise<void>;
-  /** Remove the shadows (and the shadow-only casters). Idempotent. */
+  /** Remove the shadows (and the shadow-only casters) and every screen pass. Idempotent. */
   detach(): void;
 }
 
+/** One part of a scene (lighting or screen), as {@link attachScene} composes them. */
+interface ScenePart {
+  readonly active: boolean;
+  readonly reason?: string;
+  ready(): Promise<void>;
+  detach(): void;
+}
+
+const scenes = new WeakMap<MapLibreMap, SceneHandle>();
+
+// --- validation --------------------------------------------------------------
+
 const Hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "expected a hex colour, #rgb or #rrggbb");
-const SceneSchema = z
+const LightingSceneSchema = z
   .object({
     lighting: z
       .object({
@@ -93,17 +165,55 @@ const SceneSchema = z
   })
   .passthrough();
 
-/**
- * Validate a document's scene blocks. An empty array means valid.
- *
- * @experimental
- */
-export function validateScene(scene: Scene): EffectIssue[] {
-  const result = SceneSchema.safeParse(scene);
+function validateLighting(scene: EffectScene): EffectIssue[] {
+  const result = LightingSceneSchema.safeParse({ lighting: scene.lighting });
   return result.success ? [] : result.error.issues.map((i) => ({ path: i.path, message: i.message }));
 }
 
-const scenes = new WeakMap<MapLibreMap, SceneHandle>();
+function validateScreen(scene: EffectScene, registry: EffectRegistry): EffectIssue[] {
+  const issues: EffectIssue[] = [];
+  (scene.screen ?? []).forEach((pass, i) => {
+    const type = pass?.type;
+    if (typeof type !== "string") {
+      issues.push({ path: ["screen", i, "type"], message: "a screen pass needs a `type`" });
+      return;
+    }
+    const definition = registry.getScreen(type);
+    if (!definition) {
+      const known = registry.screenTypes();
+      issues.push({
+        path: ["screen", i, "type"],
+        message: registry.get(type)
+          ? `"${type}" is a layer effect: put it on a layer as \`effect: { type: ${type} }\`, not under screen.`
+          : `Unknown screen effect "${type}". ` +
+            (known.length ? `Registered screen effects: ${known.join(", ")}.` : "No screen effects are registered."),
+      });
+      return;
+    }
+    const { type: _type, before: _before, ...params } = pass;
+    const result = definition.params.safeParse(params);
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        issues.push({ path: ["screen", i, ...issue.path], message: `${type}: ${issue.message}` });
+      }
+    }
+  });
+  return issues;
+}
+
+/**
+ * Validate a document's scene blocks: `lighting`'s shape, and each screen
+ * pass's type (a registered screen effect) and params. Paths are relative
+ * to the scene (`["screen", 0, "threshold"]`, `["lighting", "shadows",
+ * "opacity"]`). An empty array means valid.
+ *
+ * @experimental
+ */
+export function validateScene(scene: EffectScene, registry: EffectRegistry = effectRegistry): EffectIssue[] {
+  return [...validateLighting(scene), ...validateScreen(scene, registry)];
+}
+
+// --- lighting (ground shadows, U7) --------------------------------------------
 
 function style(s: { color?: string; opacity?: number }, base?: ShadowStyle): ShadowStyle {
   return {
@@ -112,30 +222,20 @@ function style(s: { color?: string; opacity?: number }, base?: ShadowStyle): Sha
   };
 }
 
-/**
- * Attach a document's scene blocks to a live map whose style holds its
- * layers. One scene per map: attaching again replaces the last. Never
- * throws for an unsupported environment: the shadows declare absence (one
- * warning) and the map draws without them.
- *
- * @experimental
- *
- * @example
- * ```ts
- * attachEffects(map, [{ layerId: "buildings", effect: { type: "tonal-hatch" } }]);
- * const scene = attachScene(map, { lighting: { shadows: { opacity: 0.4 } } });
- * ```
- */
-export function attachScene(map: MapLibreMap, scene: Scene, options: SceneOptions = {}): SceneHandle {
-  scenes.get(map)?.detach();
-  const issues = validateScene(scene);
+/** The lighting part: null when the scene asks for no shadows (or its block is invalid, with one warning). */
+function attachLighting(
+  map: MapLibreMap,
+  scene: EffectScene,
+  options: SceneOptions
+): (ScenePart & { readonly shadows: ShadowsHandle | null }) | null {
+  const issues = scene.lighting !== undefined ? validateLighting(scene) : [];
   const shadows = scene.lighting?.shadows;
   if (issues.length || !shadows) {
     if (issues.length) {
       const why = issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
       warnOnce(`[effects] runtime.lighting is not drawn (${why}).`);
     }
-    return { shadows: null, ready: () => Promise.resolve(), detach() {} };
+    return null;
   }
 
   type Caster = ReturnType<typeof attachShadowCaster>;
@@ -180,6 +280,7 @@ export function attachScene(map: MapLibreMap, scene: Scene, options: SceneOption
 
   let layer: ShadowLayer | null = null;
   let shadowsHandle: ShadowsHandle | null = null;
+  let failure: string | undefined;
   const initial = style(shadows);
   const loaded = import("./backends/extrusions/shadow-layer")
     .then(({ ShadowLayer }) => {
@@ -200,10 +301,18 @@ export function attachScene(map: MapLibreMap, scene: Scene, options: SceneOption
       l.start();
     })
     .catch((err: unknown) => {
-      warnOnce(`[effects] ground shadows are not drawn (the shadow pass could not load: ${err instanceof Error ? err.message : String(err)}).`);
+      failure = `the shadow pass could not load: ${err instanceof Error ? err.message : String(err)}`;
+      warnOnce(`[effects] ground shadows are not drawn (${failure}).`);
     });
 
-  const handle: SceneHandle = {
+  return {
+    get active() {
+      if (failure || detached) return false;
+      return shadowsHandle ? shadowsHandle.active : true; // still loading
+    },
+    get reason() {
+      return failure ?? shadowsHandle?.reason;
+    },
     get shadows() {
       return shadowsHandle;
     },
@@ -215,6 +324,148 @@ export function attachScene(map: MapLibreMap, scene: Scene, options: SceneOption
       (layer as ShadowLayer | null)?.detach();
       for (const c of casters.values()) c.detach();
       casters.clear();
+    },
+  };
+}
+
+// --- screen passes (U8) -------------------------------------------------------
+
+/** The floor every new backend shares (KTD16); 4.x can't run screen passes. */
+const MAPLIBRE_FLOOR = 5;
+
+/** maplibre-gl's version, when the map says (`map.version`). */
+function mapVersion(map: MapLibreMap): { major: number; version: string } | null {
+  const version = (map as unknown as { version?: unknown }).version;
+  if (typeof version !== "string") return null;
+  const major = Number(version.split(".")[0]);
+  return Number.isFinite(major) ? { major, version } : null;
+}
+
+/** Why the screen backend can't run on this map, or undefined. */
+export function screenUnsupported(map: MapLibreMap): string | undefined {
+  const v = mapVersion(map);
+  if (v && v.major < MAPLIBRE_FLOOR) return `maplibre-gl ${MAPLIBRE_FLOOR} or later is required (running ${v.version})`;
+  const WebGL2 = (globalThis as { WebGL2RenderingContext?: new () => unknown }).WebGL2RenderingContext;
+  if (!WebGL2 || !(map.getCanvas().getContext("webgl2") instanceof WebGL2)) return "the map is not rendering with WebGL2";
+  return undefined;
+}
+
+/** The screen part: every authored pass that validates, on the lazy backend. */
+function attachScreenPasses(
+  map: MapLibreMap,
+  passes: ScreenPassBlock[],
+  registry: EffectRegistry
+): ScenePart & { readonly screen: AttachedScreenLayer[] } {
+  const valid: Array<{ block: ScreenPassBlock; index: number }> = [];
+  passes.forEach((block, index) => {
+    const issues = validateScreen({ screen: [block] }, registry);
+    if (issues.length === 0) return void valid.push({ block, index });
+    const type = typeof block?.type === "string" ? block.type : "(untyped)";
+    const reason = issues.map((x) => `${x.path.slice(2).join(".") || "type"}: ${x.message}`).join("; ");
+    warnOnce(`[effects] screen pass ${index} ("${type}") is not drawn (${reason}).`);
+  });
+
+  const notDrawn = (reason: string) =>
+    warnOnce(
+      `[effects] screen pass not drawn (${reason}); the map draws without ${valid.map((v) => v.block.type).join(", ")}.`
+    );
+  const unsupported = valid.length > 0 ? screenUnsupported(map) : undefined;
+
+  if (valid.length === 0 || unsupported) {
+    if (unsupported) notDrawn(unsupported);
+    return {
+      active: false,
+      reason: unsupported ?? "no screen pass could be drawn",
+      screen: [],
+      ready: () => Promise.resolve(),
+      detach() {},
+    };
+  }
+
+  let inner: ScreenAttachment | null = null;
+  let detached = false;
+  let failure: string | undefined;
+  const loading = loadScreenImpl().then(
+    ({ attachScreen }) => {
+      if (!detached) inner = attachScreen(map, valid, registry, notDrawn);
+    },
+    (err: unknown) => {
+      failure = `the screen backend failed to load: ${err instanceof Error ? err.message : String(err)}`;
+      notDrawn(failure);
+    }
+  );
+  const layers = () => inner?.layers ?? [];
+  return {
+    get active() {
+      return !failure && !detached && (layers().length === 0 || layers().some((l) => l.status === "active" || l.status === "pending"));
+    },
+    get reason() {
+      return failure ?? layers().find((l) => l.reason)?.reason;
+    },
+    get screen() {
+      return inner?.screen ?? [];
+    },
+    ready: () => loading.then(() => inner?.ready()),
+    detach() {
+      if (detached) return;
+      detached = true;
+      inner?.detach();
+    },
+  };
+}
+
+// --- the scene ----------------------------------------------------------------
+
+/**
+ * Attach a document's scene blocks — its ground shadows and its screen
+ * passes — to a live map whose style holds its layers. One scene per map:
+ * attaching again replaces the last.
+ *
+ * Never throws for an unsupported environment or a bad block: a part or
+ * pass that can't run is skipped with one warning, and the map draws
+ * without it.
+ *
+ * @experimental
+ *
+ * @example
+ * ```ts
+ * import "@maplibre-yaml/effects/register";
+ * import { attachEffects, attachScene } from "@maplibre-yaml/effects";
+ * attachEffects(map, [{ layerId: "buildings", effect: { type: "tonal-hatch" } }]);
+ * const scene = attachScene(map, {
+ *   lighting: { shadows: { opacity: 0.4 } },
+ *   screen: [{ type: "bloom" }, { type: "grain", before: "labels" }],
+ * });
+ * await scene.ready();
+ * scene.detach();
+ * ```
+ */
+export function attachScene(map: MapLibreMap, scene: EffectScene, options: SceneOptions = {}): SceneHandle {
+  scenes.get(map)?.detach();
+  const lighting = attachLighting(map, scene, options);
+  const screen = scene.screen !== undefined ? attachScreenPasses(map, scene.screen, options.registry ?? effectRegistry) : null;
+  const parts: ScenePart[] = [lighting, screen].filter((p): p is NonNullable<typeof p> => p !== null);
+  let detached = false;
+
+  const handle: SceneHandle = {
+    get active() {
+      return !detached && parts.some((p) => p.active);
+    },
+    get reason() {
+      if (parts.length === 0) return "the scene has nothing to draw";
+      return parts.find((p) => !p.active && p.reason)?.reason;
+    },
+    get shadows() {
+      return lighting?.shadows ?? null;
+    },
+    get screen() {
+      return screen?.screen ?? [];
+    },
+    ready: () => Promise.all(parts.map((p) => p.ready())).then(() => undefined),
+    detach() {
+      if (detached) return;
+      detached = true;
+      for (const p of parts) p.detach();
       if (scenes.get(map) === handle) scenes.delete(map);
     },
   };

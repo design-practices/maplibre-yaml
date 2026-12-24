@@ -17,7 +17,13 @@ block under `light.sun`, painted by its `i.lit` — e2e/effects-sun.spec.ts
 moves the light and reads each face; `pulse`: an animated effect that
 pauses in a hidden tab, off screen and under reduced motion), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and
-`z`, `b`, `p`, `lng`, `lat` camera overrides. The HUD switches documents and
+`z`, `b`, `p`, `lng`, `lat` camera overrides. `doc=screen` is the screen
+backend's scene (a dark ground, two opaque patches, a bright lamp, a
+flat-ink block and a label with real glyphs); `screen=bloom,grain` adds
+screen passes to any document, `before=<layer>` runs them below that layer,
+`aa=1` turns on antialiasing and `webgl=1` forces a WebGL1 context on
+maplibre-gl 5 (the screen backend's absence path) — e2e/effects-screen.spec.ts
+drives these. The HUD switches documents and
 effect on/off, shows fps, and runs the tour (rotate 360°, zoom out to z14,
 in to z17.5).
 

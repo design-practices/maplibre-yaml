@@ -32,8 +32,9 @@ error card instead of the map, so treat it as required too
 (`cooperativeGestures`, `hash`, `maxZoom` …), which go to MapLibre as written.
 Everything else sits beside `config:`, at the top level of the document:
 `title`, `description`, `sources`, `layers`, `markers`, `popups`, `images`,
-`terrain`, `sky`, `projection`, `light`, `state`, `parameters`, `controls`
-and `legend`.
+`terrain`, `sky`, `projection`, `light`, `state`, `parameters`, `controls`,
+`legend` and the experimental `screen` ([screen passes](/guides/effects/#screen-passes);
+`runtime.screen` in a version 2 document).
 
 This is the most common mistake in a map document. A top-level key nested
 inside `config:` does nothing, and validation warns:

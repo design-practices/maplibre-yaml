@@ -23,10 +23,11 @@ import type { Map as MapLibreMap } from "maplibre-gl";
  * - `boolean` → `bool`
  * - a hex color string (`"#rgb"`, `"#rrggbb"`) → `vec3` (0–1 RGB)
  * - a 2/3/4-element number array → `vec2`/`vec3`/`vec4`
+ * - a list of hex color strings → a `vec3` array (`uniform vec3 name[n]`)
  *
  * @experimental
  */
-export type UniformValue = number | boolean | string | readonly number[];
+export type UniformValue = number | boolean | string | readonly number[] | readonly string[];
 
 /**
  * A texture an effect samples. A string names an image in the map — the
@@ -237,6 +238,93 @@ export interface EffectDefinition<P = unknown> {
    * exaggeration). Default: 1.
    */
   heightScale?: (zoom: number, params: P) => number;
+  /** One line for docs and error messages. */
+  description?: string;
+}
+
+// ------------------------------------------------------------------ screen
+
+/**
+ * What the library supplies to `screen_color(ScreenInput s)` (ml-3mwb U8).
+ *
+ * Documented here for TypeScript readers; the GLSL struct is:
+ *
+ * ```glsl
+ * struct ScreenInput {
+ *   vec4  color;   // the frame MapLibre has drawn so far, at uv (premultiplied, as drawn)
+ *   vec2  uv;      // 0..1 across the drawing buffer, y up
+ *   vec2  pixel;   // gl_FragCoord.xy: device pixels, y up
+ *   vec2  texel;   // 1 / size: one device pixel in uv
+ *   vec2  size;    // the drawing buffer, device pixels
+ *   float time;    // seconds of animation (only when `animated`; frozen under reduced motion)
+ * };
+ * vec4 fx_frame(vec2 uv);  // the frame at any uv (neighbours, blurs)
+ * vec3 fx_glow(vec2 uv);   // with `glow`: the blurred bright parts of the frame
+ * ```
+ *
+ * @experimental
+ */
+export interface ScreenInputDoc {
+  color: [number, number, number, number];
+  uv: [number, number];
+  pixel: [number, number];
+  texel: [number, number];
+  size: [number, number];
+  time: number;
+}
+
+/**
+ * The screen backend: one full-frame custom layer per placement, which
+ * reads the frame MapLibre has drawn (`copyTexSubImage2D`) and runs the
+ * document's `screen:` passes over it. Its GL code is a lazy chunk
+ * (`backends/screen.js`), fetched only by a map that has screen passes.
+ *
+ * @experimental
+ */
+export interface ScreenBackend {
+  readonly name: "screen";
+  readonly kind: "screen";
+}
+
+/**
+ * A full-frame screen effect: the argument to `registerEffect()` with
+ * `backend: backends.screen`. A document lists it under `runtime.screen`
+ * (v1 `screen:`) as `{ type, before?, ...params }`.
+ *
+ * Screen passes have no style.json form: `mlym emit` drops them with a
+ * lossy warning, so there is no `fallback`.
+ *
+ * @experimental
+ */
+export interface ScreenEffectDefinition<P = unknown> {
+  /** The name documents use: `screen: [{ type: <this> }]`. Kebab-case. */
+  type: string;
+  backend: ScreenBackend;
+  /** The params schema (flat beside `type` and `before`); validated at parse time. */
+  params: ZodType<P, ZodTypeDef, unknown>;
+  /** Value uniforms: GLSL name → value (types inferred, see {@link UniformValue}). */
+  uniforms?: (params: P) => Record<string, UniformValue>;
+  /**
+   * GLSL ES 3.00 source defining `vec4 screen_color(ScreenInput s)`; may
+   * declare its own helpers. Return premultiplied RGBA: what the frame
+   * holds at this pixel after the pass.
+   */
+  fragment: string;
+  /**
+   * Ask the library for the blurred bright parts of the frame, read with
+   * `fx_glow(uv)`: a bright pass (luminance above `threshold`, 0 to 1) and
+   * a separable blur `radius` texels wide, both at quarter resolution. It is
+   * the input of bloom, halation and glow looks. Omit it (or return null)
+   * for none.
+   */
+  glow?: (params: P) => { threshold: number; radius: number } | null | undefined;
+  /**
+   * True when the shader reads `s.time` (or a function of the params): the
+   * pass then follows the animation policy of every animated effect, with
+   * frames only while the map is visible and `s.time` frozen under
+   * `prefers-reduced-motion: reduce`.
+   */
+  animated?: boolean | ((params: P) => boolean);
   /** One line for docs and error messages. */
   description?: string;
 }

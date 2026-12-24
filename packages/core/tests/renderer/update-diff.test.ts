@@ -436,6 +436,15 @@ describe("diff: effects", () => {
     ]);
     expect(diff(applied, applied, NO_HINTS).ops).toEqual([]);
   });
+
+  it("changing the screen passes yields optionSet('screen'), which re-sync re-attaches on (ml-3mwb U8)", () => {
+    const applied = doc({ options: { screen: [{ type: "bloom" }] } as AppliedDocument["options"] });
+    const next = doc({ options: { screen: [{ type: "bloom", intensity: 2 }] } as AppliedDocument["options"] });
+    expect(diff(applied, next, NO_HINTS).ops).toEqual([
+      { op: "optionSet", option: "screen", value: [{ type: "bloom", intensity: 2 }] },
+    ]);
+    expect(diff(applied, applied, NO_HINTS).ops).toEqual([]);
+  });
 });
 
 describe("diff: parity with first render", () => {

@@ -32,7 +32,7 @@ import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../class
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
 const AUTO_LEGEND = { position: 'top-left', collapsed: false } as const satisfies Partial<LegendConfig>;
-import type { MarkerConfig, StandalonePopupConfig, FitToConfig } from '../schemas/map.schema';
+import type { MarkerConfig, StandalonePopupConfig, FitToConfig, ScreenConfig } from '../schemas/map.schema';
 import type { ControlsManager } from './controls-manager';
 import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
@@ -424,6 +424,12 @@ export interface MapRendererOptions {
   /** Standalone `popups:` (U14) — opened at their coordinates on load. */
   popups?: StandalonePopupConfig[];
   /**
+   * The document's `screen:` passes (ml-3mwb U8). The renderer never draws
+   * them (`@maplibre-yaml/effects` does, through `<ml-map>`); it carries the
+   * block so a live update that changes it re-attaches the effects.
+   */
+  screen?: ScreenConfig;
+  /**
    * Named images (`images:`) registered via `map.addImage` before layers are
    * added, so `icon-image`/`*-pattern` references resolve on first render.
    */
@@ -602,7 +608,7 @@ const NO_STATE_SETTER = 'the running maplibre-gl has no setGlobalStateProperty (
 /** The document's option blocks, as `denormalizeOptions` names them. */
 const DOCUMENT_OPTION_KEYS = [
   'title', 'description', 'controls', 'legend', 'state', 'parameters', 'markers',
-  'popups', 'images', 'terrain', 'sky', 'projection', 'light',
+  'popups', 'images', 'terrain', 'sky', 'projection', 'light', 'screen',
 ] as const satisfies readonly (keyof DocumentOptions)[];
 
 /**

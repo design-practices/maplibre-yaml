@@ -57,6 +57,7 @@ const OPTION_BLOCKS: readonly OptionKey[] = [
   "popups",
   "images",
   "state",
+  "screen",
 ];
 
 /** Layer keys MapLibre can set on a live layer, by setter. */

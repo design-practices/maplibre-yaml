@@ -25,6 +25,7 @@ import { LayerOrReferenceSchema, PopupContentSchema } from "./layer.schema";
 import { LayerSourceSchema } from "./source.schema";
 import { markOpenSchema } from "../parser/validation-utils";
 import { MapStyleSchema } from "./basemap.schema";
+import { getEffectsHost, type ScreenPassBlock } from "../effects-host";
 
 /**
  * Control position on the map.
@@ -623,6 +624,46 @@ export const PopupsSchema = z.array(StandalonePopupSchema);
 export type StandalonePopupConfig = z.infer<typeof StandalonePopupSchema>;
 
 /**
+ * One full-frame pass of the experimental screen backend (ml-3mwb U8, R13):
+ * a registered screen effect's `type`, its flat params, and an optional
+ * `before: <layer-id>` that runs the pass below that layer so labels stay
+ * crisp.
+ *
+ * @remarks
+ * Like `effect:`, the params are the effect's own vocabulary: with
+ * `@maplibre-yaml/effects` loaded they validate against its registered
+ * schema at parse time (via the host's `validateScene`), with line numbers.
+ * Documents never carry shader code (R20).
+ */
+export const ScreenPassSchema = z
+  .object({
+    type: z.string().min(1).describe("A registered screen effect, e.g. bloom"),
+    before: z.string().optional().describe("Run the pass below this layer"),
+  })
+  .passthrough()
+  .describe("A screen pass: `type` + flat params");
+markOpenSchema(ScreenPassSchema);
+
+/**
+ * The `screen:` list (v1 root, v2 `runtime.screen`): full-frame passes in
+ * order. Runtime-only: `mlym emit` drops it with a lossy warning.
+ */
+export const ScreenSchema = z
+  .array(ScreenPassSchema)
+  .superRefine((passes, ctx) => {
+    const host = getEffectsHost();
+    if (!host?.validateScene) return;
+    // Issue paths are scene-relative (["screen", i, ...]): drop the "screen".
+    for (const issue of host.validateScene({ screen: passes as ScreenPassBlock[] })) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: issue.path.slice(1), message: issue.message });
+    }
+  })
+  .describe("Experimental full-frame screen passes, run in order; live only");
+
+/** Inferred `screen:` list type. */
+export type ScreenConfig = z.infer<typeof ScreenSchema>;
+
+/**
  * One named image (U6, R9) — for symbol-layer icons and `*-pattern` fills.
  *
  * @remarks
@@ -1121,6 +1162,7 @@ export const MapBlockSchema: z.ZodObject<any> = z
     lighting: LightingSchema.optional().describe(
       "Runtime scene lighting: ground shadows (v2: `runtime.lighting`); needs @maplibre-yaml/effects, dropped on export"
     ),
+    screen: ScreenSchema.optional().describe("Experimental full-frame screen passes (v2: runtime.screen)"),
   })
   .describe("Standard map block");
 

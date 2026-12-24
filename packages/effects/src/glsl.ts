@@ -21,6 +21,8 @@ export interface ResolvedUniform {
   name: string;
   type: UniformType;
   value: number[];
+  /** Array length, for a list of colors (`uniform vec3 name[length]`). */
+  length?: number;
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -64,11 +66,22 @@ export function resolveUniform(effect: string, name: string, value: UniformValue
     return { name, type: "vec3", value: rgb };
   }
   if (Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every((v) => typeof v === "number")) {
-    return { name, type: `vec${value.length}` as UniformType, value: [...value] };
+    return { name, type: `vec${value.length}` as UniformType, value: [...(value as readonly number[])] };
+  }
+  if (Array.isArray(value) && value.length >= 1 && value.every((v) => typeof v === "string")) {
+    const colors = (value as readonly string[]).map(parseHexColor);
+    const bad = colors.indexOf(null);
+    if (bad >= 0) {
+      throw new Error(
+        `[effects] ${effect}: uniform "${name}" entry ${bad} is ${JSON.stringify(value[bad])}; ` +
+          "a list uniform takes hex colors (#rgb, #rrggbb)."
+      );
+    }
+    return { name, type: "vec3", value: colors.flatMap((c) => c!), length: colors.length };
   }
   throw new Error(
     `[effects] ${effect}: uniform "${name}" has an unsupported value ${JSON.stringify(value)} ` +
-      "(use a number, boolean, hex color, or a 2–4 number array)."
+      "(use a number, boolean, hex color, a 2–4 number array, or a list of hex colors)."
   );
 }
 
@@ -219,6 +232,11 @@ float fx_outline(vec2 uv, float widthPx) {
 }
 `;
 
+/** `uniform <type> <name>;`, or `uniform vec3 <name>[n];` for a color list. @experimental */
+export function uniformDeclaration(u: ResolvedUniform): string {
+  return `uniform ${u.type} ${u.name}${u.length !== undefined ? `[${u.length}]` : ""};`;
+}
+
 /** Assemble an effect's full fragment shader. @experimental */
 export function buildFragmentShader(
   fragment: string,
@@ -226,7 +244,7 @@ export function buildFragmentShader(
   samplers: string[]
 ): string {
   const decls = [
-    ...uniforms.map((u) => `uniform ${u.type} ${u.name};`),
+    ...uniforms.map(uniformDeclaration),
     ...samplers.map((s) => `uniform sampler2D ${s};`),
   ].join("\n");
   // gl_FragCoord is read only when the effect uses `screen`: under ANGLE it

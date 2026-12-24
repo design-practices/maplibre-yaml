@@ -108,3 +108,26 @@ export function lightingWarning(): EmitWarning {
     message: `\`lighting\` — ${LIGHTING_ON_EMIT}`,
   };
 }
+
+/** The `screen` registration's author-facing sentence (also used in the warning). */
+export const SCREEN_ON_EMIT =
+  "Screen passes are runtime shaders over the whole drawn frame with no style.json " +
+  "form, so the emitted style draws the map without them — lossy, so --strict refuses it.";
+
+/**
+ * The emit report for `runtime.screen` (v1 `screen:`, ml-3mwb U8, R15): the
+ * passes are dropped and the map exports unprocessed. One lossy warning for
+ * the list, naming its passes in order.
+ */
+export function screenEmitWarning(passes: unknown): EmitWarning {
+  const types = (Array.isArray(passes) ? passes : []).map((p) =>
+    isPlainObject(p) && typeof p["type"] === "string" ? p["type"] : "(untyped)"
+  );
+  return {
+    path: "screen",
+    kind: "lossy",
+    construct: "screen",
+    exportClass: "no-export",
+    message: `screen (${types.join(", ")}) — ${SCREEN_ON_EMIT}`,
+  };
+}

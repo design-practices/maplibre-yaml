@@ -28,9 +28,12 @@
  * });
  * ```
  *
+ * A document's `runtime.screen` (v1 `screen:`) runs full-frame passes
+ * registered with `backend: backends.screen` over the drawn map.
+ *
  * `import "@maplibre-yaml/effects/register"` adds the built-ins
- * (`tonal-hatch`, `blueprint`) and hooks the package into core's
- * `<ml-map>`.
+ * (`tonal-hatch`, `blueprint`; screen: `bloom`, `grain`, `vignette`,
+ * `palette`, `edges`) and hooks the package into core's `<ml-map>`.
  */
 
 import { setOnRegister } from "./registry";
@@ -41,7 +44,7 @@ setOnRegister(installEffectsHost);
 
 export { z } from "zod/v3";
 export { registerEffect, effectRegistry, EffectRegistry } from "./registry";
-export { backends, extrusions } from "./backends";
+export { backends, extrusions, screen } from "./backends";
 export {
   attachEffects,
   validateEffect,
@@ -52,16 +55,18 @@ export {
   type AttachedEffect,
   type EffectsHandle,
 } from "./attach";
-export { createEffectsHost, installEffectsHost, type EffectsHostV1, type EffectsHostAttachOptions } from "./host";
 export {
   attachScene,
   validateScene,
   getAttachedScene,
-  type Scene,
+  type EffectScene,
+  type ScreenPassBlock,
   type SceneOptions,
   type SceneHandle,
   type ShadowsHandle,
+  type AttachedScreenLayer,
 } from "./scene";
+export { createEffectsHost, installEffectsHost, type EffectsHostV1, type EffectsHostAttachOptions } from "./host";
 export {
   shadowVector,
   SHADOW_MAX_LENGTH,
@@ -77,6 +82,16 @@ export {
   blueprint,
   BlueprintParams,
   registerBuiltins,
+  bloom,
+  BloomParams,
+  grain,
+  GrainParams,
+  vignette,
+  VignetteParams,
+  palette,
+  PaletteParams,
+  edges,
+  EdgesParams,
 } from "./builtins";
 export {
   VERTEX_SHADER,
@@ -97,4 +112,7 @@ export type {
   TextureSource,
   LayerSpec,
   EffectInputDoc,
+  ScreenEffectDefinition,
+  ScreenBackend,
+  ScreenInputDoc,
 } from "./contract";

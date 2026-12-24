@@ -162,7 +162,7 @@ export async function resync(host: UpdateHost, request: UpdateRequest, ops: read
   }
 
   // Effects: a block added or removed, or an effect-bearing layer rebuilt or moved (KTD6b).
-  if (changed("effects") || effectLayerMoved(next, summary)) {
+  if (changed("effects") || changed("screen") || effectLayerMoved(next, summary)) {
     await guard(host, summary, "optionSet", () => host.reattachEffects());
   }
 

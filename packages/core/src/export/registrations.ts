@@ -20,7 +20,7 @@ import {
 } from "../emitter/lower-markers";
 import { buildFitToLowering } from "../emitter/lower-fit-to";
 import type { MarkerConfig, FitToConfig } from "../schemas/map.schema";
-import { lowerEffectLayer, EFFECT_ON_EMIT, LIGHTING_ON_EMIT } from "../emitter/lower-effects";
+import { lowerEffectLayer, EFFECT_ON_EMIT, LIGHTING_ON_EMIT, SCREEN_ON_EMIT } from "../emitter/lower-effects";
 import {
   lowerSourceFormat,
   PMTILES_ON_EMIT,
@@ -338,6 +338,14 @@ exportClasses.register("fitTo", {
     const { camera, warnings } = buildFitToLowering(ctx.value as FitToConfig, ctx.model, ctx.extents);
     return { ...(camera ? { camera } : {}), warnings };
   },
+});
+
+// ml-3mwb U8: full-frame screen passes (runtime.screen / v1 screen:). They
+// process the drawn frame, which a style cannot express; the map exports
+// unprocessed. The projection reports it lossy (a visual change).
+exportClasses.register("screen", {
+  class: "no-export",
+  onEmit: SCREEN_ON_EMIT,
 });
 
 // U14: popups open at a coordinate. A popup is DOM chrome with no style

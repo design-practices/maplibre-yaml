@@ -189,6 +189,12 @@ export interface RuntimeHalf {
    * export as lossy.
    */
   lighting?: import("../schemas/map.schema").LightingConfig;
+  /**
+   * Full-frame screen passes (ml-3mwb U8), drawn by `@maplibre-yaml/effects`.
+   * Authored as v1 root `screen:` / v2 `runtime.screen`; dropped on emit
+   * with a lossy warning.
+   */
+  screen?: import("../schemas/map.schema").ScreenConfig;
 }
 
 /** A whole map document, normalized. */
@@ -220,6 +226,8 @@ export interface V1MapInput {
   markers?: import("../schemas/map.schema").MarkerConfig[];
   /** Standalone popups, authored at the document root. */
   popups?: import("../schemas/map.schema").StandalonePopupConfig[];
+  /** Full-frame screen passes, authored at the document root (v2: `runtime.screen`). */
+  screen?: import("../schemas/map.schema").ScreenConfig;
   /** Named images for symbol layers and patterns, authored at the root. */
   images?: Record<string, import("../schemas/map.schema").ImageConfig>;
   /** Map-level 3D terrain, authored at the root (v2: `style.terrain`). */

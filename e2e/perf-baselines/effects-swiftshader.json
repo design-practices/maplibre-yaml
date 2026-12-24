@@ -238,5 +238,33 @@
       "height": 400
     },
     "recorded": "2026-12-24"
+  },
+  "screen": {
+    "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes (the effects' tripwire rule). Recorded locally on a loaded 12-core box (load average ~20), 3 rounds; re-record on the CI runner when it first runs. fencedMs is the pass's GL time per frame between 1-px readPixels fences at 640x400 (context, not asserted). The real-GPU (M2, 1920x1200) number is owed: EFFECTS_PERF_GPU=1.",
+    "screen-bloom": {
+      "ratio": 0.754,
+      "ratios": [
+        0.754,
+        0.792,
+        0.715
+      ],
+      "offFps": [
+        59.86,
+        53.2,
+        37.97
+      ],
+      "bloomFps": [
+        45.12,
+        42.12,
+        27.15
+      ],
+      "fencedMs": [
+        8.61,
+        17.61,
+        8.59
+      ],
+      "recorded": "2026-12-24",
+      "source": "local"
+    }
   }
 }

@@ -12,21 +12,30 @@
  * @experimental
  */
 
-import type { EffectDefinition } from "./contract";
+import type { EffectDefinition, ScreenEffectDefinition } from "./contract";
 
 const TYPE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
-/** A registry of named effects. @experimental */
+/** Whether a definition is a screen effect (`backend: backends.screen`). */
+export function isScreenDefinition(
+  definition: EffectDefinition<unknown> | ScreenEffectDefinition<unknown>
+): definition is ScreenEffectDefinition<unknown> {
+  return (definition?.backend as { kind?: unknown } | undefined)?.kind === "screen";
+}
+
+/** A registry of named effects: layer effects and screen effects share one namespace. @experimental */
 export class EffectRegistry {
   private readonly definitions = new Map<string, EffectDefinition<unknown>>();
+  private readonly screens = new Map<string, ScreenEffectDefinition<unknown>>();
 
   /**
-   * Register an effect.
+   * Register an effect: a layer effect, or a screen effect
+   * (`backend: backends.screen`).
    *
    * @throws on a duplicate `type`, a non-kebab-case `type`, a missing
-   *   `backend`/`params`/`fragment`, or a missing `fallback`.
+   *   `backend`/`params`/`fragment`, or (layer effects) a missing `fallback`.
    */
-  register<P>(definition: EffectDefinition<P>): void {
+  register<P>(definition: EffectDefinition<P> | ScreenEffectDefinition<P>): void {
     const type = definition?.type;
     if (typeof type !== "string" || !TYPE_PATTERN.test(type)) {
       throw new Error(
@@ -34,45 +43,75 @@ export class EffectRegistry {
           '(e.g. "tonal-hatch") — it is the name documents write.'
       );
     }
-    if (this.definitions.has(type)) {
+    if (this.definitions.has(type) || this.screens.has(type)) {
       throw new Error(
         `[effects] effect "${type}" is already registered — re-registering would ` +
           "silently change what every document naming it draws."
       );
     }
-    if (typeof definition.fallback !== "function") {
+    if (isScreenDefinition(definition as EffectDefinition<unknown>)) {
+      this.registerScreen(definition as ScreenEffectDefinition<unknown>);
+      return;
+    }
+    const layer = definition as EffectDefinition<P>;
+    if (typeof layer.fallback !== "function") {
       throw new Error(
         `[effects] effect "${type}" has no fallback(): every effect must say what ` +
           "it exports to (return the layer to keep it, null if it doesn't export)."
       );
     }
-    if (!definition.backend || typeof definition.backend.attach !== "function") {
+    if (!layer.backend || typeof layer.backend.attach !== "function") {
       throw new Error(`[effects] effect "${type}" has no backend (e.g. backends.extrusions).`);
     }
-    if (!definition.params || typeof definition.params.safeParse !== "function") {
+    if (!layer.params || typeof layer.params.safeParse !== "function") {
       throw new Error(`[effects] effect "${type}" needs a zod \`params\` schema.`);
     }
-    if (typeof definition.fragment !== "string" || !/\beffect_color\s*\(/.test(definition.fragment)) {
+    if (typeof layer.fragment !== "string" || !/\beffect_color\s*\(/.test(layer.fragment)) {
       throw new Error(
         `[effects] effect "${type}"'s fragment must define ` +
           "`vec4 effect_color(EffectInput i)`."
       );
     }
-    this.definitions.set(type, definition as EffectDefinition<unknown>);
+    this.definitions.set(type, layer as EffectDefinition<unknown>);
   }
 
-  /** Look up an effect; undefined when unregistered. */
+  private registerScreen(definition: ScreenEffectDefinition<unknown>): void {
+    const type = definition.type;
+    if (!definition.params || typeof definition.params.safeParse !== "function") {
+      throw new Error(`[effects] screen effect "${type}" needs a zod \`params\` schema.`);
+    }
+    if (typeof definition.fragment !== "string" || !/\bscreen_color\s*\(/.test(definition.fragment)) {
+      throw new Error(
+        `[effects] screen effect "${type}"'s fragment must define ` +
+          "`vec4 screen_color(ScreenInput s)`."
+      );
+    }
+    this.screens.set(type, definition);
+  }
+
+  /** Look up a layer effect; undefined when unregistered (or a screen effect). */
   get(type: string): EffectDefinition<unknown> | undefined {
     return this.definitions.get(type);
   }
 
-  has(type: string): boolean {
-    return this.definitions.has(type);
+  /** Look up a screen effect; undefined when unregistered (or a layer effect). */
+  getScreen(type: string): ScreenEffectDefinition<unknown> | undefined {
+    return this.screens.get(type);
   }
 
-  /** Registered types, in registration order. */
+  /** Whether `type` is registered, as a layer or a screen effect. */
+  has(type: string): boolean {
+    return this.definitions.has(type) || this.screens.has(type);
+  }
+
+  /** Registered layer-effect types, in registration order. */
   types(): string[] {
     return [...this.definitions.keys()];
+  }
+
+  /** Registered screen-effect types, in registration order. */
+  screenTypes(): string[] {
+    return [...this.screens.keys()];
   }
 }
 
@@ -103,7 +142,7 @@ export const effectRegistry = new EffectRegistry();
  * });
  * ```
  */
-export function registerEffect<P>(definition: EffectDefinition<P>): void {
+export function registerEffect<P>(definition: EffectDefinition<P> | ScreenEffectDefinition<P>): void {
   effectRegistry.register(definition);
   // Registering an effect means wanting documents to use it: make sure core
   // can see this registry (idempotent; set by host.ts to avoid a cycle).

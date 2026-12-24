@@ -175,6 +175,8 @@ export {
   ProjectionSchema,
   LightSchema,
   ParametersSchema,
+  ScreenPassSchema,
+  ScreenSchema,
 } from "./map.schema";
 export type {
   ControlPosition,
@@ -188,6 +190,7 @@ export type {
   Parameters,
   MarkerConfig,
   StandalonePopupConfig,
+  ScreenConfig,
   FitToConfig,
   ImageConfig,
   ImagesConfig,

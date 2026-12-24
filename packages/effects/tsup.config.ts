@@ -10,6 +10,9 @@ import { defineConfig } from "tsup";
  *   run in it). Loaded with `new Worker(new URL("./extrusions-worker.js",
  *   import.meta.url), { type: "module" })`, which bundlers like Vite
  *   follow and plain ESM resolves beside whichever file asked for it.
+ * - `backends/screen.js` (and `backends/screen.browser.js` for the CDN
+ *   build): the screen backend's GL code, a stable-named entry each build's
+ *   `import()` reaches only when a map has screen passes (ml-3mwb U8).
  * - `index.browser.js` / `register.browser.js` for a plain
  *   `<script type="module">` with an import map: zod inlined, so the only
  *   bare specifier left is `maplibre-gl` — and that is type-only here, so in
@@ -26,12 +29,18 @@ const banner = { js: "// @maplibre-yaml/effects (EXPERIMENTAL) - shader effects 
 
 export default defineConfig([
   {
+    // backends/screen (ml-3mwb U8, KTD14) and backends/extrusions-shadows
+    // (U7): stable-named lazy entries. A stub's `import("./impl")` targets an
+    // entry point, so esbuild links it to this file rather than a hashed chunk.
     entry: {
       index: "src/index.ts",
       register: "src/register.ts",
       "backends/extrusions-shadows": "src/backends/extrusions/shadow-layer.ts",
+      "backends/screen": "src/backends/screen/impl.ts",
     },
     format: ["esm"],
+    // Declarations for the public entries only: the lazy backends' types
+    // are internal (their stubs are the API).
     dts: { entry: { index: "src/index.ts", register: "src/register.ts" } },
     clean: true,
     sourcemap: true,
@@ -62,6 +71,7 @@ export default defineConfig([
       "index.browser": "src/index.ts",
       "register.browser": "src/register.ts",
       "backends/extrusions-shadows.browser": "src/backends/extrusions/shadow-layer.ts",
+      "backends/screen.browser": "src/backends/screen/impl.ts",
     },
     format: ["esm"],
     platform: "browser",

@@ -53,6 +53,7 @@ import {
   MapTitleSchema,
   MapDescriptionSchema,
   PopupsSchema,
+  ScreenSchema,
   LightSchema,
   LightingSchema,
 } from "./map.schema";
@@ -532,6 +533,7 @@ export const RuntimeV2Schema: z.ZodTypeAny = z
     lighting: LightingSchema.optional().describe(
       "Runtime scene lighting: ground shadows (v1: root `lighting:`); needs @maplibre-yaml/effects, dropped on export"
     ),
+    screen: ScreenSchema.optional().describe("Experimental full-frame screen passes (v1: root screen:)"),
     container: z
       .object({
         style: z

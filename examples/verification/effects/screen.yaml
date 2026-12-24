@@ -1,0 +1,95 @@
+# Screen passes (ml-3mwb U8): full-frame effects over the drawn map.
+#
+# A flat, top-down scene whose pixels are easy to reason about: a dark
+# ground, two opaque fill patches (green below, blue), a small bright
+# "lamp" (the only thing above bloom's threshold), a block drawn by the
+# flat-ink extrusion effect, and a label with real glyphs on top.
+#
+# The demo page (index.html?doc=screen) adds `screen=` passes from the query
+# (`screen=bloom,grain`, `before=labels`); e2e/effects-screen.spec.ts swaps
+# them live with `__fx.setScreen([...])` and probes the pixels against the
+# same frame drawn through an identity pass in the same slot.
+#
+# Layer order matters for `before:` (S2): `patch-upper` is an opaque fill
+# below the first 3D layer (`blocks`), so a pass placed `before:
+# patch-upper` processes it anyway, and the page warns. `labels` sits above
+# the 3D layer: a pass `before: labels` leaves it crisp.
+type: map
+id: screen
+config:
+  center: [-74.0012, 40.7]
+  zoom: 16
+  pitch: 0
+  bearing: 0
+  fadeDuration: 0
+  mapStyle: "{{origin}}/examples/verification/effects/screen-style.json"
+sources:
+  patches:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { k: lower }
+          geometry: { type: Polygon, coordinates: [[[-74.004, 40.6985], [-74.0025, 40.6985], [-74.0025, 40.6995], [-74.004, 40.6995], [-74.004, 40.6985]]] }
+        - type: Feature
+          properties: { k: upper }
+          geometry: { type: Polygon, coordinates: [[[-74.0015, 40.6985], [-74.0, 40.6985], [-74.0, 40.6995], [-74.0015, 40.6995], [-74.0015, 40.6985]]] }
+        - type: Feature
+          properties: { k: lamp }
+          geometry: { type: Polygon, coordinates: [[[-73.999, 40.7005], [-73.9985, 40.7005], [-73.9985, 40.701], [-73.999, 40.701], [-73.999, 40.7005]]] }
+  blocks:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry: { type: Polygon, coordinates: [[[-74.0035, 40.7008], [-74.0028, 40.7008], [-74.0028, 40.7015], [-74.0035, 40.7015], [-74.0035, 40.7008]]] }
+  label:
+    type: geojson
+    data:
+      type: Feature
+      properties: { t: "Screen Street" }
+      geometry: { type: Point, coordinates: [-74.0012, 40.702] }
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#20242c"
+  - id: patch-lower
+    type: fill
+    source: patches
+    filter: ["==", ["get", "k"], "lower"]
+    paint:
+      fill-color: "#3a8f5a"
+  - id: patch-upper
+    type: fill
+    source: patches
+    filter: ["==", ["get", "k"], "upper"]
+    paint:
+      fill-color: "#2f5fb0"
+  - id: lamp
+    type: fill
+    source: patches
+    filter: ["==", ["get", "k"], "lamp"]
+    paint:
+      fill-color: "#fff6d0"
+  - id: blocks
+    type: fill-extrusion
+    source: blocks
+    paint:
+      fill-extrusion-color: "#c0392b"
+      fill-extrusion-height: 30
+    effect:
+      type: flat-ink
+      color: "#d0d0d0"
+  - id: labels
+    type: symbol
+    source: label
+    layout:
+      text-field: ["get", "t"]
+      text-font: ["Noto Sans Regular"]
+      text-size: 30
+    paint:
+      text-color: "#111111"
+      text-halo-color: "#ffffff"
+      text-halo-width: 3

@@ -1,0 +1,511 @@
+/**
+ * The screen backend (ml-3mwb U8) — browser verification, which is also the
+ * demo (examples/verification/effects/index.html?doc=screen&screen=bloom,grain).
+ *
+ * @remarks
+ * What only a real map proves (KTD6, R13–R15, S2):
+ *
+ * - **The copy is exact.** An identity pass equals a do-nothing custom layer
+ *   in the same slot, pixel for pixel, with `antialias` off and on: the
+ *   frame is read from the (multisampled) default framebuffer with no
+ *   resolve. (Against "no layer at all" any added layer moves MapLibre's
+ *   3D depth range, S2.)
+ * - **Each built-in does what it says**, probed against the identity frame:
+ *   bloom brightens around the one bright patch and nowhere else; grain is
+ *   bounded zero-mean noise; vignette matches its formula on the CPU;
+ *   palette leaves only palette colors (the nearest, with dither off);
+ *   edges outlines the patches' edges and leaves their interiors alone.
+ * - **Ping-pong in document order:** `[invert, half]` and `[half, invert]`
+ *   equal their CPU compositions and differ from each other.
+ * - **`before:` keeps labels crisp:** label-centre pixels within 5/255 of a
+ *   do-nothing-layer baseline (antialiased glyph edges blend over the
+ *   processed ground by design). Opaque fills above `before:` and below the
+ *   first 3D layer are processed anyway (MapLibre's opaque pass): one
+ *   warning names them.
+ * - **Placement upkeep:** a top-of-stack pass stays above an extrusion
+ *   effect's layer that installs later; a missing `before:` layer warns and
+ *   runs over the whole frame; a resized canvas is followed.
+ * - **Animation (R19, AE6):** animated grain repaints while visible and is
+ *   still under reduced motion.
+ * - **Lazy:** only a page with screen passes fetches `backends/screen*.js`.
+ * - **Absence (R15, AE4):** on maplibre-gl 4.7.1, with the WebGL2 check
+ *   forced to fail (a spec hook), and on a real WebGL1 context (maplibre-gl
+ *   5's `contextType: webgl`), the map draws unprocessed with exactly one
+ *   warning and the chunk is never fetched.
+ */
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PNG } from "pngjs";
+import { differingPixels } from "./pixels";
+
+const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
+const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
+const MAJOR = Number(VENDOR_VERSION.split(".")[0]);
+const V5 = MAJOR >= 5;
+const PAGE = "/examples/verification/effects/index.html";
+const W = 800;
+const H = 600;
+
+test.use({ viewport: { width: W, height: H } });
+test.describe.configure({ mode: "serial" });
+
+const NOT_DRAWN = /^\[effects\] screen pass not drawn \(/;
+
+/** Fail the test on any page error or off-origin request (hermeticity); collect warnings and screen-chunk requests. */
+async function guard(page: Page) {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const chunks: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console: ${m.text()}`);
+    if (m.type() === "warning") warnings.push(m.text());
+  });
+  page.on("request", (r) => {
+    if (/\/backends\/screen[^/]*\.js(\?|$)/.test(r.url())) chunks.push(r.url());
+  });
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) return route.continue();
+    errors.push(`external request (suite must stay hermetic): ${url}`);
+    return route.abort();
+  });
+  return { errors, warnings, chunks };
+}
+
+async function open(page: Page, query: string): Promise<void> {
+  await page.goto(`${PAGE}?doc=screen&${query}`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 60_000 });
+  await page.evaluate(async () => {
+    const s = (window as any).__fx;
+    await s.whenEffectsReady();
+    await s.idle();
+    await new Promise((r) => setTimeout(r, 200));
+    // The HUD and MapLibre's controls (the attribution) overlay the canvas
+    // in a screenshot: out of the whole-frame comparisons.
+    document.getElementById("hud")?.style.setProperty("display", "none");
+    for (const c of document.querySelectorAll<HTMLElement>(".maplibregl-control-container")) c.style.setProperty("display", "none");
+  });
+}
+
+async function shot(page: Page): Promise<PNG> {
+  return PNG.sync.read(await page.locator("canvas.maplibregl-canvas").screenshot());
+}
+
+const setScreen = (page: Page, passes: unknown[]) =>
+  page.evaluate((p) => (window as any).__fx.setScreen(p), passes);
+const noop = (page: Page, before?: string) => page.evaluate((b) => (window as any).__fx.noop(b), before);
+
+/** The CSS-pixel rectangle of a lng/lat box, inset by `inset` px. */
+async function rect(page: Page, [w, s, e, n]: number[], inset = 0) {
+  const [a, b] = await page.evaluate(
+    ([sw, ne]) => {
+      const m = (window as any).__fx.map;
+      const p = m.project(sw);
+      const q = m.project(ne);
+      return [
+        [p.x, p.y],
+        [q.x, q.y],
+      ];
+    },
+    [
+      [w, s],
+      [e, n],
+    ]
+  );
+  return { x0: Math.ceil(a![0]! + inset), x1: Math.floor(b![0]! - inset), y0: Math.ceil(b![1]! + inset), y1: Math.floor(a![1]! - inset) };
+}
+
+/** In-page: the live layer order, custom layers included (getStyle() leaves them out). */
+const ORDER = () =>
+  (window as any).__fx.map.getLayersOrder ? (window as any).__fx.map.getLayersOrder() : (window as any).__fx.map.style._order;
+
+const PATCH_LOWER = [-74.004, 40.6985, -74.0025, 40.6995];
+const PATCH_UPPER = [-74.0015, 40.6985, -74.0, 40.6995];
+const LAMP = [-73.999, 40.7005, -73.9985, 40.701];
+
+const px = (png: PNG, x: number, y: number) => {
+  const i = (y * png.width + x) * 4;
+  return [png.data[i]!, png.data[i + 1]!, png.data[i + 2]!];
+};
+const maxDev = (a: number[], b: number[]) => Math.max(...a.map((v, k) => Math.abs(v - b[k]!)));
+
+/** Max channel deviation between two shots over a rectangle. */
+function regionDev(a: PNG, b: PNG, r: { x0: number; x1: number; y0: number; y1: number }): number {
+  let m = 0;
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) m = Math.max(m, maxDev(px(a, x, y), px(b, x, y)));
+  return m;
+}
+
+/** Max channel deviation of `out` from `f(base)` over the whole frame. */
+function cpuDev(base: PNG, out: PNG, f: (c: number[]) => number[]): number {
+  let m = 0;
+  for (let y = 0; y < base.height; y++) for (let x = 0; x < base.width; x++) m = Math.max(m, maxDev(px(out, x, y), f(px(base, x, y))));
+  return m;
+}
+
+const invert = (c: number[]) => c.map((v) => 255 - v);
+const half = (c: number[]) => c.map((v) => Math.round(v * 0.5));
+
+test.describe("the screen backend on maplibre-gl ≥ 5", () => {
+  test.skip(!V5, `the screen backend needs maplibre-gl 5 (vendor is ${VENDOR_VERSION}); the absence test covers v4`);
+
+  for (const aa of [0, 1]) {
+    test(`the copy is exact: an identity pass equals a do-nothing layer in the same slot (antialias ${aa ? "on" : "off"})`, async ({ page }) => {
+      const g = await guard(page);
+      await open(page, `aa=${aa}`);
+      for (const before of [undefined, "labels"]) {
+        await noop(page, before);
+        const base = await shot(page);
+        await setScreen(page, [{ type: "identity", ...(before ? { before } : {}) }]);
+        const errors = await page.evaluate(async () => {
+          const s = (window as any).__fx;
+          const layer = s.screen()[0];
+          layer.debug.checkErrors(true);
+          s.map.triggerRepaint();
+          await s.idle();
+          layer.debug.checkErrors(false);
+          return { errors: layer.debug.errors(), stats: { ...layer.stats } };
+        });
+        expect(errors.errors, "GL errors inside the pass").toEqual([]);
+        expect(errors.stats.copies).toBeGreaterThan(0);
+        expect(differingPixels(base, await shot(page)), `identity ${before ? `before ${before}` : "on top"}`).toBe(0);
+      }
+      expect(g.errors, g.errors.join("\n")).toEqual([]);
+    });
+  }
+
+  test("each built-in against its expectation (R14)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await setScreen(page, [{ type: "identity" }]);
+    const base = await shot(page);
+    const lamp = await rect(page, LAMP);
+    const lower = await rect(page, PATCH_LOWER, 4);
+    const upper = await rect(page, PATCH_UPPER, 4);
+    const ground = { x0: 10, x1: 120, y0: H - 120, y1: H - 10 }; // bottom-left: far from the lamp and the label
+
+    // bloom: the lamp (the only thing above the threshold) glows; dim things don't.
+    await setScreen(page, [{ type: "bloom", intensity: 1.5 }]);
+    const bloom = await shot(page);
+    let ring = 0;
+    let ringN = 0;
+    for (let x = lamp.x0 - 8; x <= lamp.x1 + 8; x++) {
+      for (const y of [lamp.y0 - 6, lamp.y1 + 6]) {
+        ring += px(bloom, x, y)[0]! - px(base, x, y)[0]!;
+        ringN++;
+      }
+    }
+    console.log(`[screen] bloom: ring +${(ring / ringN).toFixed(1)} red`);
+    expect(ring / ringN, "bloom brightens around the lamp").toBeGreaterThan(8);
+    expect(regionDev(base, bloom, ground), "bloom leaves dark ground alone").toBeLessThanOrEqual(1);
+    expect(regionDev(base, bloom, lower), "bloom leaves a dim patch alone").toBeLessThanOrEqual(1);
+
+    // grain: bounded, zero-mean, nearly everywhere.
+    await setScreen(page, [{ type: "grain", amount: 0.1, animate: false }]);
+    const grain = await shot(page);
+    let sum = 0;
+    let abs = 0;
+    let changed = 0;
+    let worst = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const d = px(grain, x, y)[1]! - px(base, x, y)[1]!;
+        const b = px(base, x, y)[1]!;
+        if (b > 20 && b < 235) worst = Math.max(worst, Math.abs(d));
+        sum += d;
+        abs += Math.abs(d);
+        if (d !== 0) changed++;
+      }
+    }
+    const n = W * H;
+    console.log(`[screen] grain: mean ${(sum / n).toFixed(2)}, mean |d| ${(abs / n).toFixed(2)}, max ${worst}, changed ${(changed / n).toFixed(2)}`);
+    expect(worst).toBeLessThanOrEqual(Math.ceil(0.05 * 255) + 1);
+    expect(Math.abs(sum / n)).toBeLessThan(1.5);
+    expect(abs / n).toBeGreaterThan(3);
+    expect(changed / n).toBeGreaterThan(0.8);
+
+    // vignette: the formula, on the CPU, from the identity frame.
+    const v = { strength: 0.8, radius: 0.3, softness: 0.5 };
+    await setScreen(page, [{ type: "vignette", ...v }]);
+    const vig = await shot(page);
+    let vdev = 0;
+    for (let y = 2; y < H; y += 23) {
+      for (let x = 3; x < W; x += 29) {
+        const u = (x + 0.5) / W - 0.5;
+        const w = 1 - (y + 0.5) / H - 0.5;
+        const r = Math.hypot(u, w) * Math.SQRT2;
+        const t = Math.min(Math.max((r - v.radius) / v.softness, 0), 1);
+        const k = t * t * (3 - 2 * t) * v.strength;
+        vdev = Math.max(vdev, maxDev(px(vig, x, y), px(base, x, y).map((c) => c * (1 - k))));
+      }
+    }
+    console.log(`[screen] vignette: max deviation from the formula ${vdev.toFixed(2)}`);
+    expect(vdev).toBeLessThanOrEqual(2);
+    expect(maxDev(px(vig, W / 2, H / 2 + 40), px(base, W / 2, H / 2 + 40))).toBeLessThanOrEqual(1);
+
+    // palette: only palette colors; with dither off, the nearest one.
+    const colors = [
+      [0, 0, 0],
+      [255, 255, 255],
+      [58, 143, 90],
+      [47, 95, 176],
+    ];
+    const hexes = ["#000000", "#ffffff", "#3a8f5a", "#2f5fb0"];
+    const nearest = (c: number[]) =>
+      colors.reduce((best, p) => (p.reduce((s, v, k) => s + (v - c[k]!) ** 2, 0) < best.reduce((s, v, k) => s + (v - c[k]!) ** 2, 0) ? p : best));
+    await setScreen(page, [{ type: "palette", colors: hexes, dither: 0 }]);
+    const pal = await shot(page);
+    let exact = 0;
+    let inPalette = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const c = px(pal, x, y);
+        if (maxDev(c, nearest(px(base, x, y))) <= 1) exact++;
+        if (colors.some((p) => maxDev(c, p) <= 1)) inPalette++;
+      }
+    }
+    console.log(`[screen] palette (no dither): nearest ${(exact / n).toFixed(4)}, in palette ${(inPalette / n).toFixed(4)}`);
+    expect(inPalette).toBe(n);
+    expect(exact / n).toBeGreaterThan(0.995);
+    await setScreen(page, [{ type: "palette", colors: hexes, dither: 4, spread: 0.5 }]);
+    const dith = await shot(page);
+    const seen = new Set<string>();
+    let dithIn = 0;
+    for (let y = ground.y0; y <= ground.y1; y++) {
+      for (let x = ground.x0; x <= ground.x1; x++) {
+        const c = px(dith, x, y);
+        if (colors.some((p) => maxDev(c, p) <= 1)) dithIn++;
+        seen.add(c.join(","));
+      }
+    }
+    expect(dithIn).toBe((ground.x1 - ground.x0 + 1) * (ground.y1 - ground.y0 + 1));
+    expect(seen.size, "ordered dither mixes palette colors over a flat ground").toBeGreaterThanOrEqual(2);
+
+    // edges: outlines on the patches' edges, interiors untouched.
+    await setScreen(page, [{ type: "edges", color: "#ff00ff", threshold: 0.2 }]);
+    const edge = await shot(page);
+    expect(regionDev(base, edge, lower)).toBeLessThanOrEqual(1);
+    expect(regionDev(base, edge, upper)).toBeLessThanOrEqual(1);
+    expect(regionDev(base, edge, ground)).toBeLessThanOrEqual(1);
+    const outer = await rect(page, PATCH_UPPER);
+    let rows = 0;
+    let hits = 0;
+    for (let y = outer.y0 + 4; y <= outer.y1 - 4; y++) {
+      rows++;
+      for (let x = outer.x0 - 2; x <= outer.x0 + 2; x++) {
+        const [r, gg, b] = px(edge, x, y);
+        if (r! > 200 && gg! < 60 && b! > 200) {
+          hits++;
+          break;
+        }
+      }
+    }
+    expect(hits, "every row along patch-upper's west edge is outlined").toBe(rows);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("two passes ping-pong in document order", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await setScreen(page, [{ type: "identity" }, { type: "identity" }]);
+    const base = await shot(page);
+    await setScreen(page, [{ type: "invert" }, { type: "half" }]);
+    const ih = await shot(page);
+    await setScreen(page, [{ type: "half" }, { type: "invert" }]);
+    const hi = await shot(page);
+    const d1 = cpuDev(base, ih, (c) => half(invert(c)));
+    const d2 = cpuDev(base, hi, (c) => invert(half(c)));
+    console.log(`[screen] ping-pong: [invert, half] dev ${d1}, [half, invert] dev ${d2}`);
+    expect(d1).toBeLessThanOrEqual(1);
+    expect(d2).toBeLessThanOrEqual(1);
+    expect(differingPixels(ih, hi)).toBeGreaterThan(W * H * 0.9);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("before: labels keeps label centres crisp (within 5/255 of a do-nothing layer)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await noop(page, "labels");
+    const base = await shot(page);
+    const [lx, ly] = await page.evaluate(() => {
+      const p = (window as any).__fx.map.project([-74.0012, 40.702]);
+      return [Math.round(p.x), Math.round(p.y)];
+    });
+    const box = { x0: lx! - 170, x1: lx! + 170, y0: ly! - 28, y1: ly! + 28 };
+    const core: Array<[number, number]> = [];
+    for (let y = box.y0; y <= box.y1; y++) {
+      for (let x = box.x0; x <= box.x1; x++) {
+        const c = px(base, x, y);
+        if (maxDev(c, [17, 17, 17]) <= 3 || maxDev(c, [255, 255, 255]) <= 3) core.push([x, y]);
+      }
+    }
+    expect(core.length, "label core pixels found").toBeGreaterThan(200);
+
+    await setScreen(page, [{ type: "invert", before: "labels" }]);
+    const kept = await shot(page);
+    const worst = Math.max(...core.map(([x, y]) => maxDev(px(kept, x, y), px(base, x, y))));
+    await setScreen(page, [{ type: "invert" }]);
+    const top = await shot(page);
+    const flipped = core.filter(([x, y]) => maxDev(px(top, x, y), px(base, x, y)) > 100).length;
+    console.log(`[screen] before: labels: ${core.length} core px, worst ${worst}; control (on top) ${flipped} flipped`);
+    expect(worst).toBeLessThanOrEqual(5);
+    expect(flipped / core.length, "control: a pass on top inverts the label").toBeGreaterThan(0.95);
+    // the ground around the label was processed
+    expect(maxDev(px(kept, 20, 20), invert(px(base, 20, 20)))).toBeLessThanOrEqual(1);
+    expect(g.warnings.filter((w) => /opaque fill/.test(w))).toEqual([]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("an opaque fill above before: is processed anyway, and one warning says so (S2)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await noop(page, "patch-upper");
+    const base = await shot(page);
+    await setScreen(page, [{ type: "invert", before: "patch-upper" }]);
+    const out = await shot(page);
+    const upper = await rect(page, PATCH_UPPER, 4);
+    const c = [(upper.x0 + upper.x1) >> 1, (upper.y0 + upper.y1) >> 1] as const;
+    expect(maxDev(px(out, c[0], c[1]), invert(px(base, c[0], c[1])))).toBeLessThanOrEqual(1);
+    const opaque = await page.evaluate(() => (window as any).__fx.screen()[0].opaqueAbove);
+    expect(opaque).toEqual(["patch-upper", "lamp"]);
+    const lines = g.warnings.filter((w) => /screen pass before "patch-upper"/.test(w));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/"patch-upper", "lamp" are opaque fills or backgrounds below the first 3D layer/);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("placement: a top pass stays above an extrusion effect's layer; a missing before: warns and runs on top", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "screen=identity");
+    const order = await page.evaluate(ORDER);
+    expect(order[order.length - 1]).toMatch(/^::fx-screen-/);
+    expect(order).toContain("blocks::fx-flat-ink");
+    expect(await page.evaluate(() => (window as any).__fx.screen()[0].stats.placementOk)).toBe(1);
+
+    await setScreen(page, [{ type: "identity", before: "nope" }]);
+    const after = await page.evaluate(ORDER);
+    expect(after[after.length - 1]).toMatch(/^::fx-screen-/);
+    expect(g.warnings).toContain(
+      '[effects] screen pass "identity": before layer "nope" is not in the map; the pass runs over the whole frame.'
+    );
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("a resized canvas is followed", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "");
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.evaluate(() => (window as any).__fx.idle());
+    await noop(page);
+    const base = await shot(page);
+    await setScreen(page, [{ type: "identity" }, { type: "identity" }]);
+    expect(differingPixels(base, await shot(page))).toBe(0);
+    const stats = await page.evaluate(() => (window as any).__fx.screen()[0].stats);
+    expect([stats.width, stats.height]).toEqual([640, 420]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("animated grain repaints while visible (R19)", async ({ page }) => {
+    const g = await guard(page);
+    await open(page, "screen=grain");
+    const counted = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      s.counters.reset();
+      await new Promise((r) => setTimeout(r, 1000));
+      return s.counters.triggerRepaint;
+    });
+    expect(counted).toBeGreaterThan(3);
+    const a = await shot(page);
+    await page.waitForTimeout(300);
+    expect(differingPixels(a, await shot(page))).toBeGreaterThan(1000);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("under reduced motion animated grain is a still frame (AE6)", async ({ page }) => {
+    const g = await guard(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "screen=grain");
+    const counted = await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      s.counters.reset();
+      await new Promise((r) => setTimeout(r, 1000));
+      return { repaints: s.counters.triggerRepaint, animation: s.screen()[0].debug.animation() };
+    });
+    expect(counted.repaints).toBe(0);
+    expect(counted.animation.reducedMotion).toBe(true);
+    const a = await shot(page);
+    await page.waitForTimeout(1000);
+    expect(differingPixels(a, await shot(page))).toBe(0);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+});
+
+test("only a page with screen passes fetches the screen chunk", async ({ page }) => {
+  const g = await guard(page);
+  await open(page, "");
+  expect(g.chunks).toEqual([]);
+  if (!V5) return; // on v4 the chunk is never fetched at all (the absence test)
+  await open(page, "screen=vignette");
+  expect(g.chunks.map((u) => new URL(u).pathname)).toEqual(["/packages/effects/dist/backends/screen.browser.js"]);
+  expect(g.errors, g.errors.join("\n")).toEqual([]);
+});
+
+test(`absence: ${V5 ? "the WebGL2 check forced to fail" : `maplibre-gl ${VENDOR_VERSION}`} draws the map unprocessed with one warning (AE4)`, async ({ page }) => {
+  const g = await guard(page);
+  if (V5) {
+    // Spec hook: MapLibre's own getContext("webgl2") on the map canvas
+    // succeeds; every later one on that canvas (the backend's check)
+    // returns null, as a WebGL1-only canvas would.
+    await page.addInitScript(() => {
+      const seen = new WeakSet<object>();
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        if (type === "webgl2" && this.classList.contains("maplibregl-canvas")) {
+          if (seen.has(this)) return null;
+          seen.add(this);
+        }
+        return (orig as (...a: unknown[]) => unknown).call(this, type, ...rest);
+      } as typeof orig;
+    });
+  }
+  await open(page, "screen=bloom");
+  const state = await page.evaluate(() => {
+    const s = (window as any).__fx;
+    return {
+      scenes: s.scenes().map((x: any) => ({ active: x.active, reason: x.reason })),
+      layers: (s.map.getLayersOrder ? s.map.getLayersOrder() : s.map.style._order).filter((id: string) => id.startsWith("::fx-screen")),
+    };
+  });
+  expect(state.layers).toEqual([]);
+  expect(state.scenes).toHaveLength(1);
+  expect(state.scenes[0].active).toBe(false);
+  const lines = g.warnings.filter((w) => NOT_DRAWN.test(w));
+  expect(lines).toEqual([
+    V5
+      ? "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom."
+      : `[effects] screen pass not drawn (maplibre-gl 5 or later is required (running ${VENDOR_VERSION})); the map draws without bloom.`,
+  ]);
+  expect(g.chunks).toEqual([]);
+  // the map itself drew: the ground's color in the corner
+  const png = await shot(page);
+  expect(maxDev(px(png, 20, 20), [0x20, 0x24, 0x2c])).toBeLessThanOrEqual(2);
+  expect(g.errors, g.errors.join("\n")).toEqual([]);
+});
+
+test("absence on a real WebGL1 context (maplibre-gl 5 contextType: webgl, AE4)", async ({ page }) => {
+  test.skip(MAJOR !== 5, "maplibre-gl 5 only: 4 is covered above, 6 is WebGL2-only");
+  const g = await guard(page);
+  await open(page, "screen=bloom&webgl=1");
+  const isGl2 = await page.evaluate(() => {
+    const gl = (window as any).__fx.map.painter?.context?.gl;
+    return gl ? gl instanceof WebGL2RenderingContext : null;
+  });
+  expect(isGl2).not.toBe(true);
+  expect(g.warnings.filter((w) => NOT_DRAWN.test(w))).toEqual([
+    "[effects] screen pass not drawn (the map is not rendering with WebGL2); the map draws without bloom.",
+  ]);
+  expect(g.chunks).toEqual([]);
+  expect(g.errors, g.errors.join("\n")).toEqual([]);
+});

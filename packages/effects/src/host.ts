@@ -17,7 +17,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { attachEffects, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
-import { attachScene, type Scene } from "./scene";
+import { attachScene, validateScene, type EffectScene } from "./scene";
 
 /**
  * What core may pass to {@link EffectsHostV1.attach} — mirrors core's
@@ -38,8 +38,13 @@ export interface EffectsHostV1 {
   validate(effect: EffectBlock): EffectIssue[];
   attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsHostAttachOptions): { detach(): void };
   lower(effect: EffectBlock, layer: Record<string, unknown>): Record<string, unknown> | null | undefined;
-  /** The document's scene blocks: `runtime.lighting` (ground shadows, ml-3mwb U7). Additive to apiVersion 1. */
-  attachScene(map: MapLibreMap, scene: Scene): { detach(): void };
+  /**
+   * The document's scene blocks — `runtime.lighting` (ground shadows, U7) and
+   * `runtime.screen` (full-frame passes, U8). KTD15: optional in the
+   * protocol, additive to apiVersion 1; this package has them from 0.2.
+   */
+  validateScene(scene: EffectScene): EffectIssue[];
+  attachScene(map: MapLibreMap, scene: EffectScene): { detach(): void };
 }
 
 /** Build a host over a registry. @experimental */
@@ -59,6 +64,8 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
       if (!parsed.success) return undefined;
       return definition.fallback(parsed.data, layer);
     },
+    validateScene: (scene) => validateScene(scene, registry),
+    attachScene: (map, scene) => attachScene(map, scene, registry),
   };
 }
 

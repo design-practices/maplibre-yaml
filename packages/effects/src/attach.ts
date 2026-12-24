@@ -65,6 +65,16 @@ const attached = new WeakMap<MapLibreMap, Set<AttachedEffect>>();
  */
 export function validateEffect(effect: EffectBlock, registry: EffectRegistry = effectRegistry): EffectIssue[] {
   const definition = registry.get(effect.type);
+  if (!definition && registry.getScreen(effect.type)) {
+    return [
+      {
+        path: ["type"],
+        message:
+          `"${effect.type}" is a screen effect: it runs over the whole frame, not on a layer. ` +
+          "List it under runtime.screen (v1: screen:)."
+      },
+    ];
+  }
   if (!definition) {
     const known = registry.types();
     return [

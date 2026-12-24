@@ -11,7 +11,12 @@ effect can't run (globe, terrain, maplibre-gl 4), and in `emit` output.
 
 Built in: **`tonal-hatch`** (the Mapzen/Tangram crosshatch: pen-stroke density
 follows the light on each face) and **`blueprint`** (a drafting grid measured
-in metres).
+in metres). Screen passes over the whole drawn frame, listed under a
+document's `runtime.screen` (v1 `screen:`): **`bloom`**, **`grain`**,
+**`vignette`**, **`palette`** (a fixed palette with ordered dither) and
+**`edges`** (colour-difference outlines). They need maplibre-gl 5 and WebGL2,
+load their GL code as a separate file (`backends/screen.js`), and are dropped
+on export.
 
 ## Use
 

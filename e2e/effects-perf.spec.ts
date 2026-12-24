@@ -27,6 +27,14 @@
  * The reported ratio is the MEDIAN of per-round paired ratios (effect fps /
  * static fps from back-to-back samples), so load drift between rounds
  * cancels instead of compounding.
+ *
+ * The `screen-bloom` case (ml-3mwb U8) times the screen backend's bloom
+ * over the screen fixture two ways: the same fps ratio (bloom over the
+ * same document without it), and the pass's own GL time between 1-px
+ * `readPixels` fences (S2: `gl.finish()` does not wait in Chromium; a
+ * readback does), which is far less load-sensitive on SwiftShader. Its
+ * baseline entry (`screen.screen-bloom`) is a tripwire on the ratio like
+ * the effects'; the fenced ms is recorded for context.
  */
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -292,4 +300,82 @@ test("shadows: frame rate with ground shadows relative to the effect alone, and 
     result.ratio,
     `shadows/effect ratio ${result.ratio} fell more than ${baseline.tolerance * 100}% below ${baseline["shadows"].ratio}`
   ).toBeGreaterThanOrEqual(floor);
+});
+
+/** One rotating-camera sample of the screen fixture; with `fence`, the pass's fenced GL time too. */
+async function sampleScreen(browser: Browser, query: string, fence: boolean) {
+  const ctx = await browser.newContext({ baseURL: ORIGIN, viewport: VIEWPORT });
+  const page = await ctx.newPage();
+  await hermetic(page);
+  try {
+    await page.goto(`${PAGE}?doc=screen${query}`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 90_000 });
+    return await page.evaluate(
+      async ({ ms, fence }) => {
+        const s = (window as any).__fx;
+        await s.whenEffectsReady();
+        await s.idle();
+        const layer = s.screen()[0];
+        if (fence) layer.debug.fence(true);
+        const before = s.contextLosses;
+        const { fps } = await s.sampleFps(ms);
+        const stats = layer ? { ...layer.stats } : null;
+        return {
+          fps,
+          lostDuring: s.contextLosses - before,
+          fencedMs: stats && stats.fencedFrames > 0 ? stats.fencedMs / stats.fencedFrames : null,
+          fencedFrames: stats?.fencedFrames ?? 0,
+        };
+      },
+      { ms: SAMPLE_MS, fence }
+    );
+  } finally {
+    await ctx.close();
+  }
+}
+
+test("screen-bloom (U8): bloom's frame-rate ratio and its fenced pass time", async ({ browser }) => {
+  test.skip(VENDOR_MAJOR < 5, "the screen backend needs maplibre-gl 5");
+  test.setTimeout(30 * 60_000);
+  const offFps: number[] = [];
+  const bloomFps: number[] = [];
+  const fenced: number[] = [];
+  for (let i = 0; i < ROUNDS; i++) {
+    const off = await sampleScreen(browser, "", false);
+    const on = await sampleScreen(browser, "&screen=bloom", false);
+    // the fenced run is its own sample: the fences stall the pipeline, so its fps is not the ratio's
+    const timed = await sampleScreen(browser, "&screen=bloom", true);
+    expect(off.lostDuring + on.lostDuring + timed.lostDuring, "WebGL context lost during a sample").toBe(0);
+    expect(timed.fencedFrames, "the fenced sample timed frames").toBeGreaterThan(0);
+    offFps.push(+off.fps.toFixed(2));
+    bloomFps.push(+on.fps.toFixed(2));
+    fenced.push(+timed.fencedMs!.toFixed(2));
+  }
+  const ratios = bloomFps.map((b, i) => +(b / offFps[i]!).toFixed(3));
+  const result = {
+    viewport: VIEWPORT,
+    rounds: ROUNDS,
+    recorded: new Date().toISOString().slice(0, 10),
+    "screen-bloom": { offFps, bloomFps, ratios, ratio: +median(ratios).toFixed(3), fencedMs: fenced, fencedMsMedian: +median(fenced).toFixed(2) },
+  };
+  console.log(`[effects-perf] ${JSON.stringify(result)}`);
+  mkdirSync(join(process.cwd(), "e2e/generated"), { recursive: true });
+  writeFileSync(
+    join(process.cwd(), `e2e/generated/effects-perf-screen${GPU ? "-gpu" : ""}-${VW}x${VH}.json`),
+    JSON.stringify(result, null, 2)
+  );
+  if (GPU || RECORD) return;
+  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as {
+    tolerance: number;
+    screen?: Record<string, { ratio: number }>;
+  };
+  const entry = baseline.screen?.["screen-bloom"];
+  test.skip(!entry, "no screen-bloom baseline recorded yet");
+  const floor = entry!.ratio * (1 - baseline.tolerance);
+  const ratio = result["screen-bloom"].ratio;
+  if (!ENFORCE) {
+    if (ratio < floor) console.warn(`[effects-perf] screen-bloom: ratio ${ratio} is below the tripwire floor ${floor.toFixed(3)} (not enforced outside CI)`);
+    return;
+  }
+  expect(ratio, `screen-bloom: bloom/off ratio ${ratio} fell more than ${baseline.tolerance * 100}% below its baseline ${entry!.ratio}`).toBeGreaterThanOrEqual(floor);
 });
