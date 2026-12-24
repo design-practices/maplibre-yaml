@@ -117,6 +117,15 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
   console.log(`[flow-perf] ${JSON.stringify(result)}`);
   mkdirSync(join(process.cwd(), "e2e/generated"), { recursive: true });
   writeFileSync(join(process.cwd(), "e2e/generated/flow-perf.json"), JSON.stringify(result, null, 2));
+  if (process.env.CI) {
+    // CI's measurement must be readable from a passing run: the list reporter's
+    // log scrolls away and e2e/report / e2e/results upload only on failure. The
+    // per-leg file is uploaded by ci.yml as the `flow-perf-<matrix leg>`
+    // artifact (if: always()), and the notice lands in the run summary.
+    const ci = { ...result, timestamp: new Date().toISOString() };
+    writeFileSync(join(process.cwd(), `e2e/generated/flow-perf-${VENDOR_VERSION}.json`), JSON.stringify(ci, null, 2) + "\n");
+    process.stdout.write(`::notice title=flow-perf::${JSON.stringify(ci)}\n`);
+  }
 
   if (RECORD) {
     const baseline = {
@@ -127,8 +136,10 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
         "Re-record with FLOW_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/flow-perf.spec.ts after an " +
         "intended performance change, and say why in the PR. A `provisional` baseline (recorded on a developer box) is " +
         "reported, not enforced: CI emits a ::warning:: and a test annotation while it stands. The first baseline is " +
-        "recorded from the flow-layers PR's first CI run against main (copy its [flow-perf] / FLOW_PERF_RECORD log line " +
-        "into this file with provisional: false) before the 0.12 release.",
+        "recorded from CI before the 0.12 release: every CI leg uploads its measurement as the `flow-perf-<matrix leg>` " +
+        "artifact (e2e/generated/flow-perf-<maplibre version>.json; also a ::notice in the run summary) — fetch the " +
+        "^6.12.0 leg's with gh run download <run-id> -n 'flow-perf-^6.12.0' and copy its fields into this file with " +
+        "source 'CI: run <run-id>' and provisional: false.",
       tolerance: 0.15,
       provisional: !process.env.CI,
       source: process.env.CI ? "CI" : "local",
@@ -146,7 +157,7 @@ test("the flow layer's frame rate relative to the same page without it (SwiftSha
   if (baseline.provisional) {
     const note =
       `flow-perf baseline is provisional (recorded locally): ratio ${ratio} vs ${baseline.ratio}, floor ${floor.toFixed(3)} ` +
-      "— not enforced; record it from CI (FLOW_PERF_RECORD=1, provisional: false) before release";
+      "— not enforced; record it from the CI artifact (flow-perf-<leg>, provisional: false) before release";
     test.info().annotations.push({ type: "warning", description: note });
     if (process.env.CI) console.log(`::warning title=flow-perf baseline provisional::${note}`);
   }
