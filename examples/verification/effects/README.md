@@ -18,7 +18,9 @@ moves the light and reads each face; `pulse`: an animated effect that
 pauses in a hidden tab, off screen and under reduced motion; `attributes`:
 straight down on a z14 tile edge with `?probe=feature|height|edge|attr|camera|additive|additive-opaque`
 swapping in a debug effect for `i.feature`, `i.edge`, `i.attr`, `i.camera` and `blend`,
-`?bind=bad` a binding that doesn't compile — e2e/effects-attributes.spec.ts;
+`?bind=bad` a binding that doesn't compile, `?extras=1` a raster and an icon layer drawn
+before the effect (`?extras=2` also a foreign WebGL custom layer that leaves the
+unpack state dirty) — e2e/effects-attributes.spec.ts;
 `overture`: Overture-shaped GeoJSON buildings with `promoteId: id`, `?promote=0`
 without it), `fx=0` (no effects package: the
 static fallback), `tiles=live` (OpenFreeMap instead of the fixture), and

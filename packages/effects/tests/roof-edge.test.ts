@@ -5,7 +5,9 @@
  *
  * Also spike S4's two mesh numbers, on the lower-Manhattan fixture
  * (OpenMapTiles, z14): roof vertex growth from un-indexing (go ≤ 2.2×) and
- * the `i.edge` error on outline pixels (go: ≤ 0.5 m on 95%).
+ * the `i.edge` error on outline pixels (go: ≤ 0.5 m on 95%). The default
+ * suite measures one representative tile (the seam tile, z14/4823/6159);
+ * `EFFECTS_S4=1` measures all twelve (≈ 30 s), as the spike did.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -20,6 +22,11 @@ import { makeTile } from "./helpers";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OMT = join(HERE, "../../../examples/verification/data/omt/14");
 const E = 4096;
+/** Every fixture tile, or (default) the seam tile alone. */
+const S4_ALL = process.env.EFFECTS_S4 === "1";
+const S4_TILES: Array<[string, string]> = S4_ALL
+  ? readdirSync(OMT).flatMap((x) => readdirSync(join(OMT, x)).map((f): [string, string] => [x, f]))
+  : [["4823", "6159.pbf"]];
 
 const vertices = (m: MeshData): Vertex[] =>
   Array.from({ length: m.vertices.length / VERTEX_BYTES }, (_, i) => readVertex(m.vertices, i, m.posScale));
@@ -84,14 +91,14 @@ describe("roof edge distances", () => {
     for (const t of roofTriangles(m)) for (const v of t) for (const d of v.edge) expect(d >= 0 && d <= EDGE_RANGE).toBe(true);
   });
 
-  it("S4: roof vertex growth and i.edge error on the lower-Manhattan fixture", { timeout: 120_000 }, () => {
+  it(`S4: roof vertex growth and i.edge error on the lower-Manhattan fixture (${S4_ALL ? "all tiles" : "the seam tile; EFFECTS_S4=1 for all"})`, { timeout: 120_000 }, () => {
     let indexedRoof = 0, roofVerts = 0, wallVerts = 0;
     let outline = 0, within = 0, over = 0;
     const errors: number[] = [];
     let seed = 12345;
     const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
-    for (const x of readdirSync(OMT)) {
-      for (const f of readdirSync(join(OMT, x))) {
+    for (const [x, f] of S4_TILES) {
+      {
         const raw = readFileSync(join(OMT, x, f));
         const [tx, ty] = [Number(x), Number(f.replace(".pbf", ""))];
         const m = buildTileMesh({ raw, sourceLayer: "building", z: 14, x: tx, y: ty, zoom: 14, height: ["get", "render_height"] });
@@ -167,7 +174,7 @@ describe("roof edge distances", () => {
         `${over} of the misses overestimate; p95 error ${errors[Math.floor(errors.length * 0.95)]!.toFixed(3)} m, max ${errors[errors.length - 1]!.toFixed(2)} m`
     );
     expect(growth).toBeLessThanOrEqual(2.2);
-    expect(outline).toBeGreaterThan(5_000);
+    expect(outline).toBeGreaterThan(S4_ALL ? 5_000 : 1_000);
     expect(share).toBeGreaterThanOrEqual(0.95);
   });
 });

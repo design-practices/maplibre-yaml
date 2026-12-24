@@ -8,6 +8,9 @@ import { fnv1a, toUnit, idHash, geometricHash } from "../src/backends/extrusions
 import { buildTileMesh, readCuts, type MeshData } from "../src/backends/extrusions/mesh-build";
 import { SeamRegistry } from "../src/backends/extrusions/seams";
 import { makeTile } from "./helpers";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const E = 4096;
 const B = 64;
@@ -102,8 +105,11 @@ describe("SeamRegistry — one i.feature for a building split across tiles (AE5'
       () => {},
       (mesh, fidx, hash) => hashes.set(`${mesh}:${fidx}`, hash)
     );
-    const add = (key: string, m: MeshData, x: number) =>
+    // the backend runs the union once per frame, after its uploads
+    const add = (key: string, m: MeshData, x: number) => {
       seams.add(key, { z: 14, x, y: 6000 }, E, readCuts(m.cuts), m.vertices, 0, (f) => rowHash(m, f));
+      seams.unify();
+    };
     return { seams, hashes, add };
   }
 
@@ -171,7 +177,86 @@ describe("SeamRegistry — one i.feature for a building split across tiles (AE5'
     const lost = loser === "A" ? a : b;
     expect(seams.featureHash(loser, 0)).not.toBe(rowHash(lost, 0));
     seams.remove(loser === "A" ? "B" : "A");
+    seams.unify();
     expect(seams.featureHash(loser, 0)).toBe(rowHash(lost, 0));
     expect(hashes.get(`${loser}:0`)).toBe(rowHash(lost, 0));
+  });
+});
+
+describe("SeamRegistry — the union stays within one tile zoom and off promoted rows (review P1-2)", () => {
+  const OMT = join(dirname(fileURLToPath(import.meta.url)), "../../../examples/verification/data/omt");
+  const tile = (z: number, x: number, y: number) => {
+    const raw = readFileSync(join(OMT, `${z}/${x}/${y}.pbf`));
+    return { key: `${z}/${z}/${x}/${y}`, coord: { z, x, y }, m: buildTileMesh({ raw, sourceLayer: "building", z, x, y, zoom: z, height: ["coalesce", ["get", "render_height"], 10] })! };
+  };
+  // the z13 tile and the four z14 tiles under it, all cached at once mid zoom
+  const z13 = tile(13, 2411, 3080);
+  const z14 = [tile(14, 4822, 6160), tile(14, 4823, 6160), tile(14, 4822, 6161), tile(14, 4823, 6161)];
+  const promotedOf = (m: MeshData, f: number) => m.table[f * m.tableTexels * 4 + 2] === 1;
+
+  function hashesAfter(tiles: Array<ReturnType<typeof tile>>) {
+    const seams = new SeamRegistry(() => {}, () => {});
+    for (const t of tiles) {
+      seams.add(t.key, t.coord, t.m.extent, readCuts(t.m.cuts), t.m.vertices, 0, (f) => (promotedOf(t.m, f) ? undefined : rowHash(t.m, f)));
+    }
+    seams.unify();
+    // every z14 row's i.feature
+    return z14.flatMap((t) => Array.from({ length: t.m.rows }, (_, f) => seams.featureHash(t.key, f) ?? rowHash(t.m, f)));
+  }
+
+  it("z13 and z14 cached together: z14 buildings keep the hashes they have with z14 alone", () => {
+    const alone = hashesAfter(z14);
+    const mixed = hashesAfter([z13, ...z14]);
+    const changed = alone.filter((h, i) => h !== mixed[i]).length;
+    expect(new Set(mixed).size).toBe(new Set(alone).size);
+    expect(changed).toBe(0);
+  });
+
+  it("arriving at z14 from z13 gives the same i.feature as loading z14 directly", () => {
+    expect(hashesAfter([z13, ...z14])).toEqual(hashesAfter(z14));
+    expect(hashesAfter([...z14, z13])).toEqual(hashesAfter(z14));
+  });
+
+  it("a row whose hash came from promoteId is never unioned", () => {
+    // the split building: tile A carries the promoteId property, tile B doesn't
+    const B = 64, E = 4096;
+    const b = buildTileMesh({ raw: makeTile("b", [{ properties: { h: 30 }, rings: [[[-B, 1000], [1500, 1000], [1500, 1200], [-B, 1200]]] }]), sourceLayer: "b", z: 14, x: 101, y: 6000, zoom: 14, height: ["get", "h"], promoteId: "id" })!;
+    // an id whose hash is larger than B's geometric one, so a union would move A
+    let id = "w1";
+    for (let i = 2; idHash(id)! <= rowHash(b, 0); i++) id = `w${i}`;
+    const a = buildTileMesh({ raw: makeTile("b", [{ properties: { id, h: 30 }, rings: [[[3000, 1000], [E + B, 1000], [E + B, 1200], [3000, 1200]]] }]), sourceLayer: "b", z: 14, x: 100, y: 6000, zoom: 14, height: ["get", "h"], promoteId: "id" })!;
+    expect(promotedOf(a, 0)).toBe(true);
+    expect(promotedOf(b, 0)).toBe(false);
+    const seams = new SeamRegistry(() => {}, () => {});
+    for (const [k, m, x] of [["A", a, 100], ["B", b, 101]] as const) {
+      seams.add(k, { z: 14, x, y: 6000 }, E, readCuts(m.cuts), m.vertices, 0, (f) => (promotedOf(m, f) ? undefined : rowHash(m, f)));
+    }
+    seams.unify();
+    expect(seams.featureHash("A", 0) ?? rowHash(a, 0)).toBe(idHash(id));
+    expect(seams.featureHash("B", 0) ?? rowHash(b, 0)).toBe(rowHash(b, 0));
+  });
+});
+
+describe("SeamRegistry — one union per frame (review P2-3)", () => {
+  it("adds and removes only mark the union dirty; unify() runs it once", () => {
+    const tA = makeTile("b", [{ properties: { h: 30 }, rings: [[[3000, 1000], [E + B, 1000], [E + B, 1200], [3000, 1200]]] }]);
+    const tB = makeTile("b", [{ properties: { h: 30 }, rings: [[[-B, 1000], [1500, 1000], [1500, 1200], [-B, 1200]]] }]);
+    const a = buildTileMesh({ raw: tA, sourceLayer: "b", z: 14, x: 100, y: 6000, zoom: 14, height: ["get", "h"] })!;
+    const b = buildTileMesh({ raw: tB, sourceLayer: "b", z: 14, x: 101, y: 6000, zoom: 14, height: ["get", "h"] })!;
+    let patches = 0;
+    const seams = new SeamRegistry(() => {}, () => patches++);
+    seams.add("A", { z: 14, x: 100, y: 6000 }, E, readCuts(a.cuts), a.vertices, 0, (f) => rowHash(a, f));
+    seams.add("B", { z: 14, x: 101, y: 6000 }, E, readCuts(b.cuts), b.vertices, 0, (f) => rowHash(b, f));
+    expect(seams.unifyRuns).toBe(0);
+    expect(patches).toBe(0);
+    expect(seams.unify()).toBe(true);
+    expect(seams.unifyRuns).toBe(1);
+    expect(patches).toBe(1); // the loser's row
+    expect(seams.unify()).toBe(false); // clean: nothing to do
+    expect(seams.unifyRuns).toBe(1);
+    seams.remove("A");
+    expect(seams.unifyRuns).toBe(1);
+    seams.unify();
+    expect(seams.unifyRuns).toBe(2);
   });
 });

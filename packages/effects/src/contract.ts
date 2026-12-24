@@ -173,8 +173,11 @@ export interface AttachOptions {
   /** Per-frame main-thread budget for uploading built tiles, ms (default 12). */
   buildBudgetMs?: number;
   /**
-   * Stitch walls the tile generator cut at tile edges so their texture
-   * coordinates run over the whole wall (default true). Diagnostic switch.
+   * The tile-seam registry (default true): it stitches walls the tile
+   * generator cut at tile edges so their texture coordinates run over the
+   * whole wall, AND unifies `i.feature` for buildings split across tiles
+   * without `promoteId`. `false` turns off both — each tile piece then keeps
+   * its own geometric hash. Diagnostic switch.
    */
   seams?: boolean;
   /**

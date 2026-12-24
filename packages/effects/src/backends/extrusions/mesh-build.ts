@@ -42,6 +42,8 @@ import {
   compileAttribute,
   compileExtrusionValue,
   compileFilter,
+  evaluationFeature,
+  type CanonicalTile,
   type CompiledAttribute,
   type CompiledNumber,
   type ZoomInterp,
@@ -82,6 +84,12 @@ export interface BuildInput extends LayerExpressions {
   y: number;
   /** MapLibre's overscaled zoom for this tile: expressions evaluate here and at +1. */
   zoom: number;
+  /**
+   * Whether to fill the feature table (default true). False when the
+   * effect's shaders read no `i.feature`/`i.attr`/`i.has`: no hashes, no
+   * bindings evaluated, an empty table.
+   */
+  table?: boolean;
 }
 
 /**
@@ -112,7 +120,7 @@ export interface MeshData {
   /** Packed {@link CutWall} records. */
   cuts: Float64Array;
   interp: { height: ZoomInterp; base: ZoomInterp };
-  /** The feature table (feature-table.ts): `tableTexels` RGBA texels per extruded feature. */
+  /** The feature table (feature-table.ts): `tableTexels` RGBA texels per extruded feature (empty with `table: false`). */
   table: Float32Array;
   tableTexels: number;
   /** Extruded features (rows in the table). */
@@ -199,7 +207,7 @@ export function metresPerTileUnit(z: number, y: number, extent: number): number 
 }
 
 interface Compiled {
-  filter: (z: number, f: unknown) => boolean;
+  filter: (z: number, f: unknown, canonical?: CanonicalTile) => boolean;
   height: CompiledNumber;
   base: CompiledNumber;
   attributes: CompiledAttribute[];
@@ -375,7 +383,8 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   const E = layer.extent;
   const mpu = metresPerTileUnit(input.z, input.y, E);
   const z0 = input.zoom, z1 = input.zoom + 1;
-  const tile = { z: input.z, x: input.x, y: input.y };
+  const tile: CanonicalTile = { z: input.z, x: input.x, y: input.y };
+  const withTable = input.table !== false;
 
   // The tile generator's clip lines: a vertex outside the extent that sits
   // on the layer's outermost coordinate on that side was put there by
@@ -392,12 +401,18 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     if (feat.type !== 3) continue;
-    if (!filter(z0, feat)) continue;
-    const h0 = height.evaluate(z0, feat);
-    const h1 = height.interp.zoomDependent ? height.evaluate(z1, feat) : h0;
-    const b0 = base.evaluate(z0, feat);
-    const b1 = base.interp.zoomDependent ? base.evaluate(z1, feat) : b0;
-    const rings = feat.loadGeometry() as Pt[][];
+    let loaded: Pt[][] | undefined;
+    const load = () => (loaded ??= feat.loadGeometry() as Pt[][]);
+    // As MapLibre's buckets: the filter sees the tile's own feature id, paint
+    // values and bindings the promoteId value (featureIndex.getId).
+    const own = evaluationFeature(feat, load, E);
+    if (!filter(z0, own, tile)) continue;
+    const ev = input.promoteId ? evaluationFeature(feat, load, E, input.promoteId) : own;
+    const h0 = height.evaluate(z0, ev, tile);
+    const h1 = height.interp.zoomDependent ? height.evaluate(z1, ev, tile) : h0;
+    const b0 = base.evaluate(z0, ev, tile);
+    const b1 = base.interp.zoomDependent ? base.evaluate(z1, ev, tile) : b0;
+    const rings = load();
     for (const ring of rings) {
       for (const p of ring) {
         if (p.x < minX) minX = p.x;
@@ -406,18 +421,18 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
         if (p.y > maxY) maxY = p.y;
       }
     }
-    const hash = input.promoteId ? idHash(feat.properties[input.promoteId]) : undefined;
+    const hash = withTable && input.promoteId ? idHash(feat.properties[input.promoteId]) : undefined;
     if (hash !== undefined) promoted++;
+    const hashed = withTable && hash === undefined;
     feats.push({
       polys: classifyRings(rings as never) as unknown as Pt[][][],
       h0, h1, b0, b1,
       hash,
-      hashH: height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, feat) : h0,
-      hashB: base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, feat) : b0,
-      values: attributes.map((a) => a.evaluate(z0, feat)),
+      hashH: hashed && height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, ev, tile) : h0,
+      hashB: hashed && base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, ev, tile) : b0,
+      values: withTable ? attributes.map((a) => a.evaluate(z0, ev, tile)) : [],
     });
   }
-  if (feats.length > 65535) feats.length = 65535; // a_fidx is uint16
   const isCut = (p: Pt) =>
     (minX < 0 && p.x === minX) ||
     (maxX > E && p.x === maxX) ||
@@ -427,7 +442,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   const v: number[] = [];
   const idx: number[] = [];
   const cuts: number[] = [];
-  const table = new Float32Array(tableFloats(feats.length, texels));
+  const table = withTable ? new Float32Array(tableFloats(feats.length, texels)) : new Float32Array(0);
   let dropped = 0;
   let fidx = -1;
   const vert = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) => {
@@ -438,16 +453,20 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   for (const { polys, h0, h1, b0, b1, hash, hashH, hashB, values } of feats) {
     fidx++;
     // --- the feature's table row -----------------------------------------
-    const row = fidx * texels * 4;
-    table[row] = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
-    let presence = 0;
-    attributes.forEach((a, i) => {
-      const value = values[i];
-      if (!value) return;
-      presence |= 1 << a.slot.bit;
-      for (let c = 0; c < value.length; c++) table[row + 4 + a.slot.channel + c] = value[c]!;
-    });
-    table[row + 1] = presence;
+    if (withTable) {
+      const row = fidx * texels * 4;
+      table[row] = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
+      let presence = 0;
+      attributes.forEach((a, i) => {
+        const value = values[i];
+        if (!value) return;
+        presence |= 1 << a.slot.bit;
+        for (let c = 0; c < value.length; c++) table[row + 4 + a.slot.channel + c] = value[c]!;
+      });
+      table[row + 1] = presence;
+      // promoted: zoom-stable already, the seam union leaves it alone
+      if (hash !== undefined) table[row + 2] = 1;
+    }
 
     const hb: [number, number, number, number] = [h0, h1, b0, b1];
     for (const poly of polys) {
@@ -554,8 +573,8 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
     cuts: new Float64Array(cuts),
     interp: { height: height.interp, base: base.interp },
     table,
-    tableTexels: texels,
-    rows: feats.length,
+    tableTexels: withTable ? texels : 0,
+    rows: withTable ? feats.length : 0,
     promoted,
     warnings,
   };

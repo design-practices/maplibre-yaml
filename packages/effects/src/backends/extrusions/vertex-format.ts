@@ -17,8 +17,7 @@
  * | 12–15 | `a_fh` | half × 2 | the face's height (wall height) at zoom and zoom + 1, metres |
  * | 16–17 | `a_nrm` | snorm8 × 2 | outward normal (north-up); (0, 0) marks a roof |
  * | 18–19 | `a_facew` | half | walls: the whole wall's length, metres; roofs: the distance to the third edge line |
- * | 20–21 | `a_fidx` | uint16 | the feature's row in the tile's feature table (feature-table.ts) |
- * | 22–23 | — | — | padding (keeps the stride 4-byte aligned) |
+ * | 20–23 | `a_fidx` | uint32 | the feature's row in the tile's feature table (feature-table.ts); 32-bit, so a tile of more than 65535 features keeps every row |
  *
  * Heights quantize to 1/16 m up to 4096 m; wall lengths to half precision
  * (0.5 m at 1 km).
@@ -129,7 +128,7 @@ export function packVertices(staging: ArrayLike<number>, posScale: number): Uint
     dv.setInt8(o + VB.nrm, Math.round(nx * 127));
     dv.setInt8(o + VB.nrm + 1, Math.round(ny * 127));
     dv.setUint16(o + VB.facew, toHalf(roof ? Math.min(EDGE_RANGE, staging[s + 10]!) : staging[s + 10]!), true);
-    dv.setUint16(o + VB.fidx, staging[s + 11]!, true);
+    dv.setUint32(o + VB.fidx, staging[s + 11]!, true);
   }
   return out;
 }
@@ -168,7 +167,7 @@ export function readVertex(bytes: Uint8Array, i: number, posScale: number): Vert
     ny,
     facew,
     isRoof,
-    fidx: dv.getUint16(o + VB.fidx, true),
+    fidx: dv.getUint32(o + VB.fidx, true),
     edge: isRoof ? [u * EDGE_RANGE, v * EDGE_RANGE, facew] : [0, 0, 0],
   };
 }

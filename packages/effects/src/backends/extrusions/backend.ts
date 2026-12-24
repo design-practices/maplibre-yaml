@@ -255,6 +255,8 @@ class ExtrusionEffect implements ShadowCaster {
   private readonly bindings: Readonly<Record<string, unknown>>;
   private readonly blend: "opaque" | "alpha" | "additive";
   private camera: [number, number, number] = [0, 0, 0];
+  /** The map's CSS height, read on attach and on each resize (not every frame). */
+  private viewHeight = 0;
   private minzoom = 0;
   private maxzoom = 24;
   private uniforms: ResolvedUniform[] = [];
@@ -499,6 +501,8 @@ class ExtrusionEffect implements ShadowCaster {
       });
     }
 
+    this.viewHeight = this.readViewHeight();
+    this.on("resize", () => (this.viewHeight = this.readViewHeight()));
     this.on("webglcontextlost", () => this.onContextLost());
     this.on("webglcontextrestored", () => this.onContextRestored());
     this.on("projectiontransition", () => this.onEnvironmentChange());
@@ -701,7 +705,7 @@ class ExtrusionEffect implements ShadowCaster {
     gl.enableVertexAttribArray(4);
     gl.vertexAttribPointer(4, 1, gl.HALF_FLOAT, false, stride, VB.facew);
     gl.enableVertexAttribArray(5);
-    gl.vertexAttribIPointer(5, 1, gl.UNSIGNED_SHORT, stride, VB.fidx);
+    gl.vertexAttribIPointer(5, 1, gl.UNSIGNED_INT, stride, VB.fidx);
     const ibo = gl.createBuffer()!;
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
@@ -856,13 +860,16 @@ class ExtrusionEffect implements ShadowCaster {
           cuts,
           r.data.vertices,
           this.tiles.reencoded(r.coord) ? REENCODED_DRIFT_UNITS : 0,
-          mesh?.table ? (fidx) => mesh.table!.hash(fidx) : undefined
+          // promoted rows are zoom-stable already: kept out of the union
+          mesh?.table ? (fidx) => (mesh.table!.promoted(fidx) ? undefined : mesh.table!.hash(fidx)) : undefined
         );
       }
       this.ready.delete(key);
       this.stats.builds++;
       this.stats.buildMs += r.ms;
     }
+    // One union pass for every upload above (and last frame's evictions).
+    this.seams.unify();
     // Seam patches for uploaded meshes.
     if (this.patches.size) {
       for (const [key, list] of this.patches) {
@@ -956,6 +963,8 @@ class ExtrusionEffect implements ShadowCaster {
             rootKey: `layers.${this.layerId}`,
             ...(this.promoteId ? { promoteId: this.promoteId } : {}),
             ...(this.layout.slots.length ? { attributes: this.def.attributes, bindings: this.bindings } : {}),
+            // an effect that reads no table: no hashes, no bindings evaluated
+            ...(this.texels > 0 ? {} : { table: false }),
             z, x, y,
             zoom: coord.overscaledZ,
           })
@@ -1014,9 +1023,6 @@ class ExtrusionEffect implements ShadowCaster {
       });
     }
 
-    this.pendingWork = pending + this.building.size + this.ready.size;
-    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || this.gate?.running) map.triggerRepaint();
-
     // Evict meshes unused for ~10 s of frames once the cache grows.
     if (this.meshes.size > 96) {
       for (const [k, m] of this.meshes) {
@@ -1031,8 +1037,19 @@ class ExtrusionEffect implements ShadowCaster {
           }
         }
       }
+      // the evicted pieces' neighbours revert to their own hashes
+      this.seams.unify();
     }
     this.stats.meshes = this.meshes.size;
+
+    // Tables the union changed after this frame's flush (an eviction's
+    // reverts) upload on the next frame: ask for it, even on an idle map.
+    let tablesPending = 0;
+    if (this.texels > 0) for (const m of this.meshes.values()) if (m?.table?.pending) tablesPending++;
+    this.pendingWork = pending + this.building.size + this.ready.size + tablesPending;
+    if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || tablesPending > 0 || this.gate?.running) {
+      map.triggerRepaint();
+    }
     return { draws, zoom, zex };
   }
 
@@ -1136,7 +1153,7 @@ class ExtrusionEffect implements ShadowCaster {
       getCenterElevation?(): number;
     };
     const fov = map.getVerticalFieldOfView?.() ?? 36.87;
-    const height = this.map.getCanvas().clientHeight || this.map.getContainer().clientHeight;
+    const height = this.viewHeight || (this.viewHeight = this.readViewHeight());
     if (!height || !Number.isFinite(fov)) return this.camera;
     const c = this.map.getCenter();
     const latRad = (c.lat * Math.PI) / 180;
@@ -1155,6 +1172,10 @@ class ExtrusionEffect implements ShadowCaster {
     ];
   }
 
+  private readViewHeight(): number {
+    return this.map.getCanvas().clientHeight || this.map.getContainer().clientHeight;
+  }
+
   // ------------------------------------------------------------------ handle
 
   /** The unified `i.feature` hash of a mesh's feature row, for tests. */
@@ -1163,7 +1184,7 @@ class ExtrusionEffect implements ShadowCaster {
     for (const [key, m] of this.meshes) {
       if (!m?.table) continue;
       const [, z, x, y] = key.split("/").map(Number);
-      const n = Math.min(m.table.data.length / (m.table.texels * 4), 65535);
+      const n = m.table.data.length / (m.table.texels * 4);
       const hashes: number[] = [];
       for (let i = 0; i < n; i++) hashes.push(m.table.hash(i));
       out.push({ meshKey: key, z: z!, x: x!, y: y!, hashes });
@@ -1178,6 +1199,11 @@ class ExtrusionEffect implements ShadowCaster {
   /** The `i.camera` uploaded with the last frame. */
   cameraVector() {
     return this.camera;
+  }
+
+  /** `i.world`'s anchor (mercator) and scale, for tests. */
+  worldFrame() {
+    return { anchor: [...this.anchor], metresPerMerc: this.anchorMetresPerMerc };
   }
 
   /** The `i.sun` uploaded with the last frame. */
@@ -1267,6 +1293,8 @@ export const extrusions: Backend = {
         drawnTiles: () => fx.drawnTiles(),
         sun: () => [...fx.sunVector()],
         camera: () => [...fx.cameraVector()],
+        // i.world's frame: metres = (mercator - anchor) × metresPerMerc, y flipped north
+        worldFrame: () => fx.worldFrame(),
         features: () => fx.featureRows(),
         animation: () => fx.animation(),
       },

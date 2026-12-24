@@ -29,6 +29,22 @@ export interface ResolvedUniform {
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED = /^(gl_|fx_|u_fx_)/;
 
+/**
+ * GLSL ES 3.00's keywords and reserved words (spec §3.8): a uniform, sampler
+ * or attribute with one of these names fails to compile, so it is refused
+ * by name instead. The type families are patterns; the rest are listed.
+ */
+const GLSL_RESERVED = new RegExp(
+  "^(?:[ibuhdf]?vec[234]|mat[234](?:x[234])?|[iu]?image(?:[123]D|Cube|Buffer|[12]DArray)|" +
+    "[iu]?sampler(?:[123]D|Cube|2DRect|Buffer|2DMS|[12]DArray|2DMSArray)|sampler(?:[12]D|Cube|2DRect|[12]DArray)Shadow|" +
+    "sampler3DRect|const|uniform|layout|centroid|flat|smooth|break|continue|do|for|while|switch|case|default|" +
+    "if|else|in|out|inout|float|int|void|bool|true|false|invariant|discard|return|uint|lowp|mediump|highp|" +
+    "precision|struct|attribute|varying|coherent|volatile|restrict|readonly|writeonly|resource|atomic_uint|" +
+    "noperspective|patch|sample|subroutine|common|partition|active|asm|class|union|enum|typedef|template|this|" +
+    "goto|inline|noinline|public|static|extern|external|interface|long|short|double|half|fixed|unsigned|superp|" +
+    "input|output|filter|sizeof|cast|namespace|using)$|__"
+);
+
 /** `#rgb` / `#rrggbb` → 0–1 RGB, or null. @experimental */
 export function parseHexColor(value: string): [number, number, number] | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
@@ -47,6 +63,12 @@ export function checkUniformName(effect: string, name: string): void {
   if (RESERVED.test(name)) {
     throw new Error(
       `[effects] ${effect}: "${name}" uses a reserved prefix (gl_, fx_, u_fx_ belong to the library).`
+    );
+  }
+  if (GLSL_RESERVED.test(name)) {
+    throw new Error(
+      `[effects] ${effect}: "${name}" is a reserved word in GLSL ES 3.00 (names containing "__" are too); ` +
+        "the shader would not compile — choose another name."
     );
   }
 }

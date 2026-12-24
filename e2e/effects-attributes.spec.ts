@@ -21,6 +21,11 @@
  *    buildings are nearer to it.
  *  - R7: an additive effect's buildings add where they overlap; the same
  *    effect opaque never exceeds one layer.
+ *  - Review fixes: the feature table sets its own unpack state (a raster,
+ *    an icon and a foreign GL layer drawn first change no i.feature or
+ *    i.attr pixel); i.feature at z14 doesn't depend on arriving from z13
+ *    (the seam union stays within one tile zoom); i.camera's x/y match
+ *    MapLibre's camera position at a non-zero bearing.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -343,6 +348,93 @@ test.describe("effects attributes (maplibre-gl 5+)", () => {
     expect(add.more).toBeGreaterThan(2000);
     expect(opaque.more).toBeLessThan(add.more / 20);
     expect(opaque.one).toBeGreaterThan(add.one);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+  /** Building pixels (not ground, outside `mask`) where two shots differ by more than 2 in a channel. */
+  const differing = (a: PNG, b: PNG, mask: (x: number, y: number) => boolean = () => false) => {
+    let building = 0, diff = 0;
+    for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) {
+      if (mask(x, y)) continue;
+      const ca = px(a, x, y), cb = px(b, x, y);
+      if (isGround(ca) && isGround(cb)) continue;
+      building++;
+      if (Math.max(...[0, 1, 2].map((k) => Math.abs(ca[k]! - cb[k]!))) > 2) diff++;
+    }
+    return { building, diff };
+  };
+
+  test("feature tables set their own unpack state: a raster, an icon and a foreign GL layer drawn first change no i.feature or i.attr pixel", async ({ page }) => {
+    const errors = await guard(page);
+    // the extras' corners (index.html): the raster top left, the icon top right
+    const mask = (x: number, y: number) => (x < 84 && y < 84) || (x > 900 - 64 && y < 64);
+    for (const probe of ["feature", "attr"]) {
+      await open(page, `doc=attributes&probe=${probe}&z=15.5`);
+      const base = await shot(page);
+      for (const extras of [1, 2]) {
+        await open(page, `doc=attributes&probe=${probe}&z=15.5&extras=${extras}`);
+        const st = await effect(page);
+        expect(st.active, st.reason).toBe(true);
+        const { building, diff } = differing(base, await shot(page), mask);
+        console.log(`[unpack] v${VENDOR_MAJOR} probe=${probe} extras=${extras}: ${diff}/${building} building px differ`);
+        expect(building).toBeGreaterThan(20_000);
+        expect(diff / building).toBeLessThan(0.001);
+      }
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("AE5 zoom: i.feature at z14 is the same whether the map arrived from z13 or loaded z14 directly", async ({ page }) => {
+    const errors = await guard(page);
+    const drawnZ = () =>
+      page.evaluate(() => [...new Set((window as any).__fx.effects()[0].handle.debug.drawnTiles().map((t: any) => t.z))]);
+    await open(page, "doc=attributes&probe=feature&z=14.4");
+    const direct = await shot(page);
+    expect(await drawnZ()).toEqual([14]);
+    await open(page, "doc=attributes&probe=feature&z=13.6");
+    expect(await drawnZ()).toEqual([13]);
+    await page.evaluate(() => (window as any).__fx.map.jumpTo({ zoom: 14.4 }));
+    await settle(page);
+    expect(await drawnZ()).toEqual([14]);
+    const arrived = await shot(page);
+    const { building, diff } = differing(direct, arrived);
+    console.log(`[AE5 zoom] v${VENDOR_MAJOR}: ${diff}/${building} building px differ between z14 direct and z13 → z14`);
+    expect(building).toBeGreaterThan(20_000);
+    expect(diff / building).toBeLessThan(0.002);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("R6: i.camera's x and y are MapLibre's camera position at a non-zero bearing", async ({ page }) => {
+    const errors = await guard(page);
+    for (const bearing of [40, -125]) {
+      await open(page, `doc=attributes&probe=camera&p=60&z=16&b=${bearing}`);
+      const r = await page.evaluate(() => {
+        const s = (window as any).__fx;
+        const debug = s.effects()[0].handle.debug;
+        const tr = s.map._camera?.transform ?? s.map.transform;
+        const { anchor, metresPerMerc } = debug.worldFrame();
+        const world = (ll: { lng: number; lat: number }) => {
+          const lat = (ll.lat * Math.PI) / 180;
+          const mx = (ll.lng + 180) / 360;
+          const my = (1 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / Math.PI) / 2;
+          return [(mx - anchor[0]) * metresPerMerc, -(my - anchor[1]) * metresPerMerc];
+        };
+        return {
+          uploaded: debug.camera() as number[],
+          maplibre: [...world(tr.getCameraLngLat()), tr.getCameraAltitude()],
+          centre: world(s.map.getCenter()),
+          bearing: s.map.getBearing(),
+        };
+      });
+      const back = Math.hypot(r.maplibre[0]! - r.centre[0]!, r.maplibre[1]! - r.centre[1]!);
+      const miss = Math.hypot(r.uploaded[0]! - r.maplibre[0]!, r.uploaded[1]! - r.maplibre[1]!);
+      console.log(
+        `[R6] v${VENDOR_MAJOR} bearing ${r.bearing}: camera ${back.toFixed(0)} m behind the centre; i.camera misses MapLibre's by ${miss.toFixed(1)} m`
+      );
+      expect(r.bearing).toBeCloseTo(bearing, 5);
+      expect(back).toBeGreaterThan(100);
+      expect(miss).toBeLessThan(0.02 * back);
+      expect(Math.abs(r.uploaded[2]! - r.maplibre[2]!) / r.maplibre[2]!).toBeLessThan(0.02);
+    }
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

@@ -58,6 +58,18 @@ export interface EffectsHandle {
 
 const attached = new WeakMap<MapLibreMap, Set<AttachedEffect>>();
 
+/** The largest attribute binding validateEffect accepts: JSON characters, and array nesting. */
+const MAX_BINDING_BYTES = 16 * 1024;
+const MAX_BINDING_DEPTH = 32;
+
+/** Array/object nesting depth of a JSON value (stops counting past the limit). */
+function nesting(value: unknown, depth = 0): number {
+  if (depth > MAX_BINDING_DEPTH || value === null || typeof value !== "object") return depth;
+  let deepest = depth + 1;
+  for (const v of Object.values(value)) deepest = Math.max(deepest, nesting(v, depth + 1));
+  return deepest;
+}
+
 /**
  * Validate an effect block against the registry: type known, params valid.
  *
@@ -100,6 +112,25 @@ export function validateEffect(effect: EffectBlock, registry: EffectRegistry = e
         message:
           `${effect.type}: attribute "${name}" binds to a style-spec expression, e.g. ` +
           `["get", "${name}"] (or a literal value), not ${JSON.stringify(binding)}`,
+      });
+      continue;
+    }
+    // Every tile's worker compiles and evaluates the binding per feature:
+    // bound its size before it gets there.
+    if (nesting(binding) > MAX_BINDING_DEPTH) {
+      issues.push({
+        path: [name],
+        message: `${effect.type}: attribute "${name}"'s binding nests deeper than ${MAX_BINDING_DEPTH} levels; simplify the expression`,
+      });
+      continue;
+    }
+    const bytes = JSON.stringify(binding).length;
+    if (bytes > MAX_BINDING_BYTES) {
+      issues.push({
+        path: [name],
+        message:
+          `${effect.type}: attribute "${name}"'s binding is larger than 16 KB ` +
+          `(${Math.ceil(bytes / 1024)} KB as JSON); simplify the expression or precompute the value in the data`,
       });
     }
   }

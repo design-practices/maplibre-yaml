@@ -69,6 +69,34 @@ describe("registerEffect — attributes and blend", () => {
   });
 });
 
+describe("registerEffect — GLSL reserved words (review P3)", () => {
+  it("refuses an attribute named after a GLSL ES 3.00 keyword or reserved word, with a worded error", () => {
+    for (const name of ["filter", "sample", "input", "output", "flat", "uniform", "highp", "half", "active", "common"]) {
+      expect(() => new EffectRegistry().register(fx({ attributes: { [name]: { type: "number" } } })), name).toThrow(
+        new RegExp(`"${name}" is a reserved word in GLSL ES 3\\.00`)
+      );
+    }
+    expect(() => new EffectRegistry().register(fx({ attributes: { filtered: { type: "number" } } }))).not.toThrow();
+  });
+});
+
+describe("validateEffect — binding size (review P3)", () => {
+  const registry = new EffectRegistry();
+  registry.register(fx());
+  it("refuses a binding deeper than 32 levels or larger than 16 KB, by name", () => {
+    let deep: unknown = ["get", "levels"];
+    for (let i = 0; i < 40; i++) deep = ["+", 1, deep];
+    const issues = validateEffect({ type: "attr-fx", floors: deep }, registry);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.path).toEqual(["floors"]);
+    expect(issues[0]!.message).toMatch(/nests deeper than 32/);
+    const wide = ["match", ["get", "k"], ...Array.from({ length: 2000 }, (_, i) => [`value-${i}`, i]).flat(), 0];
+    expect(validateEffect({ type: "attr-fx", floors: wide }, registry)[0]!.message).toMatch(/larger than 16 KB/);
+    // ordinary bindings are fine
+    expect(validateEffect({ type: "attr-fx", floors: ["coalesce", ["get", "levels"], ["/", ["get", "render_height"], 3.2]] }, registry)).toEqual([]);
+  });
+});
+
 describe("effect blocks: bindings beside params", () => {
   const registry = new EffectRegistry();
   registry.register(fx());
