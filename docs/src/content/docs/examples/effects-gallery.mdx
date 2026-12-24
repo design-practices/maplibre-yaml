@@ -1,0 +1,108 @@
+---
+title: Effects gallery
+description: "Effects-forward looks: each a maplibre-yaml document whose buildings carry a shader effect the page registers, running live beside the static fallback that `mlym emit` exports."
+tableOfContents: false
+---
+
+import ClassicViewer from '../../../components/ClassicViewer.astro';
+import { Code } from '@astrojs/starlight/components';
+import gridrunner from '../../../../public/looks/gridrunner.yaml?raw';
+
+The [Mapzen classics](/examples/classics/) use the two effects that ship in
+the experimental [effects package](/guides/effects/). The looks on this page
+go further. Each one is a maplibre-yaml document plus a shader that the
+**page** registers with `registerEffect()`. The shader isn't part of the
+library, and a document never carries shader code.
+
+As on the classics page, each look appears twice, from one YAML document:
+
+- **Live**: `<ml-map>` runs the document, with the look's effect on its
+  buildings.
+- **Exported**: plain `maplibre-gl` runs the `style.json` that
+  `mlym emit --with-fallbacks` produced from the same document when this site
+  was built. That pane loads no maplibre-yaml code.
+
+The two cameras are linked, so drag, zoom or rotate either map and the other
+one follows.
+
+## Gridrunner
+
+A city drawn as light on a black grid, after Mapzen's
+[tron-style](https://github.com/tangrams/tron-style) for Tangram (MIT ©
+Mapzen). Live, the `gridrunner` effect lights every wall's edges, the corners
+and the roofline, in cyan, with about one building in five in orange. It
+bands each wall with windows a fixed number of metres per floor: lit ribbons
+on some buildings, a window grid on others. Roofs carry a faint metre grid.
+Exported, the buildings are dark blocks shaded by the document's `light:`,
+and the roads and shoreline glow the same in both panes, because they are
+plain `line-blur` lines.
+
+<ClassicViewer name="gridrunner" effect="gridrunner" dir="looks" register="/looks/gridrunner/effect.js" />
+
+### What it runs on
+
+Gridrunner is built on the effect contract as it is today:
+
+- The effect is opaque.
+- Edges come from the wall's `uv`.
+- Window bands come from `uv × faceSize`, in metres.
+- Each building's pattern and colour are seeded from its wall height, the
+  one value every wall of a building shares today.
+
+Coming contract additions will upgrade it:
+
+- **Per-feature identity and attributes.** A seam-stable feature hash will
+  vary the look building by building, and attributes such as colour will
+  come from the data where the tags exist.
+- **Additive blending** for light that adds up instead of covering.
+- **Roof outlines**, from the distance to the roof edge.
+- **Bloom**, from a whole-frame screen pass.
+- **Animated datastreams** along the roads, from a line backend.
+
+### Base data
+
+Gridrunner runs on OpenMapTiles vector tiles, served by OpenFreeMap. It reads
+only `render_height` and `render_min_height`, the binding profile for
+OpenMapTiles, and only through the building layer's own
+`fill-extrusion-height` and `fill-extrusion-base`. On another schema, such as
+the Protomaps basemap or Overture buildings, point those two expressions at
+that schema's height properties. The effect follows them, because it stands
+at the heights the static layer draws.
+
+## Register a look's effect
+
+A look's effect is page JavaScript. Load the effects package, register the
+look, and the `<ml-map>` elements on the page pick it up:
+
+```js
+import "@maplibre-yaml/core/register";
+import { registerEffect, backends, z } from "@maplibre-yaml/effects";
+import { register } from "https://docs.maplibre-yaml.org/looks/gridrunner/effect.js";
+
+register({ registerEffect, backends, z });
+await import("@maplibre-yaml/effects/register");
+```
+
+Register the look before `@maplibre-yaml/effects/register` runs. Once the
+effects package is installed, a document that names an unregistered effect
+fails validation. If the look's file can't load, leave the package
+uninstalled, and the document renders as its static fallback. The live pane
+above does exactly this, and its badge says which one you're looking at.
+
+## Make it yours
+
+YAML is the source. Download the document, change the `edge` or `accent`
+colour, the share of lit windows (`lit`) or the floor height (`floor`), and
+open it in a page that registers the effect as shown above. Run `mlym emit`
+on your copy to get your own exported style.
+
+<details>
+<summary><code>gridrunner.yaml</code></summary>
+
+<Code code={gridrunner} lang="yaml" title="gridrunner.yaml" />
+
+</details>
+
+<small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
+OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
+Mapzen); its shader is original.</small>

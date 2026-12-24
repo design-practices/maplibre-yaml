@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>maplibre-yaml effects gallery looks — hermetic demo</title>
+  <!--
+    Demo AND browser fixture (e2e/effects-gallery.spec.ts, demos-as-regression-tests):
+    the effects-gallery looks of docs/src/content/docs/examples/effects-gallery.mdx,
+    each on its hermetic twin (examples/verification/looks/<look>.yaml, the
+    vendored lower-Manhattan fixture). The look's shader is the docs site's own
+    file, docs/public/looks/<look>/effect.js, registered by this page with
+    registerEffect() — never by the document, never by the library.
+
+    Build first:  pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
+    Serve:        pnpm verify:serve
+    Open:         /examples/verification/looks/index.html?look=gridrunner
+    Query params:
+      look     = gridrunner (default)
+      fx       = 1 (default) | 0     0 = no effects package: the static fallback
+      register = <url>               the look's effect.js (default: the docs site's file);
+                                     a URL that fails to load shows the static fallback
+      style    = <url>               instead of <ml-map>: plain maplibre-gl over an
+                                     exported style.json (mlym emit --with-fallbacks)
+      z, b, p, lng, lat              camera overrides
+    No controls: the page is the map (the looks build no UI of their own).
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #020509; }
+    ml-map, #map { display: block; height: 100%; }
+    #errors { position: fixed; top: 8px; left: 8px; right: 8px; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <script type="module">
+    const q = new URLSearchParams(location.search);
+    const LOOKS = ["gridrunner"];
+    const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
+    const camera = (target) => {
+      for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
+        if (q.has(k)) target[key] = Number(q.get(k));
+      }
+      if (q.has("lng")) target.center = [Number(q.get("lng")), Number(q.get("lat"))];
+      return target;
+    };
+
+    // Counters for the idle check: no repaint, no frame while the map rests.
+    const counters = { triggerRepaint: 0, raf: 0, reset() { this.triggerRepaint = 0; this.raf = 0; } };
+    const origRaf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { counters.raf++; return origRaf(cb); };
+    const settle = (map) => new Promise((r) => { map.once("idle", () => r()); map.triggerRepaint(); });
+
+    if (q.has("style")) {
+      // The exported pane: vanilla maplibre-gl, no maplibre-yaml code at all.
+      const maplibregl = await import("maplibre-gl");
+      const style = await (await fetch(q.get("style"))).json();
+      const div = document.createElement("div");
+      div.id = "map";
+      document.body.appendChild(div);
+      const map = new (maplibregl.Map ?? maplibregl.default.Map)(camera({ container: div, style }));
+      await new Promise((r) => map.once("load", r));
+      window.__look = { look, map, mode: "exported", counters, idle: () => settle(map), effects: () => [], async whenEffectsReady() {}, ready: true };
+    } else {
+      await import("/packages/core/register.js");
+
+      // Register the look's effect BEFORE the effects host installs: with a
+      // host present, an unregistered `effect.type` fails the document's
+      // validation. A look that fails to load leaves the host uninstalled,
+      // so the document renders as its static fallback.
+      let fx = null;
+      if (q.get("fx") !== "0") {
+        const index = await import("/packages/effects/dist/index.browser.js");
+        const url = q.get("register") ?? `/docs/public/looks/${look}/effect.js`;
+        try {
+          const mod = await import(url);
+          mod.register({ registerEffect: index.registerEffect, backends: index.backends, z: index.z });
+          await import("/packages/effects/dist/register.browser.js");
+          fx = index;
+        } catch (err) {
+          console.warn(`[looks] ${look}: its effect (${url}) failed to load; showing the static fallback.`, String(err));
+        }
+      }
+
+      const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
+      const text = (await (await fetch(`./${look}.yaml`)).text()).replaceAll("{{origin}}", location.origin);
+      const parsed = YAMLParser.safeParseMapBlock(text);
+      if (!parsed.success) {
+        const box = document.createElement("div");
+        box.id = "errors";
+        box.textContent = parsed.errors.map((e) => `line ${e.line}: ${e.path}: ${e.message}`).join("\n");
+        document.body.appendChild(box);
+        throw new Error(box.textContent);
+      }
+      const doc = parsed.data;
+      camera(doc.config);
+      const el = document.createElement("ml-map");
+      el.config = doc;
+      document.body.appendChild(el);
+      const map = await el.mapReady();
+      const origRepaint = map.triggerRepaint.bind(map);
+      map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
+
+      window.__look = {
+        look, map, el, doc, mode: "live", fxOn: !!fx, counters,
+        idle: () => settle(map),
+        effects: () => (fx ? fx.getAttachedEffects(map) : []),
+        async whenEffectsReady() {
+          // <ml-map> attaches once the map has loaded; then wait for the tiles.
+          for (let i = 0; fx && i < 40 && fx.getAttachedEffects(map).length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+          await Promise.all((fx ? fx.getAttachedEffects(map) : []).map((e) => e.handle?.ready()));
+        },
+        ready: true,
+      };
+    }
+  </script>
+</body>
+</html>

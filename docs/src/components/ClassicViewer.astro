@@ -14,7 +14,17 @@
  *
  * "Open in the playground" loads the same document there (`?src=`), where
  * the playground loads the effects package because the document has an
- * `effect:` block.
+ * `effect:` block. It is offered only for a built-in effect: the playground
+ * does not import a look's `register` module, so a look's own effect type
+ * would fail validation there.
+ *
+ * The effects gallery's looks (/examples/effects-gallery/) use the same
+ * viewer from public/looks/ (`dir="looks"`). A look's effect is not a
+ * built-in: `register` names its `effect.js`, which the page imports and
+ * registers through the public `registerEffect()` before the effects host
+ * installs — with a host present, an unregistered `effect.type` would fail
+ * the document's validation. If a look's file fails to load, the host is
+ * not installed and every live pane shows its static fallback, saying why.
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -25,15 +35,24 @@ interface Props {
   effect: string;
   /** Pane height on wide screens */
   height?: string;
+  /** Folder under public/ holding the document and its exported pane */
+  dir?: "classics" | "looks";
+  /**
+   * URL of a look's `effect.js` (an ES module exporting
+   * `register({ registerEffect, backends, z })`), for an effect that is not
+   * a built-in.
+   */
+  register?: string;
 }
 
-const { name, effect, height = "460px" } = Astro.props;
-const doc = `/classics/${name}.yaml`;
-const playground = playgroundHref(doc);
-const style = `/classics/${name}/exported/style.json`;
+const { name, effect, height = "460px", dir = "classics", register } = Astro.props;
+const doc = `/${dir}/${name}.yaml`;
+// The playground runs only the built-in effects (see the header).
+const playground = register ? null : playgroundHref(doc);
+const style = `/${dir}/${name}/exported/style.json`;
 ---
 
-<section class="classic" data-classic={name} data-effect={effect} style={`--classic-pane-height: ${height}`}>
+<section class="classic" data-classic={name} data-effect={effect} data-register={register} style={`--classic-pane-height: ${height}`}>
   <!-- not-content: opt out of Starlight's markdown flow margins, which
        would push each map (and the map inside <ml-map>) down 1rem. -->
   <div class="classic-panes not-content">
@@ -59,8 +78,12 @@ const style = `/classics/${name}/exported/style.json`;
     <a href={doc} download={`${name}.yaml`} data-download="document">Download <code>{name}.yaml</code></a>
     <span aria-hidden="true">·</span>
     <a href={style} download={`${name}.style.json`} data-download="exported">Download the exported <code>style.json</code></a>
-    <span aria-hidden="true">·</span>
-    <a href={playground} data-playground>Open <code>{name}.yaml</code> in the playground</a>
+    {playground && (
+      <>
+        <span aria-hidden="true">·</span>
+        <a href={playground} data-playground>Open <code>{name}.yaml</code> in the playground</a>
+      </>
+    )}
     <span aria-hidden="true">·</span>
     <span>effect: <code>{effect}</code></span>
   </p>
@@ -99,15 +122,45 @@ const style = `/classics/${name}/exported/style.json`;
     b.on("move", follow(b, a));
   }
 
-  /** The effects package, loaded once for the page: progressive enhancement. */
-  let effects: Promise<typeof import("@maplibre-yaml/effects") | null> | null = null;
-  function loadEffects() {
-    effects ??= import("@maplibre-yaml/effects/register")
-      .then(() => import("@maplibre-yaml/effects"))
-      .catch((err) => {
-        console.warn("[classics] effects package failed to load; showing the static fallback", err);
-        return null;
-      });
+  type Effects = typeof import("@maplibre-yaml/effects");
+  type Loaded = { fx: Effects | null; why?: string };
+
+  /**
+   * The effects package, loaded once for the page: progressive enhancement.
+   * Every look on the page registers its effect first (see the header), and
+   * only then does the host install.
+   */
+  let effects: Promise<Loaded> | null = null;
+  function loadEffects(): Promise<Loaded> {
+    effects ??= (async (): Promise<Loaded> => {
+      const failed = (why: string, err: unknown): Loaded => {
+        console.warn(`[classics] ${why}; showing the static fallback`, err);
+        return { fx: null, why };
+      };
+      let fx: Effects;
+      try {
+        fx = await import("@maplibre-yaml/effects");
+      } catch (err) {
+        return failed("the effects package failed to load", err);
+      }
+      const looks = new Set(
+        [...document.querySelectorAll<HTMLElement>("section.classic[data-register]")].map((s) => s.dataset.register!)
+      );
+      for (const url of looks) {
+        try {
+          const look = await import(/* @vite-ignore */ url);
+          look.register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+        } catch (err) {
+          return failed(`the look's effect (${url}) failed to load`, err);
+        }
+      }
+      try {
+        await import("@maplibre-yaml/effects/register");
+      } catch (err) {
+        return failed("the effects package failed to load", err);
+      }
+      return { fx };
+    })();
     return effects;
   }
 
@@ -133,8 +186,8 @@ const style = `/classics/${name}/exported/style.json`;
       } else notice.hidden = true;
     };
     const fallback = (reason: string) => set("static", "static fallback: effect not running", reason);
-    const fx = await loadEffects();
-    if (!fx) return fallback("the effects package failed to load");
+    const { fx, why } = await loadEffects();
+    if (!fx) return fallback(why ?? "the effects package failed to load");
     // For e2e/classics.spec.ts: what is attached to the live map right now.
     (section as HTMLElement & { __effects?: () => unknown[] }).__effects = () => fx.getAttachedEffects(map);
     // <ml-map> attaches once the package registers and its map has loaded.
