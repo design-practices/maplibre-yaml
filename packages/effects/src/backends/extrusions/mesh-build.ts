@@ -39,7 +39,6 @@ import Pbf from "pbf";
 import earcut from "earcut";
 import type { AttributeSpec } from "../../contract";
 import {
-  compileAttribute,
   compileExtrusionValue,
   compileFilter,
   evaluationFeature,
@@ -49,8 +48,9 @@ import {
   type ZoomInterp,
 } from "./expressions";
 import { EDGE_RANGE, STAGING, packVertices, posScaleFor } from "./vertex-format";
-import { attributeLayout, tableFloats } from "./feature-table";
-import { geometricHash, idHash } from "./feature-hash";
+import { tableFloats } from "../shared/feature-table";
+import { geometricHash, idHash } from "../shared/feature-hash";
+import { compileBindings, evaluateRow, writeRow, type RowValues } from "../shared/feature-rows";
 
 /** Doubles per cut-wall record. */
 export const CUT_STRIDE = 12;
@@ -230,28 +230,11 @@ function compiled(input: LayerExpressions): Compiled {
   let c = compiledCache.get(key);
   if (!c) {
     const root = input.rootKey ?? "layer";
-    const layout = attributeLayout(input.attributes);
-    const attributes: CompiledAttribute[] = [];
-    const warnings: string[] = [];
-    for (const slot of layout.slots) {
-      const binding = input.bindings?.[slot.name];
-      if (binding === undefined) continue;
-      try {
-        attributes.push(compileAttribute(slot, binding, `${root}.effect.${slot.name}`));
-      } catch (err) {
-        warnings.push(
-          `${root}.effect.${slot.name}: the binding does not compile (${err instanceof Error ? err.message : String(err)}); ` +
-            `i.has.${slot.name} is false for every feature`
-        );
-      }
-    }
     c = {
+      ...compileBindings(input.attributes, input.bindings, root),
       filter: compileFilter(input.filter, `${root}.filter`),
       height: compileExtrusionValue(input.height, `${root}.paint.fill-extrusion-height`),
       base: compileExtrusionValue(input.base, `${root}.paint.fill-extrusion-base`),
-      attributes,
-      texels: layout.texels,
-      warnings,
     };
     if (compiledCache.size > 32) compiledCache.clear();
     compiledCache.set(key, c);
@@ -395,7 +378,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
     h0: number; h1: number; b0: number; b1: number;
     hash: number | undefined;
     hashH: number; hashB: number;
-    values: Array<number[] | null>;
+    values: RowValues | null;
   }> = [];
   let promoted = 0;
   for (let f = 0; f < layer.length; f++) {
@@ -430,7 +413,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
       hash,
       hashH: hashed && height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, ev, tile) : h0,
       hashB: hashed && base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, ev, tile) : b0,
-      values: withTable ? attributes.map((a) => a.evaluate(z0, ev, tile)) : [],
+      values: withTable ? evaluateRow(attributes, z0, ev, tile) : null,
     });
   }
   const isCut = (p: Pt) =>
@@ -453,19 +436,9 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   for (const { polys, h0, h1, b0, b1, hash, hashH, hashB, values } of feats) {
     fidx++;
     // --- the feature's table row -----------------------------------------
-    if (withTable) {
-      const row = fidx * texels * 4;
-      table[row] = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
-      let presence = 0;
-      attributes.forEach((a, i) => {
-        const value = values[i];
-        if (!value) return;
-        presence |= 1 << a.slot.bit;
-        for (let c = 0; c < value.length; c++) table[row + 4 + a.slot.channel + c] = value[c]!;
-      });
-      table[row + 1] = presence;
-      // promoted: zoom-stable already, the seam union leaves it alone
-      if (hash !== undefined) table[row + 2] = 1;
+    if (values) {
+      const local = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
+      writeRow(table, fidx * texels * 4, local, hash !== undefined, values);
     }
 
     const hb: [number, number, number, number] = [h0, h1, b0, b1];

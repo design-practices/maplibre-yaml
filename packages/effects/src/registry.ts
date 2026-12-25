@@ -14,7 +14,7 @@
 
 import type { BlendMode, EffectDefinition, ScreenEffectDefinition } from "./contract";
 import { checkUniformName } from "./glsl";
-import { attributeLayout, MAX_ATTRIBUTE_CHANNELS } from "./backends/extrusions/feature-table";
+import { attributeLayout, MAX_ATTRIBUTE_CHANNELS } from "./backends/shared/feature-table";
 
 const TYPE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const BLEND_MODES: readonly BlendMode[] = ["opaque", "alpha", "additive"];

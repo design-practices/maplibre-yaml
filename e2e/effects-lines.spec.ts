@@ -29,7 +29,9 @@
  *  8. detaching restores the static line;
  *  9. maplibre-gl 4: absence with one warning, the static line renders;
  * 10. the static line's lifecycle: hidden by the page the effect stops
- *     drawing; after a WebGL context loss it draws again, frame unchanged.
+ *     drawing; after a WebGL context loss it draws again, frame unchanged;
+ * 11. `i.camera` on a line is MapLibre's camera (shared/pipeline.ts
+ *     cameraMetres, as on extrusions and fills), not (0, 0, 0).
  *
  * Spike S3's numbers (ml-3mwb U9, the go/no-go for replace mode) print as
  * `[lines] S3 …`. maplibre-gl 6 slices tiles past a source's maxzoom and
@@ -459,6 +461,28 @@ test.describe(`line backend on maplibre-gl ${VENDOR_VERSION}`, () => {
     }
     console.log(`[lines] context restore: ${changed} px differ by > 2`);
     expect(changed).toBeLessThan(before.width * before.height * 0.001);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("11. R6 on a line: i.camera is MapLibre's camera, not (0, 0, 0) as before", async ({ page }) => {
+    const { errors } = await guard(page);
+    await open(page, `${withEffect("lines", { type: "line-camera" })}&p=60`);
+    const cam = await page.evaluate(() => {
+      const s = (window as any).__fx;
+      // MapLibre's own camera altitude, as e2e/effects-attributes.spec.ts R6 reads it
+      const tr = s.map._camera?.transform ?? s.map.transform;
+      const pc = tr ? null : s.map._camera.projectedCamera;
+      const alt = tr ? tr.getCameraAltitude() : (Math.cos(pc.pitchInRadians) * pc.cameraToCenterDistance) / pc.pixelsPerMeter + pc.elevation;
+      return { uploaded: s.effects()[0].handle.debug.camera() as number[], alt };
+    });
+    console.log(`[lines] i.camera ${cam.uploaded.map((v) => v.toFixed(0)).join(", ")} m; MapLibre's altitude ${cam.alt.toFixed(0)} m`);
+    expect(cam.uploaded[2]).toBeGreaterThan(0);
+    expect(Math.abs(cam.uploaded[2]! - cam.alt) / cam.alt).toBeLessThan(0.02);
+    // the strokes are drawn grey by distance, not black (a zero camera at the anchor would read ~0 at the centre)
+    const [a, b] = await project(page, AVENUE);
+    const img = await shot(page);
+    const q = px(img, Math.round(a![0] + 0.25 * (b![0] - a![0])), Math.round(a![1] + 0.25 * (b![1] - a![1])));
+    expect(q[0], `stroke ${q}`).toBeGreaterThan(20);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

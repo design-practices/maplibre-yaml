@@ -74,7 +74,7 @@ import { readCuts, type MeshData } from "./mesh-build";
 import { VERTEX_BYTES, VB } from "./vertex-format";
 import { zoomFactor } from "./interp";
 import { SeamRegistry } from "./seams";
-import { FeatureTable, attributeLayout, type AttributeLayout } from "./feature-table";
+import { FeatureTable, attributeLayout, type AttributeLayout } from "../shared/feature-table";
 import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 import { link, resolveTexture } from "../shared/gl";
@@ -82,6 +82,8 @@ import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 import { sceneBlock } from "../shared/block";
 import {
   EARTH_CIRCUMFERENCE,
+  cameraMetres,
+  viewHeight,
   uploadTexture,
   setUniforms,
   worldAnchor,
@@ -423,8 +425,8 @@ class ExtrusionEffect implements ShadowCaster {
       });
     }
 
-    this.viewHeight = this.readViewHeight();
-    this.on("resize", () => (this.viewHeight = this.readViewHeight()));
+    this.viewHeight = viewHeight(map);
+    this.on("resize", () => (this.viewHeight = viewHeight(map)));
     this.on("webglcontextlost", () => this.onContextLost());
     // (Re-)registering as a caster on restore puts the ground shadows back too.
     this.on("webglcontextrestored", () =>
@@ -935,7 +937,7 @@ class ExtrusionEffect implements ShadowCaster {
     gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
-    this.camera = this.cameraMetres();
+    this.camera = cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = viewHeight(map))) ?? this.camera;
     gl.uniform3f(this.loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
     gl.uniform1f(this.loc["u_fx_block"]!, sceneBlock(map));
     setUniforms(gl, this.loc, this.uniforms);
@@ -973,43 +975,6 @@ class ExtrusionEffect implements ShadowCaster {
     gl.disable(gl.CULL_FACE);
     if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
-  }
-
-  /**
-   * The camera in `i.world`'s frame (R6): metres from the anchor, x east,
-   * y north, z up. MapLibre has no `getFreeCameraOptions()` (Mapbox GL's),
-   * and 6.x moved the transform off the map, so this is MapLibre's own
-   * camera placement from the public camera state: the camera sits
-   * `0.5 / tan(fov / 2) × height` pixels from the centre, tilted back by the
-   * pitch, opposite the bearing.
-   */
-  private cameraMetres(): [number, number, number] {
-    const map = this.map as unknown as {
-      getVerticalFieldOfView?(): number;
-      getCenterElevation?(): number;
-    };
-    const fov = map.getVerticalFieldOfView?.() ?? 36.87;
-    const height = this.viewHeight || (this.viewHeight = this.readViewHeight());
-    if (!height || !Number.isFinite(fov)) return this.camera;
-    const c = this.map.getCenter();
-    const latRad = (c.lat * Math.PI) / 180;
-    const pixelsToCentre = (0.5 / Math.tan((fov * Math.PI) / 360)) * height;
-    const metresPerPixel = (EARTH_CIRCUMFERENCE * Math.cos(latRad)) / (512 * 2 ** this.map.getZoom());
-    const d = pixelsToCentre * metresPerPixel;
-    const pitch = (this.map.getPitch() * Math.PI) / 180;
-    const bearing = (this.map.getBearing() * Math.PI) / 180;
-    const mx = (c.lng + 180) / 360;
-    const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
-    const back = d * Math.sin(pitch);
-    return [
-      (mx - this.anchor.merc[0]) * this.anchor.metresPerMerc - back * Math.sin(bearing),
-      -(my - this.anchor.merc[1]) * this.anchor.metresPerMerc - back * Math.cos(bearing),
-      (map.getCenterElevation?.() ?? 0) + d * Math.cos(pitch),
-    ];
-  }
-
-  private readViewHeight(): number {
-    return this.map.getCanvas().clientHeight || this.map.getContainer().clientHeight;
   }
 
   // ------------------------------------------------------------------ handle

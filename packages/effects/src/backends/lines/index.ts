@@ -72,6 +72,7 @@ export const lines: Backend = {
       debug: {
         drawnTiles: hook("drawnTiles", []),
         sun: hook("sun", null),
+        camera: hook("camera", null),
         animation: hook("animation", null),
         seams: hook("seams", null),
       },

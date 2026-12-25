@@ -12,7 +12,7 @@
  */
 
 import type { UniformValue } from "./contract";
-import { TABLE_WIDTH, type AttributeLayout, type AttributeSlot } from "./backends/extrusions/feature-table";
+import { TABLE_WIDTH, type AttributeLayout, type AttributeSlot } from "./backends/shared/feature-table";
 
 /** GLSL type of an inferred uniform. @experimental */
 export type UniformType = "float" | "bool" | "vec2" | "vec3" | "vec4";
@@ -130,6 +130,31 @@ export function tableTexels(fragment: string, layout?: AttributeLayout | null): 
 }
 
 /**
+ * A vertex stage's feature-table fetch (every backend with a table): the
+ * `a_fidx` attribute at `location` and the `u_fx_table` sampler
+ * (`inputs`), one flat varying per texel (`outputs`), and the statements
+ * that fetch the vertex's row into them (`body`). Empty with 0 texels.
+ *
+ * @internal
+ */
+export function tableFetch(texels: number, location: number): { inputs: string; outputs: string; body: string } {
+  if (!texels) return { inputs: "", outputs: "", body: "" };
+  const k = Array.from({ length: texels }, (_, i) => i);
+  return {
+    inputs: `layout(location = ${location}) in uint a_fidx;\nuniform highp sampler2D u_fx_table;\n`,
+    outputs: k.map((i) => `flat out vec4 fx_v_t${i};`).join("\n"),
+    body:
+      `  int fx_row = int(a_fidx) * ${texels};\n` +
+      k
+        .map(
+          (i) =>
+            `  fx_v_t${i} = texelFetch(u_fx_table, ivec2((fx_row + ${i}) % ${TABLE_WIDTH}, (fx_row + ${i}) / ${TABLE_WIDTH}), 0);\n`
+        )
+        .join(""),
+  };
+}
+
+/**
  * The shared vertex stage.
  *
  * Attributes (packed, 24 bytes — see backends/extrusions/vertex-format.ts):
@@ -149,16 +174,7 @@ export function tableTexels(fragment: string, layout?: AttributeLayout | null): 
  * @experimental
  */
 export function buildVertexShader(texels = 0): string {
-  const fetch = Array.from({ length: texels }, (_, k) => `flat out vec4 fx_v_t${k};`).join("\n");
-  const body = texels
-    ? `  int fx_row = int(a_fidx) * ${texels};\n` +
-      Array.from(
-        { length: texels },
-        (_, k) =>
-          `  fx_v_t${k} = texelFetch(u_fx_table, ivec2((fx_row + ${k}) % ${TABLE_WIDTH}, (fx_row + ${k}) / ${TABLE_WIDTH}), 0);`
-      ).join("\n") +
-      "\n"
-    : "";
+  const { inputs, outputs: fetch, body } = tableFetch(texels, 5);
   return `#version 300 es
 precision highp float;
 precision highp int;
@@ -167,7 +183,7 @@ layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec2 a_fh;
 layout(location = 3) in vec2 a_nrm;
 layout(location = 4) in float a_facew;
-${texels ? "layout(location = 5) in uint a_fidx;\nuniform highp sampler2D u_fx_table;\n" : ""}uniform mat4 u_fx_matrix;   // tile units (x, y) + metres (z) -> clip
+${inputs}uniform mat4 u_fx_matrix;   // tile units (x, y) + metres (z) -> clip
 uniform float u_fx_unit;    // tile units per position unit (1 / posScale)
 uniform float u_fx_zt;      // zoom interpolation factor between the two heights
 uniform float u_fx_zex;     // heightScale

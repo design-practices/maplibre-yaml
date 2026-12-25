@@ -83,6 +83,8 @@ export const fills: Backend = {
       debug: {
         drawnTiles: () => h.inner?.debug?.["drawnTiles"]?.() ?? [],
         sun: () => h.inner?.debug?.["sun"]?.() ?? null,
+        camera: () => h.inner?.debug?.["camera"]?.() ?? null,
+        features: () => h.inner?.debug?.["features"]?.() ?? [],
         animation: () => h.inner?.debug?.["animation"]?.() ?? null,
       },
       ready: () => h.loaded.then(() => h.inner?.ready()),

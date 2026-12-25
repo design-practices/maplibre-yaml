@@ -49,14 +49,13 @@ import {
   compileFilter,
   compileNumberProperty,
   compileEnumProperty,
-  compileAttribute,
   evaluationFeature,
   type CompiledNumber,
   type CompiledAttribute,
   type ZoomInterp,
 } from "../extrusions/expressions";
-import { attributeLayout } from "../extrusions/feature-table";
-import { idHash, fnv1a, toUnit } from "../extrusions/feature-hash";
+import { propertyHash } from "../shared/feature-hash";
+import { compileBindings, evaluateRow } from "../shared/feature-rows";
 import type { AttributeSpec } from "../../contract";
 
 /** Bytes per segment instance before the per-feature texels. */
@@ -162,22 +161,8 @@ function compiled(input: LineBuildInput): Compiled {
   let c = cache.get(key);
   if (!c) {
     const root = input.rootKey ?? "layer";
-    const layout = attributeLayout(input.attributes);
-    const attributes: CompiledAttribute[] = [];
-    const warnings: string[] = [];
-    for (const slot of layout.slots) {
-      const binding = input.bindings?.[slot.name];
-      if (binding === undefined) continue;
-      try {
-        attributes.push(compileAttribute(slot, binding, `${root}.effect.${slot.name}`));
-      } catch (err) {
-        warnings.push(
-          `${root}.effect.${slot.name}: the binding does not compile (${err instanceof Error ? err.message : String(err)}); ` +
-            `i.has.${slot.name} is false for every feature`
-        );
-      }
-    }
     c = {
+      ...compileBindings(input.attributes, input.bindings, root),
       filter: compileFilter(input.filter, `${root}.filter`),
       width: compileNumberProperty(input.width, `${root}.paint.line-width`, NUMBER(1, true, true), 1),
       blur: compileNumberProperty(input.blur, `${root}.paint.line-blur`, NUMBER(0, true, true), 0),
@@ -185,9 +170,6 @@ function compiled(input: LineBuildInput): Compiled {
       cap: compileEnumProperty(input.cap, `${root}.layout.line-cap`, CAPS, "butt", true),
       miterLimit: compileNumberProperty(input.miterLimit, `${root}.layout.line-miter-limit`, NUMBER(2, false, true), 2),
       roundLimit: compileNumberProperty(input.roundLimit, `${root}.layout.line-round-limit`, NUMBER(1.05, false, true), 1.05),
-      attributes,
-      texels: layout.texels,
-      warnings,
     };
     if (cache.size > 32) cache.clear();
     cache.set(key, c);
@@ -195,15 +177,8 @@ function compiled(input: LineBuildInput): Compiled {
   return c;
 }
 
-/** `i.feature` for a line: the promoteId value's hash, else a hash of its properties (identical in every tile). */
-export function lineHash(properties: Record<string, unknown>, promoteId?: string): { hash: number; promoted: boolean } {
-  if (promoteId) {
-    const h = idHash(properties[promoteId]);
-    if (h !== undefined) return { hash: h, promoted: true };
-  }
-  const keys = Object.keys(properties).sort();
-  return { hash: toUnit(fnv1a(JSON.stringify(keys.map((k) => [k, properties[k]])))), promoted: false };
-}
+/** `i.feature` for a line: the promoteId value's hash, else a hash of its properties (identical in every tile; shared/feature-hash.ts). */
+export const lineHash = propertyHash;
 
 const capKind = (cap: string) => (cap === "round" ? END.roundCap : cap === "square" ? END.square : END.butt);
 
@@ -269,15 +244,8 @@ export function buildLineMesh(input: LineBuildInput): LineMeshData | null {
     if (w0 <= 0 && w1 <= 0) continue;
     const join = c.join(z0, ev);
     const capK = capKind(c.cap(z0, ev));
-    const { hash, promoted } = lineHash(feat.properties as Record<string, unknown>, input.promoteId);
-    let presence = 0;
-    const values: Array<[number, number[]]> = [];
-    for (const a of c.attributes) {
-      const v = a.evaluate(z0, ev, tile);
-      if (v === null) continue;
-      presence |= 1 << a.slot.bit;
-      values.push([a.slot.channel, v]);
-    }
+    const { hash, promoted } = propertyHash(feat.properties as Record<string, unknown>, input.promoteId);
+    const { presence, values } = evaluateRow(c.attributes, z0, ev, tile);
 
     for (const raw of rings()) {
       // drop repeated vertices (MapLibre skips them too)

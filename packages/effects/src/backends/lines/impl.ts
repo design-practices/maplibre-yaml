@@ -27,7 +27,8 @@
  * left), `width` (the stroke, CSS px), `world`, `screen`, `feature` (the
  * feature's `promoteId` value hashed, else its properties), `attr`/`has`,
  * `sun`, `lit` and `time` under the shared animation policy (animation.ts,
- * R19). `uv` is (along the segment, across the stroke) in 0..1, `faceSize`
+ * R19), `camera` from the public camera state (shared/pipeline.ts, as on
+ * extrusions and fills). `uv` is (along the segment, across the stroke) in 0..1, `faceSize`
  * (segment length, stroke width) in metres; a line is flat: `isRoof` true,
  * `normal` (0, 0, 1), `height` 0. The library multiplies the effect's
  * premultiplied colour by the stroke's antialiased coverage.
@@ -54,7 +55,7 @@ import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
-import type { AttributeLayout } from "../extrusions/feature-table";
+import type { AttributeLayout } from "../shared/feature-table";
 import { lineDeps, type LineDeps } from "./deps";
 import { LB, type LineBuildInput, type LineMeshData } from "./mesh-build";
 import { lineVertexShader, buildLineFragmentShader } from "./shader";
@@ -148,6 +149,9 @@ class LineEffect {
   private pool: MeshWorkerPool<LineBuildInput, LineMeshData> | null = null;
   private readonly slot: StaticLayer;
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
+  private camera: [number, number, number] = [0, 0, 0];
+  /** The map's CSS height, read on attach and on each resize (not every frame). */
+  private viewHeight = 0;
   private gate: AnimationGate | null = null;
   private readonly sun = new D.SunTracker();
   private readonly seams: LineSeams;
@@ -329,6 +333,8 @@ class LineEffect {
     if (this.status !== "pending") return; // detached meanwhile
     this.pool = D.acquirePool<LineBuildInput, LineMeshData>(this.workerUrl);
     this.anchor = D.worldAnchor(map);
+    this.viewHeight = D.viewHeight(map);
+    this.on("resize", () => (this.viewHeight = D.viewHeight(map)));
     if (this.def.animated) {
       this.gate = new D.AnimationGate(map.getContainer(), () => {
         if (this.status === "active") map.triggerRepaint();
@@ -427,7 +433,7 @@ class LineEffect {
     this.loc = {};
     for (const n of [
       "u_fx_matrix", "u_fx_mpu", "u_fx_origin", "u_fx_tpp", "u_fx_dpr", "u_fx_zt", "u_fx_miter",
-      "u_fx_extent", "u_fx_time", "u_fx_sun", "u_fx_viewport", "u_fx_block",
+      "u_fx_extent", "u_fx_time", "u_fx_sun", "u_fx_viewport", "u_fx_block", "u_fx_camera",
     ]) {
       this.loc[n] = gl.getUniformLocation(this.program, n);
     }
@@ -670,6 +676,11 @@ class LineEffect {
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
+    // i.camera: only for a shader that reads it (the compiler drops the uniform otherwise)
+    if (this.loc["u_fx_camera"]) {
+      this.camera = D.cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = D.viewHeight(map))) ?? this.camera;
+      gl.uniform3f(this.loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
+    }
     const dpr = (map as unknown as { getPixelRatio?: () => number }).getPixelRatio?.() ?? globalThis.devicePixelRatio ?? 1;
     gl.uniform1f(this.loc["u_fx_dpr"]!, dpr);
     gl.uniform1f(this.loc["u_fx_miter"]!, this.miterLimit);
@@ -716,6 +727,11 @@ class LineEffect {
 
   sunVector() {
     return this.sun.current;
+  }
+
+  /** The `i.camera` uploaded with the last frame (zero for a shader that doesn't read it). */
+  cameraVector() {
+    return this.camera;
   }
 
   animation() {
@@ -799,6 +815,7 @@ export function attachLine<P>(ctx: BackendContext<P>, deps: LineDeps = lineDeps)
     debug: {
       drawnTiles: () => fx.drawnTiles(),
       sun: () => [...fx.sunVector()],
+      camera: () => [...fx.cameraVector()],
       animation: () => fx.animation(),
       seams: () => fx.seamState(),
     },

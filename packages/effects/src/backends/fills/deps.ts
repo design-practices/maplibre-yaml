@@ -10,7 +10,7 @@
  * with the extrusions backend lazy too (KTD14) the pipeline left the main
  * bundle, and the lazy chunks share it from a chunk of their own.
  */
-import { buildFragmentShader, resolveUniform, checkUniformName } from "../../glsl";
+import { buildFragmentShader, resolveUniform, checkUniformName, tableTexels, tableFetch } from "../../glsl";
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
@@ -19,15 +19,26 @@ import { StaticLayer } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
-import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from "../shared/pipeline";
+import {
+  uploadTexture,
+  setUniforms,
+  worldAnchor,
+  cameraMetres,
+  viewHeight,
+  placeTile,
+  drawFallback,
+} from "../shared/pipeline";
 import { sceneBlock } from "../shared/block";
 import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
+import { FeatureTable, attributeLayout } from "../shared/feature-table";
 
 /** A plain object, not a module namespace: a namespace would pull the bundler's `__export` helper into a chunk of its own. */
 export const fillDeps = {
   buildFragmentShader,
   resolveUniform,
   checkUniformName,
+  tableTexels,
+  tableFetch,
   warnOnce,
   SunTracker,
   AnimationGate,
@@ -45,11 +56,15 @@ export const fillDeps = {
   uploadTexture,
   setUniforms,
   worldAnchor,
+  cameraMetres,
+  viewHeight,
   placeTile,
   drawFallback,
   sceneBlock,
   meshEvictions,
   cachedBytes,
+  FeatureTable,
+  attributeLayout,
 };
 
 export type FillDeps = typeof fillDeps;

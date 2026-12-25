@@ -6,7 +6,11 @@
 # canopy inside versus outside the polygon, the static fill's silhouette
 # against the effect's, and an `i.world`-based texture across both seams.
 # The second feature is a car park the static layer's own filter leaves
-# out — the effect draws exactly what the static layer draws.
+# out — the effect draws exactly what the static layer draws. A second,
+# smaller park east of it (with no `tint`) crosses the horizontal seam:
+# with `effect={"type":"fill-attr","tint":["get","tint"]}` Seam Park draws
+# its bound tint (i.attr) and Pier Lawn a colour from its i.feature hash,
+# each one colour on every side of the seams it crosses (ml-3mwb.2).
 #
 # `canopy` is registered by the demo page (index.html), like a gallery look:
 # crowns from cell noise in world metres (`i.world`), lit from the map's
@@ -29,13 +33,19 @@ sources:
       type: FeatureCollection
       features:
         - type: Feature
-          properties: { kind: park, name: Seam Park }
+          properties: { kind: park, name: Seam Park, tint: "#c8553d" }
           geometry:
             type: Polygon
             coordinates:
               - [[-74.0061821, 40.7043629], [-74.0020097, 40.7043629], [-74.0020097, 40.7067779], [-74.0061821, 40.7067779], [-74.0061821, 40.7043629]]
               # the pond: a hole in the north-east quadrant
               - [[-74.0034511, 40.7059729], [-74.0034511, 40.7064904], [-74.0026925, 40.7064904], [-74.0026925, 40.7059729], [-74.0034511, 40.7059729]]
+        - type: Feature
+          properties: { kind: park, name: Pier Lawn }
+          geometry:
+            type: Polygon
+            coordinates:
+              - [[-74.0017, 40.7048], [-74.0010, 40.7048], [-74.0010, 40.7064], [-74.0017, 40.7064], [-74.0017, 40.7048]]
         - type: Feature
           properties: { kind: parking }
           geometry:

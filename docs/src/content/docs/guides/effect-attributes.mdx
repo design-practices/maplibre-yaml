@@ -117,6 +117,10 @@ by its height band and, where the data has one, its class. A building's
 floors come from `num_floors` where the data has it, or else from its height
 at 3.2 m a floor.
 
+The rule is the same on every backend: effects on fills (parks, water)
+and lines (roads) declare attributes, read `i.has`, and fall back to
+`i.feature` exactly as building effects do.
+
 An attribute reads as absent when the document doesn't bind it, when the
 expression yields `null` or fails (a property missing from a `*`, say), or
 when the value is the wrong kind (a string that isn't a colour). So a
@@ -141,7 +145,11 @@ them.
 | Labels | `place` | `class`: `neighbourhood`, `suburb`, `quarter`; `name`, `name:en` |
 
 The tiles carry no stable feature id, so `i.feature` comes from each
-building's geometry ([`i.feature`](/guides/effects/#feature)).
+building's geometry ([`i.feature`](/guides/effects/#feature)). On a park,
+water or road effect it hashes the feature's properties instead
+([fills](/guides/effects/#fills)): OpenMapTiles' `park` polygons carry a
+`name` and differ, while its `landcover` woods carry only `class` and
+`subclass` and share one value.
 
 ## Protomaps basemap
 
