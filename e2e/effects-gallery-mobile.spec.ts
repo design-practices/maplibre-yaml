@@ -237,11 +237,13 @@ test.describe("the built effects gallery page on a phone", () => {
     await page.goto("/examples/effects-gallery/", { waitUntil: "domcontentloaded" });
     await page.locator(section("watercolour")).evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(page.locator(`${section("watercolour")} [data-fx-status]`)).toHaveAttribute("data-state", "on", { timeout: 120_000 });
+    // Every custom layer the effects own: the layer effects' (`buildings::fx-…`)
+    // and the scene's (`::fx-screen-…`, `::fx-shadows`).
     const custom = () =>
       page.evaluate((sel) => {
         const map = (document.querySelector(sel) as any).__maps.live;
         // custom layers are not serialized by getStyle(): the layer order has them
-        return (map.getLayersOrder() as string[]).filter((id: string) => id.startsWith("::fx"));
+        return (map.getLayersOrder() as string[]).filter((id: string) => id.includes("::fx-"));
       }, section("watercolour"));
     // the screen passes and the shadows are lazy chunks: they may land after the badge
     await expect
@@ -251,12 +253,25 @@ test.describe("the built effects gallery page on a phone", () => {
       }, { timeout: 60_000 })
       .toBe(true);
     const layers = await custom();
-    await page.evaluate((sel) => {
-      const map = (document.querySelector(sel) as any).__maps.live;
-      const ext = map.painter.context.gl.getExtension("WEBGL_lose_context");
-      ext.loseContext();
-      setTimeout(() => ext.restoreContext(), 500);
-    }, section("watercolour"));
+    // While the context is lost the map has no style: maplibre-gl destroys it
+    // on the loss (5's getLayersOrder throws on the null style until the
+    // restore) and rebuilds it from its serialization on the restore, without
+    // the custom layers. So the layers are read once MapLibre's
+    // `webglcontextrestored` has fired — not mid-loss, which would either
+    // throw (5) or read the pre-loss order — and the rebuilt style must be
+    // missing them: what the poll then sees, the effects put back.
+    const atRestore = await page.evaluate(
+      (sel) =>
+        new Promise<string[]>((resolve) => {
+          const map = (document.querySelector(sel) as any).__maps.live;
+          const ext = map.painter.context.gl.getExtension("WEBGL_lose_context");
+          map.once("webglcontextrestored", () => resolve((map.getLayersOrder() as string[]).filter((id: string) => id.includes("::fx-"))));
+          ext.loseContext();
+          setTimeout(() => ext.restoreContext(), 500);
+        }),
+      section("watercolour")
+    );
+    expect(atRestore, "the style MapLibre rebuilt on the restore has none of the effects' custom layers").toEqual([]);
     await expect.poll(async () => (await custom()).sort(), { timeout: 60_000 }).toEqual([...layers].sort());
     await settle(page, section("watercolour"));
     const r = await readGlLedger(page);
