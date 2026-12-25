@@ -19,6 +19,11 @@
  * | a `state:` default that is not one of the values | error at the default |
  * | a `controls.playback.parameter` that is not a time parameter's key | error at `parameter:` (ml-nb1.4 U8) |
  * | in a document with a time parameter, a `{word}`in a source `url` / `tiles` entry that is neither a time key nor a MapLibre token | one warning per URL: it is fetched as written |
+ * | a `{key}` in `light.sun.date` / `.time` (ml-3mwb U6): not a time key; a value or default that doesn't parse as a date / time | error at the field / at the first bad value — the `sun` chunk's check (sun/checks.ts), run when that slot is loaded |
+ *
+ * Values are opaque strings here: a URL takes whatever the files are
+ * named. Only a key that fills the sun has a format, and the sun's checks
+ * hold it, beside the rest of `light.sun`'s rules.
  *
  * The template warning is about a time key's typo, so it needs a time
  * parameter to compare against: a document without one (a Leaflet-style

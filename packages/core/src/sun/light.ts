@@ -80,17 +80,44 @@ export function sunAngles(sun: SunConfig, center: readonly number[] | undefined)
 /** Two decimals (NOAA's calculator shows 0.01°), never −0. */
 const round = (v: number) => Math.round(v * 100) / 100 || 0;
 
+/** A `{word}` in `light.sun.date` / `.time`: a `type: time` parameter's key (ml-3mwb U6, R4). */
+export const SUN_WORD = /\{([^{}]+)\}/g;
+
+/** The `light.sun` fields a time parameter may fill: exactly these two (R4). */
+export const SUN_TEMPLATED = ["date", "time"] as const;
+
+/**
+ * `sun` with each `{key}` of its `date` and `time` that `value` answers
+ * replaced by the answer (a time parameter's current value); a word it
+ * doesn't answer stays as written.
+ */
+export function fillSun(sun: SunConfig, value: (key: string) => string | undefined): SunConfig {
+  const out = { ...sun };
+  for (const field of SUN_TEMPLATED) {
+    const text = sun[field];
+    if (typeof text === "string") out[field] = text.replace(SUN_WORD, (word, key: string) => value(key) ?? word);
+  }
+  return out;
+}
+
 /**
  * The spec light `light` stands for: as it is without a `sun`; with one,
  * `anchor: map` and the sun's `position` beside the authored color and
  * intensity. `center` is the map's initial centre (v1 `config.center`, v2
- * `style.center`), where a sun without `at` stands.
+ * `style.center`), where a sun without `at` stands. `value` answers a time
+ * parameter's current value, for a `{key}` in the sun's `date` or `time`
+ * (ml-3mwb U6).
  *
  * @throws Error, worded, for a sun the parser would refuse (a document that bypassed it).
  */
-export function resolveLight<L extends LightConfig>(light: L, center: readonly number[] | undefined): L | ResolvedLight {
+export function resolveLight<L extends LightConfig>(
+  light: L,
+  center: readonly number[] | undefined,
+  value?: (key: string) => string | undefined
+): L | ResolvedLight {
   if (light.sun === undefined) return light;
-  const { sun, position: _position, anchor: _anchor, ...rest } = light;
+  const { sun: authored, position: _position, anchor: _anchor, ...rest } = light;
+  const sun = value ? fillSun(authored, value) : authored;
   const { azimuth, altitude } = sunAngles(sun, center);
   const [r, a, p] = sunToLightPosition(azimuth, altitude);
   return { anchor: "map", position: [r, round(a) % 360, round(p)], ...rest };

@@ -37,6 +37,7 @@ import type { EmitResult, EmitWarning } from "./project";
 import type { MapModel } from "../model/types";
 import { fillTemplates, templateKeys, timeParameters } from "../renderer/time-sources";
 import { stateDefault } from "../renderer/map-options";
+import { fillSun, SUN_WORD } from "../sun/light";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -303,7 +304,8 @@ function gateState(result: EmitResult, policy: CapabilityPolicy): EmitResult {
  * first value — and one `contract` warning per source: like the panel that
  * steps it, the stepping is runtime behaviour, and the frame shown is the
  * one the live map shows first. Other `{word}`s (MapLibre's tile tokens
- * among them) stay as written.
+ * among them) stay as written. `light.sun.date` and `.time` (ml-3mwb U6)
+ * fill the same way, with one warning: the export is lit by that frame's sun.
  */
 export function fillTimeTemplates(model: MapModel): { model: MapModel; warnings: EmitWarning[] } {
   const params = timeParameters(model.runtime.parameters);
@@ -341,5 +343,23 @@ export function fillTimeTemplates(model: MapModel): { model: MapModel; warnings:
     const filled = fill(inline, `layers.${id}.source`, `Layer \`${id}\`'s inline source`);
     return filled === inline ? layer : { ...layer, spec: { ...layer.spec, source: filled } };
   });
-  return { model: { ...model, style: { ...model.style, sources, layers } }, warnings };
+  // `light.sun.date` / `.time` may name a time key too (ml-3mwb U6): the sun of the first frame.
+  let light = model.style.light;
+  const sun = light?.sun;
+  if (sun) {
+    const keys = [sun.date, sun.time].flatMap((text) => [...(text ?? "").matchAll(SUN_WORD)].map((m) => m[1]!));
+    const named = [...new Set(keys)].filter((key) => frames.has(key));
+    if (named.length > 0) {
+      warnings.push({
+        path: "light.sun",
+        kind: "contract",
+        message:
+          `light.sun follows time parameter${named.length === 1 ? "" : "s"} ` +
+          `${named.map((key) => `\`${key}\` (exported at ${JSON.stringify(frames.get(key))})`).join(", ")}; ` +
+          "the emitted style holds the sun of that one frame and cannot step to the others.",
+      });
+      light = { ...light, sun: fillSun(sun, value) };
+    }
+  }
+  return { model: { ...model, style: { ...model.style, sources, layers, ...(light ? { light } : {}) } }, warnings };
 }

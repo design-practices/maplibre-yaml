@@ -192,3 +192,100 @@ test.describe(`light azimuth on maplibre-gl ${VENDOR_VERSION}`, () => {
     });
   }
 });
+
+/** The hours of examples/verification/configs/light-sun-time.yaml, in order. */
+const HOURS = ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"];
+
+/** The live light's azimuth. */
+const azimuth = (page: Page, expr = MAP) => page.evaluate((e) => eval(e).getLight().position[1] as number, expr);
+
+test.describe(`light.sun follows a time parameter on maplibre-gl ${VENDOR_VERSION} (ml-3mwb U6)`, () => {
+  test("AE2: each playback step is one state write that moves the lit face, with no document update", async ({ page }) => {
+    const errors = guard(page);
+    await page.goto("/examples/verification/light-sun-time.html", { waitUntil: "domcontentloaded" });
+    await settled(page);
+    // 09:00, the state default: the sun due east (NOAA 90.2°), the east face lit.
+    expect(Math.abs((await azimuth(page)) - 90.18)).toBeLessThanOrEqual(0.5);
+    const morning = await faces(page);
+    console.log(`[AE2] maplibre-gl ${VENDOR_VERSION} 09:00: ${JSON.stringify(morning)}`);
+    expect(order(morning)[0], JSON.stringify(morning)).toBe("east");
+
+    // Count what a step does: state:change events, document updates, setLight calls.
+    await page.evaluate(() => {
+      const el = document.getElementById("map") as any;
+      const w = window as any;
+      w.__steps = { changes: [] as string[][], updates: 0, lights: [] as unknown[] };
+      el.addEventListener("ml-map:state-change", (e: CustomEvent<{ changed: string[] }>) => w.__steps.changes.push(e.detail.changed));
+      el.addEventListener("ml-map:update-applied", () => w.__steps.updates++);
+      const map = el.getMap();
+      const setLight = map.setLight.bind(map);
+      map.setLight = (light: unknown, ...rest: unknown[]) => {
+        w.__steps.lights.push(light);
+        return setLight(light, ...rest);
+      };
+    });
+    const forward = page.locator(".ml-map-playback").getByRole("button", { name: "Step forward" });
+    const hour = () => page.evaluate(() => (document.getElementById("map") as any).getState().hour);
+    // 09:00 → 17:00, eight steps.
+    for (let i = 4; i <= 11; i++) {
+      await forward.click();
+      await expect.poll(hour).toBe(HOURS[i]);
+      await expect.poll(() => page.evaluate(() => (window as any).__steps.lights.length)).toBe(i - 3);
+    }
+    const steps = await page.evaluate(() => (window as any).__steps);
+    // One state write per step, each naming the key; one setLight per step, each a new sun; no document diff.
+    expect(steps.changes).toEqual(Array.from({ length: 8 }, () => ["hour"]));
+    expect(steps.updates).toBe(0);
+    const azimuths = steps.lights.map((l: { position: number[] }) => l.position[1]);
+    expect(new Set(azimuths).size).toBe(8);
+    // The document keeps its template: the hour is state, not an edit.
+    const doc = await page.evaluate(() => JSON.stringify((document.getElementById("map") as any).getDocument()));
+    expect(doc).toContain('"time":"{hour}"');
+
+    // 17:00: the sun due west (270.5°), the west face lit.
+    expect(Math.abs((await azimuth(page)) - 270.5)).toBeLessThanOrEqual(0.5);
+    const evening = await faces(page);
+    console.log(`[AE2] maplibre-gl ${VENDOR_VERSION} 17:00: ${JSON.stringify(evening)}`);
+    expect(order(evening)[0], JSON.stringify(evening)).toBe("west");
+    expect(evening.west - evening.east, JSON.stringify(evening)).toBeGreaterThan(8);
+    expect(errors).toEqual([]);
+  });
+
+  test("AE7: a story chapter's setGlobalStateProperty sets the hour: the map relights and the panel follows", async ({ page }) => {
+    const errors = guard(page);
+    await page.goto("/examples/verification/light-sun-story.html", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => typeof (document.querySelector("ml-scrollytelling") as any)?.mapReady === "function");
+    await page.evaluate(() => (document.querySelector("ml-scrollytelling") as any).mapReady().then(() => null));
+    const STORY = `document.querySelector("ml-scrollytelling").getMap()`;
+    await page.waitForFunction((e) => Boolean(eval(e)?.getLight?.()?.position), STORY);
+    const story = () => page.evaluate(() => (document.querySelector("ml-scrollytelling") as any).querySelector("ml-map").getState().hour);
+    const active = () => page.evaluate(() => (document.querySelector("ml-scrollytelling") as HTMLElement).dataset.activeChapter ?? null);
+    const scrollTo = async (id: string) => {
+      for (let i = 0; i < 80; i++) {
+        const d = await page.evaluate((chapterId) => {
+          const s = document.querySelector(`.scrolly-chapter[data-chapter-id="${chapterId}"]`)!;
+          const c = (s.querySelector(".chapter-content") ?? s).getBoundingClientRect();
+          return c.top + c.height / 2 - innerHeight / 2;
+        }, id);
+        if (Math.abs(d) < 40) break;
+        await page.evaluate((y) => scrollBy(0, y), Math.max(-400, Math.min(400, d)));
+        await page.waitForTimeout(60);
+      }
+      await expect.poll(active, { message: `chapter ${id} active` }).toBe(id);
+    };
+    const panel = page.locator(".ml-map-params select");
+    await scrollTo("morning");
+    expect(await story()).toBe("09:00");
+    expect(Math.abs((await azimuth(page, STORY)) - 90.18)).toBeLessThanOrEqual(0.5);
+    await scrollTo("evening");
+    await expect.poll(story).toBe("17:00");
+    await expect.poll(async () => Math.abs((await azimuth(page, STORY)) - 270.5) <= 0.5).toBe(true);
+    await expect(panel.locator("option:checked")).toHaveText("17:00");
+    // Leaving the chapter runs its exit action: back to the morning sun.
+    await scrollTo("after");
+    await expect.poll(story).toBe("09:00");
+    await expect.poll(async () => Math.abs((await azimuth(page, STORY)) - 90.18) <= 0.5).toBe(true);
+    await expect(panel.locator("option:checked")).toHaveText("09:00");
+    expect(errors).toEqual([]);
+  });
+});
