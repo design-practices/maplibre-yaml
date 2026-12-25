@@ -12,7 +12,7 @@
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { AttachOptions, BackendHandle } from "./contract";
+import type { AttachOptions, BackendHandle, EffectDefinition } from "./contract";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { warnOnce } from "./log";
 
@@ -58,6 +58,18 @@ export interface EffectsHandle {
 
 const attached = new WeakMap<MapLibreMap, Set<AttachedEffect>>();
 
+/** The largest attribute binding validateEffect accepts: JSON characters, and array nesting. */
+const MAX_BINDING_BYTES = 16 * 1024;
+const MAX_BINDING_DEPTH = 32;
+
+/** Array/object nesting depth of a JSON value (stops counting past the limit). */
+function nesting(value: unknown, depth = 0): number {
+  if (depth > MAX_BINDING_DEPTH || value === null || typeof value !== "object") return depth;
+  let deepest = depth + 1;
+  for (const v of Object.values(value)) deepest = Math.max(deepest, nesting(v, depth + 1));
+  return deepest;
+}
+
 /**
  * Validate an effect block against the registry: type known, params valid.
  *
@@ -65,6 +77,16 @@ const attached = new WeakMap<MapLibreMap, Set<AttachedEffect>>();
  */
 export function validateEffect(effect: EffectBlock, registry: EffectRegistry = effectRegistry): EffectIssue[] {
   const definition = registry.get(effect.type);
+  if (!definition && registry.getScreen(effect.type)) {
+    return [
+      {
+        path: ["type"],
+        message:
+          `"${effect.type}" is a screen effect: it runs over the whole frame, not on a layer. ` +
+          "List it under runtime.screen (v1: screen:)."
+      },
+    ];
+  }
   if (!definition) {
     const known = registry.types();
     return [
@@ -76,13 +98,158 @@ export function validateEffect(effect: EffectBlock, registry: EffectRegistry = e
       },
     ];
   }
-  const { type: _type, ...params } = effect;
+  const { params, bindings } = splitEffectBlock(effect, definition);
+  const issues: EffectIssue[] = [];
+  for (const [name, binding] of Object.entries(bindings)) {
+    // Shape only: the expression compiles in the mesh worker (with MapLibre's
+    // evaluator, which the main bundle doesn't carry); a binding that doesn't
+    // compile warns once there and reads as absent (R5).
+    const literal = typeof binding === "string" || typeof binding === "number" || typeof binding === "boolean";
+    const expression = Array.isArray(binding) && typeof binding[0] === "string";
+    if (!literal && !expression) {
+      issues.push({
+        path: [name],
+        message:
+          `${effect.type}: attribute "${name}" binds to a style-spec expression, e.g. ` +
+          `["get", "${name}"] (or a literal value), not ${JSON.stringify(binding)}`,
+      });
+      continue;
+    }
+    // Every tile's worker compiles and evaluates the binding per feature:
+    // bound its size before it gets there.
+    if (nesting(binding) > MAX_BINDING_DEPTH) {
+      issues.push({
+        path: [name],
+        message: `${effect.type}: attribute "${name}"'s binding nests deeper than ${MAX_BINDING_DEPTH} levels; simplify the expression`,
+      });
+      continue;
+    }
+    const bytes = JSON.stringify(binding).length;
+    if (bytes > MAX_BINDING_BYTES) {
+      issues.push({
+        path: [name],
+        message:
+          `${effect.type}: attribute "${name}"'s binding is larger than 16 KB ` +
+          `(${Math.ceil(bytes / 1024)} KB as JSON); simplify the expression or precompute the value in the data`,
+      });
+    }
+  }
   const result = definition.params.safeParse(params);
-  if (result.success) return [];
-  return result.error.issues.map((issue) => ({
-    path: issue.path,
-    message: `${effect.type}: ${issue.message}`,
-  }));
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      issues.push({ path: issue.path, message: `${effect.type}: ${issue.message}` });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Split an effect block into its params and its attribute bindings: a key
+ * the definition declares under `attributes` is a binding (R5), every other
+ * key but `type` a param.
+ *
+ * @experimental
+ */
+export function splitEffectBlock(
+  effect: EffectBlock,
+  definition: EffectDefinition<unknown>
+): { params: Record<string, unknown>; bindings: Record<string, unknown> } {
+  const { type: _type, ...rest } = effect;
+  const declared = definition.attributes ?? {};
+  const params: Record<string, unknown> = {};
+  const bindings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (Object.prototype.hasOwnProperty.call(declared, key)) bindings[key] = value;
+    else params[key] = value;
+  }
+  return { params, bindings };
+}
+
+/** One problem list as the reason string an entry reports. */
+const describe = (issues: EffectIssue[]): string =>
+  issues.map((i) => `${i.path.join(".") || "effect"}: ${i.message}`).join("; ");
+
+/** The one warning for an effect that is not drawn. */
+const notDrawn = (layerId: string, reason: string): void =>
+  warnOnce(`[effects] effect on "${layerId}" is not drawn (${reason}); the static layer renders instead.`);
+
+/** A macrotask: what a page registering a look's effects one by one gets to finish first. */
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * One layer's effect. A type the registry does not know YET waits for it
+ * (ml-wyxo): the first `registerEffect()` installs the host, and a map that
+ * has already loaded attaches right then — before the page's later
+ * registrations. Until the type registers the entry is inactive with the
+ * worded "Unknown effect" reason; the warning waits one task, so only a type
+ * nothing registered by then is reported. When the type registers, the
+ * entry validates and attaches in place.
+ */
+function attachOne(
+  map: MapLibreMap,
+  { layerId, effect }: EffectLayerRef,
+  options: AttachOptions,
+  registry: EffectRegistry,
+  live: Set<AttachedEffect>
+): AttachedEffect & { ready(): Promise<void> } {
+  let handle: BackendHandle | undefined;
+  let failure: string | undefined;
+  let detached = false;
+  let unsubscribe: (() => void) | undefined;
+  let grace: Promise<void> | undefined;
+  const known = () => registry.get(effect.type) !== undefined || registry.getScreen(effect.type) !== undefined;
+
+  const resolve = (): void => {
+    const definition = registry.get(effect.type);
+    const issues = validateEffect(effect, registry);
+    if (!definition || issues.length) {
+      failure = describe(issues);
+      notDrawn(layerId, failure);
+      return;
+    }
+    const { params: raw, bindings } = splitEffectBlock(effect, definition);
+    const params = definition.params.parse(raw);
+    handle = definition.backend.attach({ map, layerId, definition, params, options, bindings });
+  };
+
+  if (known()) resolve();
+  else {
+    unsubscribe = registry.onRegistered((type) => {
+      if (type !== effect.type || detached) return;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      resolve();
+    });
+    grace = nextTask().then(() => {
+      if (!detached && !known()) notDrawn(layerId, describe(validateEffect(effect, registry)));
+    });
+  }
+
+  const entry = {
+    layerId,
+    type: effect.type,
+    get handle() {
+      return handle;
+    },
+    get reason() {
+      if (handle) return handle.reason;
+      // still waiting: the worded error, naming what is registered now
+      return failure ?? describe(validateEffect(effect, registry));
+    },
+    get active() {
+      return handle?.active ?? false;
+    },
+    // Only a drawn effect has a handle to wait on; one waiting for its type gets the task first.
+    ready: () => (grace ?? Promise.resolve()).then(() => handle?.ready()),
+    detach() {
+      detached = true;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      handle?.detach();
+      live.delete(entry);
+    },
+  };
+  return entry;
 }
 
 /**
@@ -90,7 +257,8 @@ export function validateEffect(effect: EffectBlock, registry: EffectRegistry = e
  *
  * Never throws for an unsupported environment or a bad block: each effect
  * that cannot draw declares absence (one console warning) and its static
- * layer stays visible.
+ * layer stays visible. An effect whose type is not registered yet attaches
+ * when it registers; the "Unknown effect" warning waits one task for it.
  *
  * @experimental
  *
@@ -116,42 +284,16 @@ export function attachEffects(
     attached.set(map, set);
   }
   const live = set;
-  const effects: AttachedEffect[] = layers.map(({ layerId, effect }) => {
-    const definition = registry.get(effect.type);
-    const issues = validateEffect(effect, registry);
-    let entry: AttachedEffect;
-    if (!definition || issues.length) {
-      const reason = issues.map((i) => `${i.path.join(".") || "effect"}: ${i.message}`).join("; ");
-      warnOnce(`[effects] effect on "${layerId}" is not drawn (${reason}); the static layer renders instead.`);
-      entry = { layerId, type: effect.type, reason, active: false, detach: () => void live.delete(entry) };
-    } else {
-      const { type: _type, ...raw } = effect;
-      const params = definition.params.parse(raw);
-      const handle = definition.backend.attach({ map, layerId, definition, params, options });
-      entry = {
-        layerId,
-        type: effect.type,
-        handle,
-        get reason() {
-          return handle.reason;
-        },
-        get active() {
-          return handle.active;
-        },
-        detach() {
-          handle.detach();
-          live.delete(entry);
-        },
-      };
-    }
+  const entries = layers.map((ref) => {
+    const entry = attachOne(map, ref, options, registry, live);
     live.add(entry);
     return entry;
   });
+  const effects: AttachedEffect[] = entries;
 
   return {
     effects,
-    // Only drawn effects have a handle to wait on; one not drawn is ready at once.
-    ready: () => Promise.all(effects.flatMap((e) => (e.handle ? [e.handle.ready()] : []))).then(() => undefined),
+    ready: () => Promise.all(entries.map((e) => e.ready())).then(() => undefined),
     detach() {
       for (const e of effects) e.detach();
     },

@@ -166,6 +166,8 @@ export type {
   EffectIssue,
   EffectLayerRef,
   EffectsAttachment,
+  EffectScene,
+  ScreenPassBlock,
   EffectsAttachOptions,
 } from "./effects-host";
 export { lowerEffectLayer, EFFECT_ON_EMIT } from "./emitter/lower-effects";

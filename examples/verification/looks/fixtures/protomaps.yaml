@@ -1,0 +1,78 @@
+# A Protomaps-shaped fixture (ml-3mwb U11): the layers and properties of the
+# Protomaps basemap's v4 tiles that the looks' Protomaps binding profiles
+# read (docs/public/looks/<look>/profiles/protomaps.yaml), as GeoJSON, one
+# FeatureCollection per tile layer under the profile's source name. The
+# looks demo (index.html?profile=protomaps&fixture=1) gives each
+# source-layer a GeoJSON source of its own, so the profile's filters and
+# bindings run unchanged. Synthetic geometry and values, drawn for this
+# test in lower Manhattan's frame; no third-party data.
+#
+# What the bindings should read (e2e/effects-gallery.spec.ts, test 11):
+#   buildings  tall = height: 30, 64, 45 (a building_part), and absent on
+#              the fourth (no height); no colour anywhere, so tone is
+#              absent everywhere (the profile removes the binding)
+#   roads      arterial = 1 on the highway and the primary road, 0 on the
+#              secondary and the residential road; the footway is filtered out
+protomaps:
+  buildings:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { kind: building, height: 30, min_height: 0 }
+        geometry: { type: Polygon, coordinates: [[[-74.0095, 40.7085], [-74.0078, 40.7085], [-74.0078, 40.7100], [-74.0095, 40.7100], [-74.0095, 40.7085]]] }
+      - type: Feature
+        properties: { kind: building, height: 64, min_height: 0 }
+        geometry: { type: Polygon, coordinates: [[[-74.0060, 40.7085], [-74.0043, 40.7085], [-74.0043, 40.7100], [-74.0060, 40.7100], [-74.0060, 40.7085]]] }
+      - type: Feature
+        properties: { kind: building_part, height: 45, min_height: 12 }
+        geometry: { type: Polygon, coordinates: [[[-74.0025, 40.7085], [-74.0008, 40.7085], [-74.0008, 40.7100], [-74.0025, 40.7100], [-74.0025, 40.7085]]] }
+      - type: Feature
+        properties: { kind: building }
+        geometry: { type: Polygon, coordinates: [[[-73.9990, 40.7085], [-73.9973, 40.7085], [-73.9973, 40.7100], [-73.9990, 40.7100], [-73.9990, 40.7085]]] }
+      # an address point, as the buildings layer carries them: not a building
+      - type: Feature
+        properties: { kind: address, addr_housenumber: "1" }
+        geometry: { type: Point, coordinates: [-73.9955, 40.7092] }
+  roads:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { kind: highway, kind_detail: motorway }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7060], [-73.9965, 40.7060]] }
+      - type: Feature
+        properties: { kind: major_road, kind_detail: primary }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7050], [-73.9965, 40.7050]] }
+      - type: Feature
+        properties: { kind: major_road, kind_detail: secondary }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7040], [-73.9965, 40.7040]] }
+      - type: Feature
+        properties: { kind: minor_road, kind_detail: residential }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7030], [-73.9965, 40.7030]] }
+      - type: Feature
+        properties: { kind: path, kind_detail: footway }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7020], [-73.9965, 40.7020]] }
+  landuse:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { kind: park }
+        geometry: { type: Polygon, coordinates: [[[-73.9950, 40.7020], [-73.9925, 40.7020], [-73.9925, 40.7065], [-73.9950, 40.7065], [-73.9950, 40.7020]]] }
+      - type: Feature
+        properties: { kind: wood }
+        geometry: { type: Polygon, coordinates: [[[-73.9920, 40.7020], [-73.9895, 40.7020], [-73.9895, 40.7065], [-73.9920, 40.7065], [-73.9920, 40.7020]]] }
+  water:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { kind: water }
+        geometry: { type: Polygon, coordinates: [[[-74.0145, 40.7000], [-74.0115, 40.7000], [-74.0115, 40.7120], [-74.0145, 40.7120], [-74.0145, 40.7000]]] }
+      # a river, as a line in the water layer: no shoreline drawn along it
+      - type: Feature
+        properties: { kind: river }
+        geometry: { type: LineString, coordinates: [[-74.0110, 40.7010], [-74.0100, 40.7110]] }
+  places:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { kind: neighbourhood, name: Fixture Heights }
+        geometry: { type: Point, coordinates: [-74.0000, 40.7110] }

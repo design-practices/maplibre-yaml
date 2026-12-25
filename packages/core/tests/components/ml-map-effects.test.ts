@@ -244,6 +244,84 @@ describe("<ml-map> effects auto-attach", () => {
     warn.mockRestore();
   });
 
+  describe("runtime.lighting (ml-3mwb U7)", () => {
+    const LIT = (effect: boolean) => {
+      const doc = JSON.parse(DOC(effect));
+      doc.lighting = { shadows: { opacity: 0.4 } };
+      return JSON.stringify(doc);
+    };
+    async function mountLit(effect: boolean): Promise<MLMap> {
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", LIT(effect));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      return el;
+    }
+    function sceneHost() {
+      const spy = spyHost();
+      const scenes: unknown[][] = [];
+      let sceneDetach = 0;
+      const host: EffectsHost = {
+        ...spy.host,
+        attachScene(map, scene) {
+          scenes.push([map, scene]);
+          return { detach: () => void sceneDetach++ };
+        },
+      };
+      return { host, calls: spy.calls, scenes, sceneDetaches: () => sceneDetach };
+    }
+
+    it("attaches the scene after the effects, with the lighting block, and detaches both on removal", async () => {
+      const { host, calls, scenes, sceneDetaches } = sceneHost();
+      registerEffectsHost(host);
+      const el = await mountLit(true);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(1);
+      expect(scenes).toEqual([[renderers[0]!.map, { lighting: { shadows: { opacity: 0.4 } } }]]);
+      el.remove();
+      expect(calls.detach).toBe(1);
+      expect(sceneDetaches()).toBe(1);
+    });
+
+    it("a document with lighting and no effect: layers still reaches the host (shadow-only casters)", async () => {
+      const { host, calls, scenes } = sceneHost();
+      registerEffectsHost(host);
+      await mountLit(false);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(0);
+      expect(scenes).toHaveLength(1);
+    });
+
+    it("lighting and screen together reach the host as one scene (U7 + U8)", async () => {
+      const { host, scenes, sceneDetaches } = sceneHost();
+      registerEffectsHost(host);
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", JSON.stringify({ ...JSON.parse(LIT(true)), screen: [{ type: "bloom" }] }));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(0);
+      expect(scenes).toEqual([
+        [renderers[0]!.map, { lighting: { shadows: { opacity: 0.4 } }, screen: [{ type: "bloom" }] }],
+      ]);
+      el.remove();
+      expect(sceneDetaches()).toBe(1);
+    });
+
+    it("an older host without attachScene: effects attach and one warning names the version", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { host, calls } = spyHost();
+      registerEffectsHost(host);
+      await mountLit(true);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(1);
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /runtime\.lighting/.test(l));
+      expect(lines).toEqual([
+        "[maplibre-yaml] runtime.lighting needs @maplibre-yaml/effects ≥ 0.2",
+      ]);
+      warn.mockRestore();
+    });
+  });
+
   it("a document without effect: never reaches the hook", async () => {
     const { host, calls } = spyHost();
     registerEffectsHost(host);
@@ -251,5 +329,115 @@ describe("<ml-map> effects auto-attach", () => {
     fireLoad(0);
     expect(calls.attach).toHaveLength(0);
     expect(renderers[0]!.handlers["load"]?.length ?? 0).toBeLessThanOrEqual(1);
+  });
+
+  describe("screen passes (ml-3mwb U8, KTD15)", () => {
+    const SCREEN_DOC = (screen: unknown[]) => JSON.stringify({ ...JSON.parse(DOC(false)), screen });
+
+    function sceneHost(withScene = true) {
+      const { host, calls } = spyHost();
+      const scene = { attach: [] as unknown[][], detach: 0 };
+      if (withScene) {
+        host.attachScene = (map, s) => {
+          scene.attach.push([map, s]);
+          return { detach: () => void scene.detach++ };
+        };
+        host.validateScene = () => [];
+      }
+      return { host, calls, scene };
+    }
+
+    async function mountScreen(screen: unknown[]): Promise<MLMap> {
+      const el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", SCREEN_DOC(screen));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      return el;
+    }
+
+    it("a document with only screen: attaches the scene after load (no layer attach), detaches on removal", async () => {
+      const { host, calls, scene } = sceneHost();
+      registerEffectsHost(host);
+      const el = await mountScreen([{ type: "bloom" }, { type: "grain", before: "buildings" }]);
+      expect(scene.attach).toHaveLength(0);
+      fireLoad(0);
+      expect(calls.attach).toHaveLength(0);
+      expect(scene.attach).toHaveLength(1);
+      expect(scene.attach[0]![0]).toBe(renderers[0]!.map);
+      expect(scene.attach[0]![1]).toEqual({ screen: [{ type: "bloom" }, { type: "grain", before: "buildings" }] });
+      el.remove();
+      expect(scene.detach).toBe(1);
+    });
+
+    it("an update that changes only the screen passes re-attaches from the next document", async () => {
+      const { host, scene } = sceneHost();
+      registerEffectsHost(host);
+      const el = await mountScreen([{ type: "bloom" }]);
+      fireLoad(0);
+      // the mock renderer re-attaches on every update, as the engine does when "screen" changed
+      el.setAttribute("config", SCREEN_DOC([{ type: "bloom", intensity: 2 }]));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(scene.detach).toBe(1);
+      expect(scene.attach).toHaveLength(2);
+      expect(scene.attach[1]![1]).toEqual({ screen: [{ type: "bloom", intensity: 2 }] });
+    });
+
+    it("a host without attachScene (older effects) warns once and draws the map", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { host } = sceneHost(false);
+      registerEffectsHost(host);
+      await mountScreen([{ type: "bloom" }]);
+      fireLoad(0);
+      expect(warn.mock.calls.filter((c) => /screen passes need @maplibre-yaml\/effects 0\.2\+/.test(String(c[0])))).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it("without a host the note names only what the document has (layer effects, screen passes, or both)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const note = () => {
+        const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /@maplibre-yaml\/effects is not loaded/.test(l));
+        warn.mockClear();
+        expect(lines).toHaveLength(1);
+        return lines[0]!;
+      };
+      // layer effects only
+      let el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", DOC(true));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(renderers.length - 1);
+      const layersOnly = note();
+      expect(layersOnly).toMatch(/1 layer effect \(tonal-hatch\) renders as its static fallback/);
+      expect(layersOnly).not.toMatch(/screen/);
+      el.remove();
+      // screen passes only
+      el = await mountScreen([{ type: "vignette" }, { type: "grain" }]);
+      fireLoad(renderers.length - 1);
+      const screenOnly = note();
+      expect(screenOnly).toMatch(/: the screen passes \(vignette, grain\) are not drawn\. /);
+      expect(screenOnly).not.toMatch(/layer effect|static fallback/);
+      el.remove();
+      // both
+      el = document.createElement("ml-map") as MLMap;
+      el.setAttribute("config", JSON.stringify({ ...JSON.parse(DOC(true)), screen: [{ type: "bloom" }] }));
+      document.body.appendChild(el);
+      await new Promise((r) => setTimeout(r, 0));
+      fireLoad(renderers.length - 1);
+      const both = note();
+      expect(both).toMatch(/1 layer effect \(tonal-hatch\) renders as its static fallback and the screen pass \(bloom\) is not drawn/);
+      el.remove();
+      warn.mockRestore();
+    });
+
+    it("without a host it says the passes are not drawn, and attaches once one registers", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await mountScreen([{ type: "vignette" }]);
+      fireLoad(0);
+      expect(warn.mock.calls.some((c) => /declares effects \(vignette\) but @maplibre-yaml\/effects is not loaded/.test(String(c[0])))).toBe(true);
+      const { host, scene } = sceneHost();
+      registerEffectsHost(host);
+      expect(scene.attach).toHaveLength(1);
+      warn.mockRestore();
+    });
   });
 });

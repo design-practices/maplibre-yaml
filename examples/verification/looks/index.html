@@ -16,13 +16,37 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/looks/index.html?look=gridrunner
     Query params:
-      look     = gridrunner (default)
+      look     = gridrunner (default) | night (Metropolis) | night-kodachrome | watercolour | ink | isometric
       fx       = 1 (default) | 0     0 = no effects package: the static fallback
       register = <url>               the look's effect.js (default: the docs site's file);
                                      a URL that fails to load shows the static fallback
       style    = <url>               instead of <ml-map>: plain maplibre-gl over an
                                      exported style.json (mlym emit --with-fallbacks)
+      hour     = HH:MM               the `hour` state default (Watercolour's sun)
+      shadows  = 0                   drop the document's `lighting:` (no ground shadows)
       z, b, p, lng, lat              camera overrides
+      fov      = <degrees>           the vertical field of view (default: the look's HOST
+                                     setting, else MapLibre's 36.87)
+      profile  = openmaptiles (default) | protomaps | overture
+                                     apply the look's binding profile
+                                     (docs/public/looks/<look>/profiles/<schema>.yaml,
+                                     with docs/public/looks/profile.js); a profile
+                                     other than OpenMapTiles needs fixture=1
+      fixture  = 1                   the profile's sources from fixtures/<schema>.yaml:
+                                     one GeoJSON source per source-layer (hermetic)
+      bind     = 0                   every effect binding removed: each attribute reads
+                                     as absent, and the look draws from its fallbacks
+      probe    = <attr>[:<scale>]    effects declaring <attr> draw its value (a colour
+                                     as itself, a number v as rgb(v/scale, 1, 0)),
+                                     magenta where absent; drops the screen passes, the
+                                     labels and the pitch limits
+    Per-look host settings (HOST below) are this page's, not the document's: a
+    document can set neither a canvas's CSS nor MapLibre's field of view (it
+    has no map option; only map.setVerticalFieldOfView()). Isometric asks for
+    a narrow field of view (near-orthographic), in both the live and the
+    exported (style=) panes; its square pixels are the document's own (the
+    pixelate screen pass). maplibre-gl 4 has no field-of-view method: there
+    the page skips the setting and the map keeps MapLibre's default.
     No controls: the page is the map (the looks build no UI of their own).
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
@@ -38,8 +62,18 @@
 <body>
   <script type="module">
     const q = new URLSearchParams(location.search);
-    const LOOKS = ["gridrunner"];
+    const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
+    // The page's own per-look decisions (see the header): a narrow field of
+    // view for Isometric.
+    const HOST = { isometric: { fov: 10 } };
+    const host = HOST[look] ?? {};
+    const fov = q.has("fov") ? Number(q.get("fov")) : host.fov;
+    // MapLibre's field-of-view API is maplibre-gl 5's: on 4 (no such method,
+    // and no effects either — the static map) the map keeps MapLibre's own.
+    const hostMap = (map) => {
+      if (fov !== undefined && typeof map.setVerticalFieldOfView === "function") map.setVerticalFieldOfView(fov);
+    };
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
         if (q.has(k)) target[key] = Number(q.get(k));
@@ -63,30 +97,73 @@
       document.body.appendChild(div);
       const map = new (maplibregl.Map ?? maplibregl.default.Map)(camera({ container: div, style }));
       await new Promise((r) => map.once("load", r));
+      hostMap(map);
       window.__look = { look, map, mode: "exported", counters, idle: () => settle(map), effects: () => [], async whenEffectsReady() {}, ready: true };
     } else {
       await import("/packages/core/register.js");
 
-      // Register the look's effect BEFORE the effects host installs: with a
-      // host present, an unregistered `effect.type` fails the document's
-      // validation. A look that fails to load leaves the host uninstalled,
-      // so the document renders as its static fallback.
-      let fx = null;
-      if (q.get("fx") !== "0") {
-        const index = await import("/packages/effects/dist/index.browser.js");
-        const url = q.get("register") ?? `/docs/public/looks/${look}/effect.js`;
-        try {
-          const mod = await import(url);
-          mod.register({ registerEffect: index.registerEffect, backends: index.backends, z: index.z });
-          await import("/packages/effects/dist/register.browser.js");
-          fx = index;
-        } catch (err) {
-          console.warn(`[looks] ${look}: its effect (${url}) failed to load; showing the static fallback.`, String(err));
-        }
-      }
-
+      // The map first: it loads before any effect exists, so the effects
+      // reach a map already showing (ml-wyxo): it attaches when the effects
+      // package installs, and each effect registered after that attaches as
+      // it registers.
       const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
-      const text = (await (await fetch(`./${look}.yaml`)).text()).replaceAll("{{origin}}", location.origin);
+      let text = (await (await fetch(`./${look}.yaml`)).text()).replaceAll("{{origin}}", location.origin);
+      // Binding profiles (ml-3mwb U11): the look on another base schema,
+      // through the docs site's own profile and applyProfile(); with
+      // bind=0, every effect binding removed (the all-absent check).
+      const probe = q.get("probe");
+      if (q.has("profile") || q.get("bind") === "0" || probe) {
+        const YAML = await import("/packages/core/node_modules/yaml/browser/index.js");
+        const { applyProfile, withoutBindings } = await import("/docs/public/looks/profile.js");
+        const schema = q.get("profile") ?? "openmaptiles";
+        const read = async (url) => YAML.parse(await (await fetch(url)).text(), { merge: true });
+        let raw = YAML.parse(text, { merge: true });
+        let profile = await read(`/docs/public/looks/${look.split("-")[0]}/profiles/${schema}.yaml`);
+        if (q.get("bind") === "0") profile = withoutBindings(profile);
+        // the twin's own (local) sources win over the profile's
+        for (const name of Object.keys(raw.sources)) delete profile.sources?.[name];
+        if (schema !== "openmaptiles" && q.get("fixture") !== "1") throw new Error("profile= needs fixture=1: the profile's own sources are off-origin");
+        const remote = Object.keys(profile.sources ?? {});
+        raw = applyProfile(raw, profile);
+        if (q.get("fixture") === "1") {
+          // each source-layer of the profile's sources as a GeoJSON source
+          // of its own, from fixtures/<schema>.yaml
+          const fixture = await read(`./fixtures/${schema}.yaml`);
+          const pointer = async (ref) => {
+            const [file, path] = ref.split("#");
+            let v = await read(file);
+            for (const key of path.split("/").filter(Boolean)) v = v[key];
+            return v;
+          };
+          const collect = async (entry) => {
+            const parts = Array.isArray(entry) ? entry : [entry ?? { type: "FeatureCollection", features: [] }];
+            const features = [];
+            for (const p of parts) features.push(...(typeof p === "string" ? await pointer(p) : p).features);
+            return { type: "FeatureCollection", features };
+          };
+          for (const layer of raw.layers) {
+            if (!remote.includes(layer.source)) continue;
+            const sl = layer["source-layer"];
+            const key = `${layer.source}--${sl}`;
+            if (!raw.sources[key]) {
+              const { promoteId, attribution } = raw.sources[layer.source];
+              const id = typeof promoteId === "string" ? promoteId : promoteId?.[sl];
+              raw.sources[key] = { type: "geojson", data: await collect(fixture[layer.source]?.[sl]), ...(id ? { promoteId: id } : {}), ...(attribution ? { attribution } : {}) };
+            }
+            layer.source = key;
+            delete layer["source-layer"];
+          }
+          for (const name of remote) delete raw.sources[name];
+        }
+        if (probe) {
+          // a probe reads its colours straight: no screen pass, no labels, a free pitch
+          delete raw.screen;
+          raw.layers = raw.layers.filter((l) => l.type !== "symbol");
+          delete raw.config.minPitch;
+          delete raw.config.maxPitch;
+        }
+        text = YAML.stringify(raw);
+      }
       const parsed = YAMLParser.safeParseMapBlock(text);
       if (!parsed.success) {
         const box = document.createElement("div");
@@ -97,21 +174,67 @@
       }
       const doc = parsed.data;
       camera(doc.config);
+      if (q.has("hour") && doc.state?.hour) doc.state.hour.default = q.get("hour");
+      if (q.get("shadows") === "0") delete doc.lighting;
       const el = document.createElement("ml-map");
       el.config = doc;
       document.body.appendChild(el);
       const map = await el.mapReady();
+      hostMap(map);
       const origRepaint = map.triggerRepaint.bind(map);
       map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
 
+      // Then the effects, as the docs page loads them: the look's module
+      // (it registers nothing on import), then the package with its
+      // built-ins — the map, already showing, attaches as it installs — and
+      // the look's effects through the public registerEffect() in that same
+      // task. A look that fails to load leaves the package uninstalled: the
+      // static fallback.
+      let fx = null;
+      if (q.get("fx") !== "0") {
+        const url = q.get("register") ?? `/docs/public/looks/${look.split("-")[0]}/effect.js`;
+        try {
+          const mod = await import(url);
+          const index = await import("/packages/effects/dist/register.browser.js");
+          // probe=<attribute>[:<scale>]: each effect that declares the
+          // attribute draws it instead of the look — a colour as itself, a
+          // number v as rgb(v / scale, 1, 0) — and magenta where it is
+          // absent; opaque and still, so the pixels are the values.
+          let registerEffect = index.registerEffect;
+          if (probe) {
+            const [attr, scale = "1"] = probe.split(":");
+            registerEffect = (def) => {
+              const slot = def.attributes?.[attr];
+              if (!slot) return index.registerEffect(def);
+              const value = slot.type === "color"
+                ? `vec4(i.attr.${attr}.rgb, 1.0)`
+                : `vec4(clamp(i.attr.${attr} / ${Number(scale).toFixed(4)}, 0.0, 1.0), 1.0, 0.0, 1.0)`;
+              const { blend: _b, ...rest } = def;
+              return index.registerEffect({
+                ...rest,
+                animated: false,
+                fragment: `vec4 effect_color(EffectInput i) { return i.has.${attr} ? ${value} : vec4(1.0, 0.0, 1.0, 1.0); }`,
+              });
+            };
+          }
+          mod.register({ registerEffect, backends: index.backends, z: index.z });
+          fx = index;
+        } catch (err) {
+          console.warn(`[looks] ${look}: its effect (${url}) failed to load; showing the static fallback.`, String(err));
+        }
+      }
+
       window.__look = {
-        look, map, el, doc, mode: "live", fxOn: !!fx, counters,
+        look, map, el, doc, mode: "live", fxOn: !!fx, fx, counters,
         idle: () => settle(map),
         effects: () => (fx ? fx.getAttachedEffects(map) : []),
+        scene: () => (fx ? fx.getAttachedScene(map) : undefined),
         async whenEffectsReady() {
-          // <ml-map> attaches once the map has loaded; then wait for the tiles.
+          // <ml-map> attaches once the map has loaded; then wait for the
+          // tiles and the screen passes.
           for (let i = 0; fx && i < 40 && fx.getAttachedEffects(map).length === 0; i++) await new Promise((r) => setTimeout(r, 250));
           await Promise.all((fx ? fx.getAttachedEffects(map) : []).map((e) => e.handle?.ready()));
+          await fx?.getAttachedScene(map)?.ready();
         },
         ready: true,
       };

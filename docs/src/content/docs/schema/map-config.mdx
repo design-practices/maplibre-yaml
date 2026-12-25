@@ -32,8 +32,9 @@ error card instead of the map, so treat it as required too
 (`cooperativeGestures`, `hash`, `maxZoom` …), which go to MapLibre as written.
 Everything else sits beside `config:`, at the top level of the document:
 `title`, `description`, `sources`, `layers`, `markers`, `popups`, `images`,
-`terrain`, `sky`, `projection`, `light`, `state`, `parameters`, `controls`
-and `legend`.
+`terrain`, `sky`, `projection`, `light`, `state`, `parameters`, `controls`,
+`legend` and the experimental `screen` ([screen passes](/guides/effects/#screen-passes);
+`runtime.screen` in a version 2 document).
 
 This is the most common mistake in a map document. A top-level key nested
 inside `config:` does nothing, and validation warns:
@@ -327,6 +328,11 @@ A key the light doesn't have is a validation error. The
 [crosshatch classic](/examples/gallery/crosshatch/) uses `light:` to shade
 its buildings.
 
+The document's light is applied again every time a style loads, so it wins
+over the light a switched basemap brings with it, over the stylesheet's own
+light after a lost WebGL context is restored, and over an earlier
+`map.setLight` from the page's own code.
+
 #### The sun
 
 `light.sun` lights the map from where the sun is. Give a date, a local
@@ -390,6 +396,33 @@ exported style and the live map are lit the same way, and `mlym emit
 --strict` accepts it. Like any `light:`, it shades only `fill-extrusion`
 layers. [Shader effects](/guides/effects/#effectinput) read the same light
 as `i.sun`, so the sun lights them too.
+
+#### Shadows: `lighting:` \{#lighting}
+
+`lighting:` holds scene lighting that the map draws at runtime. In a
+`version: 2` document it is `runtime.lighting`. Its one key, `shadows:`,
+turns on ground shadows cast away from the light by extruded buildings. It
+needs [`@maplibre-yaml/effects`](/guides/effects/#shadows).
+
+```yaml
+lighting:
+  shadows:
+    color: "#1a2040"   # hex; default #1a1f2e
+    opacity: 0.4       # 0–1; default 0.45
+    layers: [towers]   # plain fill-extrusion layers that also cast (optional)
+```
+
+| Key | What it is |
+| --- | --- |
+| `color` | The shadow colour, `#rgb` or `#rrggbb`. |
+| `opacity` | How dark the shadows are, 0–1. `0` keeps them in the map but invisible. |
+| `layers` | Plain `fill-extrusion` layer ids that cast shadows too. Layers with an extrusion effect always cast. |
+
+The shadows follow whatever `light:` sets, so a `light.sun` that follows a
+time parameter moves them through the day. Without the effects package the
+map draws without shadows and says so once in the console. `mlym emit`
+drops `lighting:` and reports it as lossy, because a style.json can't carry
+shadows.
 
 ### On export
 

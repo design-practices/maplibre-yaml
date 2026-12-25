@@ -522,6 +522,40 @@ describe("MapRenderer", () => {
       warn.mockRestore();
     });
 
+    it("a new style — a switched basemap, or the one a restored WebGL context rebuilds with the stylesheet's own light — gets the document light again (ml-3mwb U7)", () => {
+      const light = { anchor: "map" as const, position: [1.5, 135, 55] as [number, number, number] };
+      renderer = new MapRenderer(container, config, [], { light });
+      const map = renderer.getMap() as any;
+      map.setLight = vi.fn();
+      map.emit("style.load");
+      expect(map.setLight).not.toHaveBeenCalled(); // first load: the load handler applies it
+      map.emit("load");
+      expect(map.setLight).toHaveBeenCalledTimes(1);
+      map.emit("style.load");
+      expect(map.setLight).toHaveBeenCalledTimes(2);
+      expect(map.setLight).toHaveBeenLastCalledWith(light);
+    });
+
+    it("a light the new style rejects warns and the style.load handler goes on: flow layers are still restored (ml-3mwb U7 review)", () => {
+      const light = { anchor: "map" as const, position: [1.5, 135, 55] as [number, number, number] };
+      renderer = new MapRenderer(container, config, [], { light });
+      const map = renderer.getMap() as any;
+      map.setLight = vi.fn();
+      map.emit("style.load");
+      map.emit("load");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      map.setLight = vi.fn(() => {
+        throw new Error("light: invalid");
+      });
+      const restore = vi.fn(() => false);
+      (renderer as any).layerManager.flows.restore = restore;
+      (renderer as any).flowRestorePending = true;
+      expect(() => map.emit("style.load")).not.toThrow();
+      expect(restore).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("`light:` could not be applied"))).toBe(true);
+      warn.mockRestore();
+    });
+
     it("touches nothing when no light was declared", () => {
       renderer = new MapRenderer(container, config, [], {});
       const map = renderer.getMap() as any;

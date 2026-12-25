@@ -16,7 +16,8 @@
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { effectRegistry, type EffectRegistry } from "./registry";
-import { attachEffects, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
+import { attachEffects, splitEffectBlock, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
+import { attachScene, validateScene, type EffectScene } from "./scene";
 
 /**
  * What core may pass to {@link EffectsHostV1.attach} — mirrors core's
@@ -37,6 +38,13 @@ export interface EffectsHostV1 {
   validate(effect: EffectBlock): EffectIssue[];
   attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsHostAttachOptions): { detach(): void };
   lower(effect: EffectBlock, layer: Record<string, unknown>): Record<string, unknown> | null | undefined;
+  /**
+   * The document's scene blocks — `runtime.lighting` (ground shadows, U7) and
+   * `runtime.screen` (full-frame passes, U8). KTD15: optional in the
+   * protocol, additive to apiVersion 1; this package has them from 0.2.
+   */
+  validateScene(scene: EffectScene): EffectIssue[];
+  attachScene(map: MapLibreMap, scene: EffectScene): { detach(): void };
 }
 
 /** Build a host over a registry. @experimental */
@@ -50,11 +58,13 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
     lower(effect, layer) {
       const definition = registry.get(effect.type);
       if (!definition) return undefined;
-      const { type: _type, ...raw } = effect;
-      const parsed = definition.params.safeParse(raw);
+      // attribute bindings are runtime data: the fallback sees the params only
+      const parsed = definition.params.safeParse(splitEffectBlock(effect, definition).params);
       if (!parsed.success) return undefined;
       return definition.fallback(parsed.data, layer);
     },
+    validateScene: (scene) => validateScene(scene, registry),
+    attachScene: (map, scene) => attachScene(map, scene, { registry }),
   };
 }
 

@@ -1,0 +1,62 @@
+# An Overture-shaped fixture (ml-3mwb U11): the layers and properties of
+# Overture's buildings and transportation tiles that the looks' Overture
+# binding profiles read (docs/public/looks/<look>/profiles/overture.yaml),
+# as GeoJSON, one entry per tile layer under the profile's source names. The
+# looks demo (index.html?profile=overture&fixture=1) gives each
+# source-layer a GeoJSON source of its own (with the profile's `promoteId`),
+# so the profile's filters and bindings run unchanged. An entry is a
+# FeatureCollection, a "<file>#<JSON pointer>" to one, or a list of both,
+# concatenated. Synthetic geometry and values (ids made up in Overture's
+# format); no third-party data.
+#
+# The buildings are the U5 promoteId fixture's six
+# (examples/verification/effects/overture.yaml), which carry Overture's
+# building attributes, plus a building drawn as its parts and one
+# underground. What the bindings should read (e2e/effects-gallery.spec.ts,
+# test 11), west to east:
+#   building       tone: #c4674a (facade_color), #4c5672 (glass, the
+#                  facade_material), #e8e6dc (roof_color), absent (no
+#                  attributes), #7a869e (facade_color), absent (plastic: a
+#                  material the profile gives no colour); tall = height
+#   building_part  tone #b89a6c (stone) and tall 32 (10 floors at 3.2 m,
+#                  no height), standing on min_height 20; then no tone and
+#                  tall 18. The building over them has parts, so it is not
+#                  drawn; nor is the underground one.
+#   segment        arterial 1 on the primary road, 0 on the residential
+#                  road; the footway and the railway are filtered out
+overture-buildings:
+  building:
+    - "/examples/verification/effects/overture.yaml#/sources/overture/data"
+    - type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { id: "08b2a100d2c8dfff0200a7e4c1b2d3f4", height: 99, has_parts: true, facade_color: "#14141e" }
+          geometry: { type: Polygon, coordinates: [[[-74.0093, 40.7058], [-74.0042, 40.7058], [-74.0042, 40.7074], [-74.0093, 40.7074], [-74.0093, 40.7058]]] }
+        - type: Feature
+          properties: { id: "08b2a100d2c8dfff0200b8f5d2c3e4a5", height: 12, is_underground: true, facade_color: "#14141e" }
+          geometry: { type: Polygon, coordinates: [[[-74.0030, 40.7060], [-74.0015, 40.7060], [-74.0015, 40.7072], [-74.0030, 40.7072], [-74.0030, 40.7060]]] }
+  building_part:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { id: "08b2a100d2c8dfff0300a1b2c3d4e5f6", building_id: "08b2a100d2c8dfff0200a7e4c1b2d3f4", min_height: 20, num_floors: 10, facade_material: stone }
+        geometry: { type: Polygon, coordinates: [[[-74.0090, 40.7060], [-74.0075, 40.7060], [-74.0075, 40.7072], [-74.0090, 40.7072], [-74.0090, 40.7060]]] }
+      - type: Feature
+        properties: { id: "08b2a100d2c8dfff0300b2c3d4e5f6a7", building_id: "08b2a100d2c8dfff0200a7e4c1b2d3f4", height: 18, min_height: 0 }
+        geometry: { type: Polygon, coordinates: [[[-74.0060, 40.7060], [-74.0045, 40.7060], [-74.0045, 40.7072], [-74.0060, 40.7072], [-74.0060, 40.7060]]] }
+overture-transportation:
+  segment:
+    type: FeatureCollection
+    features:
+      - type: Feature
+        properties: { id: "08f2a100d2c8d0000400a1a1a1a1a1a1", subtype: road, class: primary }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7045], [-73.9965, 40.7045]] }
+      - type: Feature
+        properties: { id: "08f2a100d2c8d0000400b2b2b2b2b2b2", subtype: road, class: residential }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7035], [-73.9965, 40.7035]] }
+      - type: Feature
+        properties: { id: "08f2a100d2c8d0000400c3c3c3c3c3c3", subtype: road, class: footway }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7025], [-73.9965, 40.7025]] }
+      - type: Feature
+        properties: { id: "08f2a100d2c8d0000400d4d4d4d4d4d4", subtype: rail, class: standard_gauge }
+        geometry: { type: LineString, coordinates: [[-74.0090, 40.7015], [-73.9965, 40.7015]] }

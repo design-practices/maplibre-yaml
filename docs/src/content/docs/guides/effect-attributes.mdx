@@ -1,0 +1,240 @@
+---
+title: "Binding effect attributes to any base data"
+description: "Run an effect, or a whole effects-gallery look, on OpenMapTiles, the Protomaps basemap or Overture: the document binds each attribute to the schema's fields, and the shader falls back to its own choices where the data has no value."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+An effect never names a field. It declares attributes (a building's colour,
+a road's rank) and the **document** binds each one to an expression over
+the data, beside the params in its `effect:` block
+([per-feature attributes](/guides/effects/#attributes)). So the same effect
+runs on any vector tiles: change the bindings, not the shader. This page
+shows the bindings for the three base schemas the
+[effects gallery](/examples/effects-gallery/) looks are written for
+(OpenMapTiles, the Protomaps basemap and Overture) and what each look does
+where the data has no value.
+
+<Aside type="caution" title="Experimental">
+Effects are experimental ([Effects](/guides/effects/)). The looks and their
+profiles are examples on this site, not part of a package.
+</Aside>
+
+## Quick start: put a look on Protomaps
+
+Each look has one **binding profile** per schema: a short YAML file with
+only what ties the look to that schema. For Isometric:
+
+- [`/looks/isometric/profiles/openmaptiles.yaml`](/looks/isometric/profiles/openmaptiles.yaml):
+  the bindings the look's own document uses (OpenFreeMap's tiles);
+- [`/looks/isometric/profiles/protomaps.yaml`](/looks/isometric/profiles/protomaps.yaml):
+  the Protomaps basemap's v4 tiles;
+- [`/looks/isometric/profiles/overture.yaml`](/looks/isometric/profiles/overture.yaml):
+  Overture's buildings and transportation themes.
+
+A profile has a `sources:` block and, under `layers:`, one entry per layer
+`id` of the look. This is the buildings' entry in the Protomaps profile:
+
+```yaml no-validate
+layers:
+  buildings:
+    source: protomaps
+    source-layer: buildings
+    filter: ["match", ["get", "kind"], ["building", "building_part"], true, false]
+    paint:
+      fill-extrusion-color: "#b89a6c"
+      fill-extrusion-height: ["coalesce", ["get", "height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "min_height"], 0]
+    effect:
+      tone: null                 # Protomaps buildings carry no colour
+      tall: ["get", "height"]
+```
+
+To apply it, download the look's document
+([`isometric.yaml`](/looks/isometric.yaml)) and paste each entry over the
+layer with the same `id`, key by key: `source`, `source-layer` and `filter`
+replace the layer's own; inside `paint`, `layout` and `effect`, each
+property replaces the one of the same name and the others stay; `null`
+removes a key. Add the profile's source to `sources:`. The buildings layer
+becomes:
+
+```yaml
+layers:
+  - id: buildings
+    type: fill-extrusion
+    source: protomaps
+    source-layer: buildings
+    filter: ["match", ["get", "kind"], ["building", "building_part"], true, false]
+    minzoom: 13
+    paint:
+      fill-extrusion-color: "#b89a6c"
+      fill-extrusion-height: ["coalesce", ["get", "height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "min_height"], 0]
+      fill-extrusion-vertical-gradient: false
+    effect:
+      type: iso-block
+      floor: 3.4        # the look's params, unchanged (shortened here)
+      bay: 3
+      tall: ["get", "height"]
+```
+
+The effect's params don't change; only the bindings do, and `tone` is gone,
+so every building takes its material from its hash. Swap `YOUR_KEY` in the profile's source for
+your [Protomaps API key](https://protomaps.com/api), or point `url:` at
+your own extract ([Host your own basemap](/guides/host-your-own-basemap/)).
+Open the document in a page that registers the look
+([Register a look's effect](/examples/effects-gallery/#register-a-looks-effect)).
+You should see Isometric's blocks on Protomaps' buildings.
+
+A page can apply a profile in code instead, with the gallery's helper
+[`/looks/profile.js`](/looks/profile.js): `applyProfile(look, profile)`
+takes both as parsed YAML and returns the new document.
+
+## What each look binds
+
+| Look | Effect attribute | What it reads | Without a value |
+|---|---|---|---|
+| Gridrunner | `datastream` `arterial` | the road's class | about one road in seven runs in the accent colour, picked by the road's hash |
+| Night | `night-streaks` `major` | the road's class | about three roads in ten burn bright, picked by their hash |
+| Night | `night-windows` `tone` | the building's colour | the building's tone comes from its hash |
+| Watercolour | `watercolour-facade` `tone` | the building's colour | the pigment comes from the building's hash |
+| Ink | (none) | only the heights | — |
+| Isometric | `iso-block` `tone` | the building's colour, or Overture's material | the material (brick, limestone, white or glass) comes from the building's hash, weighted by its height band |
+| Isometric | `iso-block` `tall` | the building's height | the building is banded by its height as drawn |
+
+Every look also reads the data through its static layers: the heights in
+`fill-extrusion-height` and `fill-extrusion-base`, which the building
+effects follow, and the classes in the filters that pick the roads, parks
+and labels. A profile binds those too.
+
+## The fallback rule
+
+The looks follow one rule, and an effect of your own should too: **a
+shader must look right when the data has no value**. It reads
+`i.attr.<name>` only when `i.has.<name>` is true, and otherwise falls back
+to a choice from `i.feature` (the building's hash, seam-stable), weighted
+by its height band and, where the data has one, its class. A building's
+floors come from `num_floors` where the data has it, or else from its height
+at 3.2 m a floor.
+
+An attribute reads as absent when the document doesn't bind it, when the
+expression yields `null` or fails (a property missing from a `*`, say), or
+when the value is the wrong kind (a string that isn't a colour). So a
+binding to a field one schema lacks is safe: write `null` to remove it, or
+leave it, and the look falls back.
+
+The gallery checks this rule: each look, with every binding removed, still
+attaches and reads as itself (the repository's `e2e/effects-gallery.spec.ts`,
+test 11).
+
+## OpenMapTiles
+
+OpenFreeMap serves OpenMapTiles-schema tiles; the looks' own documents use
+them.
+
+| Part | Source layer | Fields |
+|---|---|---|
+| Buildings | `building` | `render_height`, `render_min_height`; `colour` on some buildings |
+| Roads | `transportation` | `class`: `motorway`, `trunk`, `primary` (the arterials), `secondary`, `tertiary`, `minor`, `service` |
+| Parks | `park`; `landcover` | `landcover` `class`: `grass`, `wood` |
+| Water | `water` | polygons only |
+| Labels | `place` | `class`: `neighbourhood`, `suburb`, `quarter`; `name`, `name:en` |
+
+The tiles carry no stable feature id, so `i.feature` comes from each
+building's geometry ([`i.feature`](/guides/effects/#feature)).
+
+## Protomaps basemap
+
+The Protomaps basemap's v4 tiles, from the Protomaps API or your own
+`.pmtiles` extract. The fields below are the ones the basemap's own style
+(`@protomaps/basemaps`, the version this site bundles) filters on, plus the
+buildings' heights.
+
+| Part | Source layer | Fields |
+|---|---|---|
+| Buildings | `buildings` | `kind`: `building`, `building_part` (and `address` points, filtered out); `height`, `min_height`; no colour |
+| Roads | `roads` | `kind`: `highway`, `major_road`, `minor_road`, `path`; `kind_detail`: the OpenStreetMap highway tag (`trunk`, `primary` …) |
+| Parks | `landuse` | `kind`: `park`, `garden`, `grass`, `wood`, `forest` … |
+| Water | `water` | polygons, and rivers as lines: filter `["match", ["geometry-type"], ["Polygon", "MultiPolygon"], true, false]` for a shoreline |
+| Labels | `places` | `kind`: `neighbourhood`, `macrohood`; `name`, `name:en` |
+
+The arterials are the `highway` kind and the trunk and primary roads:
+
+```yaml no-validate
+effect:
+  arterial: ["case", ["any", ["==", ["get", "kind"], "highway"], ["in", ["get", "kind_detail"], ["literal", ["trunk", "primary"]]]], 1, 0]
+```
+
+The buildings have no colour, so the `tone` bindings are removed and every
+building takes its colour from its hash.
+
+## Overture
+
+Overture Maps publishes each theme as its own PMTiles file
+(`https://overturemaps-tiles-us-west-2-beta.s3.amazonaws.com/<release>/<theme>.pmtiles`;
+pick a release date from [Overture's release notes](https://docs.overturemaps.org/release/)).
+The profiles move the buildings and the roads to Overture and leave the
+ground, the water, the parks and the labels on OpenMapTiles.
+
+| Part | Source layer | Fields |
+|---|---|---|
+| Buildings | `building` (buildings theme) | `height`, `min_height`, `num_floors`; `facade_color`, `facade_material`, `roof_color`, `roof_material`, `roof_shape`; `class`, `subtype`; `has_parts`, `is_underground`; `id` |
+| Building parts | `building_part` (buildings theme) | `height`, `min_height`, `num_floors`, the facade and roof fields, `building_id`; `id` |
+| Roads | `segment` (transportation theme) | `subtype`: `road`, `rail`, `water`; `class`: `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `residential`, `living_street`, `unclassified`, `service`, `footway` …; `id` |
+
+- **Parts.** A building mapped in parts has `has_parts: true`, and each part
+  has its own height and `min_height`. Draw the buildings without parts, and
+  the parts in a copy of the buildings layer on `building_part`; the
+  profiles' `buildings-parts` entry is that copy (`from: buildings`), drawn
+  right above the buildings layer.
+- **Heights.** `height`, or else `num_floors` at 3.2 m a floor:
+  `["case", ["has", "height"], ["get", "height"], ["has", "num_floors"], ["*", ["get", "num_floors"], 3.2], 10]`.
+- **Colour and material.** `tone` binds to `facade_color`, else
+  `roof_color`. Isometric also maps `facade_material` to one of its palette's
+  tones (brick and clay to brick, glass and metal to glass, stone and wood to
+  limestone, concrete and plaster to white); any other material binds `""`,
+  which reads as absent.
+- **Roads.** Overture's road classes use OpenStreetMap's words, so the
+  OpenMapTiles expressions for the arterials work unchanged; the filters add
+  `subtype: road` and name the minor roads `residential`, `living_street`
+  and `unclassified`.
+
+### Stable ids: `promoteId`
+
+Overture's `id` is stable across tiles, zoom levels and releases. Name it
+as each source layer's feature id with MapLibre's `promoteId`, and
+`i.feature` hashes it: every building keeps its colour, windows and
+material when MapLibre switches tile zoom.
+
+```yaml no-validate
+sources:
+  overture-buildings:
+    type: vector
+    url: "pmtiles://https://overturemaps-tiles-us-west-2-beta.s3.amazonaws.com/RELEASE/buildings.pmtiles"
+    promoteId: { building: id, building_part: id }
+```
+
+OpenMapTiles and Protomaps tiles carry no id property to promote, so
+`i.feature` comes from the geometry there.
+
+## Write a profile for another schema
+
+1. Find each layer the look reads: its document's header comment lists the
+   fields (the "Base data" note), and its OpenMapTiles profile lists every
+   layer that reads the data.
+2. Copy the OpenMapTiles profile, and point each entry's `source-layer`,
+   `filter` and data-reading `paint` at the new schema's fields.
+3. Rebind each attribute under `effect:`. Where the schema has no such
+   field, write `null`: the look falls back.
+4. Open the result and compare it with the look on OpenMapTiles.
+
+## Troubleshooting
+
+- **A building effect draws nothing, the static layer neither**: the
+  `source-layer` name doesn't exist in the tiles; check the schema's layer
+  names above (`building`, `buildings`).
+- **Everything falls back** (every road cyan, every building in hash
+  colours): the bindings read fields the tiles don't have, or the tone's
+  value isn't a colour.
+- More: [Troubleshooting](/troubleshooting/) and
+  [Effects](/guides/effects/).

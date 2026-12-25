@@ -12,21 +12,115 @@
  * @experimental
  */
 
-import type { EffectDefinition } from "./contract";
+import type { BlendMode, EffectDefinition, ScreenEffectDefinition } from "./contract";
+import { checkUniformName } from "./glsl";
+import { attributeLayout, MAX_ATTRIBUTE_CHANNELS } from "./backends/extrusions/feature-table";
 
 const TYPE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const BLEND_MODES: readonly BlendMode[] = ["opaque", "alpha", "additive"];
+const ATTRIBUTE_TYPES = ["number", "color", "category"];
 
-/** A registry of named effects. @experimental */
+/** The params schema's own keys, when it is a zod object (attributes may not reuse them). */
+export function paramKeys(definition: EffectDefinition<unknown>): string[] {
+  let schema = definition.params as unknown as { shape?: unknown; _def?: { schema?: unknown; innerType?: unknown } };
+  // unwrap effects/defaults/optionals down to an object, if there is one
+  for (let i = 0; i < 8 && schema && !schema.shape; i++) {
+    const inner = schema._def?.schema ?? schema._def?.innerType;
+    if (!inner) break;
+    schema = inner as typeof schema;
+  }
+  const shape = schema?.shape;
+  const value = typeof shape === "function" ? (shape as () => object)() : shape;
+  return value && typeof value === "object" ? Object.keys(value) : [];
+}
+
+/** Registration-time checks of `attributes` (R5). */
+function checkAttributes(type: string, definition: EffectDefinition<unknown>): void {
+  const attributes = definition.attributes;
+  if (attributes === undefined) return;
+  if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) {
+    throw new Error(`[effects] effect "${type}": attributes must be an object of name → { type }.`);
+  }
+  const params = new Set(paramKeys(definition));
+  for (const [name, spec] of Object.entries(attributes)) {
+    checkUniformName(type, name);
+    if (name === "type" || params.has(name)) {
+      throw new Error(
+        `[effects] effect "${type}": attribute "${name}" has the name of a param — the document ` +
+          "writes bindings and params side by side, so names must differ."
+      );
+    }
+    if (!spec || !ATTRIBUTE_TYPES.includes((spec as { type?: string }).type ?? "")) {
+      throw new Error(
+        `[effects] effect "${type}": attribute "${name}" needs type "number", "color" or "category".`
+      );
+    }
+    if (spec.type === "category") {
+      const values = (spec as { values?: unknown }).values;
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        !values.every((v) => ["string", "number", "boolean"].includes(typeof v))
+      ) {
+        throw new Error(
+          `[effects] effect "${type}": category attribute "${name}" needs \`values\`, a non-empty list of strings, numbers or booleans.`
+        );
+      }
+    }
+  }
+  const layout = attributeLayout(attributes);
+  if (layout.channels > MAX_ATTRIBUTE_CHANNELS) {
+    throw new Error(
+      `[effects] effect "${type}": its attributes take ${layout.channels} channels; the limit is ` +
+        `${MAX_ATTRIBUTE_CHANNELS} (a number or category takes 1, a color 4).`
+    );
+  }
+}
+
+/** Whether a definition is a screen effect (`backend: backends.screen`). */
+export function isScreenDefinition(
+  definition: EffectDefinition<unknown> | ScreenEffectDefinition<unknown>
+): definition is ScreenEffectDefinition<unknown> {
+  return (definition?.backend as { kind?: unknown } | undefined)?.kind === "screen";
+}
+
+/** A registry of named effects: layer effects and screen effects share one namespace. @experimental */
 export class EffectRegistry {
   private readonly definitions = new Map<string, EffectDefinition<unknown>>();
+  private readonly screens = new Map<string, ScreenEffectDefinition<unknown>>();
+  private readonly listeners = new Set<(type: string) => void>();
 
   /**
-   * Register an effect.
+   * Call `listener` with each type registered from now on, after it is
+   * registered. What lets a map that attached before a type existed attach
+   * it once the page registers it (ml-wyxo). Returns an unsubscribe.
+   *
+   * @experimental
+   */
+  onRegistered(listener: (type: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private registered(type: string): void {
+    for (const listener of [...this.listeners]) {
+      // A listener is a map's attachment: one that throws must not undo the registration or skip the others.
+      try {
+        listener(type);
+      } catch (err) {
+        console.error(`[effects] attaching "${type}" after it registered failed:`, err);
+      }
+    }
+  }
+
+  /**
+   * Register an effect: a layer effect, or a screen effect
+   * (`backend: backends.screen`).
    *
    * @throws on a duplicate `type`, a non-kebab-case `type`, a missing
-   *   `backend`/`params`/`fragment`, or a missing `fallback`.
+   *   `backend`/`params`/`fragment`, or (layer effects) a missing `fallback`.
    */
-  register<P>(definition: EffectDefinition<P>): void {
+  register<P>(definition: EffectDefinition<P> | ScreenEffectDefinition<P>): void {
     const type = definition?.type;
     if (typeof type !== "string" || !TYPE_PATTERN.test(type)) {
       throw new Error(
@@ -34,45 +128,83 @@ export class EffectRegistry {
           '(e.g. "tonal-hatch") — it is the name documents write.'
       );
     }
-    if (this.definitions.has(type)) {
+    if (this.definitions.has(type) || this.screens.has(type)) {
       throw new Error(
         `[effects] effect "${type}" is already registered — re-registering would ` +
           "silently change what every document naming it draws."
       );
     }
-    if (typeof definition.fallback !== "function") {
+    if (isScreenDefinition(definition as EffectDefinition<unknown>)) {
+      this.registerScreen(definition as ScreenEffectDefinition<unknown>);
+      this.registered(type);
+      return;
+    }
+    const layer = definition as EffectDefinition<P>;
+    if (typeof layer.fallback !== "function") {
       throw new Error(
         `[effects] effect "${type}" has no fallback(): every effect must say what ` +
           "it exports to (return the layer to keep it, null if it doesn't export)."
       );
     }
-    if (!definition.backend || typeof definition.backend.attach !== "function") {
+    if (!layer.backend || typeof layer.backend.attach !== "function") {
       throw new Error(`[effects] effect "${type}" has no backend (e.g. backends.extrusions).`);
     }
-    if (!definition.params || typeof definition.params.safeParse !== "function") {
+    if (!layer.params || typeof layer.params.safeParse !== "function") {
       throw new Error(`[effects] effect "${type}" needs a zod \`params\` schema.`);
     }
-    if (typeof definition.fragment !== "string" || !/\beffect_color\s*\(/.test(definition.fragment)) {
+    if (typeof layer.fragment !== "string" || !/\beffect_color\s*\(/.test(layer.fragment)) {
       throw new Error(
         `[effects] effect "${type}"'s fragment must define ` +
           "`vec4 effect_color(EffectInput i)`."
       );
     }
-    this.definitions.set(type, definition as EffectDefinition<unknown>);
+    if (layer.blend !== undefined && !BLEND_MODES.includes(layer.blend)) {
+      throw new Error(
+        `[effects] effect "${type}": blend ${JSON.stringify(layer.blend)} is not one of ${BLEND_MODES.join(", ")}.`
+      );
+    }
+    checkAttributes(type, layer as EffectDefinition<unknown>);
+    this.definitions.set(type, layer as EffectDefinition<unknown>);
+    this.registered(type);
   }
 
-  /** Look up an effect; undefined when unregistered. */
+  private registerScreen(definition: ScreenEffectDefinition<unknown>): void {
+    const type = definition.type;
+    if (!definition.params || typeof definition.params.safeParse !== "function") {
+      throw new Error(`[effects] screen effect "${type}" needs a zod \`params\` schema.`);
+    }
+    if (typeof definition.fragment !== "string" || !/\bscreen_color\s*\(/.test(definition.fragment)) {
+      throw new Error(
+        `[effects] screen effect "${type}"'s fragment must define ` +
+          "`vec4 screen_color(ScreenInput s)`."
+      );
+    }
+    this.screens.set(type, definition);
+  }
+
+  /** Look up a layer effect; undefined when unregistered (or a screen effect). */
   get(type: string): EffectDefinition<unknown> | undefined {
     return this.definitions.get(type);
   }
 
-  has(type: string): boolean {
-    return this.definitions.has(type);
+  /** Look up a screen effect; undefined when unregistered (or a layer effect). */
+  getScreen(type: string): ScreenEffectDefinition<unknown> | undefined {
+    return this.screens.get(type);
   }
 
-  /** Registered types, in registration order. */
+  /** Whether `type` is registered, as a layer or a screen effect. */
+  has(type: string): boolean {
+    return this.definitions.has(type) || this.screens.has(type);
+  }
+
+  /** Registered layer-effect types, in registration order. */
   types(): string[] {
     return [...this.definitions.keys()];
+  }
+
+  /** Registered screen-effect types, in registration order. */
+  screenTypes(): string[] {
+    return [...this.screens.keys()];
   }
 }
 
@@ -103,7 +235,7 @@ export const effectRegistry = new EffectRegistry();
  * });
  * ```
  */
-export function registerEffect<P>(definition: EffectDefinition<P>): void {
+export function registerEffect<P>(definition: EffectDefinition<P> | ScreenEffectDefinition<P>): void {
   effectRegistry.register(definition);
   // Registering an effect means wanting documents to use it: make sure core
   // can see this registry (idempotent; set by host.ts to avoid a cycle).

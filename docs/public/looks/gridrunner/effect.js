@@ -26,20 +26,22 @@
  *   import { register } from "/looks/gridrunner/effect.js";
  *   register({ registerEffect, backends, z });
  *
- * Built on today's effect contract only (`uv`, `faceSize`, `diffuse`,
- * `world`): opaque, edges from `uv`, window bands from `uv × faceSize`.
- * Per-building variation is seeded from the wall height, the one value every
- * wall of a building shares today; `i.feature` (a seam-stable feature hash)
- * replaces it later. Roofs carry no outline until the contract reports the
- * distance to a roof edge.
+ * Two effects. `gridrunner`, on the buildings, is built on the base
+ * contract (`uv`, `faceSize`, `diffuse`, `world`): opaque, edges from `uv`,
+ * window bands from `uv × faceSize`. Per-building variation is seeded from
+ * the wall height, the one value every wall of a building shares; roofs
+ * carry no outline yet. `datastream`, on the roads, is a line effect
+ * (`backends.lines`): pulses along `i.along`, a core across `i.across`.
  */
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /** The effect type the look's document names. */
 export const TYPE = "gridrunner";
+/** The roads' effect: datastreams along the lines. */
+export const DATASTREAM = "datastream";
 
-/** Register the `gridrunner` effect through the public API. */
+/** Register the `gridrunner` and `datastream` effects through the public API. */
 export function register({ registerEffect, backends, z }) {
   const hex = (fallback) => z.string().regex(HEX, "expected a hex color like #2ef2ff").default(fallback);
   registerEffect({
@@ -130,6 +132,81 @@ vec4 effect_color(EffectInput i) {
   float glow = exp(-px * 0.45) * 0.4;
   c = mix(c, tint, clamp(glow, 0.0, 1.0));
   c = mix(c, mix(tint, vec3(1.0), 0.45), core);
+  return vec4(c, 1.0);
+}
+`,
+  });
+  registerDatastream({ registerEffect, backends, z, hex });
+}
+
+/**
+ * Datastreams: the roads as light that moves. A line effect (the line
+ * backend, `backends.lines`): a bright core fading to the stroke's edges
+ * (`i.across`), and pulses running along each road (`i.along`, metres —
+ * continuous across tile seams), each road at its own phase and in its own
+ * direction (`i.feature`). Arterials run in the accent colour: the document
+ * binds `arterial` to its road classes (an attribute, so the shader never
+ * names a schema); where the data has no class, a share of roads picked by
+ * their hash runs in the accent instead. Additive: the streams brighten the
+ * blurred road glow beneath them. Animated, under the library's one
+ * animation policy — no frames in a hidden tab or off screen, and still
+ * under reduced motion.
+ */
+function registerDatastream({ registerEffect, backends, z, hex }) {
+  if (!backends.lines) return; // an effects package without the line backend: the roads stay static
+  registerEffect({
+    type: DATASTREAM,
+    description: "Pulses of light running along the roads (after tangrams/tron-style).",
+    backend: backends.lines,
+    blend: "additive",
+    animated: true,
+    attributes: { arterial: { type: "number" } },
+    params: z
+      .object({
+        /** The streams' light. */
+        color: hex("#2ef2ff"),
+        /** The arterials' light (where `arterial` is 1). */
+        accent: hex("#ff7a1a"),
+        /** Metres between pulses on one road. */
+        spacing: z.number().positive().max(2000).default(140),
+        /** A pulse's tail, metres. */
+        length: z.number().positive().max(500).default(36),
+        /** Pulse speed, metres per second. */
+        speed: z.number().min(0).max(500).default(45),
+        /** The steady core's brightness under the pulses (0–1). */
+        core: z.number().min(0).max(1).default(0.3),
+        /** Overall brightness: the halo's blur leaves the stroke faint, so the streams are lifted. */
+        gain: z.number().min(0).max(8).default(2.4),
+      })
+      .strict(),
+    uniforms: (p) => ({
+      u_color: p.color,
+      u_accent: p.accent,
+      u_spacing: p.spacing,
+      u_length: p.length,
+      u_speed: p.speed,
+      u_core: p.core,
+      u_gain: p.gain,
+    }),
+    // The document's own static line is the fallback.
+    fallback: (_p, layer) => layer,
+    fragment: /* glsl */ `
+vec4 effect_color(EffectInput i) {
+  // No road class in the data (arterial absent): about one road in seven
+  // runs in the accent, picked by its hash.
+  bool arterial = i.has.arterial ? i.attr.arterial > 0.5 : fract(i.feature * 3.71) < 0.15;
+  vec3 tint = arterial ? u_accent : u_color;
+  // brightest on the centre line, fading to the stroke's edges
+  float across = 1.0 - abs(i.across);
+  float body = across * across;
+  // pulses: per road a phase, a direction and a slightly different speed
+  float dir = i.feature < 0.5 ? 1.0 : -1.0;
+  float rate = u_speed * (0.75 + 0.5 * fract(i.feature * 13.7));
+  float f = fract((i.along - dir * i.time * rate) / u_spacing + fract(i.feature * 7.31));
+  // a sharp head where f wraps, a tail fading behind it
+  float behind = (dir > 0.0 ? 1.0 - f : f) * u_spacing;
+  float pulse = exp(-behind / u_length);
+  vec3 c = u_gain * body * (tint * (u_core + 3.0 * pulse) + vec3(pow(pulse, 4.0)));
   return vec4(c, 1.0);
 }
 `,

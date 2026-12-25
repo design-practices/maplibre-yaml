@@ -11,6 +11,37 @@ export interface TestFeature {
   rings: Array<Array<[number, number]>>;
 }
 
+export interface TestLine {
+  id?: number;
+  properties?: Record<string, number | string | boolean>;
+  /** Parts in tile units (a multi-line has several). */
+  parts: Array<Array<[number, number]>>;
+}
+
+/** Encode one line layer as a vector tile. */
+export function makeLineTile(layer: string, features: TestLine[], extent = 4096): Uint8Array {
+  return fromVectorTileJs({
+    layers: {
+      [layer]: {
+        version: 2,
+        name: layer,
+        extent,
+        length: features.length,
+        feature: (i: number) => {
+          const f = features[i]!;
+          return {
+            type: 2,
+            id: f.id,
+            properties: f.properties ?? {},
+            extent,
+            loadGeometry: () => f.parts.map((part) => part.map(([x, y]) => ({ x, y }))) as never,
+          };
+        },
+      },
+    },
+  });
+}
+
 /** Encode one polygon layer as a vector tile. */
 export function makeTile(layer: string, features: TestFeature[], extent = 4096): Uint8Array {
   return fromVectorTileJs({

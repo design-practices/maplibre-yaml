@@ -206,5 +206,65 @@
         ]
       }
     }
+  },
+  "shadows": {
+    "$comment": "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences). SwiftShader tripwire only; the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85).",
+    "ratio": 0.856,
+    "ratios": [
+      0.815,
+      1.288,
+      0.856,
+      0.726,
+      1.077
+    ],
+    "effectFps": [
+      3.14,
+      3.26,
+      3.6,
+      3.39,
+      2.61
+    ],
+    "shadowFps": [
+      2.56,
+      4.2,
+      3.08,
+      2.46,
+      2.81
+    ],
+    "fencedPassMs": 34.77,
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "viewport": {
+      "width": 640,
+      "height": 400
+    },
+    "recorded": "2026-12-24"
+  },
+  "screen": {
+    "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes (the effects' tripwire rule). Recorded locally on a loaded 12-core box (load average ~20), 3 rounds; re-record on the CI runner when it first runs. fencedMs is the pass's GL time per frame between 1-px readPixels fences at 640x400 (context, not asserted). The real-GPU (M2, 1920x1200) number is owed: EFFECTS_PERF_GPU=1.",
+    "screen-bloom": {
+      "ratio": 0.754,
+      "ratios": [
+        0.754,
+        0.792,
+        0.715
+      ],
+      "offFps": [
+        59.86,
+        53.2,
+        37.97
+      ],
+      "bloomFps": [
+        45.12,
+        42.12,
+        27.15
+      ],
+      "fencedMs": [
+        8.61,
+        17.61,
+        8.59
+      ],
+      "recorded": "2026-12-24",
+      "source": "local"
+    }
   }
 }

@@ -89,3 +89,45 @@ export function lowerEffectLayer(
     },
   };
 }
+
+/** The `lighting` registration's sentence (ml-3mwb U7). */
+export const LIGHTING_ON_EMIT =
+  "Ground shadows are drawn at runtime by @maplibre-yaml/effects and have no style.json form, " +
+  "so the emitted style renders without them — lossy, so --strict refuses it.";
+
+/**
+ * The emit report for `runtime.lighting`: dropped, and lossy — the shadows
+ * are on the live map, so the export looks different (the `effect:` rule).
+ */
+export function lightingWarning(): EmitWarning {
+  return {
+    path: "lighting",
+    kind: "lossy",
+    construct: "lighting",
+    exportClass: "no-export",
+    message: `\`lighting\` — ${LIGHTING_ON_EMIT}`,
+  };
+}
+
+/** The `screen` registration's author-facing sentence (also used in the warning). */
+export const SCREEN_ON_EMIT =
+  "Screen passes are runtime shaders over the whole drawn frame with no style.json " +
+  "form, so the emitted style draws the map without them — lossy, so --strict refuses it.";
+
+/**
+ * The emit report for `runtime.screen` (v1 `screen:`, ml-3mwb U8, R15): the
+ * passes are dropped and the map exports unprocessed. One lossy warning for
+ * the list, naming its passes in order.
+ */
+export function screenEmitWarning(passes: unknown): EmitWarning {
+  const types = (Array.isArray(passes) ? passes : []).map((p) =>
+    isPlainObject(p) && typeof p["type"] === "string" ? p["type"] : "(untyped)"
+  );
+  return {
+    path: "screen",
+    kind: "lossy",
+    construct: "screen",
+    exportClass: "no-export",
+    message: `screen (${types.join(", ")}) — ${SCREEN_ON_EMIT}`,
+  };
+}

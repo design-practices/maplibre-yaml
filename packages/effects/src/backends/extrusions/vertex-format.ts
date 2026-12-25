@@ -3,7 +3,8 @@
  * @module @maplibre-yaml/effects/backends/extrusions
  *
  * @description
- * 20 bytes per vertex. Vertex fetch, not shading, bounded the first
+ * 24 bytes per vertex (20 before ml-3mwb U5, which added the feature
+ * index). Vertex fetch, not shading, bounded the first
  * graduated build on an integrated GPU: a 44-byte float layout ran the
  * geometry path ~3x slower per pass than the U12 spike's 28-byte one, and
  * the depth prepass stopped paying for itself. Packed, the depth prepass
@@ -12,17 +13,29 @@
  * | bytes | attribute | type | meaning |
  * |---|---|---|---|
  * | 0–7 | `a_posz` | uint16 × 4 | x, y (tile units × `posScale`, ~1/15 unit at extent 4096), this vertex's height at the tile's zoom and zoom + 1 (metres × 16) |
- * | 8–11 | `a_uv` | unorm16 × 2 | u along the whole wall, v up the wall |
+ * | 8–11 | `a_uv` | unorm16 × 2 | walls: u along the whole wall, v up the wall; roofs: the distances to two of the triangle's edge lines (÷ {@link EDGE_RANGE}) |
  * | 12–15 | `a_fh` | half × 2 | the face's height (wall height) at zoom and zoom + 1, metres |
  * | 16–17 | `a_nrm` | snorm8 × 2 | outward normal (north-up); (0, 0) marks a roof |
- * | 18–19 | `a_facew` | half | the whole wall's length, metres |
+ * | 18–19 | `a_facew` | half | walls: the whole wall's length, metres; roofs: the distance to the third edge line |
+ * | 20–23 | `a_fidx` | uint32 | the feature's row in the tile's feature table (feature-table.ts); 32-bit, so a tile of more than 65535 features keeps every row |
  *
  * Heights quantize to 1/16 m up to 4096 m; wall lengths to half precision
  * (0.5 m at 1 km).
+ *
+ * **Roof edge distances (`i.edge`, KTD12).** Roof vertices are per triangle
+ * (not shared), and each stores its distance to the LINE of each of its
+ * triangle's three edges: 0 on the two edges through it, the altitude on
+ * the opposite one. That is affine across the triangle, so it interpolates
+ * exactly, and the fragment takes the minimum. An edge that is not a true
+ * roof edge — an interior diagonal, or the tile square the roof was clipped
+ * to — stores {@link EDGE_RANGE} at all three vertices, a constant that
+ * never wins the minimum near a true edge.
  */
 
-export const VERTEX_BYTES = 20;
-export const VB = { posz: 0, uv: 8, fh: 12, nrm: 16, facew: 18 } as const;
+export const VERTEX_BYTES = 24;
+export const VB = { posz: 0, uv: 8, fh: 12, nrm: 16, facew: 18, fidx: 20 } as const;
+/** Metres the roof edge-distance slots span; also the "not an edge" sentinel. */
+export const EDGE_RANGE = 1024;
 /** Height units per metre in `a_posz`. */
 export const Z_SCALE = 16;
 
@@ -77,13 +90,19 @@ export interface Vertex {
   ny: number;
   facew: number;
   isRoof: boolean;
+  /** The feature-table row. */
+  fidx: number;
+  /** Roofs: distances (metres) to the three edge lines, {@link EDGE_RANGE} = not an edge. */
+  edge: [number, number, number];
 }
 
 /**
  * Floats per vertex in the builder's staging layout: x, y, height lo/hi,
- * base lo/hi, u, v, normal x, normal y, wall length.
+ * base lo/hi, u, v, normal x, normal y, wall length, feature index. On a
+ * roof vertex (normal (0, 0)) the u, v and wall-length slots carry its three
+ * edge distances in metres.
  */
-export const STAGING = 11;
+export const STAGING = 12;
 
 const quantZ = (m: number) => Math.min(65535, Math.max(0, Math.round(m * Z_SCALE)));
 
@@ -102,12 +121,14 @@ export function packVertices(staging: ArrayLike<number>, posScale: number): Uint
     dv.setUint16(o + VB.posz + 2, Math.round(staging[s + 1]! * posScale), true);
     dv.setUint16(o + VB.posz + 4, quantZ(top ? h0 : b0), true);
     dv.setUint16(o + VB.posz + 6, quantZ(top ? h1 : b1), true);
-    writeUv(dv, o, staging[s + 6]!, v);
+    if (roof) writeUv(dv, o, staging[s + 6]! / EDGE_RANGE, v / EDGE_RANGE);
+    else writeUv(dv, o, staging[s + 6]!, v);
     dv.setUint16(o + VB.fh, toHalf(roof ? 0 : Math.max(0, h0) - Math.max(0, b0)), true);
     dv.setUint16(o + VB.fh + 2, toHalf(roof ? 0 : Math.max(0, h1) - Math.max(0, b1)), true);
     dv.setInt8(o + VB.nrm, Math.round(nx * 127));
     dv.setInt8(o + VB.nrm + 1, Math.round(ny * 127));
-    dv.setUint16(o + VB.facew, toHalf(staging[s + 10]!), true);
+    dv.setUint16(o + VB.facew, toHalf(roof ? Math.min(EDGE_RANGE, staging[s + 10]!) : staging[s + 10]!), true);
+    dv.setUint32(o + VB.fidx, staging[s + 11]!, true);
   }
   return out;
 }
@@ -129,18 +150,24 @@ export function readVertex(bytes: Uint8Array, i: number, posScale: number): Vert
   const o = i * VERTEX_BYTES;
   const nx = Math.max(-1, dv.getInt8(o + VB.nrm) / 127);
   const ny = Math.max(-1, dv.getInt8(o + VB.nrm + 1) / 127);
+  const isRoof = nx === 0 && ny === 0;
+  const u = dv.getUint16(o + VB.uv, true) / 65535;
+  const v = dv.getUint16(o + VB.uv + 2, true) / 65535;
+  const facew = fromHalf(dv.getUint16(o + VB.facew, true));
   return {
     x: dv.getUint16(o + VB.posz, true) / posScale,
     y: dv.getUint16(o + VB.posz + 2, true) / posScale,
     z0: dv.getUint16(o + VB.posz + 4, true) / Z_SCALE,
     z1: dv.getUint16(o + VB.posz + 6, true) / Z_SCALE,
-    u: dv.getUint16(o + VB.uv, true) / 65535,
-    v: dv.getUint16(o + VB.uv + 2, true) / 65535,
+    u,
+    v,
     fh0: fromHalf(dv.getUint16(o + VB.fh, true)),
     fh1: fromHalf(dv.getUint16(o + VB.fh + 2, true)),
     nx,
     ny,
-    facew: fromHalf(dv.getUint16(o + VB.facew, true)),
-    isRoof: nx === 0 && ny === 0,
+    facew,
+    isRoof,
+    fidx: dv.getUint32(o + VB.fidx, true),
+    edge: isRoof ? [u * EDGE_RANGE, v * EDGE_RANGE, facew] : [0, 0, 0],
   };
 }

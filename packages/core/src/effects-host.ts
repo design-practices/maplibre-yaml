@@ -42,6 +42,27 @@ export interface EffectLayerRef {
   effect: EffectBlock;
 }
 
+/**
+ * One authored full-frame pass: `runtime.screen` (v2) / root `screen:` (v1)
+ * items, `type` plus flat params and an optional `before: <layer-id>`.
+ */
+export interface ScreenPassBlock {
+  type: string;
+  before?: string;
+  [param: string]: unknown;
+}
+
+/**
+ * The document's scene-scoped effects (KTD15): what is not on any one layer.
+ * Each key is present only when the document has it.
+ */
+export interface EffectScene {
+  /** `runtime.screen` (v1 root `screen:`): full-frame passes, in order. */
+  screen?: ScreenPassBlock[];
+  /** `runtime.lighting` (v1 root `lighting:`): ground shadows. */
+  lighting?: { shadows?: { color?: string; opacity?: number; layers?: string[] } };
+}
+
 /** What {@link EffectsHost.attach} returns. */
 export interface EffectsAttachment {
   /** Remove every effect this attachment added and restore the static layers. */
@@ -95,6 +116,21 @@ export interface EffectsHost {
     effect: EffectBlock,
     layer: Record<string, unknown>
   ): Record<string, unknown> | null | undefined;
+  /**
+   * Validate the scene blocks (KTD15, optional: an older host has none).
+   * Issue paths are relative to the scene, e.g. `["screen", 0, "type"]`.
+   */
+  validateScene?(scene: EffectScene): EffectIssue[];
+  /**
+   * Attach the document's scene blocks — `runtime.lighting` (ground
+   * shadows, ml-3mwb U7) and `runtime.screen` (full-frame passes, U8) — to
+   * a live map, after {@link attach} (KTD15, optional: apiVersion 1,
+   * additive; a host without it predates scenes, and `<ml-map>` says so
+   * once). Like {@link attach}, it never throws for an unsupported
+   * environment: each part that cannot run declares absence with one
+   * warning and the map draws without it.
+   */
+  attachScene?(map: MapLibreMap, scene: EffectScene): EffectsAttachment;
 }
 
 const SLOT = Symbol.for("@maplibre-yaml/effects-host");

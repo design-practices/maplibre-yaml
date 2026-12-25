@@ -272,6 +272,10 @@ export function normalizeMapBlock(input: V1MapInput): MapModel {
   // Same presence rule as markers: zero popups lose nothing on emit.
   if (input.popups !== undefined && input.popups.length > 0)
     model.runtime.popups = input.popups;
+  if (input.lighting !== undefined) model.runtime.lighting = input.lighting;
+  // Same presence rule: zero screen passes draw nothing and lose nothing.
+  if (input.screen !== undefined && input.screen.length > 0)
+    model.runtime.screen = input.screen;
   // Style half: images fully compile (sprite merge on export). An empty
   // record normalizes away like an empty markers list.
   if (input.images !== undefined && Object.keys(input.images).length > 0)
@@ -373,6 +377,8 @@ export function denormalizeOptions(model: MapModel): {
   sky?: MapModel["style"]["sky"];
   projection?: MapModel["style"]["projection"];
   light?: MapModel["style"]["light"];
+  lighting?: MapModel["runtime"]["lighting"];
+  screen?: MapModel["runtime"]["screen"];
 } {
   const options: {
     title?: string;
@@ -388,6 +394,8 @@ export function denormalizeOptions(model: MapModel): {
     sky?: MapModel["style"]["sky"];
     projection?: MapModel["style"]["projection"];
     light?: MapModel["style"]["light"];
+    lighting?: MapModel["runtime"]["lighting"];
+    screen?: MapModel["runtime"]["screen"];
   } = {};
   // The map's accessible name and description: style half (they export as
   // the style's `name`/`metadata`), but the live map applies them to the
@@ -398,6 +406,8 @@ export function denormalizeOptions(model: MapModel): {
   if (model.runtime.legend !== undefined) options.legend = model.runtime.legend;
   if (model.runtime.markers !== undefined) options.markers = model.runtime.markers;
   if (model.runtime.popups !== undefined) options.popups = model.runtime.popups;
+  // Not drawn by the renderer: carried so a live update re-attaches the effects (U8).
+  if (model.runtime.screen !== undefined) options.screen = model.runtime.screen;
   // The params panel (U8) is the first reader of `parameters:` — control
   // metadata joined with `state:` defaults at render time.
   if (model.runtime.parameters !== undefined)
@@ -421,5 +431,8 @@ export function denormalizeOptions(model: MapModel): {
   if (model.style.projection !== undefined) options.projection = model.style.projection;
   // Same again for `light`: applied with `map.setLight` once the style loads.
   if (model.style.light !== undefined) options.light = model.style.light;
+  // Not the renderer's: <ml-map> hands it to the effects host, and a live
+  // update that changes it re-attaches the effects.
+  if (model.runtime.lighting !== undefined) options.lighting = model.runtime.lighting;
   return options;
 }

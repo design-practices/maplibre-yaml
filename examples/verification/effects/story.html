@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>maplibre-yaml effects (experimental) — screen passes in a story</title>
+  <!--
+    Demo AND browser fixture (e2e/effects-screen.spec.ts): a scrollytelling
+    story whose root `screen:` passes run over the story's map, as they do
+    over a `type: map` document's (STORY_MAP_KEYS hands `screen` to the
+    story's <ml-map>, which attaches it).
+    Build first:  pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
+    Serve:        pnpm verify:serve
+    Open:         /examples/verification/effects/story.html
+    Query params:
+      screen = vignette (default) | invert | ...   the story's one screen pass
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>html, body { margin: 0; } ml-scrollytelling { display: block; }</style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <script type="module">
+    // The effects package first, so the story's `screen:` validates against
+    // the registered effects when the story parses.
+    await import("/packages/effects/dist/register.browser.js");
+    const fx = await import("/packages/effects/dist/index.browser.js");
+    fx.registerEffect({
+      type: "invert",
+      backend: fx.backends.screen,
+      params: fx.z.object({}).strict(),
+      fragment: "vec4 screen_color(ScreenInput s) { return vec4(s.color.a - s.color.rgb, s.color.a); }",
+    });
+    await import("/packages/core/register.js");
+
+    const pass = new URLSearchParams(location.search).get("screen") ?? "vignette";
+    const story = document.createElement("ml-scrollytelling");
+    story.id = "story";
+    const yaml = document.createElement("script");
+    yaml.type = "text/yaml";
+    yaml.textContent = `
+type: scrollytelling
+id: screen-story
+config:
+  center: [-74.0012, 40.7]
+  zoom: 16
+  fadeDuration: 0
+  mapStyle: "${location.origin}/examples/verification/effects/screen-style.json"
+layers:
+  - id: ground
+    type: background
+    paint: { background-color: "#20242c" }
+screen:
+  - type: ${pass}
+chapters:
+  - { id: one, title: One, center: [-74.0012, 40.7], zoom: 16 }
+  - { id: two, title: Two, center: [-74.0, 40.701], zoom: 16 }
+`;
+    story.appendChild(yaml);
+    document.body.appendChild(story);
+    const map = await story.mapReady();
+    window.__story = {
+      story, map, fx,
+      scenes: () => [fx.getAttachedScene(story.mapElement.getMap())].filter(Boolean),
+      idle: () => new Promise((r) => { map.once("idle", () => r()); map.triggerRepaint(); }),
+      ready: true,
+    };
+  </script>
+</body>
+</html>

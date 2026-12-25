@@ -10,7 +10,9 @@
  *   they share are counted in each, as a page loading either fetches them);
  * - the npm (bundler) build: the closures of `dist/index.js` and
  *   `dist/register.js`;
- * - the tile-mesh worker, `dist/extrusions-worker.js`;
+ * - the tile-mesh worker every backend shares, `dist/mesh-worker.js`
+ *   (`dist/extrusions-worker.js`, its pre-U10 alias, is the same build and
+ *   is checked to stay identical rather than budgeted twice);
  * - every lazy backend entry, `dist/backends/*.js` (KTD14's stable-named
  *   entries) — a new one without a budget fails, naming it;
  * - the published declarations: total raw bytes of `dist/**\/*.d.ts`.
@@ -93,7 +95,7 @@ const ENTRIES: Record<string, string> = {
   "cdn: register.browser.js + static imports": "register.browser.js",
   "npm: index.js + static imports": "index.js",
   "npm: register.js + static imports": "register.js",
-  "extrusions-worker.js": "extrusions-worker.js",
+  "mesh-worker.js": "mesh-worker.js",
 };
 
 /** What each budgeted item measures, from the current build. */
@@ -196,6 +198,12 @@ describe.skipIf(!built || !budgets)("size budgets (size-budgets.json, D5)", () =
       if (actual > budgetFor(recorded)) over.push(`${b}: ${actual} > ${budgetFor(recorded)}`);
     }
     expect(over).toEqual([]);
+  });
+
+  it("extrusions-worker.js is the same build as mesh-worker.js (an alias, not a second budget)", () => {
+    const strip = (f: string) => readFileSync(join(DIST, f), "utf8").replace(/\/\/# sourceMappingURL=.*$/gm, "");
+    expect(existsSync(join(DIST, "extrusions-worker.js"))).toBe(true);
+    expect(strip("extrusions-worker.js")).toBe(strip("mesh-worker.js"));
   });
 
   it("the published .d.ts files stay within their total-size budget", () => {

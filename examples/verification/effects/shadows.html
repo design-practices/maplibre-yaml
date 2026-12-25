@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>maplibre-yaml effects (experimental) — ground shadows</title>
+  <!--
+    Demo AND browser fixture for ground shadows (ml-3mwb U7; e2e/effects-shadows.spec.ts).
+    Build first:  pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
+    Serve:        pnpm verify:serve
+    Open:         /examples/verification/effects/shadows.html
+
+    PASS = grey blocks on a warm ground, each casting one hard-edged blue-grey
+    shadow north-west, away from a sun in the south-east. Shadows that
+    overlap, and the shadow of a block cut by a tile edge (the dotted
+    lines), are ONE even tone: they darken once. Sun below the horizon
+    (alt=-3): no shadows. `time=1`: step the hour (bottom-left) and the
+    shadows swing round the blocks; nothing is remeshed.
+    FAIL = a darker stripe along a tile edge, a darker overlap, a shadow on
+    the sun's side, or shadows at night.
+
+    Query params:
+      scene   = seam (default) | crosshatch    crosshatch = the lower-Manhattan fixture + tonal-hatch
+      shadows = 0 | 1 (default)                0 = no `lighting:` block at all
+      opacity = 0–1 (default 0.5)              the shadows' opacity
+      az, alt = the sun, degrees (default 135, 35): light.sun azimuth/altitude
+      time=1  = the sun from a `type: time` parameter `hour` with controls.playback (AE2)
+      layers=1  also cast from a PLAIN extrusion (no effect) through shadows.layers
+      (block F sits far north, at 60°: the latitude-drift probe flies there)
+      failfb=1  re-attach the shadows with their framebuffer forced incomplete (absence)
+      fx=0    = no effects package: the static fallback
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #4d4d4e; }
+    ml-map { display: block; height: 100%; }
+    #errors { position: fixed; top: 8px; left: 8px; right: 8px; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import "/packages/core/register.js";
+
+    const q = new URLSearchParams(location.search);
+    const scene = q.get("scene") === "crosshatch" ? "crosshatch" : "seam";
+    const fxOn = q.get("fx") !== "0";
+    const shadowsOn = q.get("shadows") !== "0";
+    const opacity = q.has("opacity") ? Number(q.get("opacity")) : 0.5;
+    const az = Number(q.get("az") ?? 135), alt = Number(q.get("alt") ?? 35);
+    const timed = q.get("time") === "1";
+
+    // Every message posted to the effects' mesh workers (not MapLibre's own,
+    // which a setLight style update may message): AE2 proves a sun step
+    // remeshes nothing.
+    const posted = { count: 0, workers: 0 };
+    const meshWorkers = new WeakSet();
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url, opts) {
+        super(url, opts);
+        if (/(mesh|extrusions)-worker/.test(String(url))) { meshWorkers.add(this); posted.workers++; }
+      }
+    };
+    const origPost = NativeWorker.prototype.postMessage;
+    NativeWorker.prototype.postMessage = function (...a) { if (meshWorkers.has(this)) posted.count++; return origPost.apply(this, a); };
+
+    let fx = null;
+    if (fxOn) {
+      await import("/packages/effects/dist/register.browser.js");
+      fx = await import("/packages/effects/dist/index.browser.js");
+      fx.registerEffect({
+        type: "flat-ink",
+        backend: fx.backends.extrusions,
+        params: fx.z.object({ color: fx.z.string().default("#d0d0d0") }).strict(),
+        uniforms: (p) => ({ u_color: p.color }),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * (0.55 + 0.45 * i.diffuse), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
+    }
+    const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
+
+    // ---- the seam scene: blocks straddling z16 tile edges on a flat ground
+    const Z = 16, N = 2 ** Z;
+    const E = (19295 / N) * 360 - 180; // a z16 tile column edge in lower Manhattan
+    const latOfY = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI;
+    const LAT_E = latOfY(Math.floor(((1 - Math.log(Math.tan(Math.PI / 4 + (40.708 * Math.PI) / 360)) / Math.PI) / 2) * N)); // a z16 row edge
+    const C = { lng: E + 0.0006, lat: LAT_E - 0.0012 };
+    const box = (w, s, e, n) => ({ w, s, e, n });
+    // name → footprint and height; A and B straddle the seams, D's shadow runs over C's
+    const BLOCKS = {
+      A: { ...box(E - 0.0008, C.lat - 0.0003, E + 0.0008, C.lat + 0.0003), h: 60 },
+      B: { ...box(E - 0.0018, LAT_E - 0.00025, E - 0.0012, LAT_E + 0.00025), h: 60 },
+      C: { ...box(E + 0.0022, C.lat - 0.0002, E + 0.0028, C.lat + 0.0002), h: 60 },
+      D: { ...box(E + 0.0030, C.lat - 0.0005, E + 0.0034, C.lat - 0.0002), h: 120 },
+    };
+    // P: a plain extrusion (no effect), south of the seam blocks, casting only through shadows.layers
+    const PLAIN = { ...box(E + 0.0014, C.lat - 0.0012, E + 0.0020, C.lat - 0.0008), h: 40 };
+    // F: an effect block far north (60°), for a map attached at 40.7° that flies there (latitude drift)
+    const FAR = { ...box(E - 0.0006, 59.9998, E + 0.0006, 60.0002), h: 60 };
+    const ring = (b) => [[[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]]];
+    const fc = (entries) => ({
+      type: "FeatureCollection",
+      features: entries.map(([name, b]) => ({ type: "Feature", properties: { name, h: b.h }, geometry: { type: "Polygon", coordinates: ring(b) } })),
+    });
+    const sun = timed
+      ? { date: "2026-06-21", time: "{hour}", timezone: "America/New_York" }
+      : { azimuth: az, altitude: alt };
+    const seamDoc = {
+      type: "map",
+      id: "shadows-seam",
+      config: {
+        center: [C.lng, C.lat + 0.0004], zoom: 16.6, pitch: 0, bearing: 0, fadeDuration: 0,
+        mapStyle: new URL("./shadows-base-style.json", location.href).href,
+      },
+      light: { sun },
+      sources: {
+        blocks: { type: "geojson", data: fc([...Object.entries(BLOCKS), ["F", FAR]]) },
+        plain: { type: "geojson", data: fc([["P", PLAIN]]) },
+        patches: {
+          type: "geojson",
+          data: fc([["lower", box(E - 0.0030, C.lat - 0.0010, E - 0.0020, C.lat - 0.0006)], ["upper", box(E + 0.0040, C.lat + 0.0006, E + 0.0050, C.lat + 0.0012)]]),
+        },
+        label: { type: "geojson", data: { type: "FeatureCollection", features: [{ type: "Feature", properties: { t: "Seam Street" }, geometry: { type: "Point", coordinates: [E - 0.0004, C.lat - 0.0010] } }] } },
+      },
+      layers: [
+        { id: "ground", type: "background", paint: { "background-color": "#e8e4d8" } },
+        { id: "patch-lower", type: "fill", source: "patches", filter: ["==", ["get", "name"], "lower"], paint: { "fill-color": "#3a8f5a" } },
+        { id: "patch-upper", type: "fill", source: "patches", filter: ["==", ["get", "name"], "upper"], paint: { "fill-color": "#2f5fb0" } },
+        { id: "plain", type: "fill-extrusion", source: "plain", paint: { "fill-extrusion-color": "#b07040", "fill-extrusion-height": ["get", "h"] } },
+        {
+          id: "blocks", type: "fill-extrusion", source: "blocks",
+          paint: { "fill-extrusion-color": "#c0392b", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": 0 },
+          effect: { type: "flat-ink" },
+        },
+        {
+          id: "labels", type: "symbol", source: "label",
+          layout: { "text-field": ["get", "t"], "text-font": ["Noto Sans Italic"], "text-size": 30 },
+          paint: { "text-color": "#111111", "text-halo-color": "#ffffff", "text-halo-width": 3 },
+        },
+      ],
+    };
+    if (timed) {
+      seamDoc.state = { hour: { default: "09:00" } };
+      seamDoc.parameters = {
+        hour: { type: "time", label: "Time of day", values: ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"] },
+      };
+      seamDoc.controls = { playback: { parameter: "hour", position: "bottom-left", interval: 1000 } };
+    }
+
+    let doc;
+    if (scene === "seam") {
+      doc = seamDoc;
+    } else {
+      const text = (await (await fetch("./crosshatch.yaml")).text()).replaceAll("{{origin}}", location.origin);
+      const parsed = YAMLParser.safeParseMapBlock(text);
+      if (!parsed.success) throw new Error(JSON.stringify(parsed.errors));
+      doc = parsed.data;
+      doc.config.fadeDuration = 0;
+    }
+    if (shadowsOn) {
+      doc.lighting = { shadows: { color: "#1a2040", opacity, ...(q.get("layers") === "1" && scene === "seam" ? { layers: ["plain"] } : {}) } };
+    }
+    const parsed = YAMLParser.safeParseMapBlock(JSON.stringify(doc));
+    if (!parsed.success) {
+      const el = document.createElement("div");
+      el.id = "errors";
+      el.textContent = parsed.errors.map((e) => `${e.path}: ${e.message}`).join("\n");
+      document.body.appendChild(el);
+      throw new Error(el.textContent);
+    }
+
+    const el = document.createElement("ml-map");
+    el.id = "map";
+    el.config = parsed.data;
+    document.body.appendChild(el);
+    const map = await el.mapReady();
+    const gl = map.getCanvas().getContext("webgl2");
+
+    if (fx && q.get("failfb") === "1") {
+      // the absence path: the same scene, its mask framebuffer forced incomplete
+      fx.attachScene(map, { lighting: parsed.data.lighting }, { debug: { failFramebuffer: true } });
+    }
+
+    // ---- instrumentation --------------------------------------------------
+    const draws = { total: 0 };
+    for (const name of ["drawElements", "drawArrays"]) {
+      const orig = gl[name].bind(gl);
+      gl[name] = (...a) => { draws.total++; return orig(...a); };
+    }
+    let contextLosses = 0;
+    map.on("webglcontextlost", () => contextLosses++);
+    const origRaf = window.requestAnimationFrame.bind(window);
+    const idle = () => new Promise((r) => { map.once("idle", () => r()); map.triggerRepaint(); });
+    const frames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? (map.off("render", f), r()) : map.triggerRepaint()); map.on("render", f); map.triggerRepaint(); });
+    const effects = () => (fx && el.getMap() ? fx.getAttachedEffects(el.getMap()) : []);
+    const shadows = () => (fx && el.getMap() ? fx.getAttachedScene(el.getMap())?.shadows ?? null : null);
+    async function settle() {
+      await Promise.all(effects().map((e) => e.handle?.ready()));
+      await (fx && el.getMap() ? fx.getAttachedScene(el.getMap())?.ready() : undefined);
+      await idle();
+      await frames(3);
+    }
+    /** The finished frame's pixels, read inside the render event (no preserveDrawingBuffer needed). */
+    function capture() {
+      return new Promise((resolve) => {
+        map.once("render", () => {
+          const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+          const px = new Uint8Array(w * h * 4);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          resolve({ w, h, px });
+        });
+        map.triggerRepaint();
+      });
+    }
+    function diff(a, b, tol = 0) {
+      let n = 0, max = 0;
+      for (let i = 0; i < a.px.length; i += 4) {
+        const d = Math.max(Math.abs(a.px[i] - b.px[i]), Math.abs(a.px[i + 1] - b.px[i + 1]), Math.abs(a.px[i + 2] - b.px[i + 2]));
+        if (d > max) max = d;
+        if (d > tol) n++;
+      }
+      return { differing: n, max, of: a.px.length / 4 };
+    }
+    const layers = () => (map.getLayersOrder ? map.getLayersOrder() : map.getStyle().layers.map((l) => l.id));
+    /** A frame with a do-nothing custom layer where the shadow layer sits, the shadows detached meanwhile. */
+    async function captureNoopInSlot() {
+      const order = layers();
+      const at = order.indexOf("::fx-shadows");
+      if (at < 0) throw new Error("no shadow layer to stand in for");
+      const before = order[at + 1];
+      const scene = fx.getAttachedScene(map);
+      const lighting = parsed.data.lighting;
+      scene.detach();
+      map.addLayer({ id: "noop-in-slot", type: "custom", renderingMode: "2d", render() {} }, before);
+      await settle();
+      const img = await capture();
+      map.removeLayer("noop-in-slot");
+      fx.attachScene(map, { lighting });
+      await settle();
+      return img;
+    }
+    async function loseAndRestore() {
+      const ext = gl.getExtension("WEBGL_lose_context");
+      const lost = new Promise((r) => map.once("webglcontextlost", r));
+      ext.loseContext();
+      await lost;
+      await new Promise((r) => setTimeout(r, 200));
+      const restored = new Promise((r) => map.once("webglcontextrestored", r));
+      ext.restoreContext();
+      await restored;
+    }
+    function sampleFps(ms = 5000) {
+      return new Promise((resolve) => {
+        let renders = 0;
+        const onRender = () => renders++;
+        map.on("render", onRender);
+        const start = performance.now();
+        const b0 = map.getBearing();
+        const tick = (now) => {
+          const t = now - start;
+          if (t >= ms) {
+            map.off("render", onRender);
+            map.jumpTo({ bearing: b0 });
+            resolve({ ms: t, renders, fps: (renders * 1000) / t });
+            return;
+          }
+          map.jumpTo({ bearing: b0 + (t / 1000) * 12 });
+          origRaf(tick);
+        };
+        origRaf(tick);
+      });
+    }
+
+    // ---- ground probes (spherical metres, as MapLibre's mercator draws them)
+    const GROUND = [232, 228, 216];
+    const M_PER_DEG = 40075016.68557849 / 360;
+    /** The lng/lat `east` and `north` metres from (lng, lat). */
+    const offset = (lng, lat, east, north) => [lng + east / (M_PER_DEG * Math.cos((lat * Math.PI) / 180)), lat + north / M_PER_DEG];
+    /** A frame's pixel under a ground point (null off screen). */
+    function pxAt(img, lng, lat) {
+      const r = gl.drawingBufferWidth / map.getCanvas().clientWidth;
+      const p = map.project([lng, lat]);
+      const X = Math.round(p.x * r), Y = Math.round(p.y * r);
+      if (X < 0 || Y < 0 || X >= img.w || Y >= img.h) return null;
+      const i = ((img.h - 1 - Y) * img.w + X) * 4;
+      return [img.px[i], img.px[i + 1], img.px[i + 2]];
+    }
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const isGround = (c) => !!c && Math.abs(c[0] - GROUND[0]) <= 1 && Math.abs(c[1] - GROUND[1]) <= 1 && Math.abs(c[2] - GROUND[2]) <= 1;
+    /**
+     * Metres of shadow along a compass `bearing` from a ground point: steps
+     * of `step` metres while the frame is darker than the bare ground by
+     * more than `tol` and the unshadowed `zero` frame shows bare ground
+     * there (so an occluding building never counts as shadow).
+     */
+    function shadowRun(img, zero, lng, lat, { bearing = 0, maxM = 800, tol = 4, step = 0.25 } = {}) {
+      const b = (bearing * Math.PI) / 180;
+      let m = 0;
+      for (; m < maxM; m += step) {
+        const [x, y] = offset(lng, lat, m * Math.sin(b), m * Math.cos(b));
+        const c = pxAt(img, x, y), z = pxAt(zero, x, y);
+        if (!c || !isGround(z) || lum(GROUND) - lum(c) <= tol) break;
+      }
+      return m;
+    }
+    /** CSS pixels per metre north on the ground at the view's centre. */
+    const pxPerMetre = () => {
+      const c = map.getCenter();
+      const [lng, lat] = offset(c.lng, c.lat, 0, 100);
+      const a = map.project([c.lng, c.lat]), b = map.project([lng, lat]);
+      return Math.hypot(a.x - b.x, a.y - b.y) / 100;
+    };
+
+    window.__sh = {
+      map, el, fx, gl, scene, doc: parsed.data, BLOCKS, PLAIN, FAR, E, LAT_E, C, posted, draws, GROUND,
+      offset, pxAt, lum, isGround, shadowRun, pxPerMetre,
+      get contextLosses() { return contextLosses; },
+      settle, idle, frames, capture, diff, layers, captureNoopInSlot, loseAndRestore, sampleFps, effects, shadows,
+      ready: true,
+    };
+  </script>
+</body>
+</html>

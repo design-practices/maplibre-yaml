@@ -1,0 +1,72 @@
+# The fills backend (ml-3mwb U10, R17) on real base data: Battery Park's
+# canopy and the harbour's water, from the vendored OpenMapTiles fixture
+# (OpenStreetMap, ODbL — see ../data/omt/README.md).
+#
+# Two fill effects registered by the demo page: `canopy` on the `park`
+# layer (procedural tree crowns in world metres, lit by the map's light)
+# and `ripple` on `water` (animated: it repaints only while the map is
+# visible, and stands still under prefers-reduced-motion). Static buildings
+# stand on top. Every layer is plain style spec, so without the effects
+# package the document renders its own fallback: flat green parks and flat
+# blue water.
+type: map
+id: fills
+config:
+  center: [-74.0158, 40.7036]
+  zoom: 16.2
+  pitch: 45
+  bearing: -20
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+light:
+  anchor: map
+  position: [1.15, 225, 40]
+sources:
+  omt:
+    type: vector
+    tiles: ["{{origin}}/examples/verification/data/omt/{z}/{x}/{y}.pbf"]
+    minzoom: 13
+    maxzoom: 14
+    bounds: [-74.035, 40.695, -73.985, 40.735]
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  - id: earth
+    type: background
+    paint:
+      background-color: "#d9d4c3"
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#3f6f8f"
+    effect:
+      type: ripple
+  # OpenMapTiles puts city parks in `landcover` (class grass, subclass
+  # park); its `park` layer holds national parks and protected areas.
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: landcover
+    filter: ["match", ["get", "subclass"], ["park", "garden", "grass", "recreation_ground"], true, false]
+    paint:
+      fill-color: "#5a8f4e"
+      # authored translucency: hidden while the effect draws, given back on detach
+      fill-opacity: 0.7
+    effect:
+      type: canopy
+  - id: roads
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    paint:
+      line-color: "#f4f1e8"
+      line-width: ["interpolate", ["exponential", 1.6], ["zoom"], 13, 0.6, 18, 8]
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    paint:
+      fill-extrusion-color: "#ece6d4"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]

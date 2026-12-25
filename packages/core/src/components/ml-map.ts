@@ -104,6 +104,8 @@ import {
   type EffectBlock,
   type EffectLayerRef,
   type EffectsAttachment,
+  type EffectScene,
+  type ScreenPassBlock,
 } from "../effects-host.js";
 import type {
   ChromeMount,
@@ -3130,10 +3132,10 @@ export class MLMap extends BaseElement {
    * @remarks
    * Core never imports `@maplibre-yaml/effects`: the package registers an
    * effects host (see `effects-host.ts`) and this reads it. A document
-   * without `effect:` layers returns immediately — no host lookup, no
-   * listener. When the host registers after the map loads (a dynamic
-   * import), the effects attach then; without a host at all the layers
-   * stay static and say so once.
+   * without `effect:` layers or `screen:` passes returns immediately — no
+   * host lookup, no listener. When the host registers after the map loads
+   * (a dynamic import), the effects attach then; without a host at all the
+   * layers stay static, the frame unprocessed, and the element says so once.
    */
   private setupEffects(model: MapModel, renderer: MapRenderer): void {
     const refs: EffectLayerRef[] = [];
@@ -3144,16 +3146,32 @@ export class MLMap extends BaseElement {
         refs.push({ layerId: id, effect: effect as EffectBlock });
       }
     }
-    if (refs.length === 0) return;
+    // Scene blocks (ml-3mwb U7, U8): ground shadows can come from plain
+    // extrusions alone and screen passes from no layer at all, so either
+    // reaches the host without effect layers.
+    const lighting = model.runtime.lighting;
+    const screen = (model.runtime.screen ?? []) as ScreenPassBlock[];
+    if (refs.length === 0 && !lighting && screen.length === 0) return;
 
     const attach = () => {
       if (this.renderer !== renderer || this.effectsAttachment) return;
       const map = renderer.getMap();
       const host = getEffectsHost();
       if (!map || !host) return;
+      const parts: EffectsAttachment[] = [];
+      this.effectsAttachment = { detach: () => parts.forEach((p) => p.detach()) };
       try {
         // The renderer's allowedOrigins check, read per URL (ml-vhbt).
-        this.effectsAttachment = host.attach(map, refs, { refuseUrl: (url) => renderer.refuseUrl(url) });
+        if (refs.length > 0) parts.push(host.attach(map, refs, { refuseUrl: (url) => renderer.refuseUrl(url) }));
+        // KTD15: the scene methods are optional — an older effects package has none.
+        const scene: EffectScene = {};
+        if (lighting) scene.lighting = lighting;
+        if (screen.length > 0) scene.screen = screen;
+        if (host.attachScene && (scene.lighting || scene.screen)) parts.push(host.attachScene(map, scene));
+        else if (!host.attachScene) {
+          if (lighting) console.warn("[maplibre-yaml] runtime.lighting needs @maplibre-yaml/effects ≥ 0.2");
+          if (screen.length > 0) console.warn("[maplibre-yaml] screen passes need @maplibre-yaml/effects 0.2+");
+        }
       } catch (error) {
         // A host must declare absence rather than throw; if one throws
         // anyway, the static layers are still on the map — say so, don't
@@ -3167,11 +3185,30 @@ export class MLMap extends BaseElement {
         attach();
         return;
       }
+      const types = [
+        ...new Set([...refs.map((r) => r.effect.type), ...screen.map((p) => p.type), ...(lighting ? ["lighting"] : [])]),
+      ];
+      // One clause per kind the document has, so a single-kind document reads right.
+      const clauses: string[] = [];
+      if (refs.length > 0) {
+        const one = refs.length === 1;
+        clauses.push(
+          `${refs.length} layer effect${one ? "" : "s"} (${[...new Set(refs.map((r) => r.effect.type))].join(", ")}) ` +
+            `render${one ? "s as its" : " as their"} static fallback`
+        );
+      }
+      if (screen.length > 0) {
+        const one = screen.length === 1;
+        clauses.push(
+          `the screen pass${one ? "" : "es"} (${[...new Set(screen.map((p) => p.type))].join(", ")}) ` +
+            `${one ? "is" : "are"} not drawn`
+        );
+      }
+      if (lighting) clauses.push("the ground shadows (runtime.lighting) are not drawn");
       console.warn(
-        `[maplibre-yaml] ${refs.length} layer(s) declare an effect ` +
-          `(${[...new Set(refs.map((r) => r.effect.type))].join(", ")}) but ` +
-          "@maplibre-yaml/effects is not loaded — they render as their static " +
-          'fallback. Import "@maplibre-yaml/effects/register" to enable them.'
+        `[maplibre-yaml] the document declares effects (${types.join(", ")}) but ` +
+          `@maplibre-yaml/effects is not loaded: ${clauses.join(" and ")}. ` +
+          'Import "@maplibre-yaml/effects/register" to enable them.'
       );
       this.effectsWait = onEffectsHost(() => {
         this.effectsWait = null;

@@ -32,7 +32,7 @@ import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../class
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */
 const AUTO_LEGEND = { position: 'top-left', collapsed: false } as const satisfies Partial<LegendConfig>;
-import type { MarkerConfig, StandalonePopupConfig, FitToConfig } from '../schemas/map.schema';
+import type { MarkerConfig, StandalonePopupConfig, FitToConfig, ScreenConfig } from '../schemas/map.schema';
 import type { ControlsManager } from './controls-manager';
 import type { MarkersManager } from './markers-manager';
 import { PopupsManager } from './popups-manager';
@@ -48,6 +48,7 @@ import type { ParamsBuilder, ParamsPanelConfig, ParameterMeta } from './params-b
 import type {
   ImageConfig,
   LightConfig,
+  LightingConfig,
   TerrainConfig,
   SkyConfig,
   ProjectionConfig,
@@ -423,6 +424,12 @@ export interface MapRendererOptions {
   /** Standalone `popups:` (U14) — opened at their coordinates on load. */
   popups?: StandalonePopupConfig[];
   /**
+   * The document's `screen:` passes (ml-3mwb U8). The renderer never draws
+   * them (`@maplibre-yaml/effects` does, through `<ml-map>`); it carries the
+   * block so a live update that changes it re-attaches the effects.
+   */
+  screen?: ScreenConfig;
+  /**
    * Named images (`images:`) registered via `map.addImage` before layers are
    * added, so `icon-image`/`*-pattern` references resolve on first render.
    */
@@ -433,6 +440,12 @@ export interface MapRendererOptions {
    * light cannot ride in on the style object.
    */
   light?: LightConfig;
+  /**
+   * Scene lighting (`lighting:` / `runtime.lighting`, ml-3mwb U7). Not drawn
+   * by the renderer: `<ml-map>` hands it to the effects host, and an update
+   * that changes it re-attaches the effects.
+   */
+  lighting?: LightingConfig;
   /**
    * `parameters:` presentation metadata — rendered as the params panel
    * (U8), each control writing its state key via `setGlobalStateProperty`.
@@ -595,7 +608,7 @@ const NO_STATE_SETTER = 'the running maplibre-gl has no setGlobalStateProperty (
 /** The document's option blocks, as `denormalizeOptions` names them. */
 const DOCUMENT_OPTION_KEYS = [
   'title', 'description', 'controls', 'legend', 'state', 'parameters', 'markers',
-  'popups', 'images', 'terrain', 'sky', 'projection', 'light',
+  'popups', 'images', 'terrain', 'sky', 'projection', 'light', 'lighting', 'screen',
 ] as const satisfies readonly (keyof DocumentOptions)[];
 
 /**
@@ -1663,6 +1676,19 @@ export class MapRenderer {
       // defaults once.
       const setState = this.stateSetter();
       if (setState) for (const [key, { value }] of this.stateValues) setState.call(this.map, key, value);
+      // So does the light: a new style carries its own stylesheet light (a
+      // switched basemap's, or — the style maplibre-gl 5 and 6 rebuild after
+      // a WebGL context restore — the original stylesheet's), which would
+      // replace the document's on the extrusions and the effects' sun and
+      // shadows (ml-3mwb U7). A rejected light warns as on first load, and
+      // the rest of this handler still runs.
+      if (this.lit) {
+        try {
+          this.applyLight(this.lit[0], this.lit[1]);
+        } catch (error) {
+          console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+        }
+      }
       // The style a restored WebGL context rebuilt has loaded: its flow and field layers go back on.
       if (this.flowRestorePending) this.restoreFlowLayers();
     });

@@ -28,9 +28,12 @@
  * });
  * ```
  *
+ * A document's `runtime.screen` (v1 `screen:`) runs full-frame passes
+ * registered with `backend: backends.screen` over the drawn map.
+ *
  * `import "@maplibre-yaml/effects/register"` adds the built-ins
- * (`tonal-hatch`, `blueprint`) and hooks the package into core's
- * `<ml-map>`.
+ * (`tonal-hatch`, `blueprint`; screen: `bloom`, `grain`, `vignette`,
+ * `palette`, `edges`, `pixelate`) and hooks the package into core's `<ml-map>`.
  */
 
 import { setOnRegister } from "./registry";
@@ -41,10 +44,11 @@ setOnRegister(installEffectsHost);
 
 export { z } from "zod/v3";
 export { registerEffect, effectRegistry, EffectRegistry } from "./registry";
-export { backends, extrusions } from "./backends";
+export { backends, extrusions, screen, fills, lines } from "./backends";
 export {
   attachEffects,
   validateEffect,
+  splitEffectBlock,
   getAttachedEffects,
   type EffectBlock,
   type EffectIssue,
@@ -52,7 +56,26 @@ export {
   type AttachedEffect,
   type EffectsHandle,
 } from "./attach";
+export {
+  attachScene,
+  validateScene,
+  getAttachedScene,
+  type EffectScene,
+  type ScreenPassBlock,
+  type SceneOptions,
+  type SceneHandle,
+  type ShadowsHandle,
+  type AttachedScreenLayer,
+} from "./scene";
 export { createEffectsHost, installEffectsHost, type EffectsHostV1, type EffectsHostAttachOptions } from "./host";
+export {
+  shadowVector,
+  SHADOW_MAX_LENGTH,
+  SHADOW_FADE_FROM,
+  DEFAULT_SHADOW_COLOR,
+  DEFAULT_SHADOW_OPACITY,
+  type ShadowStats,
+} from "./backends/extrusions/shadows";
 export {
   tonalHatch,
   TonalHatchParams,
@@ -60,9 +83,24 @@ export {
   blueprint,
   BlueprintParams,
   registerBuiltins,
+  bloom,
+  BloomParams,
+  grain,
+  GrainParams,
+  vignette,
+  VignetteParams,
+  palette,
+  PaletteParams,
+  edges,
+  EdgesParams,
+  pixelate,
+  PixelateParams,
 } from "./builtins";
 export {
   VERTEX_SHADER,
+  buildVertexShader,
+  fragmentPrelude,
+  tableTexels,
   FRAGMENT_PRELUDE,
   buildFragmentShader,
   resolveUniform,
@@ -80,4 +118,9 @@ export type {
   TextureSource,
   LayerSpec,
   EffectInputDoc,
+  ScreenEffectDefinition,
+  ScreenBackend,
+  ScreenInputDoc,
+  AttributeSpec,
+  BlendMode,
 } from "./contract";

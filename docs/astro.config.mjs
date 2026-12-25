@@ -289,6 +289,7 @@ export default defineConfig({
             { label: "Export to style.json", link: "/guides/export/" },
             { label: "Export classes", link: "/guides/export-classes/" },
             { label: "Effects (experimental)", link: "/guides/effects/" },
+            { label: "Binding effect attributes", link: "/guides/effect-attributes/" },
             {
               label: "Parsing & validating in your own code",
               link: "/guides/parsing-and-validating/",

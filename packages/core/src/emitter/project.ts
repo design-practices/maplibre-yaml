@@ -32,7 +32,7 @@ import { exportClasses } from "../export";
 import type { ExportClassDefinition } from "../export";
 import { LAYER_RUNTIME_KEYS, SOURCE_RUNTIME_KEYS } from "../model/normalize";
 import { sanitizeSourcesAttribution } from "../utils/attribution";
-import { lowerEffectLayer } from "./lower-effects";
+import { lowerEffectLayer, lightingWarning, screenEmitWarning } from "./lower-effects";
 import { lowerLight } from "./lower-light";
 import { fillTimeTemplates } from "./modes";
 import { lowerSourceFormat, PMTILES_ON_EMIT, type EmitDataRef } from "./lower-formats";
@@ -987,6 +987,19 @@ export function projectStyle(
   for (const [construct, value] of Object.entries(model.runtime)) {
     // `legend: false` asks for no legend — nothing to lose on export.
     if (construct === "map" || value === undefined || value === false) continue;
+    if (construct === "lighting") {
+      requireExportClass("lighting");
+      warnings.push(lightingWarning());
+      continue;
+    }
+    // Screen passes (ml-3mwb U8) draw over the whole frame: dropping them is
+    // a visual change, so the report is lossy (`--strict` refuses), not the
+    // contract note other no-export chrome gets.
+    if (construct === "screen") {
+      requireExportClass("screen");
+      warnings.push(screenEmitWarning(value));
+      continue;
+    }
     const definition = exportClasses.get(construct);
     if (definition) {
       // A exports-with-fallback construct reaching the projection UN-lowered means

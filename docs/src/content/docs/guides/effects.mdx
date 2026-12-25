@@ -1,6 +1,6 @@
 ---
 title: "Effects (experimental)"
-description: "Shader effects on extruded buildings — the tonal-hatch and blueprint classics, the effect: key, and writing your own with registerEffect()"
+description: "Shader effects on extruded buildings and over the whole frame — the tonal-hatch and blueprint classics, the effect: key, screen passes (bloom, grain, vignette, palette, edges, pixelate) with params that follow the zoom, and writing your own with registerEffect()"
 ---
 
 :::caution[Experimental]
@@ -22,9 +22,12 @@ that layer **is** the effect's fallback:
 - on `mlym emit`, the layer ships as authored, with one `lossy` warning per
   effect ([export classes](/guides/export-classes/)).
 
-There is one backend — `extrusions`, shader effects on `fill-extrusion`
-layers — and two built-in effects written against the same public API as
-any third-party one:
+There are four backends: `extrusions`, shader effects on `fill-extrusion`
+layers; `fills` and `lines`, effects on `fill` and `line` layers
+([fills](#fills), [lines](#lines)); and `screen`, passes over the whole
+drawn frame ([screen passes](#screen-passes)). The `extrusions` backend has two
+built-in effects, written against the same public API as any third-party
+one:
 
 | Effect | What it draws |
 | --- | --- |
@@ -86,9 +89,15 @@ their params (a bad param is an error with its line, like the rest of the
 format) and attaches the effects once the map loads, detaching them on
 reload and removal. The order of the imports doesn't matter, and a document
 without effects never loads the package. The effects run their mesh building
-in a worker, `extrusions-worker.js`, loaded from beside the effects bundle;
+in a worker, `mesh-worker.js` (also published under its old name,
+`extrusions-worker.js`), loaded from beside the effects bundle;
 the CDN serves it, and bundlers that understand
 `new Worker(new URL(…, import.meta.url))` (Vite, webpack 5) emit it for you.
+Each backend's drawing code is its own file too (`backends/extrusions.js`,
+`backends/fills.js`, `backends/screen.js`, and `backends/extrusions-shadows.js`
+for ground shadows), fetched beside the bundle on the first effect that
+needs it — the effects bundle a page loads up front is the part that checks
+a document.
 
 ## Authoring `effect:` in YAML
 
@@ -211,6 +220,147 @@ map.on("load", () => {
 });
 ```
 
+## Screen passes \{#screen-passes}
+
+A **screen pass** runs over the whole frame MapLibre has drawn, after the
+layers below it: bloom, film grain, a vignette, a fixed palette, ink
+outlines, square pixels. The document lists them under a top-level `screen:` key
+(`runtime.screen` in a version 2 document; a story's root `screen:` runs
+over the story's map), in the order they run:
+
+```yaml
+screen:
+  - type: bloom
+    threshold: 0.6
+  - type: grain
+    amount: 0.06
+    before: place-labels   # run below the labels, so they stay crisp
+  - type: vignette
+```
+
+Each pass is `type` plus its params, like an `effect:` block, and an
+optional `before: <layer-id>`, the same word layers use. A pass with
+`before:` runs directly below that layer, so the layers above it are drawn
+after it and stay untouched; without `before:` it runs over everything. A
+`before:` that names no layer warns and runs over the whole frame. Passes
+with the same `before:` (or none) run in the order written. A document
+takes at most 8 passes, placed below at most 3 distinct `before:` layers:
+every pass is a full-frame draw on every frame, and every placement copies
+the frame again.
+
+| Pass | What it does | Params (default) |
+| --- | --- | --- |
+| `bloom` | The bright parts of the frame glow: a blur at quarter resolution, added back. Suits dark looks: on a light basemap most of the frame is above the threshold. | `threshold` (0.6, luminance 0–0.99), `intensity` (0.9), `radius` (1.5, at most 3) |
+| `grain` | Film grain: per-pixel noise, re-rolled 24 times a second. | `amount` (0.08), `size` (1 px), `animate` (`true`) |
+| `vignette` | The frame's edges fall off toward a color. | `strength` (0.5), `radius` (0.5), `softness` (0.5), `color` (`#000000`) |
+| `palette` | Every pixel becomes the nearest of a fixed set of colors, with ordered (Bayer) dither. | `colors` (2–16 hex colors; default four greys), `dither` (4: 0, 2, 4 or 8), `spread` (0.25) |
+| `edges` | Outlines where the frame's color changes sharply. It sees colors, not depth, so it outlines colour boundaries rather than buildings' silhouettes. | `color` (`#000000`), `threshold` (0.2), `width` (1 px), `opacity` (1) |
+| `pixelate` | Pixel art: the frame in square blocks, each the colour of its centre pixel (nearest neighbour, no blending). The passes after it work per block (a `palette`'s dither is one threshold per block), and layer effects under it read the block size as `i.block`. | `size` (4 CSS px, 1–64; rounded to whole device pixels) |
+
+Params are numbers, booleans and hex colors only: a pass never takes a URL
+or anything that becomes shader code. Unknown params, and a `type` that
+isn't a registered screen effect, are positioned parse errors once the
+package is loaded.
+
+**Params that follow the zoom.** Any number param can instead be a MapLibre
+zoom expression, the same two forms a style's zoom functions use, and the
+pass re-reads it at the map's zoom on every frame:
+
+```yaml
+screen:
+  - type: pixelate
+    # one CSS pixel up to z12, two from z13
+    size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]
+  - type: vignette
+    strength: ["interpolate", ["exponential", 1.5], ["zoom"], 10, 0.2, 16, 0.6]
+  - type: bloom
+    intensity: ["step", ["zoom"], 0.5, 15, 1.2]
+```
+
+`interpolate` takes `["linear"]` or `["exponential", base]`; `step` holds
+each value until the next stop. Both clamp outside their stops, exactly as
+in MapLibre. The input must be `["zoom"]`: a pass runs over the whole frame,
+so there is no feature to read with `["get", …]`. Every output is checked
+against the param's range at parse time, and a malformed expression is a
+positioned error at the offending entry. Colors and choices (`palette`'s
+`colors` and `dither`, `grain`'s `animate`) don't follow the zoom.
+
+**What `before:` protects.** MapLibre draws the opaque parts of `fill` and
+`background` layers that sit below the first 3D layer (the first
+`fill-extrusion`, or an extrusion effect) in a separate pass *before*
+everything else, whatever their order. A screen pass therefore processes
+those layers even when they sit above its `before:`. Symbols, lines,
+circles, extrusions, translucent fills and fills that carry their own
+[fill effect](#fills) (the effect draws in the layer's slot, in order) above
+`before:` are drawn after the pass and stay crisp, so `before: <your labels>`
+works as expected. When
+an opaque fill or background sits between `before:` and the first 3D
+layer, the page warns once and names it; move `before:` below it, or make
+the layer translucent, to keep it untouched.
+
+**Animation.** `grain` is animated, so it follows the
+[animation rules](#animation): no frames in a hidden tab or off screen,
+and a still frame under `prefers-reduced-motion: reduce`. `animate: false`
+gives a fixed grain.
+
+**Where it doesn't run.** Screen passes need maplibre-gl 5 or later and a
+WebGL2 context, and run in mercator without 3D terrain. Elsewhere the map
+draws without them and the console says so once:
+`[effects] screen pass not drawn (<reason>)`. A lost WebGL context brings
+the passes back on restore, unless it is lost again within 10 seconds:
+then they stay off, with the same warning, rather than lose it again. The passes' GL code is a
+separate file, `backends/screen.js`, which only a map with screen passes
+downloads.
+
+**On export** the passes are dropped: a style can't process the drawn
+frame. `mlym emit` reports `screen` as `lossy`, so `--strict` refuses. A
+CSS overlay (`mix-blend-mode: multiply`) is the export-free alternative for
+paper, grain and vignette, but it doesn't appear in canvas exports.
+
+Register your own with `backend: backends.screen`. The fragment defines
+`vec4 screen_color(ScreenInput s)` and returns the pixel after the pass
+(premultiplied):
+
+```js
+import { registerEffect, backends, z } from "@maplibre-yaml/effects";
+
+registerEffect({
+  type: "sepia",
+  backend: backends.screen,
+  params: z.object({ amount: z.number().min(0).max(1).default(1) }).strict(),
+  uniforms: (p) => ({ u_amount: p.amount }),
+  fragment: `vec4 screen_color(ScreenInput s) {
+  vec3 c = s.color.rgb;
+  vec3 sepia = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
+  return vec4(mix(c, min(sepia, vec3(s.color.a)), u_amount), s.color.a);
+}`,
+});
+```
+
+| `ScreenInput` field | Meaning |
+| --- | --- |
+| `vec4 color` | The frame at this pixel, as drawn (premultiplied) |
+| `vec2 uv` | 0–1 across the drawing buffer, y up |
+| `vec2 pixel` | Device pixels, y up (`gl_FragCoord.xy`) |
+| `vec2 texel` | One device pixel in `uv` units |
+| `vec2 size` | The drawing buffer, device pixels |
+| `float time` | Seconds of animation, when the effect is `animated` |
+
+After a `pixelate` pass, the passes that follow it in the same placement
+run once per block: `color` is the block's centre pixel, `uv` that pixel's,
+and `pixel`, `texel` and `size` count blocks. A dither or a grain written
+per pixel then works per block unchanged. A pass of your own can do what
+`pixelate` does by declaring `block: (p) => sizeInCssPixels`.
+
+`fx_frame(uv)` reads the frame at any point (neighbours, blurs),
+`fx_luma(rgb)` is its luminance, `fx_hash(p)` a hash in 0–1 and
+`fx_bayer(pixel, n)` an n×n ordered-dither threshold. An effect that
+declares `glow: (p) => ({ threshold, radius })` also gets `fx_glow(uv)`,
+the blurred bright parts of the frame at quarter resolution, which is how
+`bloom` is written. A list of hex colors as a uniform value becomes a
+`vec3` array. On a vanilla map, `attachScene(map, { screen: [...] })` does
+what `<ml-map>` does.
+
 ## Writing your own: `registerEffect()`
 
 Effects are registered by page JavaScript. Here is `blueprint` itself — the
@@ -270,14 +420,16 @@ time before they load; `registerEffect()` hooks the package into
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | Kebab-case name documents use. Registering a name twice throws. |
-| `backend` | yes | `backends.extrusions` (the only backend so far). |
+| `backend` | yes | `backends.extrusions` (`fill-extrusion` layers), `backends.fills` (`fill` layers, see [The `fills` backend](#fills)) or `backends.lines` (`line` layers, see [The `lines` backend](#lines)). |
 | `params` | yes | A zod schema for the flat params. Give every optional param a `.default()`. |
 | `fragment` | yes | GLSL ES 3.00 defining `vec4 effect_color(EffectInput i)` (plus your helpers). Return premultiplied RGBA. Compile errors report lines in *your* string. |
 | `fallback` | yes | `(params, layer) => layer \| null` — the export lowering. Registration throws without it. |
-| `uniforms` | no | `(params) => ({ u_name: value })`. Names starting `gl_`, `fx_`, `u_fx_` are reserved. |
+| `uniforms` | no | `(params) => ({ u_name: value })`. Names starting `gl_`, `fx_`, `u_fx_` are reserved, as are GLSL ES 3.00's keywords and reserved words (`filter`, `sample`, `input`, …). |
 | `textures` | no | `(params) => ({ u_sampler: "image-name" })` — names from the document's `images:` (or a URL, or decoded pixels). Mipmapped, repeating. |
 | `animated` | no | `true` when the shader reads `i.time`: the map then repaints every frame while the effect is attached and the map is visible (see [Animation](#animation)). Default `false` — an idle map stays idle. |
 | `heightScale` | no | `(zoom, params) => number`, multiplied onto the layer's heights (tonal-hatch's `exaggerate`). |
+| `attributes` | no | Per-feature values the shader reads as `i.attr.<name>` / `i.has.<name>`, each `{ type: "number" }`, `{ type: "color" }` or `{ type: "category", values: [...] }`; the document binds them (see [Per-feature attributes](#attributes)). At most 8 channels (a colour takes 4); names can't repeat a param's or be a GLSL reserved word. |
+| `blend` | no | `"opaque"` (default), `"alpha"` or `"additive"` (see [Blending](#blend)). |
 
 ### `EffectInput`
 
@@ -294,8 +446,24 @@ struct EffectInput {
   vec3  world;     // metres from the effect's anchor: x east, y north, z up
   vec3  sun;       // unit vector toward the map's light: x east, y north, z up
   float lit;       // max(dot(normal, sun), 0)
+  float feature;   // a per-building hash in [0, 1), the same on both sides of a tile seam
+  vec3  camera;    // the camera, in world's frame (metres from the anchor)
+  float edge;      // roofs: metres to the nearest true roof edge; walls: 0
+  float along;     // lines: metres along the line (other backends: 0)
+  float across;    // lines: -1 on the right of the line's direction .. +1 on its left
+  float width;     // lines: the stroke's width, CSS px
+  float block;     // drawing-buffer pixels per picture pixel: a pixelate pass's block, else 1
+  EffectAttributes attr;  // only with `attributes`: i.attr.<name>
+  EffectPresence   has;   // only with `attributes`: i.has.<name>
 };
 ```
+
+`block` is the size of one picture pixel in drawing-buffer pixels when a
+[`pixelate`](#screen-passes) pass runs over the frame (its block at this
+frame's zoom), and 1 otherwise. An effect drawn under it measures its
+"pixels" in it: a one-pixel outline drawn `i.block` pixels wide lands on
+exactly one block, at every zoom and on every screen, as the Isometric
+look's outlines and window grids do.
 
 `sun` is the map's **live** light (`map.getLight()`), so it follows
 whatever `light:` the document sets — a [`light.sun`](/schema/map-config/#the-sun)
@@ -327,6 +495,138 @@ so a texture never jumps at a tile seam. `world` is anchored near the map
 centre (snapped to a 1 km grid), so a world-space pattern whose period
 divides 1 km stays put.
 
+### Per-feature attributes \{#attributes}
+
+An effect declares named per-feature values; the **document** binds each
+to a [style-spec expression](https://maplibre.org/maplibre-style-spec/expressions/),
+written beside the params in the `effect:` block. The mesh worker evaluates
+the bindings per feature with MapLibre's own evaluator, so any source schema
+works — the binding, not the shader, knows the field names. Features are
+evaluated as MapLibre's paint properties evaluate them: `["id"]` is the
+`promoteId` value when the source declares one, and `distance` sees the
+feature's geometry.
+
+```ts
+registerEffect({
+  type: "facades",
+  backend: backends.extrusions,
+  params: z.object({ glass: z.string().default("#9cc3d5") }).strict(),
+  attributes: {
+    facade: { type: "color" },                                       // vec4, straight RGBA
+    material: { type: "category", values: ["brick", "glass", "concrete"] }, // float: 0, 1, 2
+    floors: { type: "number" },                                      // float
+  },
+  uniforms: (p) => ({ u_glass: p.glass }),
+  fragment: `
+    vec4 effect_color(EffectInput i) {
+      // tags are often missing: fall back to a pick from i.feature
+      vec3 base = i.has.facade ? i.attr.facade.rgb : mix(vec3(0.55), vec3(0.8), i.feature);
+      if (i.has.material && i.attr.material == 1.0) base = u_glass;
+      float rows = i.has.floors ? i.attr.floors : i.faceSize.y / 3.2;
+      float band = step(0.5, fract(i.uv.y * rows));
+      return vec4(base * (0.6 + 0.4 * i.lit) * (i.isRoof ? 1.0 : 0.85 + 0.15 * band), 1.0);
+    }
+  `,
+  fallback: (_p, layer) => layer,
+});
+```
+
+```yaml
+# OpenMapTiles (OpenFreeMap): `colour`, plus render_height for floors
+effect:
+  type: facades
+  facade: ["get", "colour"]
+  floors: ["/", ["get", "render_height"], 3.2]
+```
+
+```yaml
+# Overture buildings: facade_color, facade_material, num_floors
+effect:
+  type: facades
+  facade: ["get", "facade_color"]
+  material: ["get", "facade_material"]
+  floors: ["get", "num_floors"]
+```
+
+`i.has.<name>` is false when the feature has no value: the document doesn't
+bind the attribute, the expression yields null, the value is the wrong kind
+(a string that isn't a colour, say), or a category value isn't in `values`.
+A category reads as its index into `values`; values match by type as well
+as value, so `1` and `"1"` are different values. A binding that isn't an
+expression or a literal (`{ property: colour }`) is a parse error with a
+line number, and so is one nested deeper than 32 levels or larger than
+16 KB as JSON; one that has an expression's shape but doesn't compile
+(`["get"]`) warns once and reads as absent — the effect still draws.
+Shaders should look right without tags: read `i.attr.*` when `i.has.*` is
+true and otherwise fall back to a choice from `i.feature`.
+[Binding effect attributes to any base data](/guides/effect-attributes/)
+has the bindings for OpenMapTiles, the Protomaps basemap and Overture, and
+the effects gallery's profiles for each.
+
+### `i.feature`: telling buildings apart \{#feature}
+
+`i.feature` is a number in [0, 1) per building — a palette pick, a lit
+window share, a random phase. It is the same on both halves of a building a
+tile seam splits (once both tiles have loaded), and the same on every
+reload:
+
+- When the source declares **`promoteId`** (MapLibre's own key for "this
+  property is the feature id"), `i.feature` hashes that property: Overture's
+  `id`, OSM-derived tiles' `osm_id`. It is then also stable when MapLibre
+  switches tile zoom levels.
+
+  ```yaml
+  sources:
+    overture:
+      type: vector
+      url: https://example.com/overture-buildings.json
+      promoteId: id            # or per source layer: { building: id }
+  ```
+
+- Without it, `i.feature` comes from the building's geometry (its corner,
+  height and base). Tile feature ids aren't stable across tiles, so the
+  pieces of a building split by a seam are matched by the walls they share
+  and given one value as soon as both tiles have loaded. Pieces are matched
+  only within one tile zoom — while MapLibre briefly shows a z13 tile beside
+  its z14 children, the levels are hashed separately, so a z14 building's
+  value doesn't depend on whether the map arrived from z13. Generalisation
+  moves vertices between zoom levels, so this value can change when the map
+  crosses a tile zoom: set `promoteId` where that matters. (A hash from
+  `promoteId` is never re-matched: it is already the same everywhere.)
+
+### `i.edge` and `i.camera`
+
+`i.edge` is the distance in metres from a roof fragment to the nearest
+**true** roof edge — never to the tile square a roof was cut at, never to
+the diagonals the roof was triangulated with — so a roof outline is
+`step(i.edge, 1.0)` and stays unbroken across tile seams. Walls report 0
+(they have `uv`). It is exact on a triangle's own edges and on the edges
+near its corners; on long, thin triangles a point can be measured to a
+slightly farther edge (about 95% of outline pixels are within 0.5 m on
+Manhattan's buildings).
+
+`i.camera` is the camera position (MapLibre's own camera placement, from
+the map's centre, zoom, pitch, bearing and field of view) in the same metre
+frame as
+`i.world`, so `length(i.world - i.camera)` is the distance to the eye — for
+distance haze or level of detail.
+
+### Blending \{#blend}
+
+By default an effect is `opaque`: a depth prepass, then only the front-most
+surface shades. With `blend: "alpha"` (premultiplied, `ONE,
+ONE_MINUS_SRC_ALPHA`) or `blend: "additive"` (`ONE, ONE`) there is no
+prepass and depth writes are off, while the depth test stays on: every
+surface of the effect draws — a glow seen through the building in front —
+and MapLibre's other 3D layers still hide it. Surfaces are not sorted back
+to front, so `additive` (order-independent) composes exactly while `alpha`
+depends on draw order where translucent surfaces overlap: keep alpha
+effects mostly opaque, or prefer `additive` for glows.
+
+```ts
+registerEffect({ type: "glow", blend: "additive", /* … */ });
+```
+
 ### Animation \{#animation}
 
 An `animated` effect follows the same repaint rules as the
@@ -353,6 +653,291 @@ An `animated` effect follows the same repaint rules as the
 | `float fx_edge_px(vec2 uv, bool bottom)` | Distance in pixels to the nearest face edge. |
 | `float fx_noise(vec2 p)` | Smooth value noise in 0..1. |
 
+## Ground shadows \{#shadows}
+
+Buildings can cast shadows on the ground, away from the map's light. Add
+a `lighting:` block at the document root (`runtime.lighting` in a
+`version: 2` document) with `shadows:`. That block turns shadows on.
+
+```yaml
+type: map
+id: afternoon-shadows
+config:
+  center: [-74.0118, 40.7075]
+  zoom: 16
+  pitch: 50
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+light:
+  sun:
+    date: 2026-06-21
+    time: "16:00"
+    timezone: America/New_York
+lighting:
+  shadows:
+    color: "#1a2040"    # hex, default #1a1f2e
+    opacity: 0.4        # 0–1, default 0.45
+    layers: [landmarks] # plain fill-extrusion layers that cast too (optional)
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+layers:
+  - id: landmarks
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    filter: [">", ["coalesce", ["get", "render_height"], 0], 150]
+    paint:
+      fill-extrusion-color: "#c9b79c"
+      fill-extrusion-height: ["get", "render_height"]
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    filter: ["<=", ["coalesce", ["get", "render_height"], 0], 150]
+    paint:
+      fill-extrusion-color: "#e5e7eb"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+    effect: { type: tonal-hatch }
+```
+
+- **What casts.** Every `fill-extrusion` layer that carries an extrusion
+  effect casts. So does each plain `fill-extrusion` layer you list in
+  `layers`. A listed layer only casts: the effect doesn't hide it or
+  change how it looks. A listed layer follows its own style: a changed
+  height, base or filter changes its shadow, and `visibility: none` takes
+  the shadow away with the building. If a listed layer's effect declares
+  absence, the layer still casts.
+- **Where shadows fall.** Shadows fall on the ground: roads, fills and
+  the basemap beneath the buildings. They don't fall on other buildings,
+  which would need a shadow map. The shadows are drawn just below the
+  lowest casting layer.
+- **The light.** Shadows follow the map's live light, whatever sets it:
+  `light.position`, [`light.sun`](/schema/map-config/#the-sun), or a
+  `light.sun.time` that follows a
+  [`type: time` parameter](/guides/time/#the-sun). Moving the sun changes
+  one uniform. Nothing is meshed again, so `controls.playback` sweeps the
+  shadows round the day at full frame rate.
+- **Where shadows overlap.** Overlapping shadows, and the two halves of a
+  building that a tile edge splits, darken once.
+- **Low sun and night.** A low sun's shadow is capped at 8 × the
+  building's height. Past 4 × height it fades: half strength at the cap,
+  nothing at the horizon. With the sun at or below the horizon there are
+  no shadows. An effect can switch to a night look by reading `i.sun.z`.
+- **`opacity: 0`** keeps the shadow layer in the map and draws nothing
+  visible.
+- **Export.** `mlym emit` drops `lighting:`. A style.json can't carry
+  shadows, so the export is reported lossy and `--strict` refuses it.
+- **Where shadows don't draw.** Shadows have the backend's limits below:
+  maplibre-gl 5 or 6, WebGL2, Mercator. Where they can't draw, the map
+  renders without them and logs one console warning
+  (`[effects] ground shadows are not drawn (…)`). On maplibre-gl 4 the
+  effects and the shadows both declare absence. An `@maplibre-yaml/effects`
+  older than 0.2 doesn't know `lighting:`, and `<ml-map>` says so once.
+
+Shadows run on a page without `<ml-map>` too. After `attachEffects`, call
+`attachScene(map, { lighting: { shadows: { opacity: 0.4 } } })`. The
+shadow pass is its own small file, loaded only when a document asks for
+shadows, so the handle's `shadows` is `null` until it arrives.
+`await scene.ready()` waits for it.
+
+A document's `lighting:` and `screen:` are one scene: `<ml-map>` hands
+both to a single `attachScene(map, { lighting, screen })` call, and a map
+holds one scene at a time, so calling `attachScene` again replaces the
+last one, shadows and passes together.
+
+## The `fills` backend \{#fills}
+
+`backends.fills` draws an effect inside the polygons of a `fill` layer:
+tree canopies in parks, dithered grass, water. It shares the extrusions
+backend's tile pipeline — MapLibre's own tiles and tile selection, the
+static layer's own `filter`, the same mesh worker — and its implementation
+is a separate chunk (`backends/fills.js`), fetched only by a page with a
+fill effect.
+
+```js
+registerEffect({
+  type: "canopy",
+  backend: backends.fills,
+  params: z.object({ leaf: z.string().default("#4f8a3c") }),
+  uniforms: (p) => ({ u_leaf: p.leaf }),
+  fragment: `vec4 effect_color(EffectInput i) {
+    vec2 cell = fract(i.world.xy / 9.0) - 0.5;      // a crown every 9 m
+    float crown = 1.0 - smoothstep(0.3, 0.42, length(cell));
+    return vec4(u_leaf * (0.6 + 0.4 * crown * i.lit), 1.0);
+  }`,
+  fallback: (_p, layer) => layer,
+});
+```
+
+```yaml
+- id: parks
+  type: fill
+  source: omt
+  source-layer: landcover
+  filter: ["==", ["get", "subclass"], "park"]
+  paint:
+    fill-color: "#5a8f4e"   # the static fallback
+  effect:
+    type: canopy
+```
+
+On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
+
+| Field | On a fill |
+| --- | --- |
+| `world` | metres from the anchor, `z = 0`. Continuous across tile seams, so world-space textures never jump at a tile edge. |
+| `screen` | `gl_FragCoord.xy`, for dithering in screen pixels. |
+| `sun`, `lit` | the map's light, as above; `lit = max(sun.z, 0)`. MapLibre's `light` shades only extrusions, so the static fill has no lit equivalent. |
+| `time` | as above (`animated: true`); the same [animation rules](#animation). |
+| `isRoof` | `true`; `normal` is `(0, 0, 1)`, `uv` `(0.5, 0.5)`, `faceSize` and `height` 0, `diffuse` the roof's. |
+
+- The static layer is hidden with `fill-opacity: 0` while the effect draws,
+  and restored on detach. That hides its `fill-pattern` and outline too: the
+  effect draws instead.
+- **Edges are aliased.** MapLibre smooths a fill's edge with an antialiased
+  outline, which is hidden with the static layer; the effect's triangles
+  have hard edges (unless the map's canvas is created multisampled, with
+  MapLibre's `canvasContextAttributes: { antialias: true }`).
+- **The layer's own translucency is not passed through.** The static
+  layer's `fill-opacity` (and any alpha in `fill-color`) does not reach the
+  effect: the alpha the effect returns is the alpha drawn, so a translucent
+  look is the effect's to return (from a param, say).
+- Return premultiplied RGBA; a translucent effect blends over the layers
+  below like any MapLibre fill. Polygons are clipped to each tile's square,
+  so a translucent fill shows no seam line.
+- The effect draws in the static layer's slot; layers above it, labels
+  included, stay on top.
+- The same limits as the extrusions backend below apply: mercator only,
+  maplibre-gl 5 or 6 with WebGL2, MVT or GeoJSON sources. Elsewhere the
+  effect declares absence with one warning and the static fill renders.
+- Per-feature values (`i.feature`, `i.attr.*`) are not available on fills
+  yet.
+
+## The `lines` backend \{#lines}
+
+`backends.lines` draws an effect along the strokes of a `line` layer:
+datastreams, traffic streaks, glowing roads. It shares the tile pipeline
+(MapLibre's own tiles, the static layer's own `filter`, the same mesh
+worker), and its implementation is a separate chunk (`backends/lines.js`),
+fetched only by a page with a line effect.
+
+The effect **replaces** the static line: the backend draws the same strokes
+from the static layer's own `line-width`, `line-blur`, `line-join`,
+`line-cap`, `line-miter-limit` and `line-round-limit`, antialiased the way
+MapLibre antialiases a line, and hides the static line with
+`line-opacity: 0` while it draws. The library multiplies the colour your
+`effect_color` returns by the stroke's coverage, so your shader colours the
+stroke and never draws its edges.
+
+```js
+registerEffect({
+  type: "datastream",
+  backend: backends.lines,
+  blend: "additive",
+  animated: true,
+  params: z.object({ color: z.string().default("#2ef2ff"), spacing: z.number().default(140) }),
+  uniforms: (p) => ({ u_color: p.color, u_spacing: p.spacing }),
+  fragment: `vec4 effect_color(EffectInput i) {
+    float f = fract((i.along - 45.0 * i.time) / u_spacing);   // pulses running 45 m/s
+    float pulse = exp(-(1.0 - f) * u_spacing / 30.0);         // a head with a 30 m tail
+    float core = 1.0 - abs(i.across);                         // brightest on the centre line
+    return vec4(u_color * core * (0.3 + 2.0 * pulse), 1.0);
+  }`,
+  fallback: (_p, layer) => layer,
+});
+```
+
+```yaml
+- id: roads
+  type: line
+  source: omt
+  source-layer: transportation
+  layout: { line-join: round, line-cap: round }
+  paint:
+    line-color: "#13c8ff"   # the static fallback
+    line-width: ["interpolate", ["exponential", 1.6], ["zoom"], 13, 2, 18, 18]
+  effect:
+    type: datastream
+```
+
+On a line, `EffectInput` describes the stroke:
+
+| Field | On a line |
+| --- | --- |
+| `along` | metres along the line, in the data's vertex order, counted from the feature's first vertex. |
+| `across` | −1 on the right of the line's direction, 0 on the centre line, +1 on its left. |
+| `width` | the stroke's width in CSS px, as the static layer draws it at this zoom. |
+| `world`, `screen` | as on fills: metres from the anchor (`z = 0`) and `gl_FragCoord.xy`. |
+| `feature` | a hash of the feature's `promoteId` value, or else of its properties: the same in every tile it crosses. |
+| `attr`, `has` | the declared attributes, bound per feature as on extrusions (see [Per-feature attributes](#attributes)). |
+| `sun`, `lit`, `time` | as above; `lit = max(sun.z, 0)`. |
+| `uv`, `faceSize` | `uv` is (along the segment, across the stroke) in 0..1; `faceSize` the segment's length and the stroke's width in metres. |
+| `isRoof` | `true`; `normal` is `(0, 0, 1)` and `height` 0. |
+
+**Joints and blending.** Each joint between two segments is drawn by exactly
+one of them (the joint's bisector splits the plane between the two), so an
+`additive` or `alpha` effect doesn't double at a bend. Where two *features*
+overlap — ways meeting at a junction, roads that cross — a translucent or
+additive effect adds twice, as MapLibre's own translucent lines do.
+
+**`along` across tile seams.** MapLibre's `line-progress` (`lineMetrics`)
+exists only for GeoJSON sources. For vector tiles the backend measures
+`along` itself: the tile generator cuts every line at each tile's buffer, so
+each tile only sees a piece, and the backend stitches the pieces where they
+cross a shared tile edge, by geometry, so `along` runs on unbroken across
+the seam. Where stitching can't help:
+
+- until the tile across a seam has loaded, `along` restarts at the seam (a
+  datastream's phase jumps there), and it restarts again if that tile is
+  evicted;
+- when a tile that loads joins two stitched runs, one run's `along` shifts
+  by a constant, once;
+- `along` restarts at each feature's start. Tilesets split roads into many
+  features (OpenStreetMap ways end at junctions), as `line-progress` does;
+- runs are stitched only within one zoom level;
+- at a bend, `along` on the outer and inner edges of the stroke is sheared
+  by up to the stroke's half-width.
+
+**What the backend doesn't draw.** A static line with `line-dasharray`,
+`line-pattern`, `line-gradient`, `line-gap-width`, `line-offset` or
+`line-translate` is not the backend's to draw: the effect declares absence
+with one warning ("line-dasharray is not drawn by the line backend; the
+static dash shows") and the static line renders. That also happens if the
+page sets one of them later.
+
+- The static layer's `line-color` and `line-opacity` are the fallback's: the
+  colour and alpha the effect returns are what's drawn.
+- maplibre-gl 6 cuts tiles past a source's `maxzoom` into re-encoded slices
+  whose bytes drift from what MapLibre draws by a fraction of a pixel; past
+  the source's `maxzoom` the effect's strokes can sit that far from where
+  the static line would. `zoomLevelsToOverscale` set past the source's
+  levels (MapLibre overscales instead) removes the drift.
+- The same limits as the other backends: mercator only, maplibre-gl 5 or 6
+  with WebGL2, MVT or GeoJSON sources. Elsewhere the effect declares absence
+  with one warning and the static line renders.
+
+### Editing the static layer while an effect draws \{#static-edits}
+
+On every backend the effect follows the page's later edits to its static
+layer:
+
+- `setLayoutProperty(id, "visibility", "none")` stops the effect drawing;
+  `"visible"` brings it back.
+- `setFilter(id, …)` — and, on extrusions, a new `fill-extrusion-height` or
+  `fill-extrusion-base`, and on lines a new `line-width`, `line-blur`,
+  `line-join` or `line-cap` — rebuilds the effect's meshes; until a tile
+  rebuilds it draws as before.
+- A new opacity (`fill-opacity`, `fill-extrusion-opacity`, `line-opacity`) keeps the static
+  layer hidden and becomes the value detach restores. (Setting it to exactly
+  0 is indistinguishable from the effect's own hiding and is not recorded.)
+- Other paint properties are the static fallback's: the effect does not
+  read them.
+
+After a WebGL context loss the effect comes back on restore — it re-reads
+MapLibre's rebuilt tiles — and detach still restores the static layer's own
+opacity.
+
 ## Limits of the `extrusions` backend
 
 - **Mercator only.** Under globe projection (or with 3D terrain on) the
@@ -365,8 +950,10 @@ An `animated` effect follows the same repaint rules as the
   `tile.latestRawTileData`), isolated in one adapter and feature-checked: if
   a MapLibre release removes them, effects declare absence rather than
   break.
-- The layer's paint/filter are read once at attach; re-attach after
-  changing them.
+- The layer's filter, height and base are followed when the page edits
+  them ([Editing the static layer](#static-edits)); its other paint
+  properties are not read by the effect. The effect's attribute bindings
+  are read once at attach; re-attach after changing them.
 
 ## Try it
 

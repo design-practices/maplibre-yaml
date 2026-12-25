@@ -53,7 +53,9 @@ import {
   MapTitleSchema,
   MapDescriptionSchema,
   PopupsSchema,
+  ScreenSchema,
   LightSchema,
+  LightingSchema,
 } from "./map.schema";
 import {
   FetchStrategySchema,
@@ -528,6 +530,10 @@ export const RuntimeV2Schema: z.ZodTypeAny = z
     popups: PopupsSchema.optional().describe(
       "Standalone popups open at a coordinate — no layer, no marker"
     ),
+    lighting: LightingSchema.optional().describe(
+      "Runtime scene lighting: ground shadows (v1: root `lighting:`); needs @maplibre-yaml/effects, dropped on export"
+    ),
+    screen: ScreenSchema.optional().describe("Experimental full-frame screen passes (v1: root screen:)"),
     container: z
       .object({
         style: z

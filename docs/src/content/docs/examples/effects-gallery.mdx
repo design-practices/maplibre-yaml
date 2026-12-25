@@ -7,6 +7,11 @@ tableOfContents: false
 import ClassicViewer from '../../../components/ClassicViewer.astro';
 import { Code } from '@astrojs/starlight/components';
 import gridrunner from '../../../../public/looks/gridrunner.yaml?raw';
+import night from '../../../../public/looks/night.yaml?raw';
+import nightKodachrome from '../../../../public/looks/night-kodachrome.yaml?raw';
+import watercolour from '../../../../public/looks/watercolour.yaml?raw';
+import ink from '../../../../public/looks/ink.yaml?raw';
+import isometric from '../../../../public/looks/isometric.yaml?raw';
 
 The [Mapzen classics](/examples/classics/) use the two effects that ship in
 the experimental [effects package](/guides/effects/). The looks on this page
@@ -25,6 +30,10 @@ As on the classics page, each look appears twice, from one YAML document:
 The two cameras are linked, so drag, zoom or rotate either map and the other
 one follows.
 
+A look's maps load as it scrolls into view and are released when it scrolls
+away, so the page holds only one or two looks' maps at a time. On a phone,
+tap **Show the exported map** to load the exported pane.
+
 ## Gridrunner
 
 A city drawn as light on a black grid, after Mapzen's
@@ -33,23 +42,36 @@ Mapzen). Live, the `gridrunner` effect lights every wall's edges, the corners
 and the roofline, in cyan, with about one building in five in orange. It
 bands each wall with windows a fixed number of metres per floor: lit ribbons
 on some buildings, a window grid on others. Roofs carry a faint metre grid.
-Exported, the buildings are dark blocks shaded by the document's `light:`,
-and the roads and shoreline glow the same in both panes, because they are
-plain `line-blur` lines.
+Along the roads, the `datastream` effect runs pulses of light through each
+road's glow, cyan on most streets and orange on the arterials. Exported, the
+buildings are dark blocks shaded by the document's `light:`, and the roads
+glow steadily as plain `line-blur` lines.
 
 <ClassicViewer name="gridrunner" effect="gridrunner" dir="looks" register="/looks/gridrunner/effect.js" />
 
 ### What it runs on
 
-Gridrunner is built on the effect contract as it is today:
+The buildings' `gridrunner` effect is built on the base effect contract:
 
 - The effect is opaque.
 - Edges come from the wall's `uv`.
 - Window bands come from `uv × faceSize`, in metres.
 - Each building's pattern and colour are seeded from its wall height, the
-  one value every wall of a building shares today.
+  one value every wall of a building shares.
 
-Coming contract additions will upgrade it:
+The roads' `datastream` effect is a [line effect](/guides/effects/#lines):
+
+- Pulses run along `i.along`, metres along each road, which carries on
+  across tile seams.
+- The stream is brightest on the centre line, from `i.across`.
+- Each road gets its own phase, speed and direction from `i.feature`.
+- Arterials run orange through an attribute: the document binds `arterial`
+  to its road classes, so the shader names no schema.
+- It's additive, so the pulses brighten the glow, and animated under the
+  library's animation rules: no frames in a hidden tab or off screen, and a
+  still frame under reduced motion.
+
+Contract additions will upgrade the buildings further:
 
 - **Per-feature identity and attributes.** A seam-stable feature hash will
   vary the look building by building, and attributes such as colour will
@@ -57,17 +79,254 @@ Coming contract additions will upgrade it:
 - **Additive blending** for light that adds up instead of covering.
 - **Roof outlines**, from the distance to the roof edge.
 - **Bloom**, from a whole-frame screen pass.
-- **Animated datastreams** along the roads, from a line backend.
 
 ### Base data
 
 Gridrunner runs on OpenMapTiles vector tiles, served by OpenFreeMap. It reads
-only `render_height` and `render_min_height`, the binding profile for
-OpenMapTiles, and only through the building layer's own
-`fill-extrusion-height` and `fill-extrusion-base`. On another schema, such as
-the Protomaps basemap or Overture buildings, point those two expressions at
-that schema's height properties. The effect follows them, because it stands
-at the heights the static layer draws.
+only `render_height` and `render_min_height`, through the building layer's
+own `fill-extrusion-height` and `fill-extrusion-base`, and the roads' `class`,
+through the road layers' filters and the `arterial` binding. That is the
+binding profile for OpenMapTiles. Without a road class, a share of roads
+picked by their hash runs in the accent instead. To run Gridrunner on the
+Protomaps basemap or Overture, apply its profile for that schema
+([Make it yours](#run-a-look-on-other-base-data)); the effects follow the
+static layers' new expressions, because they draw what those layers draw.
+
+## Night
+
+A city after dark, in two presets from one shader file: **Metropolis**, a
+black-and-white film still, and **Kodachrome**, a deep-blue colour night
+with warm light trails. The two documents differ only in their colours and
+params.
+
+Live, three effects draw the night:
+
+- `night-windows` on the buildings: dark masses with a window grid in
+  metres. Each building lights its own random share of windows, from
+  `i.feature`, so some towers are nearly dark and a few blaze. The street
+  floor is lit more often, like shopfronts. The buildings haze over with
+  their distance from the camera, from `i.world` and `i.camera`.
+- `night-streaks` on the avenues: long-exposure light trails, headlights in
+  one lane and tail lights in the other, from `i.across`. The traffic's
+  density drifts slowly along each road, from `i.along` and `i.time`. It's
+  additive, so the trails brighten the glow beneath them.
+- `night-film`, a screen pass over the whole frame: halation, where the
+  bright parts bleed a tinted glow, then the film's grade, from colour to
+  black and white, and haze toward the top of the frame. The built-in
+  `grain` and `vignette` passes finish the frame.
+
+MapLibre's own `sky` colours the horizon. Exported, the buildings are dark
+blocks shaded by `light:`, the avenues glow steadily as `line-blur` lines,
+and the frame is ungraded.
+
+### Metropolis
+
+<ClassicViewer name="night" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+
+### Kodachrome
+
+<ClassicViewer name="night-kodachrome" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+
+### Base data
+
+Night runs on the same OpenMapTiles profile as Gridrunner:
+`render_height` and `render_min_height` for the heights, and the roads'
+`class` for the avenues' filter and the `major` binding, which burns the
+larger roads brighter. The buildings' `tone` binds to `colour`, the
+building colour OpenMapTiles carries on some buildings, and tints their
+mass faintly. Most buildings have no colour, and then each one's tone comes
+from its feature hash instead; without a road class, a share of roads
+picked by their hash burns brighter. Under reduced motion the trails and the
+grain hold still. For the Protomaps basemap or Overture, see
+[Make it yours](#run-a-look-on-other-base-data).
+
+## Watercolour
+
+Lower Manhattan painted in washes on paper, on a midsummer day. The light
+comes from the sun: the document sets
+[`light.sun`](/schema/map-config/#the-sun) to 21 June 2026 in New York, and
+fills its `time` from an `hour` parameter. Press play on the control at the
+bottom left, or pick an hour from it, and the sun crosses the sky. The
+faces it falls on turn warm, the rest cool, and the buildings' shadows swing
+round them across the park. Each step is one state write that relights the
+map. Nothing is remeshed, and the document keeps its `"{hour}"`. The
+playback control and the parameters panel are the library's own controls,
+positioned in the YAML; the look builds no UI.
+
+Live, three effects and the library's shadows paint the city:
+
+- `watercolour-facade` on the buildings: each face is a wash of pigment over
+  the paper. Where the sun falls on it, from `i.lit`, the wash is warm ochre
+  or sienna, and each building mixes its own from `i.feature`. In shade it
+  takes a cool mauve glaze. The wash is uneven, with blots of more and less
+  pigment in metres, and the pigment pools darker toward each face's edges:
+  a wall's from its `uv`, a roof's from `i.edge`. Ink draws the corners,
+  the roofline and a window grid in metres, with a few windows lit. Once the
+  sun is below the horizon (`i.sun.z`), the city turns to dusk and more
+  windows light.
+- `watercolour-wash` on the lawns and the water, through the
+  [fills backend](/guides/effects/#fills): a blotchy wash in world metres,
+  a little darker when the sun is low.
+- [Ground shadows](/guides/effects/#shadows): `lighting.shadows` casts a
+  soft mauve shadow from every building, away from the sun.
+- `watercolour-paper`, a screen pass over the whole frame: the colour's
+  edges wobble, the pigment pools where one wash meets another, a lilac wash
+  of air lies over the distance, and the paper's tooth shows through,
+  catching pigment in its hollows. A still built-in `grain` finishes it.
+
+MapLibre's own `sky` paints the lilac sky above the horizon. Exported, the
+`light.sun` becomes a plain `light` for the `hour` default, 10:00, so the
+static blocks are shaded by the same sun. The lawns and water are flat
+fills, the frame has no paper and there are no shadows. A style.json can't
+step the hour: `mlym emit` says so, and reports the shadows and the passes
+as lossy. MapLibre's `light` shades only extrusions, so in the export the
+sun falls on the buildings alone.
+
+<ClassicViewer name="watercolour" effect="watercolour-facade" dir="looks" register="/looks/watercolour/effect.js" height="520px" />
+
+### Base data
+
+Watercolour runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights, the landcover `class` (`grass`,
+`wood`) for the lawns, and the roads' `class` for the streets, which are
+left as unpainted paper. The buildings' `tone` binds to `colour` where
+OpenMapTiles has one, and tints the pigment. For the Protomaps basemap or
+Overture, see [Make it yours](#run-a-look-on-other-base-data).
+
+## Ink
+
+Lower Manhattan as a pen-and-ink elevation on cream paper: black ink, a
+dense cellular texture on every wall, column stripes, white voids and crisp
+outlines. The mood follows Paolo Soleri's arcology elevation drawings. The
+shaders are original, and nothing is traced from them.
+
+Live, three effects and two screen passes draw it:
+
+- `ink-elevation` on the buildings: each wall is a grid of cells in its own
+  metres (`uv × faceSize`), one cell per bay and floor. The grid coarsens in
+  powers of two, so a cell never shrinks below a few pixels. Each cell is an
+  opening in the wall, and how much ink it carries follows the light
+  (`i.lit`). Where the light falls squarely there's only the grid and a fine
+  window outline; in shade the openings are hatched, then cross-hatched,
+  the wall between them stippled, and the deepest openings are solid ink.
+  Some blocks of cells are left as white voids. Every few bays, a column
+  stripe runs the wall's full height, each building with its own rhythm
+  from `i.feature`. Ink lines draw the corners, the roofline and the ground
+  line, and the roof's true outline from `i.edge`. A wall segment shorter
+  than `corner` metres, such as a facet of a curved wall, draws no corner
+  lines, so a round tower reads as one surface. The distance pales, as an
+  elevation's background does.
+- `ink-ruling` on the water and the parks, through the
+  [fills backend](/guides/effects/#fills): ruled lines running east–west on
+  the water and a stipple of dots on the lawns, in world metres. Both
+  coarsen with distance so they never grey into mush.
+- The built-in [`edges`](/guides/effects/#screen-passes) pass, placed
+  `before: parks`: it inks both sides of every street before the parks, the
+  water and the buildings are drawn over the ground.
+- `ink-paper`, a screen pass placed `before: place-labels`: it maps the
+  whole frame onto the line from the ink to the paper, so the drawing stays
+  monochrome whatever is drawn below it. It also lets the pen skip on the
+  paper's tooth, bleeds a little ink into the fibres and mottles the paper.
+  It's a procedural pass rather than a CSS overlay, so a canvas export or a
+  screenshot carries the paper too. The labels stay crisp above it, in
+  spaced capitals (`text-transform: uppercase`, `text-letter-spacing`).
+
+Exported, the buildings are pale blocks shaded by the document's `light:`,
+the water and parks are flat fills, and there's no paper or street ink.
+`mlym emit` reports the effects, the passes and the `maxPitch` map option
+as lossy.
+
+<ClassicViewer name="ink" effect="ink-elevation" dir="looks" register="/looks/ink/effect.js" height="520px" />
+
+### Base data
+
+Ink runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights, the landcover `class` (`grass`,
+`wood`) for the parks, the roads' `class` for the streets, and the places'
+`class` and names for the labels. For the Protomaps basemap or Overture,
+see [Make it yours](#run-a-look-on-other-base-data).
+
+## Isometric
+
+Lower Manhattan as isometric pixel art, built from open data: blocks in
+three tones, one-pixel outlines, window grids on the pixel pitch, brick,
+limestone, white stone and glass, clutter on the roofs, trees standing in
+the parks, and the whole frame in a fixed palette of sixteen colours. The
+visual grammar follows the pixel-art city maps of the "Isometric NYC" kind.
+The shaders are original, and nothing is traced from them.
+
+The pixels follow the zoom. The built-in
+[`pixelate`](/guides/effects/#screen-passes) pass draws the frame in square
+blocks, and its `size` is a MapLibre zoom expression:
+
+```yaml
+screen:
+  - type: pixelate
+    size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2]
+```
+
+From z13, where the blocks appear, a pixel is two CSS pixels: the pitch of
+the art. Zoomed out to z12 and below it is one, so the streets, parks and
+shoreline keep their detail instead of melting into a few coarse pixels.
+The camera is near-isometric: pitch 60, the 2:1 angle of pixel-art
+isometry, with the bearing turning Manhattan's street grid onto the
+diagonals. `minPitch` and `maxPitch` pin the pitch, and `dragRotate` and
+`touchPitch` are off, so the angle holds while you pan and zoom.
+
+One more decision belongs to the page, because a document can't make it:
+the page narrows the field of view to 10° (`map.setVerticalFieldOfView()`),
+since MapLibre has no map option for it. A narrow field of view puts the
+camera far away, so parallel walls stay nearly parallel, close to a true
+isometric projection. This viewer takes it as a prop (`fov`) and gives it
+to both panes. The method is maplibre-gl 5's; on maplibre-gl 4, where the
+look's effects don't run either, the page skips it and the static map keeps
+MapLibre's default field of view.
+
+Live, three effects and two screen passes draw it:
+
+- `iso-block` on the buildings. Each face takes one of three tones of its
+  material: the roof, the side the light falls on, or the side in shade.
+  The tone comes from the face's normal, through `i.lit`. The material
+  (brick, limestone, white or glass) comes from the building's `colour`
+  where OpenMapTiles has one, bound as `tone`. Where it doesn't, the
+  building's own hash (`i.feature`) picks one, weighted by its height band
+  (`tall`, bound to `render_height`): towers lean to glass and limestone,
+  low blocks to brick. Window rows and columns are whole pixels of the
+  pixelate pass, which the effect reads as `i.block`. When a
+  floor is drawn smaller than `rowPx`, two or four floors merge into one
+  row, so the grid never turns to mush. One-pixel outlines draw the roof's
+  true edge (`i.edge`) and the walls' corners, roofline and ground line.
+  Roofs carry plant boxes and, on mid-rise blocks, the odd water tank, each
+  with its shadow.
+- `iso-canopy` on the lawns and the woods, through the
+  [fills backend](/guides/effects/#fills): grass in two tones, with round
+  tree canopies that stand up out of it. Each canopy is shaded from the
+  upper left in three dithered tones and casts a shadow on the grass. The
+  woods carry their trees close together and the lawns only a few.
+- `iso-water` on the water: short glints, one pixel tall.
+- The built-in `pixelate` and [`palette`](/guides/effects/#screen-passes)
+  passes over the whole frame, labels included: square pixels, then every
+  pixel one of the sixteen colours, with a light ordered dither per pixel.
+  The effects draw in the palette's own colours, so they pass through it
+  unchanged.
+
+Exported, the buildings take the data's own colours, shaded by the
+document's `light:`, and the parks and the water are flat fills, at the
+screen's own resolution: a style has no screen passes, so no pixelation.
+`mlym emit` reports the effects, the passes and the map options as lossy.
+
+<ClassicViewer name="isometric" effect="iso-block" dir="looks" register="/looks/isometric/effect.js" height="520px" fov={10} />
+
+### Base data
+
+Isometric runs on the OpenMapTiles profile too: `render_height` and
+`render_min_height` for the heights and the height band, `colour` for the
+material, the landcover `class` (`grass`, `wood`) for the lawns and the
+woods, the roads' `class` for the streets, and the places' `class` and
+names for the labels. On Overture, the material also comes from
+`facade_material`; on the Protomaps basemap, which has no building colour,
+from each building's hash. See
+[Make it yours](#run-a-look-on-other-base-data).
 
 ## Register a look's effect
 
@@ -76,25 +335,74 @@ look, and the `<ml-map>` elements on the page pick it up:
 
 ```js
 import "@maplibre-yaml/core/register";
+import "@maplibre-yaml/effects/register";
 import { registerEffect, backends, z } from "@maplibre-yaml/effects";
 import { register } from "https://docs.maplibre-yaml.org/looks/gridrunner/effect.js";
 
 register({ registerEffect, backends, z });
-await import("@maplibre-yaml/effects/register");
 ```
 
-Register the look before `@maplibre-yaml/effects/register` runs. Once the
-effects package is installed, a document that names an unregistered effect
-fails validation. If the look's file can't load, leave the package
-uninstalled, and the document renders as its static fallback. The live pane
-above does exactly this, and its badge says which one you're looking at.
+The effects package installs when `@maplibre-yaml/effects/register` runs,
+or at the first `registerEffect()`. A map that has already loaded attaches
+its effects right then, and each effect registered after that attaches as
+it registers. Only a type that nothing has registered
+by the end of the task is reported as unknown. A document parsed while the
+package is installed must name registered effects, or it fails validation.
+So register the look in the same task that installs the package, before a
+map parses its document. If the look's file can't load, leave the package
+uninstalled, and the document renders as its static fallback. The live
+panes above do exactly this, and their badges say which one you're looking
+at.
 
 ## Make it yours
 
 YAML is the source. Download the document, change the `edge` or `accent`
-colour, the share of lit windows (`lit`) or the floor height (`floor`), and
-open it in a page that registers the effect as shown above. Run `mlym emit`
-on your copy to get your own exported style.
+colour, the share of lit windows (`lit`) or the floor height (`floor`), or
+the datastreams' `spacing`, `length` and `speed`, and open it in a page that
+registers the effects as shown above. Run `mlym emit` on your copy to get
+your own exported style.
+
+For Night, change the window colours (`window`, `cool`), the share of lit
+windows (`lit`), the haze (`haze`, `hazeNear`, `hazeFar`), the trails'
+`head` and `tail` colours, or the film's `mono`, `halation` and `contrast`.
+
+For Watercolour, change the day (`light.sun.date`), the place (`at:`), the
+hours the control plays (the `hour` parameter's `values`), the pigments
+(`ochre`, `sienna`, `mauve`), the shadows' `color` and `opacity`, or the
+paper's `wobble`, `edge` and `granulation`.
+
+For Ink, change the cells' `bay` and `floor`, how much ink the light leaves
+(`light`, `dark`), the share of white `voids`, the `columns` rhythm, the
+water's ruling `spacing`, or the paper's `skip`, `bleed` and `mottle`.
+
+For Isometric, change the materials' tones (`brick`, `limestone`, `white`,
+`glass`), the window pitch (`floor`, `bay`, `rowPx`, `colPx`), the roof
+`clutter` and `tanks`, the trees' `spacing`, `density` and `size`, or the
+palette's `colors` and `dither`. Keep every colour you use in the palette,
+or the pass snaps it to the nearest one.
+
+### Run a look on other base data
+
+Each look reads its data through a **binding profile**: the sources,
+filters, heights and effect attributes that tie it to one schema. The
+documents above use OpenMapTiles. To run a look on the Protomaps basemap or
+on Overture's buildings, paste its profile for that schema over the
+document's layers of the same `id`
+([how](/guides/effect-attributes/#quick-start-put-a-look-on-protomaps)).
+Where the new data lacks a field (Protomaps has no building colour), the
+look falls back to its own choices and still reads as itself.
+
+| Look | OpenMapTiles | Protomaps | Overture |
+|---|---|---|---|
+| Gridrunner | [openmaptiles.yaml](/looks/gridrunner/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/gridrunner/profiles/protomaps.yaml) | [overture.yaml](/looks/gridrunner/profiles/overture.yaml) |
+| Night (both presets) | [openmaptiles.yaml](/looks/night/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/night/profiles/protomaps.yaml) | [overture.yaml](/looks/night/profiles/overture.yaml) |
+| Watercolour | [openmaptiles.yaml](/looks/watercolour/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/watercolour/profiles/protomaps.yaml) | [overture.yaml](/looks/watercolour/profiles/overture.yaml) |
+| Ink | [openmaptiles.yaml](/looks/ink/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/ink/profiles/protomaps.yaml) | [overture.yaml](/looks/ink/profiles/overture.yaml) |
+| Isometric | [openmaptiles.yaml](/looks/isometric/profiles/openmaptiles.yaml) | [protomaps.yaml](/looks/isometric/profiles/protomaps.yaml) | [overture.yaml](/looks/isometric/profiles/overture.yaml) |
+
+[Binding effect attributes to any base data](/guides/effect-attributes/)
+has each schema's fields, the fallback rule, and how to write a profile for
+another schema.
 
 <details>
 <summary><code>gridrunner.yaml</code></summary>
@@ -103,6 +411,44 @@ on your copy to get your own exported style.
 
 </details>
 
+<details>
+<summary><code>night.yaml</code> (Metropolis)</summary>
+
+<Code code={night} lang="yaml" title="night.yaml" />
+
+</details>
+
+<details>
+<summary><code>night-kodachrome.yaml</code></summary>
+
+<Code code={nightKodachrome} lang="yaml" title="night-kodachrome.yaml" />
+
+</details>
+
+<details>
+<summary><code>watercolour.yaml</code></summary>
+
+<Code code={watercolour} lang="yaml" title="watercolour.yaml" />
+
+</details>
+
+<details>
+<summary><code>ink.yaml</code></summary>
+
+<Code code={ink} lang="yaml" title="ink.yaml" />
+
+</details>
+
+<details>
+<summary><code>isometric.yaml</code></summary>
+
+<Code code={isometric} lang="yaml" title="isometric.yaml" />
+
+</details>
+
 <small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
 OpenFreeMap. Gridrunner follows tangrams/tron-style (MIT © 2013-2016
-Mapzen); its shader is original.</small>
+Mapzen); its shader is original. Night's, Watercolour's, Ink's and
+Isometric's shaders are original; Ink's mood follows Paolo Soleri's
+arcology elevations, and Isometric's the visual grammar of Isometric NYC.
+Nothing is traced from either.</small>

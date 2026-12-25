@@ -1,0 +1,52 @@
+/**
+ * @file What the fills implementation draws with
+ * @module @maplibre-yaml/effects/backends/fills
+ *
+ * @description
+ * Every runtime module the lazy `backends/fills.js` shares with the other
+ * backends (the extrusions backend draws with the same pipeline), as one
+ * object `attachFill(ctx, deps = fillDeps)` reads — so a test can hand the
+ * implementation its own. U10 had the stub pass it from the main bundle;
+ * with the extrusions backend lazy too (KTD14) the pipeline left the main
+ * bundle, and the lazy chunks share it from a chunk of their own.
+ */
+import { buildFragmentShader, resolveUniform, checkUniformName } from "../../glsl";
+import { warnOnce } from "../../log";
+import { SunTracker } from "../../light";
+import { AnimationGate } from "../../animation";
+import { probeTiles, probeMainMatrix, isMercator, hasTerrain } from "../shared/adapter";
+import { StaticLayer } from "../shared/static-layer";
+import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
+import { selectTiles } from "../shared/tile-select";
+import { link, resolveTexture } from "../shared/gl";
+import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from "../shared/pipeline";
+import { sceneBlock } from "../shared/block";
+
+/** A plain object, not a module namespace: a namespace would pull the bundler's `__export` helper into a chunk of its own. */
+export const fillDeps = {
+  buildFragmentShader,
+  resolveUniform,
+  checkUniformName,
+  warnOnce,
+  SunTracker,
+  AnimationGate,
+  probeTiles,
+  probeMainMatrix,
+  isMercator,
+  hasTerrain,
+  StaticLayer,
+  acquirePool,
+  releasePool,
+  WorkerUnavailableError,
+  selectTiles,
+  link,
+  resolveTexture,
+  uploadTexture,
+  setUniforms,
+  worldAnchor,
+  placeTile,
+  drawFallback,
+  sceneBlock,
+};
+
+export type FillDeps = typeof fillDeps;

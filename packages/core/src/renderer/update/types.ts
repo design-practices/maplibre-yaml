@@ -49,6 +49,8 @@ export type DocumentOptions = Pick<
   | "sky"
   | "projection"
   | "light"
+  | "lighting"
+  | "screen"
 >;
 
 /**
@@ -131,6 +133,8 @@ export type OptionKey =
   | "images"
   /** The layers' `effect:` blocks by layer id: a change re-attaches effects (KTD6b). */
   | "effects"
+  /** The document's `screen:` passes (ml-3mwb U8): a change re-attaches effects. */
+  | "screen"
   | "state";
 
 /** The camera keys the document owns (KTD13). */

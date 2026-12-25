@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { extrusions } from "../src/backends/extrusions/backend";
+import { extrusions } from "../src/backends/extrusions/impl";
 import type { EffectDefinition } from "../src/contract";
 
 class FakeWebGL2 {}
@@ -86,7 +86,9 @@ function fakeMap() {
     },
     getLight: () => undefined,
     getBearing: () => 0,
-    getCanvas: () => ({ getContext: () => gl }),
+    getCanvas: () => ({ getContext: () => gl, clientHeight: 600 }),
+    getContainer: () => ({ clientHeight: 600 }),
+    getPitch: () => 0,
     getProjection: () => ({ type: "mercator" }),
     getTerrain: () => null,
     getCenter: () => ({ lng: -74, lat: 40.7 }),
@@ -164,6 +166,7 @@ describe("extrusions backend: WebGL context loss and restore (ml-o6il)", () => {
 
     expect(map.getLayersOrder()).toEqual(["buildings", fxId, "labels"]);
     const after = map.style.tileManagers["bld"]!;
+    await Promise.resolve(); // a new frame: MapLibre renders each in its own task (prepareFrame, U7)
     map.custom.get(fxId)!.render(map.gl, frameArgs);
     expect(after.getVisibleCoordinates).toHaveBeenCalledTimes(1);
     expect(before.getVisibleCoordinates).toHaveBeenCalledTimes(1); // the destroyed manager is not read again

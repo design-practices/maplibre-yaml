@@ -5,23 +5,59 @@ import { defineConfig } from "tsup";
  *
  * - `index.js` / `register.js` for bundlers: zod external (shared with
  *   core), maplibre-gl external (the peer), everything else bundled.
- * - `extrusions-worker.js`: the tile-mesh worker, fully self-contained (the
- *   tile decoder, earcut and MapLibre's style-spec expression evaluator all
- *   run in it). Loaded with `new Worker(new URL("./extrusions-worker.js",
- *   import.meta.url), { type: "module" })`, which bundlers like Vite
- *   follow and plain ESM resolves beside whichever file asked for it.
+ *   `backends/fills.js` is the fills backend's implementation, a lazy entry
+ *   with a stable name (KTD14): the `backends.fills` stub in the entry
+ *   dynamic-imports it on the first fill effect. `backends/extrusions.js`
+ *   is the extrusions backend's, the same way: the `backends.extrusions`
+ *   stub (which the built-ins import) loads it on the first extrusion
+ *   effect or shadow-only caster. `backends/lines.js` is the line backend's
+ *   (ml-3mwb U9), loaded by the `backends.lines` stub on the first line
+ *   effect.
+ * - `mesh-worker.js`: the tile-mesh worker every backend shares (it
+ *   dispatches on the request's `kind`), fully self-contained (the tile
+ *   decoder, earcut and MapLibre's style-spec expression evaluator all run
+ *   in it). Loaded with `new Worker(new URL("./mesh-worker.js",
+ *   import.meta.url), { type: "module" })`, which bundlers like Vite follow
+ *   and plain ESM resolves beside whichever file asked for it.
+ *   `extrusions-worker.js` is the same build under its pre-U10 name, for
+ *   pages that pass it as `workerUrl`.
+ * - `backends/screen.js` (and `backends/screen.browser.js` for the CDN
+ *   build): the screen backend's GL code, a stable-named entry each build's
+ *   `import()` reaches only when a map has screen passes (ml-3mwb U8).
  * - `index.browser.js` / `register.browser.js` for a plain
  *   `<script type="module">` with an import map: zod inlined, so the only
  *   bare specifier left is `maplibre-gl` — and that is type-only here, so in
  *   practice none.
+ *
+ * The ground-shadow pass (ml-3mwb U7) is a stable-named lazy entry in both
+ * builds — `backends/extrusions-shadows.js` (npm) and
+ * `backends/extrusions-shadows.browser.js` (CDN) — that `attachScene`
+ * imports only when a document asks for shadows. Being an entry, esbuild
+ * points the `import()` at it, and it reads the modules it shares with the
+ * main entry from their shared chunk (nothing duplicated).
  */
 const banner = { js: "// @maplibre-yaml/effects (EXPERIMENTAL) - shader effects for maplibre-yaml" };
 
 export default defineConfig([
   {
-    entry: ["src/index.ts", "src/register.ts"],
+    // backends/screen (ml-3mwb U8, KTD14), backends/extrusions-shadows (U7),
+    // backends/fills (U10) and backends/extrusions (KTD14): stable-named
+    // lazy entries. A stub's
+    // `import("./impl")` targets an entry point, so esbuild links it to this
+    // file rather than a hashed chunk.
+    entry: {
+      index: "src/index.ts",
+      register: "src/register.ts",
+      "backends/extrusions": "src/backends/extrusions/impl.ts",
+      "backends/extrusions-shadows": "src/backends/extrusions/shadow-layer.ts",
+      "backends/screen": "src/backends/screen/impl.ts",
+      "backends/fills": "src/backends/fills/impl.ts",
+      "backends/lines": "src/backends/lines/impl.ts",
+    },
     format: ["esm"],
-    dts: true,
+    // Declarations for the public entries only: the lazy backends' types
+    // are internal (their stubs are the API).
+    dts: { entry: { index: "src/index.ts", register: "src/register.ts" } },
     clean: true,
     sourcemap: true,
     splitting: true,
@@ -32,7 +68,10 @@ export default defineConfig([
     },
   },
   {
-    entry: { "extrusions-worker": "src/backends/extrusions/worker.ts" },
+    entry: {
+      "mesh-worker": "src/backends/extrusions/worker.ts",
+      "extrusions-worker": "src/backends/extrusions/worker.ts",
+    },
     format: ["esm"],
     platform: "browser",
     dts: false,
@@ -50,6 +89,11 @@ export default defineConfig([
     entry: {
       "index.browser": "src/index.ts",
       "register.browser": "src/register.ts",
+      "backends/extrusions.browser": "src/backends/extrusions/impl.ts",
+      "backends/extrusions-shadows.browser": "src/backends/extrusions/shadow-layer.ts",
+      "backends/screen.browser": "src/backends/screen/impl.ts",
+      "backends/fills.browser": "src/backends/fills/impl.ts",
+      "backends/lines.browser": "src/backends/lines/impl.ts",
     },
     format: ["esm"],
     platform: "browser",

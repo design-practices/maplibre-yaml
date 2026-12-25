@@ -139,6 +139,17 @@ export const ChapterActionSchema = z
       ),
     options: z.record(z.any()).optional().describe("Additional options"),
   })
+  // MapLibre's setGlobalStateProperty(name, value) has no default name: an
+  // action without `property` could only fail when its chapter is reached.
+  .superRefine((value, ctx) => {
+    if (value.action === "setGlobalStateProperty" && value.property === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["property"],
+        message: "setGlobalStateProperty needs `property`: the state: key to set (e.g. property: hour)",
+      });
+    }
+  })
   .describe("Chapter action for map state changes");
 
 /** Inferred type for chapter action. */

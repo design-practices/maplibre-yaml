@@ -4363,6 +4363,67 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
               "patternProperties": {
                 "^x-": {}
               }
+            },
+            "lighting": {
+              "type": "object",
+              "properties": {
+                "shadows": {
+                  "type": "object",
+                  "properties": {
+                    "color": {
+                      "type": "string",
+                      "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+                      "description": "Shadow colour, #rgb or #rrggbb (default #1a1f2e)"
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Shadow opacity, 0–1 (default 0.45)"
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Plain fill-extrusion layer ids that also cast shadows (effect layers always do)"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Ground shadows from extruded buildings, away from the light; needs @maplibre-yaml/effects",
+                  "patternProperties": {
+                    "^x-": {}
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "description": "Runtime scene lighting: ground shadows (v2: \`runtime.lighting\`); needs @maplibre-yaml/effects, dropped on export",
+              "patternProperties": {
+                "^x-": {}
+              }
+            },
+            "screen": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A registered screen effect, e.g. bloom"
+                  },
+                  "before": {
+                    "type": "string",
+                    "description": "Run the pass below this layer"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": true,
+                "description": "A screen pass: \`type\` + flat params"
+              },
+              "description": "Experimental full-frame screen passes (v2: runtime.screen)"
             }
           },
           "required": [
@@ -4794,6 +4855,12 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
             },
             "light": {
               "$ref": "#/$defs/any/oneOf/0/properties/light"
+            },
+            "lighting": {
+              "$ref": "#/$defs/any/oneOf/0/properties/lighting"
+            },
+            "screen": {
+              "$ref": "#/$defs/any/oneOf/0/properties/screen"
             }
           },
           "required": [
@@ -9176,6 +9243,67 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
           "patternProperties": {
             "^x-": {}
           }
+        },
+        "lighting": {
+          "type": "object",
+          "properties": {
+            "shadows": {
+              "type": "object",
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+                  "description": "Shadow colour, #rgb or #rrggbb (default #1a1f2e)"
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Shadow opacity, 0–1 (default 0.45)"
+                },
+                "layers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Plain fill-extrusion layer ids that also cast shadows (effect layers always do)"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Ground shadows from extruded buildings, away from the light; needs @maplibre-yaml/effects",
+              "patternProperties": {
+                "^x-": {}
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Runtime scene lighting: ground shadows (v2: \`runtime.lighting\`); needs @maplibre-yaml/effects, dropped on export",
+          "patternProperties": {
+            "^x-": {}
+          }
+        },
+        "screen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A registered screen effect, e.g. bloom"
+              },
+              "before": {
+                "type": "string",
+                "description": "Run the pass below this layer"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": true,
+            "description": "A screen pass: \`type\` + flat params"
+          },
+          "description": "Experimental full-frame screen passes (v2: runtime.screen)"
         }
       },
       "required": [
@@ -13860,6 +13988,67 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
           "patternProperties": {
             "^x-": {}
           }
+        },
+        "lighting": {
+          "type": "object",
+          "properties": {
+            "shadows": {
+              "type": "object",
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+                  "description": "Shadow colour, #rgb or #rrggbb (default #1a1f2e)"
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Shadow opacity, 0–1 (default 0.45)"
+                },
+                "layers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Plain fill-extrusion layer ids that also cast shadows (effect layers always do)"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Ground shadows from extruded buildings, away from the light; needs @maplibre-yaml/effects",
+              "patternProperties": {
+                "^x-": {}
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Runtime scene lighting: ground shadows (v2: \`runtime.lighting\`); needs @maplibre-yaml/effects, dropped on export",
+          "patternProperties": {
+            "^x-": {}
+          }
+        },
+        "screen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A registered screen effect, e.g. bloom"
+              },
+              "before": {
+                "type": "string",
+                "description": "Run the pass below this layer"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": true,
+            "description": "A screen pass: \`type\` + flat params"
+          },
+          "description": "Experimental full-frame screen passes (v2: runtime.screen)"
         }
       },
       "required": [

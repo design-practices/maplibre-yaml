@@ -797,6 +797,23 @@ const UNIMPLEMENTED: DeprecationRule[] = [
       );
     },
   },
+  {
+    // `screen:` (ml-3mwb U8, experimental): full-frame passes drawn by the
+    // effects package. Without it the map draws unprocessed — not wrong,
+    // just not drawn. (A host too old for screen passes says so when
+    // `<ml-map>` attaches.) Only where the key is read: the root of a v1
+    // map or story, or a v2 map's `runtime:` block. A `screen:` anywhere
+    // else is an unknown key, and "not loaded" would be the wrong hint.
+    field: "screen",
+    applies: (value: Record<string, unknown>, path: (string | number)[], root: unknown) => {
+      if (getEffectsHost() !== undefined || !Array.isArray(value.screen) || value.screen.length === 0) return false;
+      const doc = (root !== null && typeof root === "object" ? root : {}) as Record<string, unknown>;
+      const v2 = doc.version === 2;
+      if (path.length === 0) return !v2 && (doc.type === "map" || doc.type === "scrollytelling");
+      return v2 && doc.type === "map" && path.length === 1 && path[0] === "runtime";
+    },
+    message: 'Screen passes are not loaded: the map draws without them. Import "@maplibre-yaml/effects/register".',
+  },
 ];
 
 /**

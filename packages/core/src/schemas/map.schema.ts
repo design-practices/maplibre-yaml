@@ -25,6 +25,7 @@ import { LayerOrReferenceSchema, PopupContentSchema } from "./layer.schema";
 import { LayerSourceSchema } from "./source.schema";
 import { markOpenSchema } from "../parser/validation-utils";
 import { MapStyleSchema } from "./basemap.schema";
+import { getEffectsHost, type ScreenPassBlock } from "../effects-host";
 
 /**
  * Control position on the map.
@@ -623,6 +624,80 @@ export const PopupsSchema = z.array(StandalonePopupSchema);
 export type StandalonePopupConfig = z.infer<typeof StandalonePopupSchema>;
 
 /**
+ * One full-frame pass of the experimental screen backend (ml-3mwb U8, R13):
+ * a registered screen effect's `type`, its flat params, and an optional
+ * `before: <layer-id>` that runs the pass below that layer so labels stay
+ * crisp.
+ *
+ * @remarks
+ * Like `effect:`, the params are the effect's own vocabulary: with
+ * `@maplibre-yaml/effects` loaded they validate against its registered
+ * schema at parse time (via the host's `validateScene`), with line numbers.
+ * Documents never carry shader code (R20).
+ */
+export const ScreenPassSchema = z
+  .object({
+    type: z.string().min(1).describe("A registered screen effect, e.g. bloom"),
+    before: z.string().optional().describe("Run the pass below this layer"),
+  })
+  .passthrough()
+  .describe("A screen pass: `type` + flat params");
+markOpenSchema(ScreenPassSchema);
+
+/** The most screen passes a document runs (each is a full-frame draw every frame). */
+export const SCREEN_PASS_MAX = 8;
+
+/** The most distinct `before:` layers screen passes are placed at (each placement copies the frame again). */
+export const SCREEN_BEFORE_MAX = 3;
+
+/**
+ * The `screen:` list (v1 root, v2 `runtime.screen`, a story's root):
+ * full-frame passes in order, at most {@link SCREEN_PASS_MAX}, placed below
+ * at most {@link SCREEN_BEFORE_MAX} distinct `before:` layers. Runtime-only:
+ * `mlym emit` drops it with a lossy warning.
+ */
+export const ScreenSchema = z
+  .array(ScreenPassSchema)
+  .superRefine((passes, ctx) => {
+    if (passes.length > SCREEN_PASS_MAX) {
+      // At the first pass over the cap, so the error has its line.
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [SCREEN_PASS_MAX],
+        message:
+          `at most ${SCREEN_PASS_MAX} screen passes run over a frame (this list has ${passes.length}): each is a ` +
+          "full-frame draw on every frame. Remove passes, or combine them into one effect.",
+      });
+    }
+    const befores = new Set<string>();
+    passes.forEach((pass, i) => {
+      const before = pass.before;
+      if (before === undefined || befores.has(before)) return;
+      if (befores.size < SCREEN_BEFORE_MAX) {
+        befores.add(before);
+        return;
+      }
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [i, "before"],
+        message:
+          `at most ${SCREEN_BEFORE_MAX} distinct before: layers ("${before}" is a fourth): each placement ` +
+          `copies the frame again. Place this pass below one of ${[...befores].map((b) => `"${b}"`).join(", ")}.`,
+      });
+    });
+    const host = getEffectsHost();
+    if (!host?.validateScene) return;
+    // Issue paths are scene-relative (["screen", i, ...]): drop the "screen".
+    for (const issue of host.validateScene({ screen: passes as ScreenPassBlock[] })) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: issue.path.slice(1), message: issue.message });
+    }
+  })
+  .describe("Experimental full-frame screen passes, run in order; live only");
+
+/** Inferred `screen:` list type. */
+export type ScreenConfig = z.infer<typeof ScreenSchema>;
+
+/**
  * One named image (U6, R9) — for symbol-layer icons and `*-pattern` fills.
  *
  * @remarks
@@ -883,6 +958,42 @@ export const LightSchema = z
 /** Inferred light type. */
 export type LightConfig = z.infer<typeof LightSchema>;
 
+/**
+ * Scene lighting drawn at runtime by `@maplibre-yaml/effects` (ml-3mwb U7,
+ * R9) — v2 `runtime.lighting`, v1 root `lighting:`.
+ *
+ * @remarks
+ * `shadows` turns on ground shadows cast away from the map's light (any
+ * `light:`, `light.sun` included) by every `fill-extrusion` layer with an
+ * extrusion effect, plus the plain `fill-extrusion` layers named in
+ * `layers` (their static layer stays as drawn). Presence turns them on.
+ * There is no style.json form: `mlym emit` drops the block as lossy.
+ * Closed objects, so no key can carry shader code (R20).
+ */
+export const LightingSchema = z
+  .object({
+    shadows: z
+      .object({
+        color: z
+          .string()
+          .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "use a hex colour: #rgb or #rrggbb")
+          .optional()
+          .describe("Shadow colour, #rgb or #rrggbb (default #1a1f2e)"),
+        opacity: z.number().min(0).max(1).optional().describe("Shadow opacity, 0–1 (default 0.45)"),
+        layers: z
+          .array(z.string())
+          .optional()
+          .describe("Plain fill-extrusion layer ids that also cast shadows (effect layers always do)"),
+      })
+      .strict()
+      .optional()
+      .describe("Ground shadows from extruded buildings, away from the light; needs @maplibre-yaml/effects"),
+  })
+  .strict();
+
+/** Inferred scene-lighting type. */
+export type LightingConfig = z.infer<typeof LightingSchema>;
+
 /** Inferred marker type. */
 export type MarkerConfig = z.infer<typeof MarkerSchema>;
 
@@ -1082,6 +1193,10 @@ export const MapBlockSchema: z.ZodObject<any> = z
     light: LightSchema.optional().describe(
       "The style-spec light shading fill-extrusion faces — map.setLight live, style.json `light` on export"
     ),
+    lighting: LightingSchema.optional().describe(
+      "Runtime scene lighting: ground shadows (v2: `runtime.lighting`); needs @maplibre-yaml/effects, dropped on export"
+    ),
+    screen: ScreenSchema.optional().describe("Experimental full-frame screen passes (v2: runtime.screen)"),
   })
   .describe("Standard map block");
 

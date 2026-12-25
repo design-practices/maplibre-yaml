@@ -24,6 +24,28 @@
  *
  * A wall stays on its local parametrisation until a tile that sees its far
  * end has loaded; it is only visible on both sides once both have.
+ *
+ * **`i.feature` across seams (KTD11).** The same groups say which pieces
+ * of a building lie in which tiles: members of one group are the same wall,
+ * so their features are the same building. A union-find over (mesh, feature
+ * row) through the groups gives every piece of a split building one hash,
+ * the minimum of its pieces' local hashes (independent of load order); a
+ * piece whose hash changes is reported through the hash callback, and the
+ * backend patches its tile's feature table. Groups never join walls that
+ * only touch end to end (row houses), so neighbours stay apart. As with
+ * `u`, a piece keeps its local hash until the neighbouring tile has loaded,
+ * and reverts to it if that tile is evicted.
+ *
+ * The union joins only pieces from tiles of the SAME canonical zoom: during
+ * a zoom MapLibre caches a z13 tile beside its z14 children, and a
+ * generalised z13 wall overlaps the walls of several z14 buildings — joined
+ * across levels, those buildings would share one hash, and `i.feature` at
+ * z14 would depend on whether the map arrived from z13. Rows whose hash came
+ * from `promoteId` take no part (the caller reports no local hash for them):
+ * that hash is already the same in every tile and at every zoom.
+ *
+ * {@link add} and {@link remove} only mark the union stale; the backend calls
+ * {@link unify} once per frame, after its uploads and evictions.
  */
 
 import type { CutWall } from "./mesh-build";
@@ -35,6 +57,8 @@ type Vec = [number, number];
 
 interface Member {
   meshKey: string;
+  /** The tile's canonical zoom: the union never joins two levels. */
+  z: number;
   wall: CutWall;
   /** World (mercator 0–1) original edge. */
   a: Vec;
@@ -72,6 +96,20 @@ interface Group {
 /** Called with a wall's four patched (packed) vertices (first vertex index `vi`). */
 export type PatchFn = (meshKey: string, vi: number, verts: Uint8Array) => void;
 
+/** Called when a feature row's unified `i.feature` hash changes. */
+export type HashPatchFn = (meshKey: string, fidx: number, hash: number) => void;
+
+interface FeatureNode {
+  meshKey: string;
+  fidx: number;
+  /** The worker's hash for this piece. */
+  local: number;
+  /** The hash the mesh's table currently holds. */
+  applied: number;
+}
+
+const nodeKey = (meshKey: string, fidx: number) => `${meshKey}#${fidx}`;
+
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1];
 const cross = (a: Vec, b: Vec) => a[0] * b[1] - a[1] * b[0];
@@ -82,10 +120,20 @@ const OFFSET_BIN = 2e-6; // mercator units (~80 m at the equator)
 export class SeamRegistry {
   private readonly buckets = new Map<string, Set<Group>>();
   private readonly byMesh = new Map<string, Member[]>();
+  private readonly nodes = new Map<string, FeatureNode>();
   /** Walls whose texture coordinates were rewritten from the unclipped wall. */
   patchedWalls = 0;
+  /** Feature-row hash patches the union made (cumulative). */
+  unifiedFeatures = 0;
+  /** Union passes run (cumulative; at most one per frame in the backend). */
+  unifyRuns = 0;
+  /** Whether an add or remove changed what the union would find. */
+  private stale = false;
 
-  constructor(private readonly patch: PatchFn) {}
+  constructor(
+    private readonly patch: PatchFn,
+    private readonly patchHash?: HashPatchFn
+  ) {}
 
   /** Number of walls known end to end (groups with both true ends). */
   get resolvedGroups(): number {
@@ -105,6 +153,8 @@ export class SeamRegistry {
    * @param driftUnits - extra matching tolerance, in tile units, for tiles
    *   whose bytes carry known vertex drift (maplibre-gl 6's re-encoded
    *   overzoom slices; see adapter.ts)
+   * @param localHash - a feature row's own `i.feature` hash, or undefined to
+   *   keep the row out of the union (a `promoteId` hash); omitted: no union
    */
   add(
     meshKey: string,
@@ -112,7 +162,8 @@ export class SeamRegistry {
     extent: number,
     cuts: CutWall[],
     vertices: Uint8Array,
-    driftUnits = 0
+    driftUnits = 0,
+    localHash?: (fidx: number) => number | undefined
   ): void {
     if (cuts.length === 0) return;
     const n = 2 ** tile.z;
@@ -139,6 +190,7 @@ export class SeamRegistry {
       const group = this.join(a, b, dir, tol);
       const member: Member = {
         meshKey,
+        z: tile.z,
         wall,
         a,
         b,
@@ -153,11 +205,79 @@ export class SeamRegistry {
       group.members.add(member);
       this.learnEnds(group, member);
       members.push(member);
+      if (localHash) {
+        const k = nodeKey(meshKey, wall.fidx);
+        if (!this.nodes.has(k)) {
+          const local = localHash(wall.fidx);
+          if (local !== undefined) {
+            this.nodes.set(k, { meshKey, fidx: wall.fidx, local, applied: local });
+            this.stale = true;
+          }
+        }
+      }
       if (group.resolved) this.patchMember(group, member);
       else this.tryResolve(group);
     }
     const existing = this.byMesh.get(meshKey);
     this.byMesh.set(meshKey, existing ? existing.concat(members) : members);
+  }
+
+  /** The `i.feature` hash a mesh's feature row holds after the union (undefined: not on a seam). */
+  featureHash(meshKey: string, fidx: number): number | undefined {
+    return this.nodes.get(nodeKey(meshKey, fidx))?.applied;
+  }
+
+  /**
+   * Re-run the union-find over every group, if an add or remove made it
+   * stale, and report each feature row whose unified hash differs from what
+   * its table holds. Returns whether it ran.
+   */
+  unify(): boolean {
+    if (!this.stale) return false;
+    this.stale = false;
+    if (!this.patchHash) return false;
+    this.unifyRuns++;
+    const parent = new Map<string, string>();
+    const find = (k: string): string => {
+      let r = k;
+      while (parent.get(r) !== r) r = parent.get(r)!;
+      for (let c = k; c !== r; ) {
+        const next = parent.get(c)!;
+        parent.set(c, r);
+        c = next;
+      }
+      return r;
+    };
+    for (const g of this.groups()) {
+      // one chain per tile zoom: a z13 wall never joins z14 buildings
+      const first = new Map<number, string>();
+      for (const m of g.members) {
+        const k = nodeKey(m.meshKey, m.wall.fidx);
+        if (!this.nodes.has(k)) continue;
+        if (!parent.has(k)) parent.set(k, k);
+        const f = first.get(m.z);
+        if (f === undefined) first.set(m.z, k);
+        else {
+          const a = find(f), b = find(k);
+          if (a !== b) parent.set(b, a);
+        }
+      }
+    }
+    const root = (k: string) => (parent.has(k) ? find(k) : k);
+    const min = new Map<string, number>();
+    for (const [k, n] of this.nodes) {
+      const r = root(k);
+      const cur = min.get(r);
+      if (cur === undefined || n.local < cur) min.set(r, n.local);
+    }
+    for (const [k, n] of this.nodes) {
+      const hash = min.get(root(k))!;
+      if (hash === n.applied) continue;
+      this.unifiedFeatures++;
+      n.applied = hash;
+      this.patchHash(n.meshKey, n.fidx, hash);
+    }
+    return true;
   }
 
   /** Forget a mesh's walls (eviction / rebuild). */
@@ -169,12 +289,16 @@ export class SeamRegistry {
       const g = m.group;
       g.members.delete(m);
       if (g.members.size === 0) this.buckets.get(g.bucket)?.delete(g);
+      // the evicted tile's pieces no longer hold its neighbours' hashes together
+      if (this.nodes.delete(nodeKey(meshKey, m.wall.fidx))) this.stale = true;
     }
   }
 
   clear(): void {
     this.buckets.clear();
     this.byMesh.clear();
+    this.nodes.clear();
+    this.stale = false;
   }
 
   /**

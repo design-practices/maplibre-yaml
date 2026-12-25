@@ -20,11 +20,25 @@
  *
  * The effects gallery's looks (/examples/effects-gallery/) use the same
  * viewer from public/looks/ (`dir="looks"`). A look's effect is not a
- * built-in: `register` names its `effect.js`, which the page imports and
- * registers through the public `registerEffect()` before the effects host
- * installs — with a host present, an unregistered `effect.type` would fail
- * the document's validation. If a look's file fails to load, the host is
- * not installed and every live pane shows its static fallback, saying why.
+ * built-in: `register` names its `effect.js`, which the page registers
+ * through the public `registerEffect()` in the same task that installs the
+ * effects package, so a document parsed after that names only registered
+ * effects. A live map already showing attaches each effect as it registers
+ * (ml-wyxo). If a look's file fails to load, the package is not installed
+ * and every live pane shows its static fallback, saying why.
+ *
+ * Only the looks in view have maps (ml-06fe): a viewer's two maps mount as
+ * it nears the screen and are destroyed — effects detached, maps removed,
+ * WebGL contexts released — when it leaves, at most two viewers at a time
+ * (one on a small or touch screen, where the maps draw at most at DPR 2
+ * and the exported pane mounts on a tap). Twelve live maps at once was more
+ * than an iPhone's shared JS+GPU memory, and iOS killed the tab. A viewer
+ * that comes back starts from the camera it was left at.
+ *
+ * A camera decision a document cannot make is the page's, by prop (the
+ * Isometric look takes it): `fov`, the vertical field of view both panes
+ * draw with (MapLibre has no map option for it, only
+ * `map.setVerticalFieldOfView()`).
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -43,16 +57,25 @@ interface Props {
    * a built-in.
    */
   register?: string;
+  /** Vertical field of view of both panes, degrees (MapLibre's default when unset) */
+  fov?: number;
 }
 
-const { name, effect, height = "460px", dir = "classics", register } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, fov } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
 // The playground runs only the built-in effects (see the header).
 const playground = register ? null : playgroundHref(doc);
 const style = `/${dir}/${name}/exported/style.json`;
 ---
 
-<section class="classic" data-classic={name} data-effect={effect} data-register={register} style={`--classic-pane-height: ${height}`}>
+<section
+  class="classic"
+  data-classic={name}
+  data-effect={effect}
+  data-register={register}
+  data-fov={fov}
+  style={`--classic-pane-height: ${height}`}
+>
   <!-- not-content: opt out of Starlight's markdown flow margins, which
        would push each map (and the map inside <ml-map>) down 1rem. -->
   <div class="classic-panes not-content">
@@ -70,7 +93,10 @@ const style = `/${dir}/${name}/exported/style.json`;
         <span class="classic-pane-what">vanilla <code>maplibre-gl</code>, no library code</span>
         <span class="classic-fx" data-state="static">static fallback</span>
       </figcaption>
-      <div class="classic-map" data-pane="exported" data-style={style}></div>
+      <div class="classic-stage">
+        <div class="classic-map" data-pane="exported" data-style={style}></div>
+        <button type="button" class="classic-show" data-show-exported hidden>Show the exported map</button>
+      </div>
     </figure>
   </div>
   <p class="classic-fallback not-content" data-fx-notice role="status" hidden></p>
@@ -127,8 +153,9 @@ const style = `/${dir}/${name}/exported/style.json`;
 
   /**
    * The effects package, loaded once for the page: progressive enhancement.
-   * Every look on the page registers its effect first (see the header), and
-   * only then does the host install.
+   * The looks' modules load first (they register nothing on import); then
+   * the package installs with its built-ins, and every look registers its
+   * effects in that same task (see the header).
    */
   let effects: Promise<Loaded> | null = null;
   function loadEffects(): Promise<Loaded> {
@@ -137,27 +164,29 @@ const style = `/${dir}/${name}/exported/style.json`;
         console.warn(`[classics] ${why}; showing the static fallback`, err);
         return { fx: null, why };
       };
-      let fx: Effects;
-      try {
-        fx = await import("@maplibre-yaml/effects");
-      } catch (err) {
-        return failed("the effects package failed to load", err);
-      }
-      const looks = new Set(
+      const urls = new Set(
         [...document.querySelectorAll<HTMLElement>("section.classic[data-register]")].map((s) => s.dataset.register!)
       );
-      for (const url of looks) {
+      const looks: Array<{ url: string; register: (api: unknown) => void }> = [];
+      for (const url of urls) {
         try {
-          const look = await import(/* @vite-ignore */ url);
-          look.register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+          looks.push({ url, ...(await import(/* @vite-ignore */ url)) });
         } catch (err) {
           return failed(`the look's effect (${url}) failed to load`, err);
         }
       }
+      let fx: Effects;
       try {
-        await import("@maplibre-yaml/effects/register");
+        fx = await import("@maplibre-yaml/effects/register");
       } catch (err) {
         return failed("the effects package failed to load", err);
+      }
+      for (const { url, register } of looks) {
+        try {
+          register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+        } catch (err) {
+          return failed(`the look's effect (${url}) failed to register`, err);
+        }
       }
       return { fx };
     })();
@@ -169,11 +198,13 @@ const style = `/${dir}/${name}/exported/style.json`;
    * not, the badge turns into a warning and a notice under the panes says
    * why, so a reader knows the live pane is showing the static fallback.
    */
-  async function watchEffect(section: HTMLElement, map: MLMap): Promise<void> {
+  async function watchEffect(section: HTMLElement, map: MLMap, alive: () => boolean): Promise<void> {
     const status = section.querySelector<HTMLElement>("[data-fx-status]")!;
     const notice = section.querySelector<HTMLElement>("[data-fx-notice]")!;
     const effectName = section.dataset.effect ?? "shader";
     const set = (state: string, text: string, reason?: string) => {
+      // The look left the screen and its maps are gone: say nothing more.
+      if (!alive()) return;
       status.dataset.state = state;
       status.textContent = text;
       status.title = reason ?? "";
@@ -187,16 +218,19 @@ const style = `/${dir}/${name}/exported/style.json`;
     };
     const fallback = (reason: string) => set("static", "static fallback: effect not running", reason);
     const { fx, why } = await loadEffects();
+    if (!alive()) return;
     if (!fx) return fallback(why ?? "the effects package failed to load");
     // For e2e/classics.spec.ts: what is attached to the live map right now.
     (section as HTMLElement & { __effects?: () => unknown[] }).__effects = () => fx.getAttachedEffects(map);
     // <ml-map> attaches once the package registers and its map has loaded.
     for (let i = 0; i < 40; i++) {
+      if (!alive()) return;
       const attached = fx.getAttachedEffects(map);
       if (attached.length > 0) {
         // ready() resolves once visible tiles are built, or at once when the
         // effect declared absence — only then is `active` the final word.
         await Promise.all(attached.map((e) => e.handle?.ready()));
+        if (!alive()) return;
         const report = () => {
           const off = attached.find((e) => !e.active);
           if (off) fallback(off.reason ?? "unavailable here");
@@ -230,9 +264,11 @@ const style = `/${dir}/${name}/exported/style.json`;
    * the element points them at this page's origin. The download link still
    * serves the file untouched.
    */
-  async function mountLive(slot: HTMLElement): Promise<MLMapElement> {
+  async function mountLive(slot: HTMLElement, alive: () => boolean): Promise<MLMapElement | null> {
     const res = await fetch(slot.dataset.doc!);
     let yaml = await res.text();
+    // The look left the screen while its document loaded: mount nothing.
+    if (!alive() || !slot.isConnected) return null;
     if (location.origin !== PRODUCTION_ORIGIN) yaml = yaml.split(`${PRODUCTION_ORIGIN}/`).join(`${location.origin}/`);
     const el = document.createElement("ml-map") as MLMapElement;
     // Carry the slot's attributes over — including Astro's scoped-style
@@ -249,40 +285,215 @@ const style = `/${dir}/${name}/exported/style.json`;
     return el;
   }
 
-  async function mount(section: HTMLElement): Promise<void> {
-    const exportedEl = section.querySelector<HTMLElement>('[data-pane="exported"]')!;
-    const liveEl = await mountLive(section.querySelector<HTMLElement>('[data-pane-slot="live"]')!);
+  // ------------------------------------------------------------------
+  // Mount only the looks in view (ml-06fe). A phone shares a few hundred MB
+  // between the page's JavaScript and the GPU, and iOS kills the tab past
+  // it: twelve live WebGL maps at once (the gallery's six looks, two panes
+  // each) did. So a look's maps exist only while it is near the screen —
+  // at most maxLive() looks at a time, the ones nearest the middle of the
+  // screen — and are DESTROYED when it leaves: `<ml-map>` removed (its
+  // effects detach, its MapLibre map is removed), the exported map
+  // removed, and each WebGL context released at once with
+  // WEBGL_lose_context rather than left for the garbage collector. On a
+  // small or touch screen one look at a time, its maps drawn at most at
+  // DPR 2, and the exported pane mounts only on a tap.
 
-    // The honesty claim: this map is plain maplibre-gl fed the emitted file.
-    // The emitted style.json carries an ABSOLUTE production sprite URL (what
-    // a downloader needs, and what `mlym emit --sprite-base` wrote). On any
-    // other origin — a PR preview, astro dev — that URL 404s until the files
-    // are deployed, and every pattern layer (ground, landuse, water; the
-    // blueprint grid) silently disappears. MapLibre's standard `transformRequest` hook serves
-    // those requests from this page's own origin instead; the file itself is
-    // untouched (still byte-identical to `mlym emit`).
+  /** Small or touch screens: the phone budget. */
+  const SMALL = matchMedia("(max-width: 50rem), (pointer: coarse)");
+  /** Looks with live maps at once. */
+  const maxLive = (): number => (SMALL.matches ? 1 : 2);
+  /** The highest pixel ratio a map draws at on a small or touch screen. */
+  const SMALL_MAX_PIXEL_RATIO = 2;
+  /** How near the screen a look mounts (and how far away it is destroyed). */
+  const NEAR = "50% 0px";
+  /** A look waits this long after the scrolling stops before it mounts (a fling mounts nothing). */
+  const SETTLE_MS = 150;
+
+  type Camera = { center: maplibregl.LngLatLike; zoom: number; bearing: number; pitch: number };
+  type Mounted = {
+    /** The live pane's element (in the document while mounted). */
+    el: MLMapElement | null;
+    live: MLMap | null;
+    exported: MLMap | null;
+    /** False once unmounted: every pending step of this mount stops. */
+    alive: boolean;
+  };
+  type Section = HTMLElement & { __maps?: { live: MLMap; exported: MLMap | null }; __effects?: () => unknown[] };
+
+  const mounted = new Map<Section, Mounted>();
+  /** Each look's camera when it was last destroyed, so it comes back where the reader left it. */
+  const cameras = new WeakMap<Section, Camera>();
+  /** The live pane's placeholder, put back when the look is destroyed. */
+  const slots = new WeakMap<Section, HTMLElement>();
+
+  const cameraOf = (m: MLMap): Camera => ({
+    center: m.getCenter(),
+    zoom: m.getZoom(),
+    bearing: m.getBearing(),
+    pitch: m.getPitch(),
+  });
+
+  /** Remove a MapLibre map and release its WebGL context now, not at GC. */
+  function release(map: MLMap, remove: () => void): void {
+    const canvas = map.getCanvas();
+    const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext | null;
+    remove();
+    if (gl && !gl.isContextLost()) gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  /**
+   * The page's field of view (the `fov` prop) on one pane. The method is
+   * maplibre-gl 5's: on 4 (where no effect runs either) the pane keeps
+   * MapLibre's default rather than throwing and never mounting.
+   */
+  function setFieldOfView(section: Section, map: MLMap): void {
+    const fov = section.dataset.fov;
+    const set = (map as { setVerticalFieldOfView?: (fov: number) => unknown }).setVerticalFieldOfView;
+    if (fov && typeof set === "function") set.call(map, Number(fov));
+  }
+
+  /**
+   * The exported pane: plain maplibre-gl fed the emitted file — the honesty
+   * claim. The emitted style.json carries an ABSOLUTE production sprite URL
+   * (what a downloader needs, and what `mlym emit --sprite-base` wrote). On
+   * any other origin — a PR preview, astro dev — that URL 404s until the
+   * files are deployed, and every pattern layer (ground, landuse, water; the
+   * blueprint grid) silently disappears. MapLibre's standard
+   * `transformRequest` hook serves those requests from this page's own
+   * origin instead; the file itself is untouched (still byte-identical to
+   * `mlym emit`).
+   */
+  function mountExported(section: Section, m: Mounted, live: MLMap): void {
+    if (!m.alive || m.exported) return;
+    const exportedEl = section.querySelector<HTMLElement>('[data-pane="exported"]')!;
+    section.querySelector<HTMLElement>("[data-show-exported]")!.hidden = true;
     const exported = new maplibregl.Map({
       container: exportedEl,
       style: exportedEl.dataset.style!,
       transformRequest: (url) => ({ url: sameOrigin(url) }),
+      // the live map's (a document's `config.pixelRatio`, or the small-screen cap)
+      pixelRatio: live.getPixelRatio(),
     });
-
-    const live = await liveEl.mapReady();
+    m.exported = exported;
+    // A document's camera limits (`config.maxPitch`, say) are map options —
+    // host decisions a style.json can't carry — so this host gives the
+    // exported map the live map's, or one pane would clamp the shared camera.
+    exported.setMinPitch(live.getMinPitch());
+    exported.setMaxPitch(live.getMaxPitch());
+    // Likewise the page's field of view.
+    setFieldOfView(section, exported);
     // Start the exported pane on the live camera, then keep them together.
-    exported.jumpTo({
-      center: live.getCenter(),
-      zoom: live.getZoom(),
-      bearing: live.getBearing(),
-      pitch: live.getPitch(),
-    });
+    exported.jumpTo(cameraOf(live));
     syncCameras(live, exported);
-    (section as HTMLElement & { __maps?: { live: MLMap; exported: MLMap } }).__maps = { live, exported };
-    section.dataset.ready = "true";
-    void watchEffect(section, live);
+    section.__maps = { live, exported };
   }
 
-  for (const section of document.querySelectorAll<HTMLElement>("section.classic")) {
-    void mount(section);
+  async function mount(section: Section): Promise<void> {
+    if (mounted.has(section)) return;
+    const m: Mounted = { el: null, live: null, exported: null, alive: true };
+    mounted.set(section, m);
+    const alive = () => m.alive;
+    const slot = section.querySelector<HTMLElement>('[data-pane-slot="live"]')!;
+    if (!slots.has(section)) slots.set(section, slot.cloneNode(false) as HTMLElement);
+    const status = section.querySelector<HTMLElement>("[data-fx-status]")!;
+    status.dataset.state = "loading";
+    status.textContent = "effect loading…";
+    void loadEffects();
+    const el = await mountLive(slot, alive);
+    if (!el) return;
+    m.el = el;
+    // A look destroyed while its map loads: mapReady() never resolves well.
+    const live = await el.mapReady().catch(() => null);
+    if (!m.alive || !live) return;
+    m.live = live;
+    // A phone's pixels past DPR 2 cost memory (with the square of the
+    // ratio) the eye barely sees: draw at most at DPR 2 there.
+    if (SMALL.matches && live.getPixelRatio() > SMALL_MAX_PIXEL_RATIO) live.setPixelRatio(SMALL_MAX_PIXEL_RATIO);
+    setFieldOfView(section, live);
+    const camera = cameras.get(section);
+    if (camera) live.jumpTo(camera);
+    section.__maps = { live, exported: null };
+    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]")!;
+    if (SMALL.matches) {
+      // One look's live map at a time on a phone; its exported twin on a tap.
+      show.hidden = false;
+      show.onclick = () => mountExported(section, m, live);
+    } else mountExported(section, m, live);
+    section.dataset.ready = "true";
+    void watchEffect(section, live, alive);
+  }
+
+  /** Destroy a look's maps: effects, MapLibre maps, WebGL contexts. */
+  function unmount(section: Section): void {
+    const m = mounted.get(section);
+    if (!m) return;
+    mounted.delete(section);
+    m.alive = false;
+    if (m.live) cameras.set(section, cameraOf(m.live));
+    if (m.exported) release(m.exported, () => m.exported!.remove());
+    // Removing <ml-map> destroys it: its effects detach and its map is removed.
+    if (m.el) {
+      const el = m.el;
+      const placeholder = slots.get(section)!.cloneNode(false) as HTMLElement;
+      if (m.live) release(m.live, () => el.replaceWith(placeholder));
+      else el.replaceWith(placeholder);
+    }
+    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]")!;
+    show.hidden = true;
+    show.onclick = null;
+    const status = section.querySelector<HTMLElement>("[data-fx-status]")!;
+    status.dataset.state = "paused";
+    status.textContent = "paused off-screen";
+    status.title = "";
+    section.querySelector<HTMLElement>("[data-fx-notice]")!.hidden = true;
+    delete section.__maps;
+    delete section.__effects;
+    delete section.dataset.ready;
+  }
+
+  const sections = [...document.querySelectorAll<Section>("section.classic")];
+  /** The looks near the screen. */
+  const near = new Set<Section>();
+  let settle: ReturnType<typeof setTimeout> | undefined;
+
+  /** The looks that should be live: the nearest the middle of the screen, at most maxLive(). */
+  function wanted(): Section[] {
+    const mid = innerHeight / 2;
+    const distance = (s: Section) => {
+      const r = s.getBoundingClientRect();
+      return r.bottom < mid ? mid - r.bottom : r.top > mid ? r.top - mid : 0;
+    };
+    return [...near].sort((a, b) => distance(a) - distance(b)).slice(0, maxLive());
+  }
+
+  /** Destroy what should not be live at once; mount the rest once the scrolling settles. */
+  function reconcile(): void {
+    const want = new Set(wanted());
+    for (const s of [...mounted.keys()]) if (!want.has(s)) unmount(s);
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const now = wanted();
+      for (const s of [...mounted.keys()]) if (!now.includes(s)) unmount(s);
+      for (const s of now) void mount(s);
+    }, SETTLE_MS);
+  }
+
+  if (sections.length > 0) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) near.add(e.target as Section);
+          else near.delete(e.target as Section);
+        }
+        reconcile();
+      },
+      { rootMargin: NEAR }
+    );
+    for (const s of sections) io.observe(s);
+    // Which near look is nearest changes as the page scrolls, between the
+    // observer's crossings.
+    addEventListener("scroll", () => near.size > maxLive() && reconcile(), { passive: true });
+    SMALL.addEventListener("change", reconcile);
   }
 </script>
 
@@ -358,6 +569,37 @@ const style = `/${dir}/${name}/exported/style.json`;
     display: block;
     height: var(--classic-pane-height);
     width: 100%;
+  }
+  /* A look not (yet) in view: an empty pane says why it is empty. */
+  .classic-map[data-pane-slot]:empty::after {
+    content: "loads when in view";
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .classic-stage {
+    position: relative;
+  }
+  /* Small and touch screens: the exported pane mounts on a tap. */
+  .classic-show {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: max-content;
+    height: max-content;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 999px;
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+    font: inherit;
+    font-size: var(--sl-text-sm);
+    cursor: pointer;
+  }
+  .classic-show[hidden] {
+    display: none;
   }
   .classic-links {
     display: flex;

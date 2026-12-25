@@ -1,0 +1,171 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Effects gallery look: Night, the Kodachrome preset (deep-blue colour) — the
+# gallery-page document (docs /examples/effects-gallery/). Its sibling,
+# night.yaml, is the same city as a black-and-white film still (Metropolis):
+# the two documents differ only in colours and params. night.yaml's header
+# describes the look; in short, `night-windows` lights the buildings,
+# `night-streaks` runs warm light trails along the avenues, and the
+# `screen:` passes add halation, the grade, grain and a vignette. The page
+# registers all three effects from /looks/night/effect.js; without them the
+# map renders exactly as authored below, which `mlym emit` exports.
+#
+# Base data: OpenMapTiles via OpenFreeMap — `render_height`,
+# `render_min_height`, `colour` (the `tone` binding) and the roads' `class`;
+# on the Protomaps basemap or Overture, apply /looks/night/profiles/.
+type: map
+id: night-kodachrome
+config:
+  center: [-74.0125, 40.7065]
+  zoom: 15.8
+  pitch: 60
+  bearing: 30
+  # Inline base style: the document owns every layer.
+  mapStyle:
+    version: 8
+    sources: {}
+    layers: []
+# A faint cool light from high in the south: the masses separate, barely.
+light:
+  anchor: map
+  position: [1.15, 190, 30]
+  color: "#9db8ff"
+  intensity: 0.25
+# The horizon: the city's glow on the haze (shown when the camera sees it).
+sky:
+  sky-color: "#050d26"
+  horizon-color: "#3c5a9e"
+  fog-color: "#1b2c55"
+  sky-horizon-blend: 0.7
+  horizon-fog-blend: 0.6
+  fog-ground-blend: 0.4
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#030716"
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: park
+    paint:
+      fill-color: "#04101a"
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#01030b"
+  - id: streets
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], true, false]
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#13204a"
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - 0.5
+        - 18
+        - 8
+  # The avenues as light. Live, the glow carries long-exposure trails (the
+  # page's `night-streaks` line effect); exported, it is the steady blurred
+  # glow authored here.
+  - id: avenues-glow
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary"], true, false]
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ff7a3a"
+      line-opacity: 0.34
+      line-width:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - 3
+        - 18
+        - 28
+      line-blur:
+        - interpolate
+        - ["exponential", 1.6]
+        - ["zoom"]
+        - 13
+        - 2
+        - 18
+        - 14
+    # The runtime upgrade: light trails in the glow's stroke, added to it.
+    # `major` binds the larger road classes, which burn brighter.
+    effect:
+      type: night-streaks
+      head: "#ffd9a0"     # headlights
+      tail: "#ff2a12"     # tail lights
+      spacing: 220        # metres over which the traffic's density varies
+      speed: 6            # metres per second: a slow drift
+      gain: 1.7
+      minor: 0.45
+      major: ["match", ["get", "class"], ["motorway", "trunk", "primary"], 1, 0]
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
+    filter: ["!=", ["get", "hide_3d"], true]
+    minzoom: 13
+    paint:
+      # The static fallback: dark masses, shaded by `light:`.
+      fill-extrusion-color: "#0d1630"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
+      fill-extrusion-vertical-gradient: true
+    # The runtime upgrade, at the same heights: it evaluates this layer's
+    # own expressions.
+    effect:
+      type: night-windows
+      body: "#060c28"     # the masses
+      window: "#ffbe5c"   # lit windows: tungsten
+      cool: "#9fd0ff"     # the cooler windows: fluorescent
+      coolShare: 0.3
+      lit: 0.2            # share of windows lit, on average
+      floor: 3.4          # metres per floor
+      bay: 2.6            # metres between window columns
+      toneMix: 0.25
+      haze: "#15296a"     # the haze the far city fades into
+      hazeNear: 700
+      hazeFar: 3200
+      hazeMax: 0.7
+      tone: ["get", "colour"]
+# Over the whole frame, in order: the film, its grain, the lens's vignette.
+screen:
+  - type: night-film
+    mono: 0             # colour
+    halation: "#ff5a2a"
+    glow: 1.3
+    threshold: 0.42
+    radius: 2.2
+    shadows: "#020616"
+    highlights: "#fff0d8"
+    contrast: 1.05
+    haze: "#15296a"
+    hazeTop: 0.35
+  - type: grain
+    amount: 0.06
+    size: 1.5
+  - type: vignette
+    strength: 0.6
+    radius: 0.45
+    softness: 0.7

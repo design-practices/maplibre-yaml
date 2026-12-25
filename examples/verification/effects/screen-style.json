@@ -1,0 +1,10 @@
+{
+  "version": 8,
+  "name": "screen-backend-base",
+  "sources": {},
+  "layers": [],
+  "glyphs": "/examples/verification/base-path/site/protomaps-assets/fonts/{fontstack}/{range}.pbf",
+  "metadata": {
+    "comment": "Empty base for screen.yaml (ml-3mwb U8): real vendored Noto Sans glyphs, so label pixels exist for the before: probes. Served by the hermetic e2e server."
+  }
+}
