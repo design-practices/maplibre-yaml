@@ -78,7 +78,7 @@ import { FeatureTable, attributeLayout, type AttributeLayout } from "./feature-t
 import { selectTiles } from "./tile-select";
 import { addCaster, removeCaster, type FrameDraw, type PreparedFrame, type ShadowCaster } from "./casters";
 import { link, resolveTexture } from "../shared/gl";
-import { meshEvictions } from "../shared/mesh-cache";
+import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 import { sceneBlock } from "../shared/block";
 import {
   EARTH_CIRCUMFERENCE,
@@ -883,9 +883,7 @@ class ExtrusionEffect implements ShadowCaster {
       this.seams.unify();
     }
     this.stats.meshes = this.meshes.size;
-    let meshBytes = 0;
-    for (const m of this.meshes.values()) meshBytes += m?.bytes ?? 0;
-    this.stats.meshBytes = meshBytes;
+    this.stats.meshBytes = cachedBytes(this.meshes);
 
     // Tables the union changed after this frame's flush (an eviction's
     // reverts) upload on the next frame: ask for it, even on an idle map.

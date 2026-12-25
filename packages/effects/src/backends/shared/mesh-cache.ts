@@ -9,6 +9,12 @@
  * about a megabyte a tile, which a phone's shared JS+GPU budget feels. The
  * byte budget evicts the least recently used meshes past it; the meshes in
  * view stay, whatever they weigh.
+ *
+ * Every custom-layer backend's cache reads it — extrusions since ml-06fe,
+ * fills and lines since ml-9jwu (through their deps, fills/deps.ts and
+ * lines/deps.ts) — each effect against its own budget. An evicted tile
+ * rebuilds when the view comes back to it, its nearest cached ancestor or
+ * children drawing meanwhile (pipeline.ts drawFallback).
  */
 
 /** Meshes the cache keeps at most, whatever they weigh (the pre-ml-06fe limit). */
@@ -26,6 +32,13 @@ export interface CachedMesh {
   bytes: number;
 }
 
+/** Bytes the cache holds, over every mesh (what a backend's `stats.meshBytes` reports). */
+export function cachedBytes(cache: Map<unknown, CachedMesh | null>): number {
+  let bytes = 0;
+  for (const m of cache.values()) bytes += m?.bytes ?? 0;
+  return bytes;
+}
+
 /**
  * The cache keys to evict this frame, oldest first. Nothing is evicted
  * while the cache is within both limits. Over either, stale meshes go
@@ -39,8 +52,7 @@ export function meshEvictions<K>(
   maxCount = MESH_CACHE_MAX,
   maxBytes = MESH_CACHE_BYTES
 ): K[] {
-  let bytes = 0;
-  for (const m of cache.values()) bytes += m?.bytes ?? 0;
+  let bytes = cachedBytes(cache);
   if (cache.size <= maxCount && bytes <= maxBytes) return [];
   const out: K[] = [];
   const rest: Array<[K, CachedMesh]> = [];

@@ -20,6 +20,7 @@ import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from
 import { attributeLayout } from "../extrusions/feature-table";
 import { zoomFactor } from "../extrusions/interp";
 import { sceneBlock } from "../shared/block";
+import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 
 /** A plain object, not a module namespace (see fills/deps.ts). */
 export const lineDeps = {
@@ -49,6 +50,8 @@ export const lineDeps = {
   attributeLayout,
   zoomFactor,
   sceneBlock,
+  meshEvictions,
+  cachedBytes,
 };
 
 export type LineDeps = typeof lineDeps;
