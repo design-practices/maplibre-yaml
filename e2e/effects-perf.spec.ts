@@ -10,11 +10,27 @@
  * sample. The ≥ 0.8× budget itself is judged on real GPUs (the maintainer's
  * M2 plus a reference machine; record with `EFFECTS_PERF_GPU=1`). CI renders
  * on SwiftShader, where the ratio only means something relative to itself,
- * so CI runs this as a REGRESSION TRIPWIRE: it fails when an effect's ratio
- * drops more than `tolerance` (10%) below its recorded value in
+ * so CI runs this as a REGRESSION TRIPWIRE: it fails when a case's ratio
+ * drops more than its `tolerance` below its recorded value in
  * e2e/perf-baselines/effects-swiftshader.json.
  *
- *   EFFECTS_PERF_RECORD=1  re-record the SwiftShader baseline (no assertion)
+ * Baselines and tolerances come from CI's distribution, not one run
+ * (ml-vw4.10, ml-u2vt, ml-3mwb.3). Each case's comparison value is the
+ * median, over many CI runs, of the ratio a run reports — per maplibre-gl
+ * MAJOR (`byMajor`) where the legs differ systematically (tonal-hatch reads
+ * ~5% higher on 5.x than on 6.x), pooled across legs where they do not. Its
+ * `tolerance` is twice the worst observed CI spread below that median
+ * ((median − min) / median), rounded up to a whole percent: noise seen on
+ * CI stays inside half the margin, and a regression at least twice the
+ * runner noise trips. A case without its own `tolerance` uses the file's
+ * default. The baseline file's `$comment` carries the method, the data and
+ * how to re-collect it; re-collect from CI after an intended performance
+ * change, and say why in the PR.
+ *
+ *   EFFECTS_PERF_RECORD=1  write this run's measurement into the baseline for
+ *                          the installed maplibre-gl major (no assertion;
+ *                          keeps tolerances and the CI data — a stopgap until
+ *                          the CI distribution is re-collected)
  *   EFFECTS_PERF_GPU=1     real GPU via ANGLE/Vulkan; writes
  *                          e2e/generated/effects-perf-gpu.json (no assertion)
  *   EFFECTS_PERF_ROUNDS=n  paired samples per effect (default 5)
@@ -34,7 +50,13 @@
  * `readPixels` fences (S2: `gl.finish()` does not wait in Chromium; a
  * readback does), which is far less load-sensitive on SwiftShader. Its
  * baseline entry (`screen.screen-bloom`) is a tripwire on the ratio like
- * the effects'; the fenced ms is recorded for context.
+ * the effects'; the fenced ms is recorded for context. On CI that ratio is
+ * NOT a useful tripwire yet, and its baseline is still the local one: the
+ * document without bloom renders at the 60 fps frame cap, so the ratio
+ * measures bloom's headroom under the cap, which the runner's CPU decides
+ * (1.00 on fast runners, 0.85 on slower ones, 0.715 on the slowest seen);
+ * the spread rule would give it a 55% tolerance. Sampling uncapped is the
+ * proposed fix (ml-3mwb.4).
  */
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -134,6 +156,32 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 };
 
+/** A case's baseline entry: pooled `ratio`, or one per maplibre-gl major. */
+type BaselineEntry = {
+  ratio?: number;
+  tolerance?: number;
+  byMajor?: Record<string, { ratio: number } & Record<string, unknown>>;
+} & Record<string, unknown>;
+
+/**
+ * The comparison for one case on this leg: the installed major's ratio when
+ * the entry has one per major, else the pooled ratio; the case's own
+ * tolerance, else the file's default.
+ */
+function tripwire(entry: BaselineEntry | undefined, defaultTolerance: number, name: string) {
+  const ratio = entry?.byMajor?.[String(VENDOR_MAJOR)]?.ratio ?? entry?.ratio;
+  expect(ratio, `${name}: no SwiftShader baseline for maplibre-gl ${VENDOR_MAJOR} in ${BASELINE}`).toBeDefined();
+  const tolerance = entry?.tolerance ?? defaultTolerance;
+  const scope = entry?.byMajor?.[String(VENDOR_MAJOR)] ? `maplibre-gl ${VENDOR_MAJOR} ` : "";
+  return { ratio: ratio!, tolerance, floor: ratio! * (1 - tolerance), scope };
+}
+
+/** RECORD: this run's measurement as the installed major's entry, keeping the rest of the case. */
+function recordMajor(entry: BaselineEntry | undefined, measured: { ratio: number } & Record<string, unknown>): BaselineEntry {
+  const recorded = { ...measured, recorded: new Date().toISOString().slice(0, 10), source: "EFFECTS_PERF_RECORD (one run)" };
+  return { ...entry, byMajor: { ...entry?.byMajor, [String(VENDOR_MAJOR)]: recorded } };
+}
+
 test("KTD7: each effect's frame rate relative to its static fallback (D-A2 tripwire)", async ({ browser }) => {
   test.skip(VENDOR_MAJOR < 5, "the extrusions backend needs maplibre-gl 5");
   test.setTimeout(30 * 60_000);
@@ -170,45 +218,32 @@ test("KTD7: each effect's frame rate relative to its static fallback (D-A2 tripw
   );
 
   if (GPU) return; // real-GPU numbers are the human-judgment input (D-A2), not a CI assertion
+  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as {
+    tolerance: number;
+    effects: Record<string, BaselineEntry>;
+  } & Record<string, unknown>;
   if (RECORD) {
-    const previous = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, unknown>;
-    const baseline = {
-      ...previous,
-      $comment:
-        "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire. An effect fails CI when its " +
-        "effect/static frame-rate ratio drops more than `tolerance` below `ratio`. Re-record with " +
-        "EFFECTS_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/effects-perf.spec.ts " +
-        "after an intended performance change, and say why in the PR.",
-      tolerance: 0.1,
-      renderer,
-      viewport: VIEWPORT,
-      recorded: result.recorded,
-      effects: Object.fromEntries(Object.entries(report).map(([k, v]) => [k, { ratio: v.ratio, ...v }])),
-    };
-    mkdirSync(join(process.cwd(), "e2e/perf-baselines"), { recursive: true });
+    for (const [type, v] of Object.entries(report)) baseline.effects[type] = recordMajor(baseline.effects[type], v);
     writeFileSync(BASELINE, JSON.stringify(baseline, null, 2) + "\n");
     return;
   }
 
-  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as {
-    tolerance: number;
-    effects: Record<string, { ratio: number }>;
-  };
   test.skip(!/swiftshader/i.test(renderer), `the tripwire baseline is SwiftShader's; this run rendered on ${renderer}`);
   for (const { type } of EFFECTS) {
-    const floor = baseline.effects[type]!.ratio * (1 - baseline.tolerance);
+    const { ratio, tolerance, floor, scope } = tripwire(baseline.effects[type], baseline.tolerance, type);
+    const measured = report[type]!.ratio;
     if (!ENFORCE) {
-      if (report[type]!.ratio < floor) {
+      if (measured < floor) {
         console.warn(
-          `[effects-perf] ${type}: ratio ${report[type]!.ratio} is below the tripwire floor ${floor.toFixed(3)} ` +
+          `[effects-perf] ${type}: ratio ${measured} is below the tripwire floor ${floor.toFixed(3)} ` +
             "(not enforced outside CI; set EFFECTS_PERF_ENFORCE=1 on a quiet machine to gate)"
         );
       }
       continue;
     }
     expect(
-      report[type]!.ratio,
-      `${type}: effect/static ratio ${report[type]!.ratio} fell more than ${baseline.tolerance * 100}% below its baseline ${baseline.effects[type]!.ratio}`
+      measured,
+      `${type}: effect/static ratio ${measured} fell more than ${Math.round(tolerance * 100)}% below its ${scope}baseline ${ratio} (floor ${floor.toFixed(3)})`
     ).toBeGreaterThanOrEqual(floor);
   }
 });
@@ -267,27 +302,15 @@ test("shadows: frame rate with ground shadows relative to the effect alone, and 
     );
     return;
   }
-  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, any> & { tolerance: number };
+  const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as { tolerance: number; shadows?: BaselineEntry } & Record<string, unknown>;
   if (RECORD) {
-    baseline["shadows"] = {
-      $comment:
-        "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired " +
-        "samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences). SwiftShader tripwire only; " +
-        "the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85).",
-      ratio: result.ratio,
-      ratios,
-      effectFps,
-      shadowFps,
-      fencedPassMs: result.fencedPassMs,
-      renderer,
-      viewport: VIEWPORT,
-      recorded: result.recorded,
-    };
+    const { ratio, fencedPassMs } = result;
+    baseline.shadows = recordMajor(baseline.shadows, { ratio, ratios, effectFps, shadowFps, fencedPassMs });
     writeFileSync(BASELINE, JSON.stringify(baseline, null, 2) + "\n");
     return;
   }
   test.skip(!/swiftshader/i.test(renderer), `the tripwire baseline is SwiftShader's; this run rendered on ${renderer}`);
-  const floor = baseline["shadows"].ratio * (1 - baseline.tolerance);
+  const { ratio, tolerance, floor, scope } = tripwire(baseline.shadows, baseline.tolerance, "shadows");
   if (!ENFORCE) {
     if (result.ratio < floor) {
       console.warn(
@@ -298,7 +321,7 @@ test("shadows: frame rate with ground shadows relative to the effect alone, and 
   }
   expect(
     result.ratio,
-    `shadows/effect ratio ${result.ratio} fell more than ${baseline.tolerance * 100}% below ${baseline["shadows"].ratio}`
+    `shadows/effect ratio ${result.ratio} fell more than ${Math.round(tolerance * 100)}% below its ${scope}baseline ${ratio} (floor ${floor.toFixed(3)})`
   ).toBeGreaterThanOrEqual(floor);
 });
 
@@ -364,18 +387,22 @@ test("screen-bloom (U8): bloom's frame-rate ratio and its fenced pass time", asy
     join(process.cwd(), `e2e/generated/effects-perf-screen${GPU ? "-gpu" : ""}-${VW}x${VH}.json`),
     JSON.stringify(result, null, 2)
   );
-  if (GPU || RECORD) return;
+  if (GPU) return;
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as {
     tolerance: number;
-    screen?: Record<string, { ratio: number }>;
-  };
-  const entry = baseline.screen?.["screen-bloom"];
-  test.skip(!entry, "no screen-bloom baseline recorded yet");
-  const floor = entry!.ratio * (1 - baseline.tolerance);
-  const ratio = result["screen-bloom"].ratio;
+    screen?: Record<string, BaselineEntry>;
+  } & Record<string, unknown>;
+  const measured = result["screen-bloom"];
+  if (RECORD) {
+    baseline.screen = { ...baseline.screen, "screen-bloom": recordMajor(baseline.screen?.["screen-bloom"], measured) };
+    writeFileSync(BASELINE, JSON.stringify(baseline, null, 2) + "\n");
+    return;
+  }
+  const { ratio: base, tolerance, floor, scope } = tripwire(baseline.screen?.["screen-bloom"], baseline.tolerance, "screen-bloom");
+  const ratio = measured.ratio;
   if (!ENFORCE) {
     if (ratio < floor) console.warn(`[effects-perf] screen-bloom: ratio ${ratio} is below the tripwire floor ${floor.toFixed(3)} (not enforced outside CI)`);
     return;
   }
-  expect(ratio, `screen-bloom: bloom/off ratio ${ratio} fell more than ${baseline.tolerance * 100}% below its baseline ${entry!.ratio}`).toBeGreaterThanOrEqual(floor);
+  expect(ratio, `screen-bloom: bloom/off ratio ${ratio} fell more than ${Math.round(tolerance * 100)}% below its ${scope}baseline ${base} (floor ${floor.toFixed(3)})`).toBeGreaterThanOrEqual(floor);
 });
