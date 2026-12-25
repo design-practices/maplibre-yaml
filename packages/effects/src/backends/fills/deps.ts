@@ -21,6 +21,7 @@ import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
 import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from "../shared/pipeline";
 import { sceneBlock } from "../shared/block";
+import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 
 /** A plain object, not a module namespace: a namespace would pull the bundler's `__export` helper into a chunk of its own. */
 export const fillDeps = {
@@ -47,6 +48,8 @@ export const fillDeps = {
   placeTile,
   drawFallback,
   sceneBlock,
+  meshEvictions,
+  cachedBytes,
 };
 
 export type FillDeps = typeof fillDeps;

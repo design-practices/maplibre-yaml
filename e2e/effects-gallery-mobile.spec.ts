@@ -26,9 +26,13 @@
  *  3. the library's budgets on the hermetic Watercolour at DPR 3: the
  *     screen passes' targets and the shadow mask at DPR 2, and detaching the
  *     effects — twice, re-attached between — deletes every GL object the
- *     effects created and ends the mesh workers.
+ *     effects created and ends the mesh workers;
+ *  4. the tile-mesh caches' byte budget (ml-9jwu) on the hermetic
+ *     Watercolour (fills, extrusions) and Night (lines, extrusions), panned:
+ *     every effect's cache within it, and a fill or line cache's count
+ *     exactly the GPU buffers its meshes hold.
  *
- * Numbers are logged (`[ml-06fe]` lines) for the record. The memory figures
+ * Numbers are logged (`[ml-06fe]`, `[ml-9jwu]` lines) for the record. The memory figures
  * are the ledger's estimates (a floor; see e2e/gl-ledger.ts), on
  * SwiftShader, not an iPhone: the maintainer confirms on the device.
  */
@@ -353,4 +357,74 @@ test.describe("the library's budgets on the hermetic Watercolour at DPR 3", () =
     }
     expect(errors, errors.join("\n")).toEqual([]);
   });
+});
+
+// ml-9jwu: the fills and lines backends' caches carry the extrusions one's
+// byte budget. Panned over the fixture, every effect's cache stays within
+// MESH_CACHE_BYTES, and what a fill or line mesh counts is exactly the GPU
+// buffers it holds (the ledger's bytes at its upload) — the budget weighs
+// what a phone pays for. The eviction itself is pinned in
+// packages/effects/tests/memory-budget.test.ts.
+test.describe("the tile-mesh caches' byte budget on the hermetic looks at DPR 3", () => {
+  test.skip(VENDOR_MAJOR < 5, "the looks' effects need maplibre-gl 5+");
+  test.setTimeout(240_000);
+
+  for (const look of ["watercolour", "night"]) {
+    test(`4. ${look}: panned, every effect's tile-mesh cache (fills, lines, extrusions) is within its byte budget and counts the GPU buffers it holds`, async ({ page }) => {
+      const MESH_CACHE_BYTES = 48 * 1024 * 1024;
+      const { errors } = await guard(page);
+      await page.goto(`/examples/verification/looks/index.html?look=${look}`, { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => (window as any).__look?.ready === true, undefined, { timeout: 120_000 });
+      await page.evaluate(() => (window as any).__look.whenEffectsReady());
+      // A pan around the fixture (lower Manhattan) and back: tiles come and go
+      for (const [dx, dy] of [[0, 0], [-0.006, 0.004], [0.004, 0.008], [0.01, -0.002], [0.002, -0.006], [0, 0]]) {
+        await page.evaluate(
+          async ([x, y]) => {
+            const L = (window as any).__look;
+            const c = L.doc.config.center;
+            L.map.jumpTo({ center: [c[0] + x, c[1] + y] });
+            await L.whenEffectsReady();
+            await L.idle();
+          },
+          [dx, dy]
+        );
+      }
+      const caches = await page.evaluate(() => {
+        const L = (window as any).__look;
+        const BACKEND: Record<string, string> = { fill: "fills", line: "lines", "fill-extrusion": "extrusions" };
+        return L.effects().map((e: any) => ({
+          layerId: e.layerId,
+          backend: BACKEND[L.map.getLayer(e.layerId)?.type] ?? "?",
+          meshes: e.handle.stats.meshes,
+          meshBytes: e.handle.stats.meshBytes,
+          tilesDrawn: e.handle.stats.tilesDrawn,
+          builds: e.handle.stats.builds,
+        }));
+      });
+      const ledger = await readGlLedger(page);
+      // what the backend's mesh upload holds live (a method named upload in its lazy entry, the class name minified)
+      const uploaded = (backend: string) =>
+        Object.entries(ledger.bySite).reduce(
+          (n, [site, bytes]) => (new RegExp(`^effects:[\\w$]+\\.upload@${backend}(\\.browser)?\\.js$`).test(site) ? n + bytes : n),
+          0
+        );
+      console.log(
+        `[ml-9jwu] ${look} at DPR 3 after six pans: ` +
+          caches.map((c: any) => `${c.layerId} (${c.backend}) ${c.meshes} meshes ${mb(c.meshBytes)} of ${c.builds} built`).join("; ") +
+          `; GPU est. ${mb(ledger.bytes.total)}, effects ${mb(ledger.byOwner["effects"] ?? 0)}`
+      );
+      const want = look === "watercolour" ? ["extrusions", "fills"] : ["extrusions", "lines"];
+      expect([...new Set(caches.map((c: any) => c.backend))].sort()).toEqual(want);
+      for (const c of caches) {
+        expect(c.tilesDrawn, `${c.layerId}: draws`).toBeGreaterThan(0);
+        expect(c.meshBytes, `${c.layerId}: counts its meshes`).toBeGreaterThan(0);
+        expect(c.meshBytes, `${c.layerId}: within the byte budget`).toBeLessThanOrEqual(MESH_CACHE_BYTES);
+      }
+      for (const backend of want.filter((b) => b !== "extrusions")) {
+        const counted = caches.filter((c: any) => c.backend === backend).reduce((n: number, c: any) => n + c.meshBytes, 0);
+        expect(counted, `${backend}: meshBytes is the GPU buffers its uploads hold`).toBe(uploaded(backend));
+      }
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
 });

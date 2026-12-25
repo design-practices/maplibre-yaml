@@ -101,6 +101,8 @@ interface GpuMesh {
   zoom: number;
   rawLen: number;
   lastUsed: number;
+  /** GPU bytes it holds: vertices and indices (the cache's byte budget, shared/mesh-cache.ts). */
+  bytes: number;
 }
 
 interface Texture {
@@ -121,6 +123,8 @@ class FillEffect {
     meshes: 0,
     builds: 0,
     buildMs: 0,
+    /** GPU bytes the mesh cache holds (vertices, indices). */
+    meshBytes: 0,
     triangles: 0,
     polygons: 0,
     fallbackDraws: 0,
@@ -398,7 +402,8 @@ class FillEffect {
     gl.bindVertexArray(null);
     this.stats.triangles += m.indices.length / 3;
     this.stats.polygons += m.polygons;
-    return { key, vao, vbo, ibo, unit: 1 / m.posScale, count: m.indices.length, extent: m.extent, zoom, rawLen, lastUsed: this.frame };
+    return { key, vao, vbo, ibo, unit: 1 / m.posScale, count: m.indices.length, extent: m.extent, zoom, rawLen, lastUsed: this.frame,
+      bytes: m.vertices.byteLength + m.indices.byteLength };
   }
 
   private free(m: GpuMesh | null | undefined): void {
@@ -572,20 +577,21 @@ class FillEffect {
     this.pendingWork = pending + this.building.size + this.ready.size;
     if (pending > 0 || this.ready.size > 0 || this.gate?.running) map.triggerRepaint();
 
-    if (this.meshes.size > 96) {
-      for (const [k, m] of this.meshes) {
-        if (!m || this.frame - m.lastUsed > 600) {
-          this.free(m);
-          this.meshes.delete(k);
-          this.meshGen.delete(k);
-          if (m) {
-            const c = k.split("/").slice(1).join("/");
-            if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
-          }
-        }
+    // Evict meshes unused for ~10 s of frames once the cache grows past its
+    // count, and the least recently used past its byte budget (ml-9jwu, as
+    // the extrusions backend's) — never one drawn this frame.
+    for (const k of D.meshEvictions(this.meshes, this.frame)) {
+      const m = this.meshes.get(k);
+      this.free(m);
+      this.meshes.delete(k);
+      this.meshGen.delete(k);
+      if (m) {
+        const c = k.split("/").slice(1).join("/");
+        if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
       }
     }
     this.stats.meshes = this.meshes.size;
+    this.stats.meshBytes = D.cachedBytes(this.meshes);
   }
 
   // ------------------------------------------------------------------ handle

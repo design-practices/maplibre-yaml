@@ -82,6 +82,8 @@ interface GpuMesh {
   zoom: number;
   rawLen: number;
   lastUsed: number;
+  /** GPU bytes it holds: instances and their along offsets (the cache's byte budget, shared/mesh-cache.ts). */
+  bytes: number;
   pieces: Uint32Array;
   interp: LineMeshData["interp"];
 }
@@ -104,6 +106,8 @@ class LineEffect {
     meshes: 0,
     builds: 0,
     buildMs: 0,
+    /** GPU bytes the mesh cache holds (instances, along offsets). */
+    meshBytes: 0,
     segments: 0,
     lines: 0,
     fallbackDraws: 0,
@@ -472,6 +476,7 @@ class LineEffect {
     const mesh: GpuMesh = {
       key, vao, vbo, off, count: m.count, extent: m.extent, zoom: coord.overscaledZ, rawLen,
       lastUsed: this.frame, pieces: m.pieces, interp: m.interp,
+      bytes: m.instances.byteLength + m.count * 4,
     };
     // the along stitch: each piece's hash (its first instance's) breaks ties between coincident lines
     const dv = new DataView(m.instances);
@@ -635,18 +640,18 @@ class LineEffect {
       }
     } else this.noRawFrames = 0;
 
-    // evict long-unused meshes before the stitch, so it never chains through them
-    if (this.meshes.size > 96) {
-      for (const [k, m] of this.meshes) {
-        if (!m || this.frame - m.lastUsed > 600) {
-          this.free(m, k);
-          this.meshes.delete(k);
-          this.meshGen.delete(k);
-          if (m) {
-            const c = k.split("/").slice(1).join("/");
-            if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
-          }
-        }
+    // Evict before the stitch, so it never chains through an evicted mesh:
+    // meshes unused for ~10 s of frames once the cache grows past its count,
+    // and the least recently used past its byte budget (ml-9jwu, as the
+    // extrusions backend's) — never one drawn this frame.
+    for (const k of D.meshEvictions(this.meshes, this.frame)) {
+      const m = this.meshes.get(k);
+      this.free(m, k);
+      this.meshes.delete(k);
+      this.meshGen.delete(k);
+      if (m) {
+        const c = k.split("/").slice(1).join("/");
+        if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
       }
     }
     this.seams.stitch();
@@ -700,6 +705,7 @@ class LineEffect {
     this.pendingWork = pending + this.building.size + this.ready.size;
     if (pending > 0 || this.ready.size > 0 || this.gate?.running) map.triggerRepaint();
     this.stats.meshes = this.meshes.size;
+    this.stats.meshBytes = D.cachedBytes(this.meshes);
   }
 
   // ------------------------------------------------------------------ handle
