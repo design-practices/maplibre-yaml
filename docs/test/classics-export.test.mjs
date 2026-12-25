@@ -318,7 +318,8 @@ for (const { name, effects, credit, check, script = name, screen: passes = [], e
     const warnings = run.output.split("\n").filter((l) => /\bwarn\b/i.test(l));
     assert.equal(warnings.length, effects.length + (passes.length ? 1 : 0) + extra.length, run.output);
     // each extra report once, by the path it starts with (after the `WARN` / `[warn]` tag)
-    const paths = warnings.map((w) => w.replace(/^.*?\bwarn\b\]?\s*/i, ""));
+    // the CLI logger prints `code` spans literally on CI and as formatting in a terminal, so compare without backticks
+    const paths = warnings.map((w) => w.replace(/^.*?\bwarn\b\]?\s*/i, "").replace(/`/g, ""));
     for (const what of extra) assert.equal(paths.filter((w) => w.startsWith(what)).length, 1, `${what}:\n${run.output}`);
     if (passes.length) assert.ok(warnings.some((w) => w.includes(`screen: screen (${passes.join(", ")})`) && /lossy/.test(w)), run.output);
     for (const [layer, effect] of effects) {
