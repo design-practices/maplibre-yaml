@@ -12,7 +12,7 @@
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { AttachOptions, BackendHandle } from "./contract";
+import type { AttachOptions, BackendHandle, EffectDefinition } from "./contract";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { warnOnce } from "./log";
 
@@ -58,6 +58,18 @@ export interface EffectsHandle {
 
 const attached = new WeakMap<MapLibreMap, Set<AttachedEffect>>();
 
+/** The largest attribute binding validateEffect accepts: JSON characters, and array nesting. */
+const MAX_BINDING_BYTES = 16 * 1024;
+const MAX_BINDING_DEPTH = 32;
+
+/** Array/object nesting depth of a JSON value (stops counting past the limit). */
+function nesting(value: unknown, depth = 0): number {
+  if (depth > MAX_BINDING_DEPTH || value === null || typeof value !== "object") return depth;
+  let deepest = depth + 1;
+  for (const v of Object.values(value)) deepest = Math.max(deepest, nesting(v, depth + 1));
+  return deepest;
+}
+
 /**
  * Validate an effect block against the registry: type known, params valid.
  *
@@ -86,13 +98,71 @@ export function validateEffect(effect: EffectBlock, registry: EffectRegistry = e
       },
     ];
   }
-  const { type: _type, ...params } = effect;
+  const { params, bindings } = splitEffectBlock(effect, definition);
+  const issues: EffectIssue[] = [];
+  for (const [name, binding] of Object.entries(bindings)) {
+    // Shape only: the expression compiles in the mesh worker (with MapLibre's
+    // evaluator, which the main bundle doesn't carry); a binding that doesn't
+    // compile warns once there and reads as absent (R5).
+    const literal = typeof binding === "string" || typeof binding === "number" || typeof binding === "boolean";
+    const expression = Array.isArray(binding) && typeof binding[0] === "string";
+    if (!literal && !expression) {
+      issues.push({
+        path: [name],
+        message:
+          `${effect.type}: attribute "${name}" binds to a style-spec expression, e.g. ` +
+          `["get", "${name}"] (or a literal value), not ${JSON.stringify(binding)}`,
+      });
+      continue;
+    }
+    // Every tile's worker compiles and evaluates the binding per feature:
+    // bound its size before it gets there.
+    if (nesting(binding) > MAX_BINDING_DEPTH) {
+      issues.push({
+        path: [name],
+        message: `${effect.type}: attribute "${name}"'s binding nests deeper than ${MAX_BINDING_DEPTH} levels; simplify the expression`,
+      });
+      continue;
+    }
+    const bytes = JSON.stringify(binding).length;
+    if (bytes > MAX_BINDING_BYTES) {
+      issues.push({
+        path: [name],
+        message:
+          `${effect.type}: attribute "${name}"'s binding is larger than 16 KB ` +
+          `(${Math.ceil(bytes / 1024)} KB as JSON); simplify the expression or precompute the value in the data`,
+      });
+    }
+  }
   const result = definition.params.safeParse(params);
-  if (result.success) return [];
-  return result.error.issues.map((issue) => ({
-    path: issue.path,
-    message: `${effect.type}: ${issue.message}`,
-  }));
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      issues.push({ path: issue.path, message: `${effect.type}: ${issue.message}` });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Split an effect block into its params and its attribute bindings: a key
+ * the definition declares under `attributes` is a binding (R5), every other
+ * key but `type` a param.
+ *
+ * @experimental
+ */
+export function splitEffectBlock(
+  effect: EffectBlock,
+  definition: EffectDefinition<unknown>
+): { params: Record<string, unknown>; bindings: Record<string, unknown> } {
+  const { type: _type, ...rest } = effect;
+  const declared = definition.attributes ?? {};
+  const params: Record<string, unknown> = {};
+  const bindings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (Object.prototype.hasOwnProperty.call(declared, key)) bindings[key] = value;
+    else params[key] = value;
+  }
+  return { params, bindings };
 }
 
 /**
@@ -135,9 +205,9 @@ export function attachEffects(
       warnOnce(`[effects] effect on "${layerId}" is not drawn (${reason}); the static layer renders instead.`);
       entry = { layerId, type: effect.type, reason, active: false, detach: () => void live.delete(entry) };
     } else {
-      const { type: _type, ...raw } = effect;
+      const { params: raw, bindings } = splitEffectBlock(effect, definition);
       const params = definition.params.parse(raw);
-      const handle = definition.backend.attach({ map, layerId, definition, params, options });
+      const handle = definition.backend.attach({ map, layerId, definition, params, options, bindings });
       entry = {
         layerId,
         type: effect.type,

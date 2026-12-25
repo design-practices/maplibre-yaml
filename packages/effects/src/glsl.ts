@@ -12,6 +12,7 @@
  */
 
 import type { UniformValue } from "./contract";
+import { TABLE_WIDTH, type AttributeLayout, type AttributeSlot } from "./backends/extrusions/feature-table";
 
 /** GLSL type of an inferred uniform. @experimental */
 export type UniformType = "float" | "bool" | "vec2" | "vec3" | "vec4";
@@ -27,6 +28,22 @@ export interface ResolvedUniform {
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED = /^(gl_|fx_|u_fx_)/;
+
+/**
+ * GLSL ES 3.00's keywords and reserved words (spec §3.8): a uniform, sampler
+ * or attribute with one of these names fails to compile, so it is refused
+ * by name instead. The type families are patterns; the rest are listed.
+ */
+const GLSL_RESERVED = new RegExp(
+  "^(?:[ibuhdf]?vec[234]|mat[234](?:x[234])?|[iu]?image(?:[123]D|Cube|Buffer|[12]DArray)|" +
+    "[iu]?sampler(?:[123]D|Cube|2DRect|Buffer|2DMS|[12]DArray|2DMSArray)|sampler(?:[12]D|Cube|2DRect|[12]DArray)Shadow|" +
+    "sampler3DRect|const|uniform|layout|centroid|flat|smooth|break|continue|do|for|while|switch|case|default|" +
+    "if|else|in|out|inout|float|int|void|bool|true|false|invariant|discard|return|uint|lowp|mediump|highp|" +
+    "precision|struct|attribute|varying|coherent|volatile|restrict|readonly|writeonly|resource|atomic_uint|" +
+    "noperspective|patch|sample|subroutine|common|partition|active|asm|class|union|enum|typedef|template|this|" +
+    "goto|inline|noinline|public|static|extern|external|interface|long|short|double|half|fixed|unsigned|superp|" +
+    "input|output|filter|sizeof|cast|namespace|using)$|__"
+);
 
 /** `#rgb` / `#rrggbb` → 0–1 RGB, or null. @experimental */
 export function parseHexColor(value: string): [number, number, number] | null {
@@ -46,6 +63,12 @@ export function checkUniformName(effect: string, name: string): void {
   if (RESERVED.test(name)) {
     throw new Error(
       `[effects] ${effect}: "${name}" uses a reserved prefix (gl_, fx_, u_fx_ belong to the library).`
+    );
+  }
+  if (GLSL_RESERVED.test(name)) {
+    throw new Error(
+      `[effects] ${effect}: "${name}" is a reserved word in GLSL ES 3.00 (names containing "__" are too); ` +
+        "the shader would not compile — choose another name."
     );
   }
 }
@@ -95,26 +118,56 @@ export function resolveUniform(effect: string, name: string, value: UniformValue
 }
 
 /**
- * The shared vertex stage.
- *
- * Attributes (packed, 20 bytes — see backends/extrusions/vertex-format.ts):
- * `a_posz` = (x, y) tile position × posScale and this vertex's height at the
- * tile's zoom and zoom + 1 (metres × 16), all uint16 — heights evaluated
- * from the static layer's own expressions, MapLibre's composite-expression
- * scheme; `a_uv` = (u along the whole wall, v up the wall); `a_fh` = the
- * face height at zoom and zoom + 1; `a_nrm` = the outward normal, (0, 0)
- * marking a roof; `a_facew` = the whole wall's length in metres.
+ * How many feature-table texels per row an effect's shaders fetch: 0 when
+ * the fragment never reads `i.feature`, `i.attr` or `i.has` (the vertex
+ * stage then skips the fetch), else the layout's row width.
  *
  * @experimental
  */
-export const VERTEX_SHADER = `#version 300 es
+export function tableTexels(fragment: string, layout?: AttributeLayout | null): number {
+  if (layout && layout.slots.length) return layout.texels;
+  return /\.(feature|attr|has)\b/.test(fragment) ? 1 : 0;
+}
+
+/**
+ * The shared vertex stage.
+ *
+ * Attributes (packed, 24 bytes — see backends/extrusions/vertex-format.ts):
+ * `a_posz` = (x, y) tile position × posScale and this vertex's height at the
+ * tile's zoom and zoom + 1 (metres × 16), all uint16 — heights evaluated
+ * from the static layer's own expressions, MapLibre's composite-expression
+ * scheme; `a_uv` = (u along the whole wall, v up the wall), or on a roof two
+ * of its edge distances ÷ 1024 m; `a_fh` = the face height at zoom and
+ * zoom + 1; `a_nrm` = the outward normal, (0, 0) marking a roof; `a_facew`
+ * = the whole wall's length in metres, or a roof's third edge distance;
+ * `a_fidx` = the feature's row in the tile's feature table.
+ *
+ * With `texels` > 0 the stage fetches the feature's row from the table
+ * (`u_fx_table`, RGBA32F, {@link TABLE_WIDTH} texels per texture row) and
+ * hands it to the fragment as flat varyings.
+ *
+ * @experimental
+ */
+export function buildVertexShader(texels = 0): string {
+  const fetch = Array.from({ length: texels }, (_, k) => `flat out vec4 fx_v_t${k};`).join("\n");
+  const body = texels
+    ? `  int fx_row = int(a_fidx) * ${texels};\n` +
+      Array.from(
+        { length: texels },
+        (_, k) =>
+          `  fx_v_t${k} = texelFetch(u_fx_table, ivec2((fx_row + ${k}) % ${TABLE_WIDTH}, (fx_row + ${k}) / ${TABLE_WIDTH}), 0);`
+      ).join("\n") +
+      "\n"
+    : "";
+  return `#version 300 es
 precision highp float;
+precision highp int;
 layout(location = 0) in vec4 a_posz;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec2 a_fh;
 layout(location = 3) in vec2 a_nrm;
 layout(location = 4) in float a_facew;
-uniform mat4 u_fx_matrix;   // tile units (x, y) + metres (z) -> clip
+${texels ? "layout(location = 5) in uint a_fidx;\nuniform highp sampler2D u_fx_table;\n" : ""}uniform mat4 u_fx_matrix;   // tile units (x, y) + metres (z) -> clip
 uniform float u_fx_unit;    // tile units per position unit (1 / posScale)
 uniform float u_fx_zt;      // zoom interpolation factor between the two heights
 uniform float u_fx_zex;     // heightScale
@@ -127,6 +180,8 @@ out vec3 fx_v_normal;
 out float fx_v_diffuse;
 out vec3 fx_v_world;
 out float fx_v_roof;
+out vec3 fx_v_edge;
+${fetch}
 // Tangram crosshatch's lights, fixed in a north-up world frame: a
 // directional light (-0.2, -0.7, 0.5) and a point light south of and above
 // the scene (0, -1, 1), both pre-normalized.
@@ -140,11 +195,22 @@ void main() {
   fx_v_normal = n;
   fx_v_diffuse = max(0.0, dot(n, FX_LD)) + 0.5 * max(0.0, dot(n, FX_LP));
   fx_v_uv = roof ? vec2(0.5) : a_uv;
-  fx_v_face = vec2(a_facew, mix(a_fh.x, a_fh.y, u_fx_zt) * u_fx_zex);
+  fx_v_face = vec2(roof ? 0.0 : a_facew, mix(a_fh.x, a_fh.y, u_fx_zt) * u_fx_zex);
   fx_v_roof = roof ? 1.0 : 0.0;
+  // roofs: distances to the triangle's three edge lines, metres (walls: 0)
+  fx_v_edge = roof ? vec3(a_uv * 1024.0, a_facew) : vec3(0.0);
   fx_v_world = vec3(u_fx_origin + vec2(pos.x, -pos.y) * u_fx_mpu, z);
-  gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
+${body}  gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
 }`;
+}
+
+/**
+ * The shared vertex stage of an effect that reads no feature table
+ * ({@link buildVertexShader} with 0 texels).
+ *
+ * @experimental
+ */
+export const VERTEX_SHADER = buildVertexShader(0);
 
 /**
  * The depth prepass's vertex stage: one 8-byte attribute. Its
@@ -174,13 +240,25 @@ precision highp float;
 out vec4 fx_fragColor;
 void main() { fx_fragColor = vec4(0.0); }`;
 
+const GLSL_TYPE: Record<AttributeSlot["type"], string> = { number: "float", category: "float", color: "vec4" };
+
+/** The `EffectAttributes`/`EffectPresence` structs for a layout ('' without attributes). */
+function attributeStructs(layout?: AttributeLayout | null): string {
+  if (!layout || layout.slots.length === 0) return "";
+  const attr = layout.slots.map((a) => `  ${GLSL_TYPE[a.type]} ${a.name};`).join("\n");
+  const has = layout.slots.map((a) => `  bool ${a.name};`).join("\n");
+  return `struct EffectAttributes {\n${attr}\n};\nstruct EffectPresence {\n${has}\n};\n`;
+}
+
 /**
- * The `EffectInput` struct and the `fx_*` helpers, available to every
- * effect's fragment.
+ * The `EffectInput` struct (with the `EffectAttributes` and `EffectPresence`
+ * structs of a layout that declares attributes) and the `fx_*` helpers.
  *
  * @experimental
  */
-export const FRAGMENT_PRELUDE = `struct EffectInput {
+export function fragmentPrelude(layout?: AttributeLayout | null): string {
+  const attrs = !!layout && layout.slots.length > 0;
+  return `${attributeStructs(layout)}struct EffectInput {
   vec2 uv;
   vec2 faceSize;
   vec3 normal;
@@ -192,7 +270,10 @@ export const FRAGMENT_PRELUDE = `struct EffectInput {
   vec3 world;
   vec3 sun;
   float lit;
-};
+  float feature;
+  vec3 camera;
+  float edge;
+${attrs ? "  EffectAttributes attr;\n  EffectPresence has;\n" : ""}};
 
 float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -240,6 +321,15 @@ float fx_outline(vec2 uv, float widthPx) {
   return 1.0 - smoothstep(widthPx - 0.4, widthPx + 0.4, fx_edge_px(uv, false));
 }
 `;
+}
+
+/**
+ * The `EffectInput` struct and the `fx_*` helpers, available to every
+ * effect's fragment (for an effect without attributes).
+ *
+ * @experimental
+ */
+export const FRAGMENT_PRELUDE = fragmentPrelude(null);
 
 /** `uniform <type> <name>;`, or `uniform vec3 <name>[n];` for a color list. @experimental */
 export function uniformDeclaration(u: ResolvedUniform): string {
@@ -250,8 +340,19 @@ export function uniformDeclaration(u: ResolvedUniform): string {
 export function buildFragmentShader(
   fragment: string,
   uniforms: ResolvedUniform[],
-  samplers: string[]
+  samplers: string[],
+  layout?: AttributeLayout | null
 ): string {
+  const texels = tableTexels(fragment, layout);
+  const flats = Array.from({ length: texels }, (_, k) => `flat in vec4 fx_v_t${k};`).join("\n");
+  const comp = "xyzw";
+  const attrs = (layout?.slots ?? [])
+    .map((a) => {
+      const texel = `fx_v_t${1 + (a.channel >> 2)}`;
+      const value = a.size === 4 ? texel : `${texel}.${comp[a.channel & 3]}`;
+      return `  i.attr.${a.name} = ${value};\n  i.has.${a.name} = (fx_presence & ${1 << a.bit}) != 0;`;
+    })
+    .join("\n");
   const decls = [
     ...uniforms.map(uniformDeclaration),
     ...samplers.map((s) => `uniform sampler2D ${s};`),
@@ -261,16 +362,20 @@ export function buildFragmentShader(
   const usesScreen = /\.screen\b/.test(fragment);
   return `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 fx_v_uv;
 in vec2 fx_v_face;
 in vec3 fx_v_normal;
 in float fx_v_diffuse;
 in vec3 fx_v_world;
 in float fx_v_roof;
+in vec3 fx_v_edge;
+${flats}
 uniform float u_fx_time;
 uniform vec3 u_fx_sun;
+uniform vec3 u_fx_camera;
 ${decls}
-${FRAGMENT_PRELUDE}
+${fragmentPrelude(layout)}
 out vec4 fx_fragColor;
 vec4 effect_color(EffectInput i);
 void main() {
@@ -286,7 +391,10 @@ void main() {
   i.world = fx_v_world;
   i.sun = u_fx_sun;
   i.lit = max(dot(fx_v_normal, u_fx_sun), 0.0);
-  fx_fragColor = effect_color(i);
+  i.feature = ${texels ? "fx_v_t0.x" : "0.0"};
+  i.camera = u_fx_camera;
+  i.edge = fx_v_roof > 0.5 ? min(min(fx_v_edge.x, fx_v_edge.y), fx_v_edge.z) : 0.0;
+${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i);
 }
 #line 1
 ${fragment}

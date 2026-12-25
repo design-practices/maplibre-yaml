@@ -1,0 +1,66 @@
+# i.feature from promoteId (ml-3mwb U5, AE5's second half): Overture-shaped
+# buildings (a string `id` per building, as Overture's buildings theme
+# carries it) on a GeoJSON source with `promoteId: id` and `maxzoom: 14`,
+# so MapLibre switches from z13 to z14 tiles at zoom 14 and the buildings'
+# vertices move to the finer grid. With promoteId, `i.feature` hashes the id
+# and each building keeps its grey across the switch; the page's
+# `?promote=0` drops promoteId, and the geometric hash (not zoom-stable)
+# changes. Synthetic geometry; the ids are made up in Overture's format.
+type: map
+id: overture
+config:
+  center: [-74.0, 40.7097]
+  zoom: 13.6
+  pitch: 0
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  overture:
+    type: geojson
+    promoteId: id
+    maxzoom: 14
+    data:
+      type: FeatureCollection
+      features:
+      - type: Feature
+        properties: { id: "08b2a100d2c8dfff0200a0a5e5a4a3c1", height: 20 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-74.009500, 40.708500], [-74.007720, 40.708500], [-74.007720, 40.709850], [-74.009100, 40.710150], [-74.009500, 40.709850], [-74.009500, 40.708500]]]
+      - type: Feature
+        properties: { id: "08b2a100d2c8cfff0200b2d1f8e74a10", height: 27 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-74.006190, 40.708870], [-74.004340, 40.708870], [-74.004340, 40.710220], [-74.005790, 40.710520], [-74.006190, 40.710220], [-74.006190, 40.708870]]]
+      - type: Feature
+        properties: { id: "08b2a100d2c8efff0200c1e9a6f3b2d4", height: 34 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-74.003100, 40.709240], [-74.001180, 40.709240], [-74.001180, 40.710590], [-74.002700, 40.710890], [-74.003100, 40.710590], [-74.003100, 40.709240]]]
+      - type: Feature
+        properties: { id: "08b2a100d2c89fff0200d4b7c2a1e5f6", height: 41 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-73.999790, 40.708500], [-73.997800, 40.708500], [-73.997800, 40.709850], [-73.999390, 40.710150], [-73.999790, 40.709850], [-73.999790, 40.708500]]]
+      - type: Feature
+        properties: { id: "08b2a100d2c8afff0200e8f1b3c4d7a2", height: 48 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-73.996700, 40.708870], [-73.994640, 40.708870], [-73.994640, 40.710220], [-73.996300, 40.710520], [-73.996700, 40.710220], [-73.996700, 40.708870]]]
+      - type: Feature
+        properties: { id: "08b2a100d2c8bfff0200f2a5d6e8b1c3", height: 55 }
+        geometry:
+          type: Polygon
+          coordinates: [[[-73.993390, 40.709240], [-73.991260, 40.709240], [-73.991260, 40.710590], [-73.992990, 40.710890], [-73.993390, 40.710590], [-73.993390, 40.709240]]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#ff00ff"
+  - id: buildings
+    type: fill-extrusion
+    source: overture
+    paint:
+      fill-extrusion-color: "#cccccc"
+      fill-extrusion-height: ["get", "height"]
+    effect:
+      type: feature-probe

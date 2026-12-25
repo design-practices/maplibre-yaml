@@ -16,14 +16,23 @@
  * ramp in the static layer (Tangram's height exaggeration, say) animates
  * identically under the effect.
  *
+ * Features are evaluated as MapLibre's buckets evaluate them: with the
+ * tile's canonical id and the feature's geometry (so `within` and
+ * `distance` work), and — for paint values and attribute bindings — with
+ * the source's `promoteId` value as the feature's `id` (see
+ * {@link evaluationFeature}).
+ *
  * Runs in the mesh worker; also importable on the main thread (tests).
  */
 
 import {
   normalizePropertyExpression,
   featureFilter,
+  createExpression,
+  Color,
   type StylePropertySpecification,
 } from "@maplibre/maplibre-gl-style-spec";
+import type { AttributeSlot } from "./feature-table";
 
 /** How a value changes with zoom, for the main thread's interpolation. */
 export interface ZoomInterp {
@@ -36,10 +45,50 @@ export interface ZoomInterp {
     | { name: "cubic-bezier"; controlPoints: [number, number, number, number] };
 }
 
+/** The tile a feature is evaluated in (MapLibre's canonical tile id). */
+export interface CanonicalTile {
+  z: number;
+  x: number;
+  y: number;
+}
+
 /** A compiled numeric paint property. */
 export interface CompiledNumber {
-  evaluate(zoom: number, feature: unknown): number;
+  evaluate(zoom: number, feature: unknown, canonical?: CanonicalTile): number;
   interp: ZoomInterp;
+}
+
+/** MapLibre's tile geometry extent: `within`/`distance` read geometry in these units. */
+const EVALUATION_EXTENT = 8192;
+
+/**
+ * A vector-tile feature as MapLibre's buckets hand it to the evaluator:
+ * `type`, `properties`, `id` (the `promoteId` value when the source declares
+ * one — MapLibre's `featureIndex.getId`, booleans as numbers), and its
+ * geometry rescaled to MapLibre's 8192-unit extent, computed on first use.
+ */
+export function evaluationFeature(
+  feature: { type: number; id?: number; properties: Record<string, unknown> },
+  rings: () => ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
+  extent: number,
+  promoteId?: string
+): { type: number; id: unknown; properties: Record<string, unknown>; readonly geometry: Array<Array<{ x: number; y: number }>> } {
+  let id: unknown = feature.id;
+  if (promoteId) {
+    id = feature.properties[promoteId];
+    if (typeof id === "boolean") id = Number(id);
+  }
+  let geometry: Array<Array<{ x: number; y: number }>> | undefined;
+  const scale = EVALUATION_EXTENT / extent;
+  return {
+    type: feature.type,
+    id,
+    properties: feature.properties,
+    get geometry() {
+      geometry ??= rings().map((ring) => ring.map((p) => ({ x: Math.round(p.x * scale), y: Math.round(p.y * scale) })));
+      return geometry;
+    },
+  };
 }
 
 /** The style-spec property spec shared by fill-extrusion-height/-base. */
@@ -70,7 +119,7 @@ export function compileExtrusionValue(value: unknown, rootKey: string): Compiled
   ) as unknown as {
     kind: string;
     interpolationType?: { name: string; base?: number; controlPoints?: number[] } | null;
-    evaluate(globals: { zoom: number }, feature?: unknown): unknown;
+    evaluate(globals: { zoom: number }, feature?: unknown, featureState?: unknown, canonical?: CanonicalTile): unknown;
   };
   const zoomDependent = expr.kind === "camera" || expr.kind === "composite";
   let type: ZoomInterp["type"];
@@ -82,8 +131,8 @@ export function compileExtrusionValue(value: unknown, rootKey: string): Compiled
     else type = { name: "linear" };
   }
   return {
-    evaluate(zoom, feature) {
-      const v = Number(expr.evaluate({ zoom }, feature));
+    evaluate(zoom, feature, canonical) {
+      const v = Number(expr.evaluate({ zoom }, feature, undefined, canonical));
       return Number.isFinite(v) ? v : 0;
     },
     interp: { zoomDependent, ...(type ? { type } : {}) },
@@ -91,8 +140,62 @@ export function compileExtrusionValue(value: unknown, rootKey: string): Compiled
 }
 
 /** Compile the static layer's filter (absent = every feature passes). */
-export function compileFilter(filter: unknown, rootKey: string): (zoom: number, feature: unknown) => boolean {
+export function compileFilter(
+  filter: unknown,
+  rootKey: string
+): (zoom: number, feature: unknown, canonical?: CanonicalTile) => boolean {
   if (filter === undefined || filter === null) return () => true;
   const compiled = featureFilter(filter as never, rootKey);
-  return (zoom, feature) => compiled.filter({ zoom } as never, feature as never);
+  return (zoom, feature, canonical) => compiled.filter({ zoom } as never, feature as never, canonical as never);
+}
+
+/** One attribute binding, compiled: its channel values for a feature, or null (absent). */
+export interface CompiledAttribute {
+  slot: AttributeSlot;
+  evaluate(zoom: number, feature: unknown, canonical?: CanonicalTile): number[] | null;
+}
+
+/**
+ * Compile an attribute binding (R5): any style-spec expression, or a
+ * literal. The result is coerced by the attribute's type: a number, any
+ * style-spec colour (straight RGBA), or one of a category's declared values
+ * (its index; matched strictly, so `1` and `"1"` are different values). A
+ * value that doesn't coerce, null, or an evaluation error reads as absent.
+ *
+ * @throws with the style-spec's message when the binding doesn't compile.
+ */
+export function compileAttribute(slot: AttributeSlot, binding: unknown, rootKey: string): CompiledAttribute {
+  const parsed = createExpression(binding as never, rootKey);
+  if (parsed.result !== "success") {
+    throw new Error((parsed.value as Array<{ message: string }>).map((e) => e.message).join("; "));
+  }
+  const expr = parsed.value as unknown as {
+    evaluate(globals: { zoom: number }, feature?: unknown, featureState?: unknown, canonical?: CanonicalTile): unknown;
+  };
+  const coerce = (v: unknown): number[] | null => {
+    if (v === null || v === undefined) return null;
+    if (slot.type === "number") {
+      const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+      return Number.isFinite(n) ? [n] : null;
+    }
+    if (slot.type === "category") {
+      const i = slot.values!.indexOf(v as string | number | boolean);
+      return i >= 0 ? [i] : null;
+    }
+    const c = v instanceof Color ? v : typeof v === "string" ? Color.parse(v) : undefined;
+    if (!c) return null;
+    // style-spec colours are premultiplied; attributes hand out straight RGBA
+    const a = c.a;
+    return a > 0 ? [c.r / a, c.g / a, c.b / a, a] : [0, 0, 0, 0];
+  };
+  return {
+    slot,
+    evaluate(zoom, feature, canonical) {
+      try {
+        return coerce(expr.evaluate({ zoom }, feature, undefined, canonical));
+      } catch {
+        return null;
+      }
+    },
+  };
 }

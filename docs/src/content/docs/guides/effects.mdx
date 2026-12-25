@@ -385,10 +385,12 @@ time before they load; `registerEffect()` hooks the package into
 | `params` | yes | A zod schema for the flat params. Give every optional param a `.default()`. |
 | `fragment` | yes | GLSL ES 3.00 defining `vec4 effect_color(EffectInput i)` (plus your helpers). Return premultiplied RGBA. Compile errors report lines in *your* string. |
 | `fallback` | yes | `(params, layer) => layer \| null` — the export lowering. Registration throws without it. |
-| `uniforms` | no | `(params) => ({ u_name: value })`. Names starting `gl_`, `fx_`, `u_fx_` are reserved. |
+| `uniforms` | no | `(params) => ({ u_name: value })`. Names starting `gl_`, `fx_`, `u_fx_` are reserved, as are GLSL ES 3.00's keywords and reserved words (`filter`, `sample`, `input`, …). |
 | `textures` | no | `(params) => ({ u_sampler: "image-name" })` — names from the document's `images:` (or a URL, or decoded pixels). Mipmapped, repeating. |
 | `animated` | no | `true` when the shader reads `i.time`: the map then repaints every frame while the effect is attached and the map is visible (see [Animation](#animation)). Default `false` — an idle map stays idle. |
 | `heightScale` | no | `(zoom, params) => number`, multiplied onto the layer's heights (tonal-hatch's `exaggerate`). |
+| `attributes` | no | Per-feature values the shader reads as `i.attr.<name>` / `i.has.<name>`, each `{ type: "number" }`, `{ type: "color" }` or `{ type: "category", values: [...] }`; the document binds them (see [Per-feature attributes](#attributes)). At most 8 channels (a colour takes 4); names can't repeat a param's or be a GLSL reserved word. |
+| `blend` | no | `"opaque"` (default), `"alpha"` or `"additive"` (see [Blending](#blend)). |
 
 ### `EffectInput`
 
@@ -405,6 +407,11 @@ struct EffectInput {
   vec3  world;     // metres from the effect's anchor: x east, y north, z up
   vec3  sun;       // unit vector toward the map's light: x east, y north, z up
   float lit;       // max(dot(normal, sun), 0)
+  float feature;   // a per-building hash in [0, 1), the same on both sides of a tile seam
+  vec3  camera;    // the camera, in world's frame (metres from the anchor)
+  float edge;      // roofs: metres to the nearest true roof edge; walls: 0
+  EffectAttributes attr;  // only with `attributes`: i.attr.<name>
+  EffectPresence   has;   // only with `attributes`: i.has.<name>
 };
 ```
 
@@ -437,6 +444,135 @@ the vector-tile generator cut at a tile's buffer are stitched across tiles,
 so a texture never jumps at a tile seam. `world` is anchored near the map
 centre (snapped to a 1 km grid), so a world-space pattern whose period
 divides 1 km stays put.
+
+### Per-feature attributes \{#attributes}
+
+An effect declares named per-feature values; the **document** binds each
+to a [style-spec expression](https://maplibre.org/maplibre-style-spec/expressions/),
+written beside the params in the `effect:` block. The mesh worker evaluates
+the bindings per feature with MapLibre's own evaluator, so any source schema
+works — the binding, not the shader, knows the field names. Features are
+evaluated as MapLibre's paint properties evaluate them: `["id"]` is the
+`promoteId` value when the source declares one, and `distance` sees the
+feature's geometry.
+
+```ts
+registerEffect({
+  type: "facades",
+  backend: backends.extrusions,
+  params: z.object({ glass: z.string().default("#9cc3d5") }).strict(),
+  attributes: {
+    facade: { type: "color" },                                       // vec4, straight RGBA
+    material: { type: "category", values: ["brick", "glass", "concrete"] }, // float: 0, 1, 2
+    floors: { type: "number" },                                      // float
+  },
+  uniforms: (p) => ({ u_glass: p.glass }),
+  fragment: `
+    vec4 effect_color(EffectInput i) {
+      // tags are often missing: fall back to a pick from i.feature
+      vec3 base = i.has.facade ? i.attr.facade.rgb : mix(vec3(0.55), vec3(0.8), i.feature);
+      if (i.has.material && i.attr.material == 1.0) base = u_glass;
+      float rows = i.has.floors ? i.attr.floors : i.faceSize.y / 3.2;
+      float band = step(0.5, fract(i.uv.y * rows));
+      return vec4(base * (0.6 + 0.4 * i.lit) * (i.isRoof ? 1.0 : 0.85 + 0.15 * band), 1.0);
+    }
+  `,
+  fallback: (_p, layer) => layer,
+});
+```
+
+```yaml
+# OpenMapTiles (OpenFreeMap): `colour`, plus render_height for floors
+effect:
+  type: facades
+  facade: ["get", "colour"]
+  floors: ["/", ["get", "render_height"], 3.2]
+```
+
+```yaml
+# Overture buildings: facade_color, facade_material, num_floors
+effect:
+  type: facades
+  facade: ["get", "facade_color"]
+  material: ["get", "facade_material"]
+  floors: ["get", "num_floors"]
+```
+
+`i.has.<name>` is false when the feature has no value: the document doesn't
+bind the attribute, the expression yields null, the value is the wrong kind
+(a string that isn't a colour, say), or a category value isn't in `values`.
+A category reads as its index into `values`; values match by type as well
+as value, so `1` and `"1"` are different values. A binding that isn't an
+expression or a literal (`{ property: colour }`) is a parse error with a
+line number, and so is one nested deeper than 32 levels or larger than
+16 KB as JSON; one that has an expression's shape but doesn't compile
+(`["get"]`) warns once and reads as absent — the effect still draws.
+Shaders should look right without tags: read `i.attr.*` when `i.has.*` is
+true and otherwise fall back to a choice from `i.feature`.
+
+### `i.feature`: telling buildings apart \{#feature}
+
+`i.feature` is a number in [0, 1) per building — a palette pick, a lit
+window share, a random phase. It is the same on both halves of a building a
+tile seam splits (once both tiles have loaded), and the same on every
+reload:
+
+- When the source declares **`promoteId`** (MapLibre's own key for "this
+  property is the feature id"), `i.feature` hashes that property: Overture's
+  `id`, OSM-derived tiles' `osm_id`. It is then also stable when MapLibre
+  switches tile zoom levels.
+
+  ```yaml
+  sources:
+    overture:
+      type: vector
+      url: https://example.com/overture-buildings.json
+      promoteId: id            # or per source layer: { building: id }
+  ```
+
+- Without it, `i.feature` comes from the building's geometry (its corner,
+  height and base). Tile feature ids aren't stable across tiles, so the
+  pieces of a building split by a seam are matched by the walls they share
+  and given one value as soon as both tiles have loaded. Pieces are matched
+  only within one tile zoom — while MapLibre briefly shows a z13 tile beside
+  its z14 children, the levels are hashed separately, so a z14 building's
+  value doesn't depend on whether the map arrived from z13. Generalisation
+  moves vertices between zoom levels, so this value can change when the map
+  crosses a tile zoom: set `promoteId` where that matters. (A hash from
+  `promoteId` is never re-matched: it is already the same everywhere.)
+
+### `i.edge` and `i.camera`
+
+`i.edge` is the distance in metres from a roof fragment to the nearest
+**true** roof edge — never to the tile square a roof was cut at, never to
+the diagonals the roof was triangulated with — so a roof outline is
+`step(i.edge, 1.0)` and stays unbroken across tile seams. Walls report 0
+(they have `uv`). It is exact on a triangle's own edges and on the edges
+near its corners; on long, thin triangles a point can be measured to a
+slightly farther edge (about 95% of outline pixels are within 0.5 m on
+Manhattan's buildings).
+
+`i.camera` is the camera position (MapLibre's own camera placement, from
+the map's centre, zoom, pitch, bearing and field of view) in the same metre
+frame as
+`i.world`, so `length(i.world - i.camera)` is the distance to the eye — for
+distance haze or level of detail.
+
+### Blending \{#blend}
+
+By default an effect is `opaque`: a depth prepass, then only the front-most
+surface shades. With `blend: "alpha"` (premultiplied, `ONE,
+ONE_MINUS_SRC_ALPHA`) or `blend: "additive"` (`ONE, ONE`) there is no
+prepass and depth writes are off, while the depth test stays on: every
+surface of the effect draws — a glow seen through the building in front —
+and MapLibre's other 3D layers still hide it. Surfaces are not sorted back
+to front, so `additive` (order-independent) composes exactly while `alpha`
+depends on draw order where translucent surfaces overlap: keep alpha
+effects mostly opaque, or prefer `additive` for glows.
+
+```ts
+registerEffect({ type: "glow", blend: "additive", /* … */ });
+```
 
 ### Animation \{#animation}
 
@@ -569,8 +705,8 @@ last one, shadows and passes together.
   `tile.latestRawTileData`), isolated in one adapter and feature-checked: if
   a MapLibre release removes them, effects declare absence rather than
   break.
-- The layer's paint/filter are read once at attach; re-attach after
-  changing them.
+- The layer's paint/filter (and the effect's attribute bindings) are read
+  once at attach; re-attach after changing them.
 
 ## Try it
 

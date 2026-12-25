@@ -9,11 +9,13 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
       webgl=1                           force a WebGL1 context (maplibre-gl 5's contextType: the AE4 path)
+      probe = feature | edge | attr | camera | additive | additive-opaque   (attributes, overture)
+      bind=bad, promote=0                (attributes: a binding that does not compile; overture: no promoteId)
       fx    = 1 (default) | 0          0 = no effects package: the static fallback
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
@@ -44,7 +46,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -97,6 +99,37 @@
           fragment: `vec4 screen_color(ScreenInput s) { ${body} }`,
         });
       }
+      // attributes.yaml / overture.yaml (ml-3mwb U5): probes of the contract additions.
+      const probe = (type, fragment, extra = {}) =>
+        fx.registerEffect({
+          type,
+          backend: fx.backends.extrusions,
+          params: fx.z.object({}).strict(),
+          fragment,
+          fallback: (_p, layer) => layer,
+          ...extra,
+        });
+      // AE5: i.feature as grey — one grey per building, on both sides of a seam
+      probe("feature-probe", `vec4 effect_color(EffectInput i) { return vec4(vec3(i.feature), 1.0); }`);
+      // AE5's mask: the roof's height (1 m per level) tells buildings apart without i.feature
+      probe("height-probe", `vec4 effect_color(EffectInput i) { return vec4(vec3(i.height / 255.0), 1.0); }`);
+      // AE10: roofs white within 1 m of a true roof edge, else black; walls
+      // (which report i.edge = 0, and show even top-down under perspective) green
+      probe("edge-probe", `vec4 effect_color(EffectInput i) {
+  return i.isRoof ? vec4(vec3(step(i.edge, 1.0)), 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
+}`);
+      // R5: the building's own colour where it has one, else blue
+      probe("attr-probe", `vec4 effect_color(EffectInput i) {
+  return i.has.facade ? vec4(i.attr.facade.rgb, 1.0) : vec4(0.0, 0.0, 1.0, 1.0);
+}`, { attributes: { facade: { type: "color" } } });
+      // R6: grey by distance to the camera (black at it, white at 3 km)
+      probe("camera-probe", `vec4 effect_color(EffectInput i) {
+  return vec4(vec3(clamp(length(i.world - i.camera) / 3000.0, 0.0, 1.0)), 1.0);
+}`);
+      // R7: a 0.2 grey, added (and its opaque twin)
+      const glow = `vec4 effect_color(EffectInput i) { return vec4(vec3(0.2), 1.0); }`;
+      probe("additive-probe", glow, { blend: "additive" });
+      probe("additive-opaque", glow);
     }
 
     const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
@@ -118,6 +151,14 @@
       };
       doc.config.mapStyle = new URL("./base-style.json", location.href).href;
     }
+    // attributes.yaml / overture.yaml: swap in a probe, a bad binding, or drop promoteId
+    const fxLayer = doc.layers.find((l) => l.effect);
+    if (q.has("probe") && fxLayer) {
+      const type = q.get("probe") === "additive-opaque" ? "additive-opaque" : `${q.get("probe")}-probe`;
+      fxLayer.effect = type === "attr-probe" ? { ...fxLayer.effect, type } : { type };
+    }
+    if (q.get("bind") === "bad" && fxLayer) fxLayer.effect.facade = ["get"];
+    if (q.get("promote") === "0") for (const s of Object.values(doc.sources ?? {})) delete s.promoteId;
     for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
       if (q.has(k)) doc.config[key] = Number(q.get(k));
     }
@@ -149,6 +190,51 @@
     if (q.get("seams") === "0") diag.seams = false;
     if (q.get("overlap") === "0") diag.dedupeTiles = false;
     if (fx && Object.keys(diag).length) {
+      const refs = fx.getAttachedEffects(map).map((e) => ({ layerId: e.layerId, effect: doc.layers.find((l) => l.id === e.layerId).effect }));
+      for (const e of fx.getAttachedEffects(map)) e.detach();
+      fx.attachEffects(map, refs, diag);
+    }
+
+    // extras=1: what a basemap brings — a raster layer and an icon layer —
+    // drawn first; extras=2 adds a foreign WebGL custom layer (three.js,
+    // deck.gl style) that leaves UNPACK_PREMULTIPLY_ALPHA / FLIP_Y on and
+    // alignment 1. The effects then re-attach, so every feature table
+    // uploads after them. The table sets its own unpack state (ml-3mwb U5
+    // review); maplibre-gl 5.24 / 6.12 also reset it before each custom
+    // layer, so this guards both. Each sits in a corner the probes mask out.
+    if (fx && (q.get("extras") === "1" || q.get("extras") === "2")) {
+      const corner = (x, y) => map.unproject([x, y]).toArray();
+      const swatch = document.createElement("canvas");
+      swatch.width = swatch.height = 64;
+      const g = swatch.getContext("2d");
+      g.fillStyle = "rgba(0, 160, 255, 0.5)";
+      g.fillRect(0, 0, 64, 64);
+      map.addSource("extras-raster", {
+        type: "image",
+        url: swatch.toDataURL(),
+        coordinates: [corner(4, 4), corner(76, 4), corner(76, 76), corner(4, 76)],
+      });
+      map.addLayer({ id: "extras-raster", type: "raster", source: "extras-raster" }, "buildings");
+      const icon = new Uint8Array(16 * 16 * 4);
+      for (let i = 0; i < icon.length; i += 4) icon.set([255, 200, 0, 128], i);
+      map.addImage("extras-dot", { width: 16, height: 16, data: icon });
+      map.addSource("extras-points", {
+        type: "geojson",
+        data: { type: "Point", coordinates: corner(map.getCanvas().clientWidth - 40, 40) },
+      });
+      map.addLayer({ id: "extras-icon", type: "symbol", source: "extras-points", layout: { "icon-image": "extras-dot", "icon-allow-overlap": true } });
+      if (q.get("extras") === "2") {
+        map.addLayer({
+          id: "extras-foreign-gl",
+          type: "custom",
+          render(gl) {
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          },
+        }, "buildings");
+      }
+      await new Promise((r) => { map.once("idle", r); map.triggerRepaint(); });
       const refs = fx.getAttachedEffects(map).map((e) => ({ layerId: e.layerId, effect: doc.layers.find((l) => l.id === e.layerId).effect }));
       for (const e of fx.getAttachedEffects(map)) e.detach();
       fx.attachEffects(map, refs, diag);

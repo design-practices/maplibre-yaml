@@ -12,9 +12,70 @@
  * @experimental
  */
 
-import type { EffectDefinition, ScreenEffectDefinition } from "./contract";
+import type { BlendMode, EffectDefinition, ScreenEffectDefinition } from "./contract";
+import { checkUniformName } from "./glsl";
+import { attributeLayout, MAX_ATTRIBUTE_CHANNELS } from "./backends/extrusions/feature-table";
 
 const TYPE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const BLEND_MODES: readonly BlendMode[] = ["opaque", "alpha", "additive"];
+const ATTRIBUTE_TYPES = ["number", "color", "category"];
+
+/** The params schema's own keys, when it is a zod object (attributes may not reuse them). */
+export function paramKeys(definition: EffectDefinition<unknown>): string[] {
+  let schema = definition.params as unknown as { shape?: unknown; _def?: { schema?: unknown; innerType?: unknown } };
+  // unwrap effects/defaults/optionals down to an object, if there is one
+  for (let i = 0; i < 8 && schema && !schema.shape; i++) {
+    const inner = schema._def?.schema ?? schema._def?.innerType;
+    if (!inner) break;
+    schema = inner as typeof schema;
+  }
+  const shape = schema?.shape;
+  const value = typeof shape === "function" ? (shape as () => object)() : shape;
+  return value && typeof value === "object" ? Object.keys(value) : [];
+}
+
+/** Registration-time checks of `attributes` (R5). */
+function checkAttributes(type: string, definition: EffectDefinition<unknown>): void {
+  const attributes = definition.attributes;
+  if (attributes === undefined) return;
+  if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) {
+    throw new Error(`[effects] effect "${type}": attributes must be an object of name → { type }.`);
+  }
+  const params = new Set(paramKeys(definition));
+  for (const [name, spec] of Object.entries(attributes)) {
+    checkUniformName(type, name);
+    if (name === "type" || params.has(name)) {
+      throw new Error(
+        `[effects] effect "${type}": attribute "${name}" has the name of a param — the document ` +
+          "writes bindings and params side by side, so names must differ."
+      );
+    }
+    if (!spec || !ATTRIBUTE_TYPES.includes((spec as { type?: string }).type ?? "")) {
+      throw new Error(
+        `[effects] effect "${type}": attribute "${name}" needs type "number", "color" or "category".`
+      );
+    }
+    if (spec.type === "category") {
+      const values = (spec as { values?: unknown }).values;
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        !values.every((v) => ["string", "number", "boolean"].includes(typeof v))
+      ) {
+        throw new Error(
+          `[effects] effect "${type}": category attribute "${name}" needs \`values\`, a non-empty list of strings, numbers or booleans.`
+        );
+      }
+    }
+  }
+  const layout = attributeLayout(attributes);
+  if (layout.channels > MAX_ATTRIBUTE_CHANNELS) {
+    throw new Error(
+      `[effects] effect "${type}": its attributes take ${layout.channels} channels; the limit is ` +
+        `${MAX_ATTRIBUTE_CHANNELS} (a number or category takes 1, a color 4).`
+    );
+  }
+}
 
 /** Whether a definition is a screen effect (`backend: backends.screen`). */
 export function isScreenDefinition(
@@ -72,6 +133,12 @@ export class EffectRegistry {
           "`vec4 effect_color(EffectInput i)`."
       );
     }
+    if (layer.blend !== undefined && !BLEND_MODES.includes(layer.blend)) {
+      throw new Error(
+        `[effects] effect "${type}": blend ${JSON.stringify(layer.blend)} is not one of ${BLEND_MODES.join(", ")}.`
+      );
+    }
+    checkAttributes(type, layer as EffectDefinition<unknown>);
     this.definitions.set(type, layer as EffectDefinition<unknown>);
   }
 

@@ -16,7 +16,7 @@
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { effectRegistry, type EffectRegistry } from "./registry";
-import { attachEffects, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
+import { attachEffects, splitEffectBlock, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
 import { attachScene, validateScene, type EffectScene } from "./scene";
 
 /**
@@ -58,8 +58,8 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
     lower(effect, layer) {
       const definition = registry.get(effect.type);
       if (!definition) return undefined;
-      const { type: _type, ...raw } = effect;
-      const parsed = definition.params.safeParse(raw);
+      // attribute bindings are runtime data: the fallback sees the params only
+      const parsed = definition.params.safeParse(splitEffectBlock(effect, definition).params);
       if (!parsed.success) return undefined;
       return definition.fallback(parsed.data, layer);
     },

@@ -48,6 +48,7 @@ export { backends, extrusions, screen } from "./backends";
 export {
   attachEffects,
   validateEffect,
+  splitEffectBlock,
   getAttachedEffects,
   type EffectBlock,
   type EffectIssue,
@@ -95,6 +96,9 @@ export {
 } from "./builtins";
 export {
   VERTEX_SHADER,
+  buildVertexShader,
+  fragmentPrelude,
+  tableTexels,
   FRAGMENT_PRELUDE,
   buildFragmentShader,
   resolveUniform,
@@ -115,4 +119,6 @@ export type {
   ScreenEffectDefinition,
   ScreenBackend,
   ScreenInputDoc,
+  AttributeSpec,
+  BlendMode,
 } from "./contract";

@@ -124,3 +124,20 @@ describe("buildTileMesh — geometry", () => {
     expect(vertices(mesh).some((v) => v.isRoof)).toBe(true);
   });
 });
+
+describe("buildTileMesh — more than 65535 features (review P2-4)", () => {
+  it("every feature keeps its own table row (a_fidx is 32-bit)", { timeout: 60_000 }, () => {
+    const features = [];
+    // 70 000 small squares: 280 × 250 on a 14-unit grid
+    for (let i = 0; i < 280; i++) for (let j = 0; j < 250; j++) {
+      const x = 10 + i * 14, y = 10 + j * 14;
+      features.push({ properties: { h: 10 }, rings: [[[x, y], [x + 8, y], [x + 8, y + 8], [x, y + 8]]] as Array<[number, number]> });
+    }
+    const m = buildTileMesh({ raw: makeTile("b", features), sourceLayer: "b", z: 14, x: 0, y: 0, zoom: 14, height: ["get", "h"] })!;
+    expect(m.rows).toBe(70_000);
+    const count = m.vertices.length / VERTEX_BYTES;
+    expect(readVertex(m.vertices, count - 1, m.posScale).fidx).toBe(69_999);
+    expect(m.table.length).toBeGreaterThanOrEqual(70_000 * m.tableTexels * 4);
+    expect(m.table[69_999 * m.tableTexels * 4]).toBeGreaterThan(0);
+  });
+});
