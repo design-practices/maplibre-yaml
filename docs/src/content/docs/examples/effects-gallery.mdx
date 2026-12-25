@@ -278,7 +278,9 @@ the page narrows the field of view to 10° (`map.setVerticalFieldOfView()`),
 since MapLibre has no map option for it. A narrow field of view puts the
 camera far away, so parallel walls stay nearly parallel, close to a true
 isometric projection. This viewer takes it as a prop (`fov`) and gives it
-to both panes.
+to both panes. The method is maplibre-gl 5's; on maplibre-gl 4, where the
+look's effects don't run either, the page skips it and the static map keeps
+MapLibre's default field of view.
 
 Live, three effects and two screen passes draw it:
 

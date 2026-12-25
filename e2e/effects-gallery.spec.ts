@@ -82,7 +82,8 @@
  * (OpenStreetMap, ODbL) and the e2e server's empty glyphs; the docs page's
  * OpenFreeMap requests are answered from the same fixture. Any other
  * off-origin request fails the test. On a maplibre-gl 4 leg the effect
- * backends declare absence and the static map renders (test 6). Test 5
+ * backends declare absence and the static map renders (test 6), and the
+ * pages skip Isometric's field of view (the method is maplibre-gl 5's). Test 5
  * needs the docs build (`pnpm --filter @maplibre-yaml/docs build`).
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
@@ -1273,11 +1274,12 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   await open(page, `look=isometric&style=/e2e/generated/looks/isometric/style.json`);
   const rendered = await page.evaluate(() => {
     const map = (window as any).__look.map;
-    return { n: map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length, pixelRatio: map.getPixelRatio(), fov: map.getVerticalFieldOfView() };
+    return { n: map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length, pixelRatio: map.getPixelRatio(), fov: map.getVerticalFieldOfView?.() ?? null };
   });
   console.log(`[looks] isometric exported style renders ${rendered.n} buildings`);
   expect(rendered.n).toBeGreaterThan(100);
-  expect(rendered).toMatchObject({ pixelRatio: 1, fov: 10 });
+  // maplibre-gl 4 has no field-of-view method: the page skips its setting there
+  expect(rendered).toMatchObject({ pixelRatio: 1, fov: V5 ? 10 : null });
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
@@ -1676,7 +1678,7 @@ test.describe("the built effects gallery page", () => {
       const { live, exported } = (document.querySelector(sel) as any).__maps;
       const pane = (m: any) => ({
         pixelRatio: m.getPixelRatio(),
-        fov: m.getVerticalFieldOfView(),
+        fov: m.getVerticalFieldOfView?.() ?? null,
         pitch: m.getPitch(),
         rendering: getComputedStyle(m.getCanvas()).imageRendering,
       });
@@ -1684,7 +1686,8 @@ test.describe("the built effects gallery page", () => {
     }, section);
     expect(panes.style).not.toContain('"effect"');
     // the screen's own pixels in both panes: the live pane's pixel art is its pixelate pass (ml-5ya9)
-    const want = { pixelRatio: 1, fov: 10, pitch: 60, rendering: "auto" };
+    // (maplibre-gl 4 has no field-of-view method: the viewer skips its setting there)
+    const want = { pixelRatio: 1, fov: DOCS_V5 ? 10 : null, pitch: 60, rendering: "auto" };
     expect(panes.live).toEqual(want);
     expect(panes.exported).toEqual(want);
     expect(errors, errors.join("\n")).toEqual([]);

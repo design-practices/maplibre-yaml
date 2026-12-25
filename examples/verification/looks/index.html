@@ -45,7 +45,8 @@
     has no map option; only map.setVerticalFieldOfView()). Isometric asks for
     a narrow field of view (near-orthographic), in both the live and the
     exported (style=) panes; its square pixels are the document's own (the
-    pixelate screen pass).
+    pixelate screen pass). maplibre-gl 4 has no field-of-view method: there
+    the page skips the setting and the map keeps MapLibre's default.
     No controls: the page is the map (the looks build no UI of their own).
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
@@ -68,8 +69,10 @@
     const HOST = { isometric: { fov: 10 } };
     const host = HOST[look] ?? {};
     const fov = q.has("fov") ? Number(q.get("fov")) : host.fov;
+    // MapLibre's field-of-view API is maplibre-gl 5's: on 4 (no such method,
+    // and no effects either — the static map) the map keeps MapLibre's own.
     const hostMap = (map) => {
-      if (fov !== undefined) map.setVerticalFieldOfView(fov);
+      if (fov !== undefined && typeof map.setVerticalFieldOfView === "function") map.setVerticalFieldOfView(fov);
     };
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {

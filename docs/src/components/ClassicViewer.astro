@@ -342,6 +342,17 @@ const style = `/${dir}/${name}/exported/style.json`;
   }
 
   /**
+   * The page's field of view (the `fov` prop) on one pane. The method is
+   * maplibre-gl 5's: on 4 (where no effect runs either) the pane keeps
+   * MapLibre's default rather than throwing and never mounting.
+   */
+  function setFieldOfView(section: Section, map: MLMap): void {
+    const fov = section.dataset.fov;
+    const set = (map as { setVerticalFieldOfView?: (fov: number) => unknown }).setVerticalFieldOfView;
+    if (fov && typeof set === "function") set.call(map, Number(fov));
+  }
+
+  /**
    * The exported pane: plain maplibre-gl fed the emitted file — the honesty
    * claim. The emitted style.json carries an ABSOLUTE production sprite URL
    * (what a downloader needs, and what `mlym emit --sprite-base` wrote). On
@@ -370,7 +381,7 @@ const style = `/${dir}/${name}/exported/style.json`;
     exported.setMinPitch(live.getMinPitch());
     exported.setMaxPitch(live.getMaxPitch());
     // Likewise the page's field of view.
-    if (section.dataset.fov) exported.setVerticalFieldOfView(Number(section.dataset.fov));
+    setFieldOfView(section, exported);
     // Start the exported pane on the live camera, then keep them together.
     exported.jumpTo(cameraOf(live));
     syncCameras(live, exported);
@@ -398,7 +409,7 @@ const style = `/${dir}/${name}/exported/style.json`;
     // A phone's pixels past DPR 2 cost memory (with the square of the
     // ratio) the eye barely sees: draw at most at DPR 2 there.
     if (SMALL.matches && live.getPixelRatio() > SMALL_MAX_PIXEL_RATIO) live.setPixelRatio(SMALL_MAX_PIXEL_RATIO);
-    if (section.dataset.fov) live.setVerticalFieldOfView(Number(section.dataset.fov));
+    setFieldOfView(section, live);
     const camera = cameras.get(section);
     if (camera) live.jumpTo(camera);
     section.__maps = { live, exported: null };
