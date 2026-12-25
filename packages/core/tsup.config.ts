@@ -5,6 +5,7 @@ import { defineConfig, type Options } from "tsup";
 import { stripDescribePlugin } from "./scripts/strip-describe";
 import { createHostLink } from "./scripts/host-link";
 import { yamlStringifyStubPlugin } from "./scripts/yaml-stringify-stub";
+import { workerSourcePlugin } from "./scripts/worker-source";
 
 // ---------------------------------------------------------------------------
 // On-demand format libraries (ml-7qa.5)
@@ -318,7 +319,8 @@ export default defineConfig([
       "proj4",
       "wkt-parser",
     ],
-    esbuildPlugins: [geotiffBrowserOnly as never],
+    // The tiler worker inlined into its chunk (ml-37r.18).
+    esbuildPlugins: [geotiffBrowserOnly as never, workerSourcePlugin as never],
     esbuildOptions(options) {
       options.banner = {
         js: "// @maplibre-yaml/core - Declarative web maps with YAML",
@@ -399,6 +401,8 @@ function browserBuild(entry: Record<string, string>, kind: "entry" | "core-chunk
       // First: it rewrites imports (core chunks) or adds one to register.ts (the entry).
       ...(kind === "entry" ? [hostLink.entryPlugin as never] : kind === "core-chunks" ? [hostLink.chunkPlugin as never] : []),
       geotiffBrowserOnly as never,
+      // The tiler worker inlined into its chunk (ml-37r.18).
+      workerSourcePlugin as never,
       minifyStoryCss as never,
       // The CDN entry and its chunks only: index.browser.js (tooling pages,
       // not size-gated) keeps its schema descriptions, as the npm build does.

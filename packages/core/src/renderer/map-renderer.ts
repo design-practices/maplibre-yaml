@@ -5,7 +5,8 @@
 
 import { consoleText } from "../utils/console-text";
 import type { LngLat } from 'maplibre-gl';
-import { Map as MapLibreMap, AttributionControl, runtimeVersion, withWorkerUrlHint } from './maplibre-interop';
+import { Map as MapLibreMap, AttributionControl, addProtocol, runtimeVersion, withWorkerUrlHint } from './maplibre-interop';
+import { largeGeoJSONThreshold, lineGradientSources, type LargeGeoJSONOption } from './large-geojson';
 import { installAttributionGuard, type AttributionGuard } from './attribution-guard';
 import { sanitizeCustomAttribution, sanitizeSourcesAttribution } from '../utils/attribution';
 import { createImageRefs, noteImageValue, noteLayerImageRefs } from '../utils/image-refs';
@@ -472,6 +473,15 @@ export interface MapRendererOptions {
    * cache. Optional; without it every source loads itself, as before.
    */
   sourceData?: LayerManagerDataOptions;
+  /**
+   * Large GeoJSON (ml-37r.18): a GeoJSON `url:` whose file is 16 MB or more
+   * (decoded) is drawn from vector tiles cut in a worker — the page never
+   * parses or holds it; `getMap()` shows a `vector` source whose layers
+   * draw source-layer `_geojsonTileLayer`. `"main"` keeps every GeoJSON on
+   * the main thread as before; `{ threshold }` moves the size (bytes).
+   * Absent: `MLMap.largeGeoJSON`, the page's setting, else `"tile"`.
+   */
+  largeGeoJSON?: LargeGeoJSONOption;
   /**
    * Extents the host already knows, `[west, south, east, north]` by source
    * id: `<ml-map>` reads a `fitTo` COG's header before it builds the map
@@ -1224,7 +1234,8 @@ export class MapRenderer {
           try {
             const sourceId = this.layerManager.getSourceIdForLayer?.(layerId);
             const data = sourceId ? this.layerManager.getSourceData?.(sourceId) : undefined;
-            unionBounds(data ? geojsonBounds(data) : null);
+            // A large GeoJSON drawn from tiles: the bounds its worker read (ml-37r.18).
+            unionBounds(data ? geojsonBounds(data) : sourceId ? (this.layerManager.getSourceExtent?.(sourceId) ?? null) : null);
             checkCenter();
           } catch {
             /* the center check is a hint; skip it */
@@ -1276,8 +1287,21 @@ export class MapRenderer {
     // GeoParquet reads only the columns the document references (ml-cnv.4):
     // decided here, where every layer that draws from a source is known.
     const parquetColumns = geoParquetColumns(sources, layers);
+    // Large GeoJSON (ml-37r.18): tiled in a worker from maplibre-gl 4 on, unless the host says not.
+    const version = runtimeVersion();
+    const largeThreshold = largeGeoJSONThreshold(options.largeGeoJSON, version);
     this.layerManager = new LayerManager(this.map, layerCallbacks, {
       ...options.sourceData,
+      ...(largeThreshold !== undefined
+        ? {
+            largeGeoJSON: {
+              threshold: largeThreshold,
+              addProtocol: addProtocol as never,
+              version: version!,
+              lineGradientSources: lineGradientSources(layers),
+            },
+          }
+        : {}),
       isProtocolRegistered,
       columnsFor: (sourceId) => parquetColumns.get(sourceId),
       // Named sources are added before any layer: say up front which ones a

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Large GeoJSON: drawn from tiles cut in a worker</title>
+  <!--
+    ml-37r.18 (U10–U14): a GeoJSON `url:` whose file is 16 MB or more is not
+    parsed on the page: a worker cuts it into vector tiles and the map draws
+    those. This page is the browser check (e2e/large-geojson.spec.ts) and
+    its demo. The file is synthetic parcels from the test server
+    (/synthetic/parcels.geojson?n=…), and the page — the host, not the
+    document — lowers the size threshold so a few thousand parcels count as
+    large: `MLMap.largeGeoJSON = { threshold }`.
+
+      ?mode=tile (default) | main   tiled in a worker, or parsed here as before
+      ?n=3000                       parcels (?n=200000 is ~80 MB)
+      ?case=parity (default)        fill + classify, hover, popup, filters, fitTo
+            disqualified            the same file under every disqualifier: geojson sources
+            missing | broken        a 404, a file cut at 70% (invalid JSON)
+      ?gzip                         served gzip, chunked (no Content-Length)
+      ?threshold=100000             bytes (decoded)
+
+    PASS (parity) = the parcels draw coloured by assessed value in five
+    classes, outlined by land use; the legend lists five value classes;
+    hovering a parcel lights it, clicking opens its address. The same in
+    ?mode=main, pixel for pixel. Serve from the repo root: pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/large-geojson/
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    #status { font-variant-numeric: tabular-nums; }
+    ml-map { display: block; width: 800px; height: 560px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>Large GeoJSON — <span id="status">loading…</span></header>
+  <div id="host"></div>
+  <script type="module">
+    import "../../../packages/core/register.js";
+
+    const q = new URLSearchParams(location.search);
+    const mode = q.get("mode") === "main" ? "main" : "tile";
+    const n = Number(q.get("n") ?? 3000);
+    const kase = q.get("case") ?? "parity";
+    const threshold = Number(q.get("threshold") ?? 100_000);
+    const data = `/synthetic/parcels.geojson?n=${n}&nested${q.has("gzip") ? "&encoding=gzip" : ""}`;
+
+    const MLMap = await customElements.whenDefined("ml-map");
+    // The host's setting, before any map renders: never the document's.
+    MLMap.largeGeoJSON = mode === "main" ? "main" : { threshold };
+
+    const STYLE = "/examples/verification/configs/local-style.json";
+    const LANDUSE = `[match, [get, LandUse], "01", "#e9c46a", "02", "#f4a261", "03", "#e76f51", "04", "#2a9d8f", "05", "#264653", "#6d597a"]`;
+
+    const parity = `
+type: map
+id: large-geojson
+config:
+  center: [-73.95, 40.7]
+  zoom: 12
+  mapStyle: "${STYLE}"
+  fitTo: { source: parcels, padding: 20 }
+legend: { title: Parcels, position: top-right }
+sources:
+  parcels:
+    type: geojson
+    url: "${data}"
+layers:
+  - id: lots
+    type: fill
+    source: parcels
+    label: Assessed value
+    classify: { field: AssessTot, method: quantile, classes: 5, palette: Blues }
+    paint: { fill-opacity: 0.9 }
+    interactive:
+      hover: { highlight: true, cursor: pointer }
+      click:
+        popup:
+          - h3: [{ property: Address }]
+          - p: [{ str: "Built " }, { property: YearBuilt }]
+  - id: outlines
+    type: line
+    source: parcels
+    filter: [all, [==, [geometry-type], Polygon], [<, [id], ${Math.floor(n / 2)}]]
+    paint: { line-color: ${LANDUSE}, line-width: 1.5 }
+  - id: legacy-filter
+    type: line
+    source: parcels
+    filter: [==, "$type", Polygon]
+    paint: { line-color: "#111827", line-width: 0.3, line-opacity: 0.5 }
+`;
+
+    const disqualified = `
+type: map
+id: large-geojson-disqualified
+config:
+  center: [-73.95, 40.7]
+  zoom: 12
+  mapStyle: "${STYLE}"
+sources:
+  clustered: { type: geojson, url: "${data}&s=1", cluster: true }
+  metrics: { type: geojson, url: "${data}&s=2", lineMetrics: true }
+  gradient: { type: geojson, url: "${data}&s=3" }
+  refreshed: { type: geojson, url: "${data}&s=4", refresh: { refreshInterval: 3600000 } }
+  inline: { type: geojson, url: "${data}&s=5", data: { type: FeatureCollection, features: [] } }
+  timed: { type: geojson, url: "${data}&s={year}" }
+  plain: { type: geojson, url: "${data}&s=6" }
+state:
+  year: { default: "7" }
+parameters:
+  year: { type: time, values: ["7", "8"], label: Year }
+layers:
+  - { id: clustered, type: circle, source: clustered, paint: { circle-radius: 2 } }
+  - { id: metrics, type: line, source: metrics }
+  - { id: gradient, type: line, source: gradient, paint: { line-gradient: [interpolate, [linear], [line-progress], 0, blue, 1, red] } }
+  - { id: refreshed, type: fill, source: refreshed }
+  - { id: inline, type: fill, source: inline }
+  - { id: timed, type: fill, source: timed }
+  - { id: plain, type: fill, source: plain, paint: { fill-color: "#2a9d8f" } }
+`;
+
+    const failing = (url) => `
+type: map
+id: large-geojson-failing
+config:
+  center: [-73.95, 40.7]
+  zoom: 12
+  mapStyle: "${STYLE}"
+sources:
+  parcels: { type: geojson, url: "${url}" }
+layers:
+  - { id: lots, type: fill, source: parcels, paint: { fill-color: "#2a9d8f" } }
+`;
+
+    const doc =
+      kase === "disqualified"
+        ? disqualified
+        : kase === "missing"
+          ? failing("/synthetic/missing.geojson")
+          : kase === "broken"
+            ? failing(`${data}&broken`)
+            : parity;
+
+    // What the check reads: every data event, in order.
+    window.__events = [];
+    for (const type of ["ml-map:layer-data-loaded", "ml-map:layer-data-error", "ml-map:layer-classified"]) {
+      document.addEventListener(type, (e) => window.__events.push({ type, ...e.detail, error: e.detail?.error?.message }));
+    }
+
+    const el = document.createElement("ml-map");
+    el.id = "map";
+    const script = document.createElement("script");
+    script.type = "text/yaml";
+    script.textContent = doc;
+    el.append(script);
+    document.getElementById("host").append(el);
+
+    const status = document.getElementById("status");
+    el.addEventListener("ml-map:layer-data-loaded", (e) => {
+      const source = el.getMap().getSource(kase === "parity" ? "parcels" : "plain");
+      status.textContent = `${e.detail.featureCount.toLocaleString()} parcels, ${mode === "tile" ? "tiled in a worker" : "parsed on the page"} (${source?.type} source)`;
+    });
+  </script>
+</body>
+</html>

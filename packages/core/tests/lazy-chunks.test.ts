@@ -176,6 +176,9 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
   // The STAC resolver (formats/lib/stac; STAC sources U2): the media-type
   // table and the link extension it reads — the entry words the notices and
   // detects formats by URL, so it carries none of these.
+  // Large GeoJSON (ml-37r.18): the protocol its tiles are served under, the
+  // worker's name, and geojson-vt itself (inlined into the worker's script).
+  "geojson-tiler": ["mlym-geojson", "maplibre-yaml geojson tiler", "indexMaxPoints"],
   stac: [
     "application/vnd.apache.parquet",
     "application/vnd.flatgeobuf",
@@ -284,6 +287,7 @@ describe("the seam", () => {
         "extras",
         "flatgeobuf",
         "flow",
+        "geojson-tiler",
         "geoparquet",
         "geoparquet-brotli",
         "grid",
@@ -523,6 +527,18 @@ describe("the seam", () => {
     }
     // The host's module is types only.
     expect([...readFileSync(join(dir, "host.ts"), "utf8").matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)]).toEqual([]);
+  });
+
+  it("the geojson-tiler chunk's sources import nothing of core, and its worker only its own files and the tiling libraries (ml-37r.18)", () => {
+    const dir = join(PKG_ROOT, "src/formats/lib");
+    const files = ["geojson-tiler.ts", "geojson-tiler-worker.ts", "geojson-tiler-core.ts", "geojson-split.ts"];
+    for (const file of files) {
+      const code = readFileSync(join(dir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const values = [...code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
+      const own = (s: string) => s.startsWith("./") && files.includes(`${s.slice(2).replace(/\?worker-source$/, "")}.ts`);
+      expect(values.filter((s) => !own(s) && s !== "@maplibre/geojson-vt" && s !== "@maplibre/vt-pbf"), file).toEqual([]);
+      expect(/from\s*["']maplibre-gl["']/.test(code), `${file} imports maplibre-gl`).toBe(false);
+    }
   });
 
   it("the proj chunk's sources import core as types only, and only the proj4 files it registers (ml-cnv.8)", () => {
@@ -768,6 +784,15 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(staticImports(code)).toEqual([]);
     expect(dynamicImports(code)).toEqual([]);
     expect(code).not.toMatch(/from\s*["']maplibre-gl["']|import\(\s*["']maplibre-gl["']\s*\)/);
+  });
+
+  it("the geojson-tiler chunk is self-contained, its worker inlined: no import at all (ml-37r.18)", () => {
+    const code = read("chunks/geojson-tiler.js");
+    expect(staticImports(code)).toEqual([]);
+    expect(dynamicImports(code)).toEqual([]);
+    // The worker is a string in it, started from a blob: URL — no file of its own.
+    expect(code).toContain("createObjectURL");
+    expect(existsSync(join(DIST, "chunks/geojson-tiler-worker.js"))).toBe(false);
   });
 
   it("the proj chunk is self-contained, asks for no other chunk, and leaves MGRS and the other projections out (ml-cnv.8)", () => {

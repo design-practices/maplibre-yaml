@@ -10,12 +10,14 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { defineProject } from "vitest/config";
 import { YAML_STRINGIFY_FILE, yamlStringifyStub } from "./scripts/yaml-stringify-stub";
+import { workerSourceStub } from "./scripts/worker-source";
 
 // Core's own `yaml`, wherever the install put it (Node resolution, real path).
 const yamlBrowser = join(dirname(createRequire(import.meta.url).resolve("yaml/package.json")), "browser/index.js");
 
 export default defineProject({
   plugins: [
+    workerSourceStub,
     {
       name: "maplibre-yaml-yaml-stringify-stub",
       enforce: "pre",

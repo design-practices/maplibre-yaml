@@ -22,7 +22,7 @@
  */
 
 import type { FeatureCollection } from "geojson";
-import type { DataFetcher } from "./data-fetcher";
+import type { DataFetcher, LargeResponse } from "./data-fetcher";
 
 /** What a loader gets besides the source. */
 export interface SourceDataContext {
@@ -30,7 +30,16 @@ export interface SourceDataContext {
   fetcher: DataFetcher;
   /** Aborts the read: the map it was for was torn down (ml-r89). */
   signal?: AbortSignal;
+  /**
+   * A GeoJSON body this many bytes or larger is not parsed: the load
+   * resolves with its {@link LargeResponse} for the tiler (large GeoJSON,
+   * ml-37r.18). Absent: every body is parsed.
+   */
+  large?: number;
 }
+
+/** A source's whole data, or a large GeoJSON body left unparsed (see {@link SourceDataContext.large}). */
+export type SourceLoad = FeatureCollection | LargeResponse;
 
 /**
  * A loader for a source format: returns the load when the source is its
@@ -86,14 +95,25 @@ export function isLoadedFromUrl(source: unknown): source is Record<string, unkno
  */
 export function loadSourceData(
   source: Readonly<Record<string, unknown>> & { url: string },
+  context: SourceDataContext & { large?: undefined }
+): Promise<FeatureCollection>;
+export function loadSourceData(
+  source: Readonly<Record<string, unknown>> & { url: string },
   context: SourceDataContext
-): Promise<FeatureCollection> {
+): Promise<SourceLoad>;
+export function loadSourceData(
+  source: Readonly<Record<string, unknown>> & { url: string },
+  context: SourceDataContext
+): Promise<SourceLoad> {
   for (const loader of loaders) {
     const load = loader(source, context);
     if (load) return load;
   }
   const cache = source["cache"] as { enabled?: boolean; ttl?: number } | undefined;
-  return context.fetcher
-    .fetch(source.url, { skipCache: !(cache?.enabled ?? true), ttl: cache?.ttl, signal: context.signal })
-    .then((result) => result.data);
+  const options = { skipCache: !(cache?.enabled ?? true), ttl: cache?.ttl, signal: context.signal };
+  return (
+    context.large === undefined
+      ? context.fetcher.fetch(source.url, options)
+      : context.fetcher.fetchOrStream(source.url, options, context.large)
+  ).then((result) => ("large" in result ? result : result.data));
 }

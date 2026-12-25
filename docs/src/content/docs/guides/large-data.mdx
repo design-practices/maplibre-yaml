@@ -107,7 +107,58 @@ page busy while they're read):
 - every file, where the worker can't start: a browser without module
   workers, or a bundler that rewrites the library's own file URLs.
 
-A GeoJSON `url:` is still read on the page.
+A GeoJSON `url:` is still read on the page, unless it is large: then a
+worker tiles it ([below](#large-geojson)).
+
+## Large GeoJSON files \{#large-geojson}
+
+A GeoJSON `url:` file of 16 MB or more (decoded; about 43,000 parcel
+polygons) is not parsed on the page. The file streams to a worker as it
+downloads; the worker cuts it into vector tiles with the options MapLibre's
+own `geojson` source uses, and the map draws those tiles. The page keeps
+only the feature count and the bounds, so it stays responsive while the
+file loads and the features don't stay in its memory. Below 16 MB nothing
+changes.
+
+There is nothing to write: the same YAML draws the same map. Filters,
+`hover.highlight`, popups, `fitTo`, computed `classify:` breaks (the worker
+reads the column) and `ml-map:layer-data-loaded`'s count work as on a small
+file, and a file that fails to load is reported in the same words.
+
+These sources keep the main-thread path whatever their size, because a
+vector source can't do what they ask: `cluster`, `lineMetrics` (and a layer
+over it that paints `line-gradient`), `refresh:`, `stream:` and
+`updateStrategy:`, inline `data:`, a FlatGeobuf or GeoParquet file (they
+have [readers of their own](/guides/cloud-native-data/)), and a `url:` that
+follows a [time parameter](/guides/time/). So do pages on maplibre-gl 3,
+and pages whose Content Security Policy refuses `blob:` workers (the
+tiler's worker starts from one).
+
+<Aside title="Page JavaScript sees a vector source">
+`getMap()` shows the source as a `vector` source whose layers draw
+source-layer `_geojsonTileLayer` (the name MapLibre gives a `geojson`
+source's tiles), not a `geojson` source: `getSource(id).setData()` and
+`getData()` don't exist on it, and `querySourceFeatures` and
+`setFeatureState` need `sourceLayer: "_geojsonTileLayer"`. To keep every
+GeoJSON file on the main thread, set it before the maps render:
+
+```js
+customElements.get("ml-map").largeGeoJSON = "main"; // every map on the page
+```
+
+A host rendering with `MapRenderer` passes `largeGeoJSON: "main"` (or
+`{ threshold }`, in bytes) as a renderer option. Documents have no key for
+it: it is the page's choice.
+</Aside>
+
+On a desktop, NYC's 856,687 parcels (359 MB of GeoJSON) draw citywide in
+about 7 s with no task on the page longer than 60 ms, and the page keeps
+6 MB of them after garbage collection; handed to MapLibre's own `geojson`
+source the same file takes about 18 s, freezes the page for 5.5 s and
+keeps 487 MB. The worker still downloads the whole file and parses all of
+it before the first tile draws, and holds about 570 MB. For the biggest data,
+**PMTiles** is still the route that draws at once at every zoom
+([below](#parcel-fabrics-pmtiles)).
 
 ## Read a mid-size file by view
 

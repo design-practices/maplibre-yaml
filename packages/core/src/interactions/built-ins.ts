@@ -215,6 +215,16 @@ const warn = (message: string): void =>
   console.warn(`[maplibre-yaml] ${consoleText(message)}`);
 
 /**
+ * Whether a feature's source layer is a tile source's own (PMTiles, `tiles:`),
+ * whose ids come from its tiles or `promoteId: { layer: … }`. A large GeoJSON
+ * drawn from tiles cut in a worker (`_geojsonTileLayer`, ml-37r.18) is still
+ * the author's GeoJSON source: `generateId` / `promoteId` as written there.
+ */
+function tiledLayer(sourceLayer: string | undefined): boolean {
+  return sourceLayer !== undefined && sourceLayer !== "_geojsonTileLayer";
+}
+
+/**
  * Hover interactions, in dispatch order.
  *
  * @remarks
@@ -256,7 +266,7 @@ export const HOVER_INTERACTIONS: readonly Interaction[] = [
               warned.add(ctx.layerId);
               (deps.hint ?? warn)(
                 `\`hover.highlight\` on layer \`${ctx.layerId}\` needs feature ids: ` +
-                  (sourceLayer
+                  (tiledLayer(sourceLayer)
                     ? `add \`promoteId: { ${sourceLayer}: <property> }\` to source \`${ctx.sourceId}\`, ` +
                       "naming a property that is different for every feature (its tiles carry no ids)."
                     : "set `generateId: true` on the source, or `promoteId` to use a property as the id."),
@@ -318,7 +328,7 @@ export const HOVER_INTERACTIONS: readonly Interaction[] = [
                 ctx.feature?.sourceLayer ?? ctx.feature?.layer?.["source-layer"];
               console.warn(
                 `[maplibre-yaml] hover.emit on layer "${ctx.layerId}" needs feature ids to dedupe. ` +
-                  (sourceLayer
+                  (tiledLayer(sourceLayer)
                     ? `Add \`promoteId: { ${sourceLayer}: <property> }\` to source \`${ctx.sourceId}\`, ` +
                       "naming a property that is different for every feature (its tiles carry no ids)."
                     : "Set `generateId: true` on the source, or `promoteId` to use a property as the id.")

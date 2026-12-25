@@ -212,6 +212,11 @@
        */
       async core(url) {
         await import("/packages/core/register.js");
+        // The spike measures the main-thread path (core parses the file and
+        // hands MapLibre the object): from 0.12 a GeoJSON this large is tiled
+        // in a worker instead and core keeps no copy (ml-37r.18), so this page
+        // opts out of tiling to keep measuring what it was written to measure.
+        customElements.get("ml-map").largeGeoJSON = "main";
         window.__map?.remove();
         window.__map = null;
         const host = document.getElementById("core-host");

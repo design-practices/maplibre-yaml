@@ -112,8 +112,10 @@ import type {
   MapRendererOptions,
 } from "../renderer/map-renderer.js";
 import type { FeatureCollection } from "geojson";
-import { DataFetcher } from "../data/data-fetcher.js";
-import { isLoadedFromUrl, loadSourceData } from "../data/source-data.js";
+import { DataFetcher, isLargeResponse } from "../data/data-fetcher.js";
+import { isLoadedFromUrl, loadSourceData, type SourceLoad } from "../data/source-data.js";
+import { keepsGeoJSON, largeGeoJSONDefault, largeGeoJSONThreshold, lineGradientSources, type LargeGeoJSONOption } from "../renderer/large-geojson.js";
+import { runtimeVersion } from "../renderer/maplibre-interop.js";
 import { geoParquetColumns, isGeoParquetSource } from "../formats/columns.js";
 import { LoadingIndicator } from "./loading-indicator.js";
 import { formatOfSource } from "../formats/detect.js";
@@ -447,12 +449,12 @@ const MAP_CONTAINER_CLASS = "ml-map-container";
 interface FitPrefetch {
   /** The `sources:` name `fitTo` names. */
   sourceId: string;
-  /** The load (shared with the renderer, so the data is requested once). */
-  data: Promise<FeatureCollection>;
+  /** The load (shared with the renderer, so the data is requested once); a large GeoJSON's body is left unparsed for the renderer's tiler. */
+  data: Promise<SourceLoad>;
   /** The fetcher (and cache) that loads it, handed to the renderer. */
   fetcher: DataFetcher;
   /** Set once `data` settles. */
-  result: { data: FeatureCollection } | { error: unknown } | null;
+  result: { data: SourceLoad } | { error: unknown } | null;
   /**
    * A COG (ml-aot.120): its header's extent, read ahead (the `cog://`
    * handler reuses the read); `data` then settles with it and `extent` is
@@ -490,9 +492,13 @@ function startFitPrefetch(model: MapModel, stac: StacResolved | null, policy: Ca
     ? geoParquetColumns(sources, stac?.layers ?? denormalizeLayers(model)).get(fitTo.source)
     : undefined;
   const fetcher = new DataFetcher();
+  // A large GeoJSON (ml-37r.18) is left unparsed for the renderer's tiler, by the rule the renderer applies.
+  const threshold = largeGeoJSONThreshold(undefined, runtimeVersion());
+  const gradient = lineGradientSources(stac?.layers ?? denormalizeLayers(model)).has(fitTo.source);
+  const large = threshold !== undefined && !keepsGeoJSON(source, gradient) ? threshold : undefined;
   const prefetch: FitPrefetch = {
     sourceId: fitTo.source,
-    data: loadSourceData(columns ? { ...source, columns } : source, { fetcher }),
+    data: loadSourceData(columns ? { ...source, columns } : source, { fetcher, large }),
     fetcher,
     result: null,
   };
@@ -664,6 +670,27 @@ export class MLMap extends BaseElement {
    * the wait off.
    */
   static fitToWaitMs = 1500;
+
+  /**
+   * How every map on the page loads a large GeoJSON `url:` (ml-37r.18): set
+   * it before maps render.
+   *
+   * @remarks
+   * `"tile"` (the default): a GeoJSON file of 16 MB or more (decoded) is
+   * never parsed on the page — a worker cuts it into vector tiles, and the
+   * map draws those; `getMap()` shows a `vector` source whose layers draw
+   * source-layer `_geojsonTileLayer`. `"main"`: every GeoJSON is parsed on
+   * the page and handed to MapLibre's `geojson` source, as before.
+   * `{ threshold }` (bytes) moves the size. Documents have no key for it:
+   * it is the host's choice.
+   */
+  static get largeGeoJSON(): LargeGeoJSONOption | undefined {
+    return largeGeoJSONDefault.option;
+  }
+
+  static set largeGeoJSON(option: LargeGeoJSONOption | undefined) {
+    largeGeoJSONDefault.option = option;
+  }
 
   /**
    * The effects attached to the current map (experimental, 0.7), and the
@@ -2139,7 +2166,7 @@ export class MLMap extends BaseElement {
         fetcher: prefetch.fetcher,
         pending: { [prefetch.sourceId]: prefetch.data },
       };
-      if (prefetch.result && "data" in prefetch.result) {
+      if (prefetch.result && "data" in prefetch.result && !isLargeResponse(prefetch.result.data)) {
         sources = {
           ...sources,
           [prefetch.sourceId]: {

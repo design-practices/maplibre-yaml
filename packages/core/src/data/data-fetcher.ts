@@ -124,6 +124,51 @@ export interface FetchResult {
   duration: number;
 }
 
+/**
+ * A response whose body reached the size limit {@link DataFetcher.fetchOrStream}
+ * was given (large GeoJSON, ml-37r.18): nothing of it is parsed. `head` is
+ * what was read (at least the limit, starting with `{`), `reader` the rest.
+ * Whoever takes it reads the rest — or {@link readRest} reads and parses it
+ * here as {@link DataFetcher.fetch} would — and calls {@link done} (or
+ * {@link cancel}), which ends the request's timeout.
+ */
+export interface LargeResponse {
+  readonly large: true;
+  readonly url: string;
+  readonly head: Uint8Array[];
+  readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+  /** Read the rest here, then parse and cache it as `fetch()` does. */
+  readRest(): Promise<FeatureCollection>;
+  /** The body was read to its end elsewhere. */
+  done(): void;
+  /** Nobody will read it. */
+  cancel(): void;
+}
+
+/** Whether a load is a {@link LargeResponse}. */
+export function isLargeResponse(value: unknown): value is LargeResponse {
+  return (value as { large?: unknown } | null)?.large === true;
+}
+
+/** Bytes as text, as `Response.text()` decodes them. */
+function decodeBytes(parts: readonly Uint8Array[]): string {
+  const decoder = new TextDecoder();
+  let text = "";
+  for (const part of parts) text += decoder.decode(part, { stream: true });
+  return text + decoder.decode();
+}
+
+/** Whether the first byte of `parts` that is not whitespace (or a byte-order mark) is `{`. */
+function startsWithObject(parts: readonly Uint8Array[]): boolean {
+  for (const part of parts) {
+    for (const byte of part) {
+      if (byte === 0x7b) return true;
+      if (byte !== 0x20 && byte !== 0x0a && byte !== 0x0d && byte !== 0x09 && byte !== 0xef && byte !== 0xbb && byte !== 0xbf) return false;
+    }
+  }
+  return false;
+}
+
 const GEOMETRY_TYPES = new Set([
   "Point",
   "MultiPoint",
@@ -260,6 +305,21 @@ export class DataFetcher {
    * ```
    */
   async fetch(url: string, options: FetchOptions = {}): Promise<FetchResult> {
+    return this.load(url, options) as Promise<FetchResult>;
+  }
+
+  /**
+   * {@link fetch}, unless the response's body reaches `limit` bytes (decoded)
+   * and starts with `{`: then nothing of it is parsed or cached here, and the
+   * {@link LargeResponse} is returned for its reader (large GeoJSON,
+   * ml-37r.18). Retries cover the request up to that point; the request's
+   * timeout runs until the large body is read.
+   */
+  fetchOrStream(url: string, options: FetchOptions, limit: number): Promise<FetchResult | LargeResponse> {
+    return this.load(url, options, limit);
+  }
+
+  private async load(url: string, options: FetchOptions, limit?: number): Promise<FetchResult | LargeResponse> {
     const startTime = Date.now();
 
     options.onStart?.();
@@ -281,7 +341,8 @@ export class DataFetcher {
       }
 
       // Fetch fresh data
-      const data = await this.fetchWithRetry(url, options);
+      const data = await this.fetchWithRetry(url, options, limit);
+      if (isLargeResponse(data)) return data;
 
       // Cache the result
       if (this.config.cache.enabled && !options.skipCache) {
@@ -385,14 +446,15 @@ export class DataFetcher {
    */
   private async fetchWithRetry(
     url: string,
-    options: FetchOptions
-  ): Promise<FeatureCollection> {
+    options: FetchOptions,
+    limit?: number
+  ): Promise<FeatureCollection | LargeResponse> {
     if (!this.config.retry.enabled) {
-      return this.performFetch(url, options);
+      return this.performFetch(url, options, limit);
     }
 
     return this.retryManager.execute(
-      () => this.performFetch(url, options),
+      () => this.performFetch(url, options, limit),
       {
         onRetry: options.onRetry,
         // A caller that aborted wants no further attempt (ml-r89).
@@ -406,8 +468,9 @@ export class DataFetcher {
    */
   private async performFetch(
     url: string,
-    options: FetchOptions
-  ): Promise<FeatureCollection> {
+    options: FetchOptions,
+    limit?: number
+  ): Promise<FeatureCollection | LargeResponse> {
     // Internal controller drives the actual fetch; it aborts on timeout,
     // on abortAll(), or when a caller-provided signal aborts.
     const controller = new AbortController();
@@ -432,6 +495,16 @@ export class DataFetcher {
     }, this.config.timeout);
 
     this.activeRequests.set(url, controller);
+    /** Ends this request: its timeout and its listeners. */
+    const release = () => {
+      clearTimeout(timeoutId);
+      // Avoid accumulating listeners on a long-lived external signal
+      // across retries / multiple fetches.
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+      this.activeRequests.delete(url);
+    };
+    /** A large body handed to its reader, which releases the request once it has read it. */
+    let handedOff = false;
 
     try {
       // Prepare headers
@@ -472,40 +545,39 @@ export class DataFetcher {
         );
       }
 
-      // Parse JSON. Read as text when possible, so a CSV file (a published
-      // spreadsheet, data/places.csv) can be named for what it is rather
-      // than reported as broken JSON (ml-aot.51).
-      let data: unknown;
       const contentType = response.headers?.get?.("content-type") ?? null;
-      if (typeof (response as Partial<Response>).text === "function") {
-        const body = await response.text();
-        try {
-          data = JSON.parse(body);
-        } catch {
-          if (looksLikeCsv(url, contentType, body)) {
-            throw new Error(`CSV data from ${url} is not supported`);
+      const body = (response as Partial<Response>).body;
+      let data: FeatureCollection;
+      if (limit !== undefined && body && typeof body.getReader === "function") {
+        // Read up to `limit` bytes: a large GeoJSON object goes to its reader unparsed.
+        const reader = body.getReader();
+        const head: Uint8Array[] = [];
+        let size = 0;
+        let object: boolean | undefined;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          head.push(value);
+          size += value.byteLength;
+          if (size >= limit && (object ??= startsWithObject(head))) {
+            handedOff = true;
+            return this.largeResponse(url, contentType, head, reader, options, release);
           }
-          // A GeoParquet or FlatGeobuf file whose name doesn't say so (a
-          // `.pq` file): read as JSON because nothing named its format.
-          if (body.startsWith("PAR1")) throw new Error(`Parquet data from ${url} without a format`);
-          if (body.startsWith("fgb\u0003")) throw new Error(`FlatGeobuf data from ${url} without a format`);
-          throw new Error(`Invalid JSON response from ${url}`);
         }
+        data = this.parseBody(url, contentType, decodeBytes(head));
+      } else if (typeof (response as Partial<Response>).text === "function") {
+        // Read as text when possible, so a CSV file (a published
+        // spreadsheet, data/places.csv) can be named for what it is rather
+        // than reported as broken JSON (ml-aot.51).
+        data = this.parseBody(url, contentType, await response.text());
       } else {
+        let parsed: unknown;
         try {
-          data = await response.json();
-        } catch (error) {
+          parsed = await response.json();
+        } catch {
           throw new Error(`Invalid JSON response from ${url}`);
         }
-      }
-
-      // A single Feature or a bare Geometry is valid GeoJSON, and MapLibre
-      // accepts it; normalise to a FeatureCollection (ml-aot.47).
-      data = toFeatureCollection(data);
-
-      // Validate GeoJSON
-      if (!this.isValidGeoJSON(data)) {
-        throw new Error(`Response from ${url} is not valid GeoJSON`);
+        data = this.checkGeoJSON(url, parsed);
       }
 
       // Update cache metadata with response headers. Not when the caller
@@ -528,14 +600,80 @@ export class DataFetcher {
         }
       }
 
-      return data as FeatureCollection;
+      return data;
     } finally {
-      clearTimeout(timeoutId);
-      // Avoid accumulating listeners on a long-lived external signal
-      // across retries / multiple fetches.
-      externalSignal?.removeEventListener("abort", onExternalAbort);
-      this.activeRequests.delete(url);
+      if (!handedOff) release();
     }
+  }
+
+  /** A body read to its end as text: JSON, normalised and checked as GeoJSON. */
+  private parseBody(url: string, contentType: string | null, body: string): FeatureCollection {
+    let data: unknown;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      if (looksLikeCsv(url, contentType, body)) {
+        throw new Error(`CSV data from ${url} is not supported`);
+      }
+      // A GeoParquet or FlatGeobuf file whose name doesn't say so (a
+      // `.pq` file): read as JSON because nothing named its format.
+      if (body.startsWith("PAR1")) throw new Error(`Parquet data from ${url} without a format`);
+      if (body.startsWith("fgb\u0003")) throw new Error(`FlatGeobuf data from ${url} without a format`);
+      throw new Error(`Invalid JSON response from ${url}`);
+    }
+    return this.checkGeoJSON(url, data);
+  }
+
+  /** Parsed JSON as a FeatureCollection, or the not-GeoJSON error. */
+  private checkGeoJSON(url: string, data: unknown): FeatureCollection {
+    // A single Feature or a bare Geometry is valid GeoJSON, and MapLibre
+    // accepts it; normalise to a FeatureCollection (ml-aot.47).
+    data = toFeatureCollection(data);
+    if (!this.isValidGeoJSON(data)) {
+      throw new Error(`Response from ${url} is not valid GeoJSON`);
+    }
+    return data;
+  }
+
+  /** The {@link LargeResponse} for a body that reached its limit (see {@link fetchOrStream}). */
+  private largeResponse(
+    url: string,
+    contentType: string | null,
+    head: Uint8Array[],
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    options: FetchOptions,
+    release: () => void
+  ): LargeResponse {
+    return {
+      large: true,
+      url,
+      head,
+      reader,
+      readRest: async () => {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            head.push(value);
+          }
+          const data = this.parseBody(url, contentType, decodeBytes(head));
+          head.length = 0;
+          if (this.config.cache.enabled && !options.skipCache) this.cache.set(url, { data, timestamp: Date.now(), ttl: options.ttl });
+          return data;
+        } catch (error) {
+          const tagged = error as Error & { url?: string };
+          if (tagged && typeof tagged === "object" && tagged.url === undefined) tagged.url = url;
+          throw error;
+        } finally {
+          release();
+        }
+      },
+      done: release,
+      cancel: () => {
+        reader.cancel().catch(() => undefined);
+        release();
+      },
+    };
   }
 
   /**
