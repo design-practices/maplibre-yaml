@@ -177,6 +177,29 @@ function differingPixels(a: PNG, b: PNG): number {
   return n;
 }
 
+/**
+ * The pixels two frames of a still look disagree on, for the failure
+ * message: the first few with their coordinates and both colours. With any,
+ * both frames are attached to the test (and land in e2e/results), so a
+ * difference can be looked at rather than guessed at (ml-x2si: 5 pixels of
+ * a wall's ink at a maplibre-gl 6 slice seam, where the stitched wall
+ * depended on which tile's mesh arrived first).
+ */
+async function explainStill(a: PNG, b: PNG, what: string): Promise<string> {
+  const out: string[] = [];
+  let n = 0;
+  for (let p = 0; p < a.width * a.height; p++) {
+    const i = p * 4;
+    const d = Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!);
+    if (d <= 30) continue;
+    if (n++ < 20) out.push(`(${p % a.width}, ${Math.floor(p / a.width)}) ${[...a.data.subarray(i, i + 3)]} vs ${[...b.data.subarray(i, i + 3)]}`);
+  }
+  if (n === 0) return "";
+  await test.info().attach(`${what}-a.png`, { body: PNG.sync.write(a), contentType: "image/png" });
+  await test.info().attach(`${what}-b.png`, { body: PNG.sync.write(b), contentType: "image/png" });
+  return `${n} px differ between the frames (x, y) rgb vs rgb:\n${out.join("\n")}`;
+}
+
 /** Shares of near-black, cyan-lit and orange-lit pixels. */
 function palette(img: PNG): { dark: number; cyan: number; orange: number } {
   let dark = 0, cyan = 0, orange = 0;
@@ -690,7 +713,7 @@ test.describe("the Watercolour look on the hermetic demo (maplibre-gl 5+)", () =
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame
-    expect(differingPixels(a, b)).toBe(0);
+    expect(differingPixels(a, b), await explainStill(a, b, "watercolour")).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });
@@ -921,7 +944,7 @@ test.describe("the Ink look on the hermetic demo (maplibre-gl 5+)", () => {
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame
-    expect(differingPixels(a, b)).toBe(0);
+    expect(differingPixels(a, b), await explainStill(a, b, "ink")).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });
@@ -1242,7 +1265,7 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame
-    expect(differingPixels(a, b)).toBe(0);
+    expect(differingPixels(a, b), await explainStill(a, b, "isometric")).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

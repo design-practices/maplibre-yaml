@@ -723,6 +723,8 @@ class ExtrusionEffect implements ShadowCaster {
       }
       this.free(this.meshes.get(key));
       this.seams.remove(key);
+      // patches queued for the mesh this one replaces would land on the new buffer at the old offsets
+      this.patches.delete(key);
       const { z, x, y } = r.coord.canonical;
       const mesh = r.data ? this.upload(gl, key, r.data, r.rawLen, r.coord.overscaledZ) : null;
       this.meshes.set(key, mesh);
@@ -876,6 +878,7 @@ class ExtrusionEffect implements ShadowCaster {
         this.meshes.delete(k);
         this.meshGen.delete(k);
         this.seams.remove(k);
+        this.patches.delete(k);
         if (m) {
           const c = k.split("/").slice(1).join("/");
           if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
