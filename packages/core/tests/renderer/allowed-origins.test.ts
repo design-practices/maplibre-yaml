@@ -490,6 +490,28 @@ describe("review P2-a: popup images", () => {
   });
 });
 
+describe("MapRenderer#refuseUrl: the check the renderer hands the effects host (ml-vhbt)", () => {
+  it("refuses an effect texture off the list in the renderer's words, allows a listed one, and reads the policy per call", () => {
+    const container = document.createElement("div");
+    const policy: CapabilityPolicy = { trust: "untrusted", allowedOrigins: ["https://data.test"] };
+    const CONFIG = { center: [0, 0] as [number, number], zoom: 2 };
+    const renderer = new MapRenderer(container, CONFIG, [], { capabilities: policy });
+    const refused = renderer.refuseUrl(`${EVIL}/atlas.png`);
+    expect(refused).toMatchObject({ name: "OriginRefused", url: `${EVIL}/atlas.png` });
+    expect(refused?.message).toBe(
+      "`https://evil.test/atlas.png` wasn't requested: its origin, https://evil.test, isn't in the page's allowedOrigins."
+    );
+    expect(renderer.refuseUrl("https://data.test/atlas.png")).toBeUndefined();
+    // A live policy: a change to the object the renderer holds applies at once.
+    policy.allowedOrigins!.push(EVIL);
+    expect(renderer.refuseUrl(`${EVIL}/atlas.png`)).toBeUndefined();
+    renderer.destroy();
+    const open = new MapRenderer(container, CONFIG, [], {});
+    expect(open.refuseUrl(`${EVIL}/atlas.png`)).toBeUndefined();
+    open.destroy();
+  });
+});
+
 describe("MapRenderer: the basemap, images: and the document's sources", () => {
   const CONFIG = { center: [0, 0] as [number, number], zoom: 2 };
   let container: HTMLDivElement;

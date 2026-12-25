@@ -64,11 +64,17 @@ vi.mock("../../src/renderer/map-renderer", () => ({
       rebuildSeed: () => ({ initialState: {}, initialVisibility: {} }),
       mountHostChrome: vi.fn(),
       failedSources: () => new Set<string>(),
+      // The real method, over the options this renderer was built with (ml-vhbt).
+      refuseUrl(url: string) {
+        return realRefuseUrl!.call(r, url);
+      },
     };
     renderers.push(r);
     return r;
   }),
 }));
+
+let realRefuseUrl: ((url: string) => Error | undefined) | undefined;
 
 import { MLMap } from "../../src/components/ml-map";
 import {
@@ -101,8 +107,8 @@ function spyHost() {
     apiVersion: 1,
     types: () => ["tonal-hatch"],
     validate: () => [],
-    attach(map, layers) {
-      calls.attach.push([map, layers]);
+    attach(map, layers, options) {
+      calls.attach.push([map, layers, options]);
       return { detach: () => void calls.detach++ };
     },
     lower: (_e, l) => l,
@@ -121,7 +127,9 @@ async function mount(effect: boolean): Promise<MLMap> {
 }
 
 describe("<ml-map> effects auto-attach", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("../../src/renderer/map-renderer")>("../../src/renderer/map-renderer");
+    realRefuseUrl = actual.MapRenderer.prototype.refuseUrl;
     document.body.innerHTML = "";
     renderers.length = 0;
     if (!customElements.get("ml-map")) customElements.define("ml-map", MLMap);
@@ -143,6 +151,24 @@ describe("<ml-map> effects auto-attach", () => {
     ]);
     el.remove();
     expect(calls.detach).toBe(1);
+  });
+
+  it("passes the renderer's allowedOrigins check to the host, read per URL (ml-vhbt)", async () => {
+    const { host, calls } = spyHost();
+    registerEffectsHost(host);
+    await mount(true);
+    fireLoad(0);
+    const { refuseUrl } = calls.attach[0]![2] as { refuseUrl: (url: string) => Error | undefined };
+    const texture = "https://refused.example/atlas.png";
+    // No allowedOrigins: every URL is allowed (behaviour unchanged).
+    expect(refuseUrl(texture)).toBeUndefined();
+    // The renderer's policy, read when a URL is asked about, not when the
+    // effects attached: a live policy (<ml-map allowed-origins>) applies.
+    renderers[0]!.options.capabilities = { trust: "untrusted", allowedOrigins: ["https://tiles.example.com"] };
+    expect(refuseUrl(texture)?.message).toBe(
+      "`https://refused.example/atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins."
+    );
+    expect(refuseUrl("https://tiles.example.com/atlas.png")).toBeUndefined();
   });
 
   it("an update that changes an effect block re-attaches on the same map, from the next document (KTD6b)", async () => {

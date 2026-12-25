@@ -18,12 +18,24 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { attachEffects, validateEffect, type EffectBlock, type EffectIssue, type EffectLayerRef } from "./attach";
 
+/**
+ * What core may pass to {@link EffectsHostV1.attach} — mirrors core's
+ * `EffectsAttachOptions`. Optional, so apiVersion 1 holds: a core that
+ * passes nothing gets the old behaviour.
+ *
+ * @experimental
+ */
+export interface EffectsHostAttachOptions {
+  /** The host's URL check — see `AttachOptions.refuseUrl`. */
+  refuseUrl?: (url: string) => Error | undefined;
+}
+
 /** Structurally identical to core's `EffectsHost` (apiVersion 1). @experimental */
 export interface EffectsHostV1 {
   readonly apiVersion: 1;
   types(): string[];
   validate(effect: EffectBlock): EffectIssue[];
-  attach(map: MapLibreMap, layers: EffectLayerRef[]): { detach(): void };
+  attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsHostAttachOptions): { detach(): void };
   lower(effect: EffectBlock, layer: Record<string, unknown>): Record<string, unknown> | null | undefined;
 }
 
@@ -33,7 +45,8 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
     apiVersion: 1,
     types: () => registry.types(),
     validate: (effect) => validateEffect(effect, registry),
-    attach: (map, layers) => attachEffects(map, layers, {}, registry),
+    attach: (map, layers, options) =>
+      attachEffects(map, layers, options?.refuseUrl ? { refuseUrl: options.refuseUrl } : {}, registry),
     lower(effect, layer) {
       const definition = registry.get(effect.type);
       if (!definition) return undefined;

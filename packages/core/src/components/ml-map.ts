@@ -3152,7 +3152,8 @@ export class MLMap extends BaseElement {
       const host = getEffectsHost();
       if (!map || !host) return;
       try {
-        this.effectsAttachment = host.attach(map, refs);
+        // The renderer's allowedOrigins check, read per URL (ml-vhbt).
+        this.effectsAttachment = host.attach(map, refs, { refuseUrl: (url) => renderer.refuseUrl(url) });
       } catch (error) {
         // A host must declare absence rather than throw; if one throws
         // anyway, the static layers are still on the map — say so, don't

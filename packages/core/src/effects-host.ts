@@ -49,6 +49,26 @@ export interface EffectsAttachment {
 }
 
 /**
+ * What a host may pass to {@link EffectsHost.attach}. Optional, so the
+ * protocol stays at apiVersion 1: an effects host that predates it ignores
+ * the argument.
+ *
+ * @experimental
+ */
+export interface EffectsAttachOptions {
+  /**
+   * Asked before the effects runtime requests a URL the document named (an
+   * effect's texture URL). An Error refuses — the URL is never requested,
+   * the effect declares absence with the error's message and the static
+   * layer renders — and `undefined` allows. `<ml-map>` passes its
+   * renderer's `allowedOrigins` check (`MapRenderer#refuseUrl`); a host
+   * attaching effects itself passes `(url) => renderer.refuseUrl(url)` or
+   * `(url) => originRefusal(policy, [url])`.
+   */
+  refuseUrl?: (url: string) => Error | undefined;
+}
+
+/**
  * The contract between core and an effects implementation.
  *
  * @experimental The effects API may change in minor releases (D-A3).
@@ -65,7 +85,7 @@ export interface EffectsHost {
    * layers. Must never throw for an unsupported environment: it declares
    * absence (warns once, leaves the static layer visible) instead.
    */
-  attach(map: MapLibreMap, layers: EffectLayerRef[]): EffectsAttachment;
+  attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsAttachOptions): EffectsAttachment;
   /**
    * The export lowering for one effect: the layer spec the emitted style
    * should carry, or `null` when the layer doesn't export (it is

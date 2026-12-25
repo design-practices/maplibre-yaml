@@ -166,6 +166,7 @@ export type {
   EffectIssue,
   EffectLayerRef,
   EffectsAttachment,
+  EffectsAttachOptions,
 } from "./effects-host";
 export { lowerEffectLayer, EFFECT_ON_EMIT } from "./emitter/lower-effects";
 export type { EffectLowering } from "./emitter/lower-effects";
@@ -239,6 +240,7 @@ export {
   supportsState,
   allowsHtml,
   allowsOrigin,
+  originRefusal,
 } from "./capabilities";
 export type { CapabilityPolicy, TrustContext } from "./capabilities";
 

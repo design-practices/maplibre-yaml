@@ -31,8 +31,9 @@ export type UniformValue = number | boolean | string | readonly number[];
 /**
  * A texture an effect samples. A string names an image in the map — the
  * document's `images:` entries are registered under their names — or, when
- * it contains a `/`, a URL fetched directly. Programmatic callers may pass
- * decoded pixels.
+ * it contains a `/`, a URL fetched directly, unless the host's
+ * {@link AttachOptions.refuseUrl} refuses it (the page's `allowedOrigins`).
+ * Programmatic callers may pass decoded pixels.
  *
  * @experimental
  */
@@ -109,6 +110,20 @@ export interface AttachOptions {
    * both, overlapping. Diagnostic switch.
    */
   dedupeTiles?: boolean;
+  /**
+   * The host's URL check, asked before the backend requests a URL the
+   * document named — today an effect's texture URL. Return an Error to
+   * refuse (the URL is never requested; the effect declares absence with
+   * the error's message and the static layer renders, its fallback), or
+   * `undefined` to allow. A check that throws refuses.
+   *
+   * `<ml-map>` passes its renderer's `allowedOrigins` check; a host
+   * attaching effects itself passes `(url) => renderer.refuseUrl(url)` (or
+   * `originRefusal(policy, [url])` from `@maplibre-yaml/core`), so the
+   * refusal reads as it does everywhere else. Absent: every URL is
+   * requested.
+   */
+  refuseUrl?: (url: string) => Error | undefined;
 }
 
 /** What a backend needs to draw one effect on one layer. @experimental */
