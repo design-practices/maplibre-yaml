@@ -1,5 +1,5 @@
 {
-  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build.",
+  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised on the rebase onto main after #258 (effect textures honour allowedOrigins, ml-vhbt): .d.ts 28,769 -> 30,142 as measured (EffectsHostAttachOptions and refuseUrl on the host attach and AttachOptions, with their docs); the entries are unchanged within their allowance. Maintainer-approved raise to measured for 0.12.",
   "recordedAt": "62c22b98",
   "measuredWith": "node:zlib gzipSync level 9 (entry closures, worker, backends); raw bytes (dts)",
   "allowance": {
@@ -16,6 +16,6 @@
   },
   "backends": {},
   "dts": {
-    "total": 28769
+    "total": 30142
   }
 }
