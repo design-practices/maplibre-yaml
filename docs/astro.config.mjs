@@ -32,7 +32,8 @@ const agentAssets = {
 /**
  * Compile the launch page's classics (/examples/classics/) with `mlym emit
  * --with-fallbacks` on every dev start and build, into
- * public/classics/<name>/exported/ (git-ignored). The page's exported panes
+ * public/classics/<name>/exported/ (git-ignored) — and the effects gallery's
+ * looks (/examples/effects-gallery/) into public/looks/<name>/exported/. The page's exported panes
  * run exactly that output in vanilla maplibre-gl, so they can never be a
  * hand-copy; docs/test/classics-export.test.mjs pins them byte-for-byte to
  * a fresh emit. Same precedent as the agent assets above.
@@ -257,6 +258,7 @@ export default defineConfig({
             { label: "Wind and temperature", link: "/examples/wind-and-temperature/" },
             { label: "MapLibre examples in YAML", link: "/examples/gallery/" },
             { label: "Mapzen classics", link: "/examples/classics/" },
+            { label: "Effects gallery", link: "/examples/effects-gallery/" },
           ],
         },
         {

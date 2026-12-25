@@ -33,7 +33,8 @@
  *                                  standing in for satellite imagery
  *  - `/dem-hills/{z}/{x}/{y}.png`  synthesised rolling terrain (0-3500 m),
  *                                  so the color-relief twin shows its ramp
- *  - `/_astro/*`, `/classics/*`, `/examples/classics/`, `/fonts/*`  the built docs site (docs/dist): the
+ *  - `/_astro/*`, `/classics/*`, `/examples/classics/`, `/looks/*`,
+ *    `/examples/effects-gallery/`, `/fonts/*`  the built docs site (docs/dist): the
  *                                  classics launch page, mounted where the
  *                                  site serves it; likewise `/playground/`
  *                                  with the `/configs/`, `/schema/` and
@@ -864,6 +865,10 @@ const server = createServer(async (req, res) => {
       path === "/classics" ||
       path.startsWith("/classics/") ||
       path.startsWith("/examples/classics/") ||
+      // The effects gallery (ml-3mwb U1): its page, and the looks' documents,
+      // effect.js files and exported panes it loads.
+      path.startsWith("/looks/") ||
+      path.startsWith("/examples/effects-gallery/") ||
       path.startsWith("/examples/gallery/fly-to-a-location-based-on-scroll-position/") ||
       path.startsWith("/configs/") ||
       // The playground (ml-vjs.17): its page, the schemas its completion

@@ -29,7 +29,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MLYM = join(DOCS, "scripts", "mlym-offline.mjs");
@@ -135,5 +135,94 @@ for (const { name, effect, effectOnlyImages } of CLASSICS) {
       images: Object.fromEntries(Object.entries(launch.images).filter(([k]) => !effectOnlyImages.includes(k))),
     };
     assert.deepEqual(stripped, preset);
+  });
+}
+
+/*
+ * The effects gallery's looks (ml-3mwb U1) ship the same way: an exported
+ * pane that is fresh `mlym emit --with-fallbacks` output, lossy exactly once
+ * on the effect, refused by `--strict`. A look has no gallery preset; its
+ * hermetic twin (examples/verification/looks/<name>.yaml, the browser
+ * fixture) is pinned to it instead, and its effect.js carries the licence
+ * credit of the style it follows.
+ */
+const LOOKS = [{ name: "gridrunner", effect: "gridrunner", credit: /tangrams\/tron-style.*MIT.*Mapzen/s }];
+
+for (const { name, effect, credit } of LOOKS) {
+  const doc = join(PUBLIC, "looks", `${name}.yaml`);
+  const shipped = join(PUBLIC, "looks", name, "exported");
+  const emit = (out) =>
+    mlym(["emit", doc, "--with-fallbacks", "--out", join(out, "style.json"), "--sprite-base", `${SITE}/looks/${name}/exported`]);
+
+  test(`look ${name}: the shipped exported pane is byte-identical to a fresh mlym emit`, (t) => {
+    assert.ok(
+      existsSync(join(shipped, "style.json")),
+      `${shipped}/style.json is missing — run the docs build (pnpm --filter @maplibre-yaml/docs build)`
+    );
+    const fresh = mkdtempSync(join(tmpdir(), `looks-${name}-`));
+    t.after(() => rmSync(fresh, { recursive: true, force: true }));
+    const run = emit(fresh);
+    assert.equal(run.status, 0, run.output);
+    const targets = [shipped];
+    if (existsSync(join(DIST, "looks", name, "exported"))) targets.push(join(DIST, "looks", name, "exported"));
+    for (const target of targets) {
+      assert.deepEqual(files(target), files(fresh), `${target}: different files than a fresh emit`);
+      for (const file of files(fresh)) {
+        assert.ok(
+          readFileSync(join(target, file)).equals(readFileSync(join(fresh, file))),
+          `${target}/${file} is stale: ${name}.yaml changed without regenerating — rebuild the docs`
+        );
+      }
+    }
+  });
+
+  test(`look ${name}: lossy exactly once, on the effect; --strict refuses`, (t) => {
+    const fresh = mkdtempSync(join(tmpdir(), `looks-${name}-`));
+    t.after(() => rmSync(fresh, { recursive: true, force: true }));
+    const run = emit(fresh);
+    assert.equal(run.status, 0, run.output);
+    const warnings = run.output.split("\n").filter((l) => /\bwarn\b/i.test(l));
+    assert.equal(warnings.length, 1, run.output);
+    assert.match(warnings[0], new RegExp(`layers\\.buildings\\.effect: effect "${effect}"`));
+    assert.match(warnings[0], /lossy/);
+    const style = JSON.parse(readFileSync(join(fresh, "style.json"), "utf8"));
+    assert.ok(!JSON.stringify(style).includes('"effect"'));
+    // The static layer ships as authored.
+    assert.equal(style.layers.find((l) => l.id === "buildings")?.type, "fill-extrusion");
+    assert.notEqual(mlym(["emit", doc, "--strict"]).status, 0, "--strict must refuse a document whose effect cannot export");
+  });
+
+  test(`look ${name}: the hermetic twin is the docs document on local tiles and glyphs`, () => {
+    const look = parseYAML(readFileSync(doc, "utf8"));
+    const twin = parseYAML(readFileSync(join(DOCS, "..", "examples", "verification", "looks", `${name}.yaml`), "utf8"));
+    const { mapStyle: a, ...configA } = look.config;
+    const { mapStyle: b, ...configB } = twin.config;
+    assert.deepEqual(configB, configA);
+    assert.deepEqual({ ...b, glyphs: undefined }, { ...a, glyphs: undefined });
+    assert.deepEqual(twin.layers, look.layers);
+    assert.deepEqual(twin.light, look.light);
+    assert.deepEqual(Object.keys(twin.sources), Object.keys(look.sources));
+    assert.deepEqual(
+      look.layers.filter((l) => l.effect).map((l) => [l.id, l.effect.type]),
+      [["buildings", effect]]
+    );
+  });
+
+  test(`look ${name}: effect.js registers "${effect}" and carries its licence credit`, async () => {
+    const file = join(PUBLIC, "looks", name, "effect.js");
+    const source = readFileSync(file, "utf8");
+    assert.match(source, /^\/\*! @license/);
+    assert.match(source, credit);
+    const registered = [];
+    const mod = await import(pathToFileURL(file).href);
+    const { z } = createRequire(join(DOCS, "..", "packages/effects/package.json"))("zod/v3");
+    mod.register({ registerEffect: (d) => registered.push(d), backends: { extrusions: {} }, z });
+    assert.deepEqual(registered.map((d) => d.type), [effect]);
+    const [def] = registered;
+    // The document's params are the effect's own: they parse, strictly.
+    const { type: _t, ...params } = parseYAML(readFileSync(doc, "utf8")).layers.find((l) => l.effect).effect;
+    assert.ok(def.params.safeParse(params).success, JSON.stringify(def.params.safeParse(params).error?.issues));
+    assert.equal(def.animated, false);
+    assert.equal(def.fallback({}, { id: "x" }).id, "x");
   });
 }

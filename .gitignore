@@ -13,6 +13,8 @@ docs/public/llms.txt
 docs/public/llms-full.txt
 # The classics launch page's exported styles (mlym emit at docs build time)
 docs/public/classics/*/exported/
+# ... and the effects gallery looks' (ml-3mwb U1)
+docs/public/looks/*/exported/
 
 # Generated reference docs (generate-on-build from core; see docs/astro.config.mjs)
 docs/src/content/docs/reference/yaml/
