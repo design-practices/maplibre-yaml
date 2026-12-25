@@ -349,10 +349,11 @@ it registers. Only a type that nothing has registered
 by the end of the task is reported as unknown. A document parsed while the
 package is installed must name registered effects, or it fails validation.
 So register the look in the same task that installs the package, before a
-map parses its document. If the look's file can't load, leave the package
-uninstalled, and the document renders as its static fallback. The live
-panes above do exactly this, and their badges say which one you're looking
-at.
+map parses its document. If the look's file can't load, or its `register`
+throws, give that look's map its document without the `effect:`,
+`screen:` and `lighting:` keys: it renders as its static fallback, and
+every other look on the page keeps its effects. The live panes above do
+exactly this, and their badges say which one you're looking at.
 
 ## Make it yours
 

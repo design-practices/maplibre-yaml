@@ -24,8 +24,11 @@
  * through the public `registerEffect()` in the same task that installs the
  * effects package, so a document parsed after that names only registered
  * effects. A live map already showing attaches each effect as it registers
- * (ml-wyxo). If a look's file fails to load, the package is not installed
- * and every live pane shows its static fallback, saying why.
+ * (ml-wyxo). A look whose file fails to load (or whose `register` throws)
+ * falls back alone (ml-e1o3): its live pane draws its document without the
+ * effects package's keys — the static map, as with no package at all — and
+ * says why, while every other look runs its effects. Only a failure of the
+ * package itself turns every live pane static.
  *
  * Only the looks in view have maps (ml-06fe): a viewer's two maps mount as
  * it nears the screen and are destroyed — effects detached, maps removed,
@@ -120,6 +123,7 @@ const style = `/${dir}/${name}/exported/style.json`;
   import * as maplibregl from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import "@maplibre-yaml/core/register";
+  import { isSeq, parseDocument } from "yaml";
 
   type MLMap = maplibregl.Map;
   /** Where the emitted sprite URLs point (the deployed docs site). */
@@ -149,48 +153,85 @@ const style = `/${dir}/${name}/exported/style.json`;
   }
 
   type Effects = typeof import("@maplibre-yaml/effects");
-  type Loaded = { fx: Effects | null; why?: string };
+  type Loaded = {
+    fx: Effects | null;
+    /** Why no live pane runs effects: the package itself failed. */
+    why?: string;
+    /** The looks that fell back alone: `register` URL → why. */
+    failed: Map<string, string>;
+  };
 
   /**
    * The effects package, loaded once for the page: progressive enhancement.
-   * The looks' modules load first (they register nothing on import); then
-   * the package installs with its built-ins, and every look registers its
-   * effects in that same task (see the header).
+   * The looks' modules load first, each on its own (they register nothing
+   * on import); then the package installs with its built-ins, and every look
+   * that loaded registers its effects in that same task (see the header). A
+   * look that fails to load or to register is recorded and skipped, never
+   * the page's failure.
    */
   let effects: Promise<Loaded> | null = null;
   function loadEffects(): Promise<Loaded> {
     effects ??= (async (): Promise<Loaded> => {
-      const failed = (why: string, err: unknown): Loaded => {
+      const warn = (why: string, err: unknown): string => {
         console.warn(`[classics] ${why}; showing the static fallback`, err);
-        return { fx: null, why };
+        return why;
       };
+      const failed = new Map<string, string>();
       const urls = new Set(
         [...document.querySelectorAll<HTMLElement>("section.classic[data-register]")].map((s) => s.dataset.register!)
       );
-      const looks: Array<{ url: string; register: (api: unknown) => void }> = [];
-      for (const url of urls) {
-        try {
-          looks.push({ url, ...(await import(/* @vite-ignore */ url)) });
-        } catch (err) {
-          return failed(`the look's effect (${url}) failed to load`, err);
-        }
-      }
+      type Look = { url: string; register: (api: unknown) => void };
+      const looks = await Promise.all(
+        [...urls].map(async (url): Promise<Look | null> => {
+          try {
+            return { url, ...(await import(/* @vite-ignore */ url)) };
+          } catch (err) {
+            failed.set(url, warn(`the look's effect (${url}) failed to load`, err));
+            return null;
+          }
+        })
+      );
       let fx: Effects;
       try {
         fx = await import("@maplibre-yaml/effects/register");
       } catch (err) {
-        return failed("the effects package failed to load", err);
+        return { fx: null, why: warn("the effects package failed to load", err), failed };
       }
-      for (const { url, register } of looks) {
+      for (const look of looks) {
+        if (!look) continue;
         try {
-          register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
+          look.register({ registerEffect: fx.registerEffect, backends: fx.backends, z: fx.z });
         } catch (err) {
-          return failed(`the look's effect (${url}) failed to register`, err);
+          failed.set(look.url, warn(`the look's effect (${look.url}) failed to register`, err));
         }
       }
-      return { fx };
+      return { fx, failed };
     })();
     return effects;
+  }
+
+  /**
+   * A look's document as a page without the effects package draws it: no
+   * layer `effect:`, no `screen:` passes, no `lighting:` (the package's
+   * shadows) — a v2 document's under `runtime:`. For a look that fell back
+   * alone: with the package installed for the other looks, its effect types
+   * are unregistered, which validation rightly refuses (a typo'd type is an
+   * error), so the pane draws its static layers instead, as `fx=0` does.
+   */
+  function withoutEffects(yaml: string): string {
+    const doc = parseDocument(yaml);
+    const drop = (path: Array<string | number>) => {
+      if (doc.hasIn(path)) doc.deleteIn(path);
+    };
+    for (const scope of [[], ["runtime"]]) for (const key of ["screen", "lighting"]) drop([...scope, key]);
+    const layers = doc.get("layers");
+    if (isSeq(layers)) {
+      layers.items.forEach((_, i) => {
+        drop(["layers", i, "effect"]);
+        drop(["layers", i, "runtime", "effect"]);
+      });
+    }
+    return doc.toString();
   }
 
   /**
@@ -217,11 +258,14 @@ const style = `/${dir}/${name}/exported/style.json`;
       } else notice.hidden = true;
     };
     const fallback = (reason: string) => set("static", "static fallback: effect not running", reason);
-    const { fx, why } = await loadEffects();
+    const { fx, why, failed } = await loadEffects();
     if (!alive()) return;
     if (!fx) return fallback(why ?? "the effects package failed to load");
     // For e2e/classics.spec.ts: what is attached to the live map right now.
     (section as HTMLElement & { __effects?: () => unknown[] }).__effects = () => fx.getAttachedEffects(map);
+    // This look fell back alone (its pane draws without effects); the others run theirs.
+    const own = section.dataset.register && failed.get(section.dataset.register);
+    if (own) return fallback(own);
     // <ml-map> attaches once the package registers and its map has loaded.
     for (let i = 0; i < 40; i++) {
       if (!alive()) return;
@@ -264,12 +308,16 @@ const style = `/${dir}/${name}/exported/style.json`;
    * the element points them at this page's origin. The download link still
    * serves the file untouched.
    */
-  async function mountLive(slot: HTMLElement, alive: () => boolean): Promise<MLMapElement | null> {
-    const res = await fetch(slot.dataset.doc!);
+  async function mountLive(section: Section, slot: HTMLElement, alive: () => boolean): Promise<MLMapElement | null> {
+    const look = section.dataset.register;
+    // A look's effects register before its document parses (see the
+    // header), and one that failed is known before its pane mounts.
+    const [res, loaded] = await Promise.all([fetch(slot.dataset.doc!), look ? loadEffects() : null]);
     let yaml = await res.text();
     // The look left the screen while its document loaded: mount nothing.
     if (!alive() || !slot.isConnected) return null;
     if (location.origin !== PRODUCTION_ORIGIN) yaml = yaml.split(`${PRODUCTION_ORIGIN}/`).join(`${location.origin}/`);
+    if (look && loaded?.fx && loaded.failed.has(look)) yaml = withoutEffects(yaml);
     const el = document.createElement("ml-map") as MLMapElement;
     // Carry the slot's attributes over — including Astro's scoped-style
     // marker (data-astro-cid-*), without which `.classic-map` has no height.
@@ -399,7 +447,7 @@ const style = `/${dir}/${name}/exported/style.json`;
     status.dataset.state = "loading";
     status.textContent = "effect loading…";
     void loadEffects();
-    const el = await mountLive(slot, alive);
+    const el = await mountLive(section, slot, alive);
     if (!el) return;
     m.el = el;
     // A look destroyed while its map loads: mapReady() never resolves well.
