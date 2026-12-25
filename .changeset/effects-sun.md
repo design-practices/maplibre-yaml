@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/effects": minor
+---
+
+Effects are now lit by the map's own light. `EffectInput` gains `i.sun`, a unit vector toward the light (x east, y north, z up), and `i.lit`, `max(dot(normal, sun), 0)`. Both are read from the live map light (`map.getLight()`), so they follow whatever `light:` the document sets (`light.sun` or an authored `position`) and any later `map.setLight()`, with no sun API to call. A viewport-anchored light turns with the bearing, and a map with no `light:` gets MapLibre's default light. `i.diffuse` is unchanged, so existing effects, `tonal-hatch` and `blueprint` included, render exactly as before. **Behaviour change for `animated` effects:** they now follow the flow layer's repaint rules. They schedule no frames in a hidden tab or while the map is scrolled off screen. Under `prefers-reduced-motion: reduce`, `i.time` freezes and the map holds a still frame. `i.time` now counts seconds of animation rather than wall-clock seconds since attach: after a pause it resumes where it stopped, without a jump. The package also gains size budgets (`size-budgets.json`) for its CDN and npm entries, its mesh worker and its declarations.

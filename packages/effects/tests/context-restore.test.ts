@@ -84,6 +84,8 @@ function fakeMap() {
       if (v === undefined) delete l.paint[p];
       else l.paint[p] = v;
     },
+    getLight: () => undefined,
+    getBearing: () => 0,
     getCanvas: () => ({ getContext: () => gl }),
     getProjection: () => ({ type: "mercator" }),
     getTerrain: () => null,

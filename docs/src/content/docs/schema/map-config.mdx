@@ -388,7 +388,8 @@ On export `light.sun` is worked out once and written as the style spec's own
 light, `anchor: map` with `position: [1.15, azimuth, 90 − altitude]`. The
 exported style and the live map are lit the same way, and `mlym emit
 --strict` accepts it. Like any `light:`, it shades only `fill-extrusion`
-layers.
+layers. [Shader effects](/guides/effects/#effectinput) read the same light
+as `i.sun`, so the sun lights them too.
 
 ### On export
 
