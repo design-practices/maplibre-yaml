@@ -1,19 +1,74 @@
 {
-  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire. An effect fails CI when its effect/static frame-rate ratio drops more than `tolerance` below `ratio`. Re-record with EFFECTS_PERF_RECORD=1 VERIFY_PORT=<port> pnpm exec playwright test e2e/effects-perf.spec.ts after an intended performance change, and say why in the PR. The CI runner (GitHub ubuntu-latest, 4 vCPU) is the reference: its ratios are what the tripwire compares against; local recordings are kept for context (tonal-hatch measures ~8% higher on a 12-core box).",
+  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire for e2e/effects-perf.spec.ts. A case fails CI when its ratio (effect fps / the same document without it, median of 5 paired samples in one run) drops more than its `tolerance` (else the default `tolerance` below) under its baseline: `byMajor[<installed maplibre-gl major>].ratio` where the entry has one per major, else its pooled `ratio`. The GitHub ubuntu-latest runner (4 vCPU) is the reference, and a baseline is a DISTRIBUTION of CI runs, not one run (ml-vw4.10, ml-u2vt, ml-3mwb.3): the baseline ratio is the median of the per-run ratios over `ciCollection` (per major where the legs differ systematically: tonal-hatch reads ~5% and blueprint ~3% apart between 5.x and 6.x; pooled across legs where they do not), and `tolerance` is twice the worst observed spread below that median ((median - min) / median, over the groups), rounded up to a whole percent, so CI's own noise stays inside half the margin and a regression of at least twice the runner noise trips. Each entry's `ci` holds the data (n, min, median, max per group and per leg). Re-collect after an intended performance change, and say why in the PR: gh run list --repo design-practices/maplibre-yaml --workflow ci.yml --limit 60; for each run's browser-verification (^5.24.0, ^6.12.0, ^6.19.0) jobs, gh api repos/design-practices/maplibre-yaml/actions/jobs/<job-id>/logs, and take the JSON after the `[effects-perf]` and `[effects-perf shadows]` prefixes (include runs that failed for other reasons and earlier attempts of re-run runs; the ^4.7.1 leg skips). Use runs of the code being baselined, and enough of them (~20 per leg) that the minimum means something. EFFECTS_PERF_RECORD=1 writes one local run into byMajor for the installed major and keeps the rest: a stopgap, not a baseline. Local recordings are kept as context only; a loaded developer box is noisier and shifted (shadows measured 0.856 locally at load ~17 against 0.949 on CI).",
   "tolerance": 0.1,
   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "viewport": {
     "width": 640,
     "height": 400
   },
-  "recorded": "2026-10-04",
-  "source": "CI: design-practices/maplibre-yaml actions run 37214965728, job browser-verification (^5.24.0), PR #123",
-  "method": "median of 5 paired 6 s samples (effect fps / static fps, fresh browser context per sample)",
+  "method": "per run: median of 5 paired 6 s samples (case fps / reference fps, fresh browser context per sample); baseline: median over CI runs; tolerance: ceil%(2 x max over groups of (median - min) / median)",
+  "recorded": "2026-12-25",
+  "ciCollection": {
+    "source": "design-practices/maplibre-yaml CI (ci.yml), browser-verification jobs, main and PR runs, every completed run in the window (green and red, plus earlier attempts of re-run runs)",
+    "window": "2026-12-18 .. 2026-12-25 (shadows and screen-bloom exist from 2026-12-25: PR #284's runs and PR #285's)",
+    "runs": 66,
+    "legs": {
+      "^5.24.0": "5.24.2",
+      "^6.12.0": "6.12.0",
+      "^6.19.0": "6.23.1"
+    },
+    "failures": "tripwire failures in the window: one, run 51506823664 attempt 1 (^6.12.0), tonal-hatch 0.129 against the old single baseline 0.144 (floor 0.1296), on a PR that did not touch effects (ml-u2vt); 0.129 is the 6.x minimum, inside the 6.x floor below. Red runs otherwise failed elsewhere (e.g. main 51798641583 ^5.24.0: effects-fills.spec.ts), and their effects-perf numbers are included"
+  },
   "effects": {
     "tonal-hatch": {
-      "$comment": "Re-recorded 2026-10-22 for the variant-E static crosshatch (PR #177): the fallback walls are now plain lit extrusions instead of a fill-extrusion-pattern, which SwiftShader draws ~3.5x faster (static 4.8 -> 16.2 fps on the CI runner) while the effect itself is unchanged (2.33 fps before and after). The ratio's denominator moved, not the effect. Before: 0.504 against the patterned fallback.",
-      "ratio": 0.144,
-      "ci": {
+      "$comment": "Per major: 6.x reads ~4% lower than 5.x (0.137 vs 0.143 over ~61 runs per leg), which is what tripped the old single 0.144 baseline (recorded on the ^5.24.0 leg) at a 10% tolerance on the 6.x legs (ml-u2vt). With the 6.x baseline 0.137 the worst 6.x run (0.129) is 5.8% under it; 2 x 5.8% -> 12%.",
+      "tolerance": 0.12,
+      "byMajor": {
+        "5": {
+          "ratio": 0.143,
+          "ci": {
+            "n": 61,
+            "min": 0.137,
+            "median": 0.143,
+            "max": 0.163,
+            "spreadBelowMedian": 0.042,
+            "legs": {
+              "^5.24.0 (5.24.2)": {
+                "n": 61,
+                "min": 0.137,
+                "median": 0.143,
+                "max": 0.163
+              }
+            }
+          }
+        },
+        "6": {
+          "ratio": 0.137,
+          "ci": {
+            "n": 123,
+            "min": 0.129,
+            "median": 0.137,
+            "max": 0.147,
+            "spreadBelowMedian": 0.058,
+            "legs": {
+              "^6.12.0 (6.12.0)": {
+                "n": 62,
+                "min": 0.129,
+                "median": 0.137,
+                "max": 0.147
+              },
+              "^6.19.0 (6.23.1)": {
+                "n": 61,
+                "min": 0.13,
+                "median": 0.136,
+                "max": 0.146
+              }
+            }
+          }
+        }
+      },
+      "previous": {
+        "$comment": "Re-recorded 2026-10-22 for the variant-E static crosshatch (PR #177): the fallback walls are now plain lit extrusions instead of a fill-extrusion-pattern, which SwiftShader draws ~3.5x faster (static 4.8 -> 16.2 fps on the CI runner) while the effect itself is unchanged (2.33 fps before and after). The ratio's denominator moved, not the effect. Before: 0.504 against the patterned fallback.",
         "ratio": 0.144,
         "ratios": [
           0.146,
@@ -117,8 +172,53 @@
       }
     },
     "blueprint": {
-      "ratio": 0.563,
-      "ci": {
+      "$comment": "Per major: 5.x 0.557, 6.x 0.574 (6.12 0.570, 6.19 0.576). Worst spread 4.7% (6.x: 0.547, main 51798641583 on the slowest runner seen) -> 10%, the old default. Note a small drift: from 2026-12-25 07:45 (PR #285 and #284, now on main) blueprint reads ~2-3% lower on every leg (5.x 0.533-0.551 against 0.545-0.568 before; 6.x 0.547-0.577 against 0.556-0.588), below the tripwire's resolution and inside its margin (current runs sit 7-8% above the floors). If main stays there, re-collect.",
+      "tolerance": 0.1,
+      "byMajor": {
+        "5": {
+          "ratio": 0.557,
+          "ci": {
+            "n": 61,
+            "min": 0.533,
+            "median": 0.557,
+            "max": 0.568,
+            "spreadBelowMedian": 0.043,
+            "legs": {
+              "^5.24.0 (5.24.2)": {
+                "n": 61,
+                "min": 0.533,
+                "median": 0.557,
+                "max": 0.568
+              }
+            }
+          }
+        },
+        "6": {
+          "ratio": 0.574,
+          "ci": {
+            "n": 123,
+            "min": 0.547,
+            "median": 0.574,
+            "max": 0.588,
+            "spreadBelowMedian": 0.047,
+            "legs": {
+              "^6.12.0 (6.12.0)": {
+                "n": 62,
+                "min": 0.547,
+                "median": 0.57,
+                "max": 0.58
+              },
+              "^6.19.0 (6.23.1)": {
+                "n": 61,
+                "min": 0.558,
+                "median": 0.576,
+                "max": 0.588
+              }
+            }
+          }
+        }
+      },
+      "previous": {
         "ratio": 0.563,
         "ratios": [
           0.57,
@@ -208,63 +308,140 @@
     }
   },
   "shadows": {
-    "$comment": "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences). SwiftShader tripwire only; the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85).",
-    "ratio": 0.856,
-    "ratios": [
-      0.815,
-      1.288,
-      0.856,
-      0.726,
-      1.077
-    ],
-    "effectFps": [
-      3.14,
-      3.26,
-      3.6,
-      3.39,
-      2.61
-    ],
-    "shadowFps": [
-      2.56,
-      4.2,
-      3.08,
-      2.46,
-      2.81
-    ],
-    "fencedPassMs": 34.77,
-    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
-    "viewport": {
-      "width": 640,
-      "height": 400
+    "$comment": "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences; context, not asserted). SwiftShader tripwire only; the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85). Re-recorded from CI (ml-3mwb.3): pooled across legs, since they agree within 1% (5.x 0.944, 6.12 0.951, 6.19 0.950); the ratio holds while the runners' absolute speed varies ~1.8x (effect-only 2.2-4.3 fps). Worst spread 2.4% -> 5%. The sample is small (7 runs per leg, one day): re-check once ~20 runs per leg exist.",
+    "ratio": 0.949,
+    "tolerance": 0.05,
+    "ci": {
+      "n": 21,
+      "min": 0.926,
+      "median": 0.949,
+      "max": 0.957,
+      "spreadBelowMedian": 0.024,
+      "legs": {
+        "^5.24.0 (5.24.2)": {
+          "n": 7,
+          "min": 0.926,
+          "median": 0.944,
+          "max": 0.957
+        },
+        "^6.12.0 (6.12.0)": {
+          "n": 7,
+          "min": 0.943,
+          "median": 0.951,
+          "max": 0.956
+        },
+        "^6.19.0 (6.23.1)": {
+          "n": 7,
+          "min": 0.947,
+          "median": 0.95,
+          "max": 0.953
+        }
+      }
     },
-    "recorded": "2026-12-24"
+    "fencedPassMs": {
+      "n": 21,
+      "min": 14.55,
+      "median": 23.36,
+      "max": 35.44,
+      "$comment": "per-run fenced shadow-pass ms on CI; tracks runner speed (14.6-35.4 ms), so it is context, not a tripwire"
+    },
+    "previous": {
+      "ratio": 0.856,
+      "ratios": [
+        0.815,
+        1.288,
+        0.856,
+        0.726,
+        1.077
+      ],
+      "effectFps": [
+        3.14,
+        3.26,
+        3.6,
+        3.39,
+        2.61
+      ],
+      "shadowFps": [
+        2.56,
+        4.2,
+        3.08,
+        2.46,
+        2.81
+      ],
+      "fencedPassMs": 34.77,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "viewport": {
+        "width": 640,
+        "height": 400
+      },
+      "recorded": "2026-12-24",
+      "source": "local, loaded 12-core dev box (load ~17)"
+    }
   },
   "screen": {
-    "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes (the effects' tripwire rule). Recorded locally on a loaded 12-core box (load average ~20), 3 rounds; re-record on the CI runner when it first runs. fencedMs is the pass's GL time per frame between 1-px readPixels fences at 640x400 (context, not asserted). The real-GPU (M2, 1920x1200) number is owed: EFFECTS_PERF_GPU=1.",
+    "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes.",
     "screen-bloom": {
+      "$comment": "NOT re-baselined: on CI this ratio is too runner-dependent to be a useful tripwire, so the local baseline (0.754, default 10% tolerance, floor 0.679) stands and `ci` records why. The document without bloom renders at the 60 fps frame cap in every CI run (off fps 59.4-59.95), so the ratio is bloom's headroom under the cap, set by the runner's CPU rather than by the code or the leg: runners where the fenced bloom pass takes 4-6 ms read 0.98-1.00, 7-8 ms reads 0.85-0.91, and the slowest runner seen (main 51798641583 ^6.12.0, 8.6 ms) read 0.715 (median 0.985, min 0.715 over 21 runs). The spread rule would give a 55% tolerance (floor ~0.44), a tripwire that catches almost nothing; the current floor is 5% under the slowest runner's reading, so a slower runner can fail it without a regression. The fenced ms tracks the runner too (per-run median 4.2-8.6 ms). Proposed (ml-3mwb.4): sample the SwiftShader cases uncapped (--disable-frame-rate-limit / --disable-gpu-vsync, as EFFECTS_PERF_GPU does) so both sides sit below the cap and the ratio cancels runner speed, then re-collect; until then, if it flakes, the choice between report-only on CI and a near-useless wide tolerance is the maintainer's.",
       "ratio": 0.754,
-      "ratios": [
-        0.754,
-        0.792,
-        0.715
-      ],
-      "offFps": [
-        59.86,
-        53.2,
-        37.97
-      ],
-      "bloomFps": [
-        45.12,
-        42.12,
-        27.15
-      ],
-      "fencedMs": [
-        8.61,
-        17.61,
-        8.59
-      ],
-      "recorded": "2026-12-24",
-      "source": "local"
+      "ci": {
+        "n": 21,
+        "min": 0.715,
+        "median": 0.985,
+        "max": 1,
+        "spreadBelowMedian": 0.274,
+        "legs": {
+          "^5.24.0 (5.24.2)": {
+            "n": 7,
+            "min": 0.845,
+            "median": 0.888,
+            "max": 1
+          },
+          "^6.12.0 (6.12.0)": {
+            "n": 7,
+            "min": 0.715,
+            "median": 1,
+            "max": 1
+          },
+          "^6.19.0 (6.23.1)": {
+            "n": 7,
+            "min": 0.852,
+            "median": 0.992,
+            "max": 1
+          }
+        },
+        "fencedMs": {
+          "n": 21,
+          "min": 4.2,
+          "median": 6.28,
+          "max": 8.6
+        }
+      },
+      "local": {
+        "ratio": 0.754,
+        "ratios": [
+          0.754,
+          0.792,
+          0.715
+        ],
+        "offFps": [
+          59.86,
+          53.2,
+          37.97
+        ],
+        "bloomFps": [
+          45.12,
+          42.12,
+          27.15
+        ],
+        "fencedMs": [
+          8.61,
+          17.61,
+          8.59
+        ],
+        "recorded": "2026-12-24",
+        "source": "local",
+        "note": "local, loaded 12-core box (load ~20), 3 rounds"
+      }
     }
   }
 }
