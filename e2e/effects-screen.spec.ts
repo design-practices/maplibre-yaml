@@ -53,6 +53,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { differingPixels } from "./pixels";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
 const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
@@ -623,13 +624,7 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
   test("animated grain repaints while visible (R19)", async ({ page }) => {
     const g = await guard(page);
     await open(page, "screen=grain");
-    const counted = await page.evaluate(async () => {
-      const s = (window as any).__fx;
-      s.counters.reset();
-      await new Promise((r) => setTimeout(r, 1000));
-      return s.counters.triggerRepaint;
-    });
-    expect(counted).toBeGreaterThan(3);
+    expect((await countRepaints(page, 1000)).effects).toBeGreaterThan(3);
     const a = await shot(page);
     await page.waitForTimeout(300);
     expect(differingPixels(a, await shot(page))).toBeGreaterThan(1000);
@@ -640,14 +635,13 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
     const g = await guard(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "screen=grain");
-    const counted = await page.evaluate(async () => {
-      const s = (window as any).__fx;
-      s.counters.reset();
-      await new Promise((r) => setTimeout(r, 1000));
-      return { repaints: s.counters.triggerRepaint, animation: s.screen()[0].debug.animation() };
-    });
-    expect(counted.repaints).toBe(0);
-    expect(counted.animation.reducedMotion).toBe(true);
+    await settle(page);
+    const repaints = await countRepaints(page, 1000);
+    const animation = await page.evaluate(() => (window as any).__fx.screen()[0].debug.animation());
+    console.log(`[screen] reduced motion 1 s: ${counts(repaints)}`);
+    // the pass asks for nothing; MapLibre's own late calls are logged, not failed
+    expect(repaints.effects, callers(repaints)).toBe(0);
+    expect(animation.reducedMotion).toBe(true);
     const a = await shot(page);
     await page.waitForTimeout(1000);
     expect(differingPixels(a, await shot(page))).toBe(0);

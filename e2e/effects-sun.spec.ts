@@ -27,6 +27,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
 const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
@@ -258,14 +259,12 @@ test.describe(`i.sun and i.lit on maplibre-gl ${VENDOR_VERSION}`, () => {
 
 // --------------------------------------------------------------- R19 / AE6
 
-/** Counters over `ms`: triggerRepaint and requestAnimationFrame calls (the demo page instruments both). */
-const countFor = (page: Page, ms: number) =>
-  page.evaluate(async (d) => {
-    const s = (window as any).__fx;
-    s.counters.reset();
-    await new Promise((r) => setTimeout(r, d));
-    return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-  }, ms);
+/**
+ * Counters over `ms` (the demo page instruments triggerRepaint and
+ * requestAnimationFrame): the policy is asserted on `effects`, the calls the
+ * effects package made; MapLibre's own are logged (e2e/repaints.ts).
+ */
+const countFor = countRepaints;
 
 test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`, () => {
   test.skip(!V5, `the extrusions backend needs maplibre-gl 5 (vendor is ${VENDOR_VERSION})`);
@@ -274,8 +273,8 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
     const errors = await guard(page);
     await open(page, "doc=pulse");
     const running = await countFor(page, 1000);
-    console.log(`[R19] visible 1 s: ${JSON.stringify(running)}`);
-    expect(running.triggerRepaint).toBeGreaterThan(3);
+    console.log(`[R19] visible 1 s: ${counts(running)}`);
+    expect(running.effects).toBeGreaterThan(3);
     expect((await debug(page, "animation")).running).toBe(true);
 
     await page.evaluate(() => {
@@ -284,10 +283,11 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    await settle(page);
     const t0 = (await debug(page, "animation")).time as number;
     const hidden = await countFor(page, 2000);
-    console.log(`[R19] hidden 2 s: ${JSON.stringify(hidden)}`);
-    expect(hidden.triggerRepaint).toBe(0);
+    console.log(`[R19] hidden 2 s: ${counts(hidden)}`);
+    expect(hidden.effects, callers(hidden)).toBe(0);
     expect(hidden.raf).toBeLessThanOrEqual(2);
     const held = await debug(page, "animation");
     expect(held).toMatchObject({ running: false, hidden: true });
@@ -299,7 +299,7 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
       document.dispatchEvent(new Event("visibilitychange"));
     });
     const resumed = await countFor(page, 1000);
-    expect(resumed.triggerRepaint).toBeGreaterThan(3);
+    expect(resumed.effects).toBeGreaterThan(3);
     const after = (await debug(page, "animation")).time as number;
     // ~1 s of animation since t0, not the 2.2 s the tab was hidden on top.
     expect(after - t0).toBeGreaterThan(0.2);
@@ -314,9 +314,10 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
       (window as any).__fx.el.style.transform = "translateY(250vh)";
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    await settle(page);
     const off = await countFor(page, 2000);
-    console.log(`[R19] off screen 2 s: ${JSON.stringify(off)}`);
-    expect(off.triggerRepaint).toBe(0);
+    console.log(`[R19] off screen 2 s: ${counts(off)}`);
+    expect(off.effects, callers(off)).toBe(0);
     expect(off.raf).toBeLessThanOrEqual(2);
     expect(await debug(page, "animation")).toMatchObject({ running: false, offscreen: true });
 
@@ -325,7 +326,7 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
     const back = await countFor(page, 1000);
-    expect(back.triggerRepaint).toBeGreaterThan(3);
+    expect(back.effects).toBeGreaterThan(3);
     expect(await debug(page, "animation")).toMatchObject({ running: true, offscreen: false });
     expect(errors, errors.join("\n")).toEqual([]);
   });
@@ -337,11 +338,12 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
     const frozen = await debug(page, "animation");
     expect(frozen).toMatchObject({ running: false, reducedMotion: true });
+    await settle(page);
     const a = await shot(page);
     const still = await countFor(page, 1000);
     const b = await shot(page);
-    console.log(`[R19] reduced motion 1 s: ${JSON.stringify(still)}`);
-    expect(still.triggerRepaint).toBe(0);
+    console.log(`[R19] reduced motion 1 s: ${counts(still)}`);
+    expect(still.effects, callers(still)).toBe(0);
     expect(changedPixels(a, b)).toBe(0);
     // A frame MapLibre draws anyway (a pan) draws the effect at the frozen time.
     await page.evaluate(async () => {
@@ -354,7 +356,7 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
 
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const resumed = await countFor(page, 1000);
-    expect(resumed.triggerRepaint).toBeGreaterThan(3);
+    expect(resumed.effects).toBeGreaterThan(3);
     expect((await debug(page, "animation")).time).toBeGreaterThan(frozen.time);
     expect(errors, errors.join("\n")).toEqual([]);
   });
@@ -363,10 +365,11 @@ test.describe(`the animation policy on maplibre-gl ${VENDOR_VERSION} (R19, AE6)`
     const errors = await guard(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "doc=pulse");
+    await settle(page);
     const a = await shot(page);
     const still = await countFor(page, 1000);
     const b = await shot(page);
-    expect(still.triggerRepaint).toBe(0);
+    expect(still.effects, callers(still)).toBe(0);
     expect(changedPixels(a, b)).toBe(0);
     expect(await debug(page, "animation")).toMatchObject({ running: false, reducedMotion: true, time: 0 });
     expect(errors, errors.join("\n")).toEqual([]);
