@@ -20,7 +20,10 @@
       paint  = <json>                  merged into every effect layer's paint (e.g. {"line-dasharray":[2,1]})
       mapopt = <json>                  MapLibre map options merged into config (e.g. {"zoomLevelsToOverscale":22})
       effect = <json>                  replaces every layer's effect block, e.g.
-                                       {"type":"fill-world"} on doc=park (e2e/effects-fills.spec.ts)
+                                       {"type":"fill-world"} on doc=park (e2e/effects-fills.spec.ts);
+                                       {"type":"fill-attr","tint":["get","tint"]} colours each park by
+                                       its bound tint, else its i.feature hash; {"type":"fill-camera"}
+                                       greys it by distance to i.camera (try p=60)
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
       shadows = <opacity>               ground shadows from the effect layers (ml-3mwb U7; see shadows.html)
@@ -219,6 +222,29 @@ vec4 effect_color(EffectInput i) {
         fragment: `vec4 effect_color(EffectInput i) { return vec4(fract(i.world.xy / u_period), 0.0, 1.0); }`,
         fallback: (_p, layer) => layer,
       });
+      // Per-feature values on a fill (ml-3mwb.2): each park in its bound
+      // `tint` (i.attr), else in a colour picked by its i.feature hash — one
+      // colour per park on every side of every tile seam it crosses. Bound in
+      // the document: {"type":"fill-attr","tint":["get","tint"]}.
+      fx.registerEffect({
+        type: "fill-attr",
+        backend: fx.backends.fills,
+        params: fx.z.object({}).strict(),
+        attributes: { tint: { type: "color" } },
+        fragment: `vec4 effect_color(EffectInput i) {
+  vec3 pick = vec3(0.25) + 0.7 * vec3(i.feature, fract(i.feature * 7.0), fract(i.feature * 13.0));
+  return vec4(i.has.tint ? i.attr.tint.rgb : pick, 1.0);
+}`,
+        fallback: (_p, layer) => layer,
+      });
+      // i.camera on a fill (R6): grey by distance to the eye, black at it, white 3 km off.
+      fx.registerEffect({
+        type: "fill-camera",
+        backend: fx.backends.fills,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(clamp(length(i.world - i.camera) / 3000.0, 0.0, 1.0)), 1.0); }`,
+        fallback: (_p, layer) => layer,
+      });
       // --- line effects (ml-3mwb U9): backends.lines, i.along / i.across.
       // lines.yaml / roads.yaml: e2e/effects-lines.spec.ts probes.
       //   line-solid  a flat colour (S3 parity against the static line)
@@ -231,6 +257,14 @@ vec4 effect_color(EffectInput i) {
         params: fx.z.object({ color: fx.z.string().default("#ffffff"), alpha: fx.z.number().min(0).max(1).default(1) }).strict(),
         uniforms: (p) => ({ u_color: p.color, u_alpha: p.alpha }),
         fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * u_alpha, u_alpha); }`,
+        fallback: (_p, layer) => layer,
+      });
+      // i.camera on a line (R6): grey by distance to the eye, white 3 km off.
+      fx.registerEffect({
+        type: "line-camera",
+        backend: fx.backends.lines,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(clamp(length(i.world - i.camera) / 3000.0, 0.0, 1.0)), 1.0); }`,
         fallback: (_p, layer) => layer,
       });
       fx.registerEffect({

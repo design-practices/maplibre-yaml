@@ -106,7 +106,7 @@ export type LayerSpec = Record<string, unknown>;
  *   vec3  world;     // metres from the effect's anchor: x east, y north, z up
  *   vec3  sun;       // unit vector toward the map's light: x east, y north, z up
  *   float lit;       // max(dot(normal, sun), 0)
- *   float feature;   // a per-building hash in [0, 1), identical across tile seams
+ *   float feature;   // a per-feature hash in [0, 1), identical across tile seams
  *   vec3  camera;    // the camera position, in the same metre frame as world
  *   float edge;      // roofs: metres to the nearest true roof edge; walls: 0
  *   float along;     // lines: metres along the line (continuous across tile seams); else 0
@@ -120,8 +120,8 @@ export type LayerSpec = Record<string, unknown>;
  *
  * `feature` hashes the source's `promoteId` property when the source
  * declares one (then it is also stable across zoom levels), else the
- * building's geometry; either way both halves of a building split by a tile
- * seam get the same value. `edge` never counts the tile square a roof was
+ * building's geometry (on fills and lines, the feature's properties); either
+ * way every piece of a feature split by tile seams gets the same value. `edge` never counts the tile square a roof was
  * clipped to. `attr`/`has` exist only for an effect with `attributes`
  * (see {@link AttributeSpec}).
  *

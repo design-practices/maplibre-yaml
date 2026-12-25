@@ -35,7 +35,14 @@
  * 10. the page edits the static fill while the effect draws: hidden
  *     (`visibility: none`) the effect stops drawing, shown it draws again;
  *     a new filter is followed; a new opacity keeps the static fill hidden
- *     and is what detach restores.
+ *     and is what detach restores;
+ * 11. per-feature values (ml-3mwb.2): an effect binding `tint` draws Seam
+ *     Park in its tint and Pier Lawn (no tint) in a colour from its
+ *     `i.feature` hash — each one colour in every tile it crosses, one hash
+ *     per park across all their pieces, the two parks told apart;
+ * 12. `i.camera` on a fill (ml-k0vg) is MapLibre's camera: its altitude
+ *     matches MapLibre's flat and pitched, and pitched the park's near
+ *     (south) side is nearer the eye than its far side.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -56,7 +63,7 @@ const PROBES = {
   insideNW: [-74.0052, 40.7063],
   pond: [-74.0030718, 40.7062317],
   carPark: [-74.0066372, 40.7040179],
-  outside: [-74.0072, 40.7058],
+  outside: [-74.0068, 40.7058],
 } as const;
 const STATIC_GREEN = [0x5a, 0x8f, 0x4e];
 const GROUND = [0x1c, 0x1c, 0x1c];
@@ -516,6 +523,105 @@ test.describe(`fills backend on maplibre-gl ${VENDOR_VERSION}`, () => {
       return s.map.getPaintProperty("park", "fill-opacity");
     });
     expect(detached).toBe(0.4);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("11. i.attr and i.feature: each park one colour on every side of the seams it crosses — its bound tint, else its hash's", async ({
+    page,
+  }) => {
+    const { errors, warnings } = await guard(page);
+    const TINT = [0xc8, 0x55, 0x3d];
+    const pier = { pierN: [-74.00135, 40.706], pierS: [-74.00135, 40.7051] } as const;
+    const read = async (block: Record<string, unknown>) => {
+      await open(page, withEffect(block));
+      const img = await shot(page);
+      const p = await project(page, { ...PROBES, ...pier });
+      const state = await page.evaluate(() => {
+        const e = (window as any).__fx.effects()[0];
+        const features = e.handle.debug.features() as Array<{ meshKey: string; hashes: number[] }>;
+        return {
+          active: e.active,
+          stats: { ...e.handle.stats },
+          meshes: features.length,
+          hashes: [...new Set(features.flatMap((f) => f.hashes))].sort(),
+        };
+      });
+      const at = (k: keyof typeof p) => px(img, ...p[k]!);
+      return { state, at, img, p };
+    };
+
+    // bound: Seam Park draws its tint in all three tiles it covers; Pier Lawn (no tint) its hash's colour
+    const bound = await read({ type: "fill-attr", tint: ["get", "tint"] });
+    console.log(`[fills] i.attr: ${JSON.stringify(bound.state)}`);
+    expect(bound.state.active).toBe(true);
+    expect(bound.state.stats.featureRows).toBeGreaterThan(0);
+    // every piece of both parks, in every tile: exactly one hash per park
+    expect(bound.state.meshes).toBeGreaterThanOrEqual(4);
+    expect(bound.state.hashes).toHaveLength(2);
+    for (const k of ["insideSW", "insideSE", "insideNW"] as const) {
+      expect(near(bound.at(k), TINT, 2), `${k} ${bound.at(k)}`).toBe(true);
+    }
+    const pierN = bound.at("pierN"), pierS = bound.at("pierS");
+    expect(near(pierN, pierS, 1), `Pier Lawn across the seam: ${pierN} vs ${pierS}`).toBe(true);
+    expect(near(pierN, TINT, 20)).toBe(false);
+    expect(near(pierN, GROUND, 20)).toBe(false);
+    for (const k of ["pond", "carPark", "outside"] as const) expect(near(bound.at(k), GROUND, 3), k).toBe(true);
+
+    // unbound: both parks fall back to their hashes — two colours, each uniform across its seams
+    const unbound = await read({ type: "fill-attr" });
+    const sw = unbound.at("insideSW");
+    for (const k of ["insideSE", "insideNW"] as const) {
+      expect(near(unbound.at(k), sw, 1), `Seam Park ${k} ${unbound.at(k)} vs SW ${sw}`).toBe(true);
+    }
+    expect(near(sw, TINT, 20)).toBe(false);
+    expect(near(unbound.at("pierN"), unbound.at("pierS"), 1)).toBe(true);
+    expect(near(unbound.at("pierN"), sw, 6), "the two parks are told apart").toBe(false);
+    // the same hash as the bound run: the binding doesn't move i.feature
+    expect(near(unbound.at("pierN"), pierN, 1)).toBe(true);
+    expect(warnings).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("12. R6 on a fill: i.camera is MapLibre's camera, in i.world's frame", async ({ page }) => {
+    const { errors } = await guard(page);
+    const altitude = () =>
+      page.evaluate(() => {
+        const s = (window as any).__fx;
+        // MapLibre's own camera altitude (as e2e/effects-attributes.spec.ts R6): its transform's getCameraAltitude()
+        // where the map has one, else MercatorCameraMath's formula over the map's projected camera
+        const tr = s.map._camera?.transform ?? s.map.transform;
+        const pc = tr ? null : s.map._camera.projectedCamera;
+        const alt = tr ? tr.getCameraAltitude() : (Math.cos(pc.pitchInRadians) * pc.cameraToCenterDistance) / pc.pixelsPerMeter + pc.elevation;
+        return { uploaded: s.effects()[0].handle.debug.camera() as number[], alt };
+      });
+    const grey = (c: readonly number[]) => (c[0]! + c[1]! + c[2]!) / 3;
+
+    await open(page, withEffect({ type: "fill-camera" }));
+    const top = await altitude();
+    expect(top.uploaded[2]).toBeGreaterThan(0);
+    expect(Math.abs(top.uploaded[2]! - top.alt) / top.alt).toBeLessThan(0.02);
+    let img = await shot(page);
+    let p = await project(page, PROBES);
+    // straight down, the camera is above the centre: the park's corners are about as far
+    const flat = [grey(px(img, ...p.insideSW!)), grey(px(img, ...p.insideNW!))];
+    // at 3 km to white, the eye ~0.6 km up: a dark grey, never black
+    expect(flat[0]).toBeGreaterThan(30);
+    expect(flat[0]).toBeLessThan(120);
+    expect(Math.abs(flat[0]! - flat[1]!)).toBeLessThanOrEqual(3);
+
+    // pitched 60°: the camera moves south and down; the park's south is nearer than its north
+    await open(page, `${withEffect({ type: "fill-camera" })}&p=60`);
+    const tilted = await altitude();
+    expect(Math.abs(tilted.uploaded[2]! - tilted.alt) / tilted.alt).toBeLessThan(0.02);
+    expect(tilted.uploaded[1]).toBeLessThan(top.uploaded[1]! - 300); // ~0.6 km × sin 60° south
+    img = await shot(page);
+    p = await project(page, PROBES);
+    const south = grey(px(img, ...p.insideSW!)), north = grey(px(img, ...p.insideNW!));
+    console.log(
+      `[fills] i.camera: z ${top.uploaded[2]!.toFixed(0)} m (MapLibre ${top.alt.toFixed(0)}), ` +
+        `pitched z ${tilted.uploaded[2]!.toFixed(0)} m (MapLibre ${tilted.alt.toFixed(0)}); grey flat ${flat.join("/")}, pitched S ${south} N ${north}`
+    );
+    expect(south).toBeLessThan(north - 4);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });

@@ -43,8 +43,9 @@ scope.onmessage = (e) => {
     if (input.kind === "fill") {
       const mesh = buildFillMesh(input);
       const ms = performance.now() - t0;
-      if (mesh) scope.postMessage({ id, kind, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer]);
-      else scope.postMessage({ id, kind, mesh: null, ms });
+      if (mesh) {
+        scope.postMessage({ id, kind, mesh, ms }, [mesh.vertices.buffer, mesh.indices.buffer, mesh.fidx.buffer, mesh.table.buffer]);
+      } else scope.postMessage({ id, kind, mesh: null, ms });
       return;
     }
     const mesh = buildTileMesh(input);

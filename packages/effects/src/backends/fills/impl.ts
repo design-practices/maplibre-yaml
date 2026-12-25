@@ -23,7 +23,14 @@
  * What the effect's `EffectInput` holds on a fill: `world` (metres from the
  * anchor, z = 0) and `screen`; `sun` and `lit` (= max(sun.z, 0), the normal
  * being straight up); `time` under the shared animation policy
- * (animation.ts, R19). A fill is a roof at height 0: `isRoof` true,
+ * (animation.ts, R19); `camera` from the public camera state (shared
+ * pipeline.ts, as on extrusions); `feature`, `attr` and `has` from a
+ * per-tile feature table (shared/feature-table.ts, KTD11's layout), built
+ * only for an effect whose shaders read them — `feature` is the source's
+ * `promoteId` value hashed, else the feature's properties hashed, so a
+ * polygon split across tiles has one value in every piece without a seam
+ * registry (shared/feature-hash.ts `propertyHash`). A fill is a roof at
+ * height 0: `isRoof` true,
  * `normal` (0, 0, 1), `uv` (0.5, 0.5), `faceSize` and `height` 0, `diffuse`
  * the library's roof lighting.
  *
@@ -41,6 +48,7 @@
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
 import type { BackendContext, BackendHandle, EffectDefinition, TextureSource } from "../../contract";
 import type { ResolvedUniform } from "../../glsl";
+import type { AttributeLayout, FeatureTable } from "../shared/feature-table";
 import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
@@ -56,15 +64,18 @@ import type { FillBuildInput, FillMeshData } from "./mesh-build";
 let D: FillDeps;
 
 /**
- * The fills vertex stage: one attribute, `a_pos` (uint16 × 2, tile units ×
- * posScale). It writes the same varyings as the extrusions stage, so every
- * effect's fragment is assembled by the same `buildFragmentShader` — a fill
- * is a roof at height 0.
+ * The fills vertex stage: `a_pos` (uint16 × 2, tile units × posScale) and,
+ * for an effect that reads the feature table, `a_fidx` (location 1) with
+ * the table fetch (`fetch`, glsl.ts `tableFetch`). It writes the same
+ * varyings as the extrusions stage, so every effect's fragment is assembled
+ * by the same `buildFragmentShader` — a fill is a roof at height 0.
  */
-export const FILL_VERTEX_SHADER = `#version 300 es
+export function fillVertexShader(fetch = { inputs: "", outputs: "", body: "" }): string {
+  return `#version 300 es
 precision highp float;
+precision highp int;
 layout(location = 0) in vec2 a_pos;
-uniform mat4 u_fx_matrix;   // tile units -> clip
+${fetch.inputs}uniform mat4 u_fx_matrix;   // tile units -> clip
 uniform float u_fx_unit;    // tile units per position unit (1 / posScale)
 uniform float u_fx_mpu;     // metres per tile unit
 uniform vec2 u_fx_origin;   // tile's north-west corner, metres from the anchor (x east, y north)
@@ -75,6 +86,7 @@ out float fx_v_diffuse;
 out vec3 fx_v_world;
 out float fx_v_roof;
 out vec3 fx_v_edge;
+${fetch.outputs}
 void main() {
   vec2 pos = a_pos * u_fx_unit;
   fx_v_uv = vec2(0.5);
@@ -87,8 +99,12 @@ void main() {
   // extrusions stage's "not an edge" sentinel (vertex-format.ts EDGE_RANGE)
   fx_v_edge = vec3(1024.0);
   fx_v_world = vec3(u_fx_origin + vec2(pos.x, -pos.y) * u_fx_mpu, 0.0);
-  gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
+${fetch.body}  gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
 }`;
+}
+
+/** The fills vertex stage of an effect that reads no feature table. */
+export const FILL_VERTEX_SHADER = fillVertexShader();
 
 interface GpuMesh {
   key: string;
@@ -96,6 +112,11 @@ interface GpuMesh {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
+  /** `a_fidx` (null without a table). */
+  fbo: WebGLBuffer | null;
+  /** The tile's feature table (null when the effect reads none) and its rows. */
+  table: FeatureTable | null;
+  rows: number;
   count: number;
   extent: number;
   zoom: number;
@@ -131,6 +152,10 @@ class FillEffect {
     maxFrameUploadMs: 0,
     placementOk: 0,
     overlapSkipped: 0,
+    /** Feature-table rows uploaded (cumulative). */
+    featureRows: 0,
+    /** Rows whose `i.feature` came from the source's promoteId (cumulative). */
+    promotedRows: 0,
   };
 
   private readonly map: MapLibreMap;
@@ -141,6 +166,16 @@ class FillEffect {
   private readonly workerUrl: string | URL | undefined;
   private readonly dedupe: boolean;
   private readonly refuseUrl: ((url: string) => Error | undefined) | undefined;
+
+  private readonly layout: AttributeLayout;
+  /** Feature-table texels the shaders fetch per row (0 = no table, no `a_fidx`). */
+  private readonly texels: number;
+  private readonly bindings: Readonly<Record<string, unknown>>;
+  /** The source's promoteId for this layer's source layer, when declared. */
+  private promoteId: string | undefined;
+  private camera: [number, number, number] = [0, 0, 0];
+  /** The map's CSS height, read on attach and on each resize (not every frame). */
+  private viewHeight = 0;
 
   private sourceId = "";
   private tiles!: TileView;
@@ -191,6 +226,9 @@ class FillEffect {
     this.dedupe = ctx.options.dedupeTiles ?? true;
     this.refuseUrl = ctx.options.refuseUrl;
     this.customLayerId = `${ctx.layerId}::fx-${ctx.definition.type}`;
+    this.layout = D.attributeLayout(ctx.definition.attributes);
+    this.texels = D.tableTexels(ctx.definition.fragment, this.layout);
+    this.bindings = ctx.bindings ?? {};
     this.custom = {
       id: this.customLayerId,
       type: "custom",
@@ -233,7 +271,9 @@ class FillEffect {
     }
     const sourceId = layer.source;
     const source = sourceId
-      ? (map.getStyle()?.sources?.[sourceId] as { type?: string; encoding?: string } | undefined)
+      ? (map.getStyle()?.sources?.[sourceId] as
+          | { type?: string; encoding?: string; promoteId?: string | Record<string, string> }
+          | undefined)
       : undefined;
     if (!source || (source.type !== "vector" && source.type !== "geojson")) {
       return `"${this.layerId}" must draw from a vector or geojson source`;
@@ -244,6 +284,9 @@ class FillEffect {
     this.sourceId = sourceId!;
     this.sourceLayer = layer.sourceLayer ?? (source.type === "geojson" ? "_geojsonTileLayer" : "");
     if (!this.sourceLayer) return `"${this.layerId}" has no source-layer`;
+    // MapLibre's promoteId: one property name, or one per source layer
+    const promote = source.promoteId;
+    this.promoteId = typeof promote === "string" ? promote : promote?.[layer.sourceLayer ?? ""];
     if (!D.isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
     if (D.hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
     const canvas = map.getCanvas();
@@ -298,6 +341,8 @@ class FillEffect {
     if (this.status !== "pending") return; // detached meanwhile
     this.pool = D.acquirePool<FillBuildInput, FillMeshData>(this.workerUrl);
     this.anchor = D.worldAnchor(map);
+    this.viewHeight = D.viewHeight(map);
+    this.on("resize", () => (this.viewHeight = D.viewHeight(map)));
     if (this.def.animated) {
       this.gate = new D.AnimationGate(map.getContainer(), () => {
         if (this.status === "active") map.triggerRepaint();
@@ -375,10 +420,12 @@ class FillEffect {
   // ------------------------------------------------------------------ GL
 
   private initGl(gl: WebGL2RenderingContext): void {
-    const fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name));
-    this.program = D.link(gl, FILL_VERTEX_SHADER, fs, `effect "${this.def.type}"`);
+    const fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name), this.layout);
+    this.program = D.link(gl, fillVertexShader(D.tableFetch(this.texels, 1)), fs, `effect "${this.def.type}"`);
     this.loc = {};
-    for (const n of ["u_fx_matrix", "u_fx_unit", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun", "u_fx_block"]) {
+    for (const n of [
+      "u_fx_matrix", "u_fx_unit", "u_fx_mpu", "u_fx_origin", "u_fx_time", "u_fx_sun", "u_fx_block", "u_fx_camera", "u_fx_table",
+    ]) {
       this.loc[n] = gl.getUniformLocation(this.program, n);
     }
     for (const u of this.uniforms) this.loc[u.name] = gl.getUniformLocation(this.program, u.name);
@@ -396,14 +443,35 @@ class FillEffect {
     gl.bufferData(gl.ARRAY_BUFFER, m.vertices, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, 4, 0);
+    let fbo: WebGLBuffer | null = null;
+    let table: FeatureTable | null = null;
+    if (this.texels > 0) {
+      fbo = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, fbo);
+      gl.bufferData(gl.ARRAY_BUFFER, m.fidx, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, 4, 0);
+    }
     const ibo = gl.createBuffer()!;
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+    if (this.texels > 0) {
+      table = new D.FeatureTable(m.table, m.tableTexels);
+      table.upload(gl);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
     this.stats.triangles += m.indices.length / 3;
     this.stats.polygons += m.polygons;
-    return { key, vao, vbo, ibo, unit: 1 / m.posScale, count: m.indices.length, extent: m.extent, zoom, rawLen, lastUsed: this.frame,
-      bytes: m.vertices.byteLength + m.indices.byteLength };
+    this.stats.featureRows += m.rows;
+    this.stats.promotedRows += m.promoted;
+    for (const w of m.warnings) D.warnOnce(`[effects] ${this.def.type} on "${this.layerId}": ${w}`);
+    return {
+      key, vao, vbo, ibo, fbo, table, rows: m.rows,
+      unit: 1 / m.posScale, count: m.indices.length, extent: m.extent, zoom, rawLen, lastUsed: this.frame,
+      // what the GPU holds for this tile: positions, indices, and with a feature table its a_fidx and texels
+      bytes: m.vertices.byteLength + m.indices.byteLength + (fbo ? m.fidx.byteLength : 0) + (table?.data.byteLength ?? 0),
+    };
   }
 
   private free(m: GpuMesh | null | undefined): void {
@@ -412,6 +480,8 @@ class FillEffect {
     gl.deleteVertexArray(m.vao);
     gl.deleteBuffer(m.vbo);
     gl.deleteBuffer(m.ibo);
+    if (m.fbo) gl.deleteBuffer(m.fbo);
+    m.table?.free(gl);
   }
 
   private freeGl(): void {
@@ -515,6 +585,14 @@ class FillEffect {
             rootKey: `layers.${this.layerId}`,
             z, x, y,
             zoom: coord.overscaledZ,
+            // an effect that reads no table: no hashes, no bindings evaluated, 4-byte vertices
+            ...(this.texels > 0
+              ? {
+                  table: true,
+                  ...(this.promoteId ? { promoteId: this.promoteId } : {}),
+                  ...(this.layout.slots.length ? { attributes: this.def.attributes, bindings: this.bindings } : {}),
+                }
+              : {}),
           })
           .then((r) => {
             // built under a filter the page has since replaced: dropped, the tile rebuilds
@@ -554,6 +632,11 @@ class FillEffect {
     const sun = this.sun.read(map);
     gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
+    // i.camera: only for a shader that reads it (the compiler drops the uniform otherwise)
+    if (this.loc["u_fx_camera"]) {
+      this.camera = D.cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = D.viewHeight(map))) ?? this.camera;
+      gl.uniform3f(this.loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
+    }
     D.setUniforms(gl, this.loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -561,17 +644,23 @@ class FillEffect {
       const l = this.loc[t.name];
       if (l) gl.uniform1i(l, unit);
     });
+    if (this.texels > 0) {
+      gl.activeTexture(gl.TEXTURE0 + this.textures.length);
+      gl.uniform1i(this.loc["u_fx_table"]!, this.textures.length);
+    }
     for (const c of chosen) {
       const p = D.placeTile(main, c, c.mesh.extent, 1, this.anchor, this.T, this.M);
       gl.uniformMatrix4fv(this.loc["u_fx_matrix"]!, false, p.matrix);
       gl.uniform1f(this.loc["u_fx_unit"]!, c.mesh.unit);
       gl.uniform1f(this.loc["u_fx_mpu"]!, p.mpu);
       gl.uniform2f(this.loc["u_fx_origin"]!, p.origin[0], p.origin[1]);
+      if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, c.mesh.table?.tex ?? null);
       gl.bindVertexArray(c.mesh.vao);
       gl.drawElements(gl.TRIANGLES, c.mesh.count, gl.UNSIGNED_INT, 0);
     }
     this.stats.tilesDrawn = chosen.length;
     gl.bindVertexArray(null);
+    if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
 
     this.pendingWork = pending + this.building.size + this.ready.size;
@@ -602,6 +691,24 @@ class FillEffect {
 
   sunVector() {
     return this.sun.current;
+  }
+
+  /** The `i.camera` uploaded with the last frame (zero for a shader that doesn't read it). */
+  cameraVector() {
+    return this.camera;
+  }
+
+  /** Each cached mesh's feature-row hashes, for tests. */
+  featureRows(): Array<{ meshKey: string; z: number; x: number; y: number; hashes: number[] }> {
+    const out = [];
+    for (const [key, m] of this.meshes) {
+      if (!m?.table) continue;
+      const [, z, x, y] = key.split("/").map(Number);
+      const hashes: number[] = [];
+      for (let i = 0; i < m.rows; i++) hashes.push(m.table.hash(i));
+      out.push({ meshKey: key, z: z!, x: x!, y: y!, hashes });
+    }
+    return out;
   }
 
   animation() {
@@ -676,6 +783,8 @@ export function attachFill<P>(ctx: BackendContext<P>, deps: FillDeps = fillDeps)
     debug: {
       drawnTiles: () => fx.drawnTiles(),
       sun: () => [...fx.sunVector()],
+      camera: () => [...fx.cameraVector()],
+      features: () => fx.featureRows(),
       animation: () => fx.animation(),
     },
     ready: () => fx.readyPromise(),

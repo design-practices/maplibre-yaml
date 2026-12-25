@@ -25,7 +25,7 @@
  */
 
 import type { ResolvedUniform } from "../../glsl";
-import type { AttributeLayout } from "../extrusions/feature-table";
+import type { AttributeLayout } from "../shared/feature-table";
 
 /** The line vertex stage; `texels` per-feature vec4s per instance (≥ 1). */
 export function lineVertexShader(texels: number): string {
@@ -120,6 +120,7 @@ flat in vec4 fx_v_line;
 ${flats}
 uniform float u_fx_time;
 uniform vec3 u_fx_sun;
+uniform vec3 u_fx_camera;
 uniform float u_fx_block;
 uniform float u_fx_mpu;
 uniform float u_fx_tpp;
@@ -189,7 +190,7 @@ void main() {
   i.sun = u_fx_sun;
   i.lit = max(u_fx_sun.z, 0.0);
   i.feature = fx_v_t0.x;
-  i.camera = vec3(0.0);
+  i.camera = u_fx_camera;
   i.edge = 1024.0;
   i.along = (fx_v_line.w + clamp(t, 0.0, len)) * u_fx_mpu;
   // tile y points south: the left of the direction of travel is -n in the world

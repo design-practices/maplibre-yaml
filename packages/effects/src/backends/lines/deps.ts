@@ -16,8 +16,8 @@ import { StaticLayer } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
-import { uploadTexture, setUniforms, worldAnchor, placeTile, drawFallback } from "../shared/pipeline";
-import { attributeLayout } from "../extrusions/feature-table";
+import { uploadTexture, setUniforms, worldAnchor, cameraMetres, viewHeight, placeTile, drawFallback } from "../shared/pipeline";
+import { attributeLayout } from "../shared/feature-table";
 import { zoomFactor } from "../extrusions/interp";
 import { sceneBlock } from "../shared/block";
 import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
@@ -45,6 +45,8 @@ export const lineDeps = {
   uploadTexture,
   setUniforms,
   worldAnchor,
+  cameraMetres,
+  viewHeight,
   placeTile,
   drawFallback,
   attributeLayout,

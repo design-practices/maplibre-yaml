@@ -594,7 +594,11 @@ reload:
   crosses a tile zoom: set `promoteId` where that matters. (A hash from
   `promoteId` is never re-matched: it is already the same everywhere.)
 
-### `i.edge` and `i.camera`
+On [fills](#fills) and [lines](#lines), `i.feature` without `promoteId`
+hashes the feature's properties instead of its geometry: a polygon or a
+line can span many tiles, and its properties are the same in every one.
+
+### `i.edge` and `i.camera` \{#camera}
 
 `i.edge` is the distance in metres from a roof fragment to the nearest
 **true** roof edge — never to the tile square a roof was cut at, never to
@@ -790,6 +794,9 @@ On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
 | `screen` | `gl_FragCoord.xy`, for dithering in screen pixels. |
 | `sun`, `lit` | the map's light, as above; `lit = max(sun.z, 0)`. MapLibre's `light` shades only extrusions, so the static fill has no lit equivalent. |
 | `time` | as above (`animated: true`); the same [animation rules](#animation). |
+| `feature` | a hash of the feature's `promoteId` value, or else of its properties: the same in every tile a polygon is split across (see below). |
+| `attr`, `has` | the declared attributes, bound per feature as on extrusions (see [Per-feature attributes](#attributes)). |
+| `camera` | the camera position, as on extrusions ([`i.camera`](#camera)). |
 | `isRoof` | `true`; `normal` is `(0, 0, 1)`, `uv` `(0.5, 0.5)`, `faceSize` and `height` 0, `diffuse` the roof's. |
 
 - The static layer is hidden with `fill-opacity: 0` while the effect draws,
@@ -811,8 +818,19 @@ On a fill, `EffectInput` describes a flat, upward face — a roof at height 0:
 - The same limits as the extrusions backend below apply: mercator only,
   maplibre-gl 5 or 6 with WebGL2, MVT or GeoJSON sources. Elsewhere the
   effect declares absence with one warning and the static fill renders.
-- Per-feature values (`i.feature`, `i.attr.*`) are not available on fills
-  yet.
+- **`i.feature` on a polygon split across tiles.** A building is small, so
+  its pieces in neighbouring tiles are matched by the walls they share; a
+  park, a forest or a lake can span many tiles, and a tile inside it holds
+  none of its corners. So on a fill, without `promoteId`, `i.feature` hashes
+  the feature's **properties**, which the tile generator copies into every
+  tile the polygon touches: every piece has the same value from the first
+  tile that loads, whatever loads next, and it stays the same across tile
+  zooms as long as the properties do. Polygons whose properties are all
+  equal (OpenMapTiles' `landcover` woods carry only `class` and
+  `subclass`) share a value; set `promoteId` where the data has an id to
+  tell them apart.
+- An effect that reads none of `i.feature`, `i.attr` or `i.has` costs
+  nothing for them: no feature table is built and the vertices stay 4 bytes.
 
 ## The `lines` backend \{#lines}
 
@@ -872,6 +890,7 @@ On a line, `EffectInput` describes the stroke:
 | `feature` | a hash of the feature's `promoteId` value, or else of its properties: the same in every tile it crosses. |
 | `attr`, `has` | the declared attributes, bound per feature as on extrusions (see [Per-feature attributes](#attributes)). |
 | `sun`, `lit`, `time` | as above; `lit = max(sun.z, 0)`. |
+| `camera` | the camera position, as on extrusions ([`i.camera`](#camera)). |
 | `uv`, `faceSize` | `uv` is (along the segment, across the stroke) in 0..1; `faceSize` the segment's length and the stroke's width in metres. |
 | `isRoof` | `true`; `normal` is `(0, 0, 1)` and `height` 0. |
 
