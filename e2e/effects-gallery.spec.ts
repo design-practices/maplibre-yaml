@@ -21,7 +21,9 @@
  *     static layer, and that style renders in plain maplibre-gl;
  *  5. the built docs page: the live pane runs the look's effect beside the
  *     exported pane in plain maplibre-gl, and a missing effect.js turns the
- *     live pane's badge into the static-fallback notice;
+ *     live pane's badge into the static-fallback notice; a look whose
+ *     effect.js 404s or throws, or whose register() throws, falls back
+ *     alone — every other look keeps its effects (5g, ml-e1o3);
  *  7. the Night look, both presets — Metropolis (black and white) and
  *     Kodachrome (deep blue): its two layer effects and its screen passes
  *     attach, and each preset reads as itself (a near-black, colourless
@@ -1540,6 +1542,15 @@ test.describe("binding profiles on the hermetic demo (maplibre-gl 5+)", () => {
   });
 });
 
+/**
+ * The built docs page: a look's maps exist only while it is near the screen
+ * (ml-06fe): bring it to the middle of the screen, then wait for them.
+ */
+const showLook = async (page: Page, sel: string) => {
+  await page.locator(sel).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("data-ready") === "true", sel, { timeout: 60_000 });
+};
+
 test.describe("the built effects gallery page", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -1550,14 +1561,6 @@ test.describe("the built effects gallery page", () => {
     ).toBe(true);
     await page.goto("/examples/effects-gallery/", { waitUntil: "domcontentloaded" });
     await showLook(page, 'section.classic[data-classic="gridrunner"]');
-  };
-  /**
-   * A look's maps exist only while it is near the screen (ml-06fe): bring it
-   * to the middle of the screen, then wait for them.
-   */
-  const showLook = async (page: Page, sel: string) => {
-    await page.locator(sel).evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("data-ready") === "true", sel, { timeout: 60_000 });
   };
   const status = (page: Page) => page.locator('section.classic[data-classic="gridrunner"] [data-fx-status]');
 
@@ -1735,4 +1738,90 @@ test("6. maplibre-gl 4: the look declares absence and the static map renders", a
   for (const e of n.effects) expect(e.active, e.layerId).toBe(false);
   expect(n.order.some((id) => id.includes("::fx-"))).toBe(false);
   expect(errors, errors.join("\n")).toEqual([]);
+});
+
+// Its own describe, last in this serial file: a failure here hides no other test.
+test.describe("the built effects gallery page: a look that fails falls back alone (ml-e1o3)", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  /** How each broken look's effect.js fails (no body: a 404), and the reason its pane gives. */
+  const BROKEN: Record<string, { body?: string; reason: string }> = {
+    gridrunner: { reason: "failed to load" },
+    ink: { body: 'throw new Error("ink: this effect.js throws as it loads");', reason: "failed to load" },
+    watercolour: {
+      body: 'export function register() { throw new Error("watercolour: this register() throws"); }',
+      reason: "failed to register",
+    },
+  };
+
+  test("5g. a 404, a throwing effect.js and a throwing register(): those looks show the static fallback and why; every other look runs its effects", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    // (routed after guard's catch-all, so these answer first)
+    for (const [look, { body }] of Object.entries(BROKEN)) {
+      await page.route(`**/looks/${look}/effect.js`, (route) =>
+        body === undefined
+          ? route.fulfill({ status: 404, body: "not found" })
+          : route.fulfill({ status: 200, contentType: "text/javascript", body })
+      );
+    }
+    expect(
+      existsSync(join(DIST, "examples", "effects-gallery", "index.html")),
+      "docs/dist/examples/effects-gallery/index.html is missing — build the docs first (pnpm --filter @maplibre-yaml/docs build)"
+    ).toBe(true);
+    await page.goto("/examples/effects-gallery/", { waitUntil: "domcontentloaded" });
+
+    for (const look of LOOK_NAMES) {
+      const section = `section.classic[data-classic="${look}"]`;
+      await showLook(page, section);
+      const badge = page.locator(`${section} [data-fx-status]`);
+      const notice = page.locator(`${section} [data-fx-notice]`);
+      const broken = BROKEN[look];
+      if (broken) {
+        await expect(badge, look).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+        await expect(badge, look).toHaveAttribute("title", `the look's effect (/looks/${look}/effect.js) ${broken.reason}`);
+        await expect(notice, look).toBeVisible();
+        await expect(notice, look).toContainText(`(the look's effect (/looks/${look}/effect.js) ${broken.reason})`);
+        // ... and its pane draws the static map: the document's buildings, no effect, no error card.
+        // (Buildings' tiles loaded, not queryRenderedFeatures: at Watercolour's pitch of 72 it finds
+        // no extrusion in either pane.)
+        await page.waitForFunction(
+          (sel) => {
+            const live = (document.querySelector(sel) as any).__maps.live;
+            return live.getLayer("buildings") && live.querySourceFeatures("omt", { sourceLayer: "building" }).length > 0;
+          },
+          section,
+          { timeout: 60_000 }
+        );
+        const pane = await page.evaluate((sel) => {
+          const s = document.querySelector(sel) as any;
+          return {
+            effects: s.__effects().length,
+            fxLayers: s.__maps.live.getStyle().layers.filter((l: any) => l.id.includes("::fx-")).length,
+            errorCards: s.querySelectorAll("ml-map .ml-map-error").length,
+          };
+        }, section);
+        expect(pane, look).toEqual({ effects: 0, fxLayers: 0, errorCards: 0 });
+      } else if (DOCS_V5) {
+        // Every other look runs its own effects.
+        await expect(badge, look).toHaveAttribute("data-state", "on", { timeout: 60_000 });
+        await expect(notice, look).toBeHidden();
+        const effects = await page.evaluate((sel) => (document.querySelector(sel) as any).__effects().map((e: any) => e.active), section);
+        expect(effects.length, look).toBeGreaterThan(0);
+        expect(effects.every(Boolean), look).toBe(true);
+      } else {
+        // maplibre-gl 4: static for its own reason, not a neighbour's failure.
+        await expect(badge, look).toHaveAttribute("data-state", "static", { timeout: 60_000 });
+        await expect(notice, look).toContainText("maplibre-gl 5");
+        await expect(notice, look).not.toContainText("failed to");
+      }
+    }
+    // One warning from the page per broken look; no look's document named an unregistered effect.
+    const pageWarnings = warnings.filter((w) => w.startsWith("[classics]"));
+    expect(pageWarnings.length, pageWarnings.join("\n")).toBe(Object.keys(BROKEN).length);
+    expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+    expect(
+      errors.filter((e) => !/Failed to load resource.*404/.test(e) && !/effect\.js/.test(e)),
+      errors.join("\n")
+    ).toEqual([]);
+  });
 });
