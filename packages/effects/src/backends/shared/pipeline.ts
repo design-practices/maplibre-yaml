@@ -9,7 +9,7 @@
  *
  * - effect texture upload;
  * - value-uniform upload;
- * - the world-metre anchor `i.world` is measured from;
+ * - the world-metre anchor `i.world` is measured from, and `i.camera` in it;
  * - the per-tile placement (matrix, metres per tile unit, origin);
  * - the "draw what MapLibre would while a tile builds" lookup.
  *
@@ -88,6 +88,41 @@ export function worldAnchor(map: MapLibreMap): WorldAnchor {
   const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
   const snap = (v: number) => (Math.round((v * metresPerMerc) / 1000) * 1000) / metresPerMerc;
   return { merc: [snap(mx), snap(my)], metresPerMerc };
+}
+
+/**
+ * `i.camera` (R6): the camera in `i.world`'s frame — metres from the
+ * anchor, x east, y north, z up. MapLibre has no `getFreeCameraOptions()`
+ * (Mapbox GL's), and 6.x moved the transform off the map, so this is
+ * MapLibre's own camera placement from the public camera state: the camera
+ * sits `0.5 / tan(fov / 2) × height` pixels from the centre, tilted back by
+ * the pitch, opposite the bearing. `viewHeight` is the map's CSS height
+ * (read on attach and resize, not every frame); null without one.
+ */
+export function cameraMetres(map: MapLibreMap, anchor: WorldAnchor, viewHeight: number): [number, number, number] | null {
+  const m = map as unknown as { getVerticalFieldOfView?(): number; getCenterElevation?(): number };
+  const fov = m.getVerticalFieldOfView?.() ?? 36.87;
+  if (!viewHeight || !Number.isFinite(fov)) return null;
+  const c = map.getCenter();
+  const latRad = (c.lat * Math.PI) / 180;
+  const pixelsToCentre = (0.5 / Math.tan((fov * Math.PI) / 360)) * viewHeight;
+  const metresPerPixel = (EARTH_CIRCUMFERENCE * Math.cos(latRad)) / (512 * 2 ** map.getZoom());
+  const d = pixelsToCentre * metresPerPixel;
+  const pitch = (map.getPitch() * Math.PI) / 180;
+  const bearing = (map.getBearing() * Math.PI) / 180;
+  const mx = (c.lng + 180) / 360;
+  const my = (1 - Math.log(Math.tan(Math.PI / 4 + latRad / 2)) / Math.PI) / 2;
+  const back = d * Math.sin(pitch);
+  return [
+    (mx - anchor.merc[0]) * anchor.metresPerMerc - back * Math.sin(bearing),
+    -(my - anchor.merc[1]) * anchor.metresPerMerc - back * Math.cos(bearing),
+    (m.getCenterElevation?.() ?? 0) + d * Math.cos(pitch),
+  ];
+}
+
+/** The map's CSS height, for {@link cameraMetres}. */
+export function viewHeight(map: MapLibreMap): number {
+  return map.getCanvas().clientHeight || map.getContainer().clientHeight;
 }
 
 /** One tile's placement for its draw. */

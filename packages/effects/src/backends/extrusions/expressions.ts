@@ -32,7 +32,7 @@ import {
   Color,
   type StylePropertySpecification,
 } from "@maplibre/maplibre-gl-style-spec";
-import type { AttributeSlot } from "./feature-table";
+import type { AttributeSlot } from "../shared/feature-table";
 
 /** How a value changes with zoom, for the main thread's interpolation. */
 export interface ZoomInterp {
