@@ -1,5 +1,5 @@
 {
-  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) \u2014 their budgets count the shared chunk they import \u2014 so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback).",
+  "$comment": "tests/size-budgets.test.ts (ml-3mwb U4, D5; mirrors core's ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed by core's size reviewers); SIZE_BUDGETS_RECORD=1 re-records from the current build. Raised for ml-3mwb U7 (ground shadows: the shadow layer, casters registry, prepareFrame split, scene schema and attachScene): CDN +3.1 KB, npm +4.5 KB, dts +7.6 KB; the mesh worker is unchanged (shadows reuse the effect meshes). Re-recorded for the ml-3mwb U7 review: the shadow pass (ShadowLayer + its GLSL) moved behind attachScene's dynamic import into the stable-named lazy entries backends/extrusions-shadows.js (npm, 3.5 KB alone) and backends/extrusions-shadows.browser.js (CDN, 2.9 KB alone) — their budgets count the shared chunk they import — so the main entries shrink (CDN -0.5 KB, npm -0.4 KB) despite the review fixes (groundMpu, styledata re-mesh, visibility, effect-absence fallback). Raised on the rebase onto main after #258 (effect textures honour allowedOrigins, ml-vhbt), at ground shadows (ml-3mwb U7): .d.ts 35,470 -> 36,843 as measured (EffectsHostAttachOptions and refuseUrl on the host attach and AttachOptions, with their docs); the entries and backends are unchanged within their allowance. Maintainer-approved raise to measured for 0.12.",
   "recordedAt": "6115626d",
   "measuredWith": "node:zlib gzipSync level 9 (entry closures, worker, backends); raw bytes (dts)",
   "allowance": {
@@ -19,6 +19,6 @@
     "backends/extrusions-shadows.js": 24944
   },
   "dts": {
-    "total": 35470
+    "total": 36843
   }
 }
