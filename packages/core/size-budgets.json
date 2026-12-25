@@ -29,28 +29,30 @@
     "chunks/protomaps-basemap.js": 10621,
     "chunks/source-checks.js": 8767,
     "chunks/stac.js": 6480,
-    "chunks/story.js": 15359,
+    "chunks/story.js": 15513,
     "chunks/sun.js": 4265,
     "chunks/toml.js": 12304,
-    "chunks/update.js": 5605
+    "chunks/update.js": 5792
   },
   "tooling": {
-    "npm: index.js + static imports": 313406,
-    "npm: register.js + static imports": 235770,
-    "index.browser.js": 721802
+    "npm: index.js + static imports": 317026,
+    "npm: register.js + static imports": 238239,
+    "index.browser.js": 724601
   },
   "dts": {
-    "total": 1249698
+    "total": 1265066
   },
   "notes": {
     "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0.",
     "chunks/sun.js": "4265 = the sun's time parameter (ml-3mwb U6) as measured on its branch: {key} templates in light.sun.date/time and their parse-time checks, over #260's 3379 (main at 4847eea3). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
-    "npm: register.js + static imports": "235770 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e (+3443 over main's 232327, itself the catch-up for the 0.12 merges after 75e30fc0): the large-GeoJSON gate sits in the entry; the tiler is in the lazy chunks/geojson-tiler.js. Maintainer-approved raise to measured; re-recorded exactly at the 0.12 release commit.",
-    "npm: index.js + static imports": "313406 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e (+3044 over main's 310362): the large-GeoJSON gate (size probe, streamed-body handoff, the tiled-source path in the layer manager) sits in the entry; the tiler itself is in the lazy chunks/geojson-tiler.js. Maintainer-approved raise to measured; re-recorded exactly at the 0.12 release commit.",
+    "npm: register.js + static imports": "238239 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2469 over 235770 (#278 on its branch), the same additions as the index.js closure. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "npm: index.js + static imports": "317026 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +3620 over 313406 (#278 on its branch) for the sun's time parameter, the lighting scene (U7) and screen passes (U8), with #258's renderer allowedOrigins check for effects (merged after #278's record). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "chunks/flatgeobuf.js": "24732 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 21416.",
     "chunks/geoparquet.js": "39295 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 36744.",
     "chunks/geojson-tiler.js": "16223 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch: the tiler worker (streaming GeoJSON split, MapLibre's own tile cutting) in its own lazy chunk, loaded only for a GeoJSON url: of 16 MB or more. Maintainer-approved budget at measured.",
-    "index.browser.js": "721802 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e: the one-file tooling bundle inlines everything, the tiler worker's source included (+17630 over main's 704172, which already carries #277's decode worker and the 0.12 merges before it). Maintainer-approved raise to measured.",
-    "dts.total": "1249698 = #278 (large GeoJSON worker tiling, ml-37r.18) as measured on its branch at f0dacc5e (+7892 over main's 1241806): the new LargeGeoJSON option types, MLMap.largeGeoJSON, and the layer manager's tiled-source members, with their docs. Maintainer-approved raise to measured."
+    "index.browser.js": "724601 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2799 over 721802 (#278 on its branch), the one-file tooling bundle with the stack's additions. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "dts.total": "1265066 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +15368 over 1249698 (#278 on its branch) for U7's LightingSchema and scene types and U8's screen-pass types, with #258's EffectsAttachOptions (merged after #278's record). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "chunks/story.js": "15513 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +154 over 15359 (main) for U6's setGlobalStateProperty chapter action. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "chunks/update.js": "5792 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +187 over 5605 (main) for U6's sun state writes and U7/U8's lighting and screen live-update plumbing. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit."
   }
 }
