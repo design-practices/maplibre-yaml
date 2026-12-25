@@ -699,8 +699,9 @@ test("8e. watercolour export: --strict refuses, --with-fallbacks ships the stati
   const doc = join(out, "watercolour.yaml");
   writeFileSync(doc, readFileSync(join(ROOT, "examples/verification/looks/watercolour.yaml"), "utf8").replaceAll("{{origin}}", ORIGIN));
   const strict = spawnSync(process.execPath, [CLI, "emit", doc, "--strict", "--out", join(out, "strict.json")], { encoding: "utf8" });
-  // (the CLI colours its report when the environment forces colour)
-  const said = `${strict.stdout}${strict.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
+  // (the CLI colours its report when the environment forces colour, and its logger prints `code` spans
+  // literally on CI and as formatting in a terminal, so compare without ANSI codes or backticks)
+  const said = `${strict.stdout}${strict.stderr}`.replace(/\x1b\[[0-9;]*m/g, "").replace(/`/g, "");
   expect(strict.status, said).not.toBe(0);
   expect(said).toContain('layers.buildings.effect: effect "watercolour-facade"');
   expect(said).toContain("lighting: lighting");

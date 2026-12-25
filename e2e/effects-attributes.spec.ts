@@ -306,7 +306,13 @@ test.describe("effects attributes (maplibre-gl 5+)", () => {
     await open(page, "doc=attributes&probe=camera&p=60&z=16");
     const cam = await page.evaluate(() => {
       const s = (window as any).__fx;
-      return { uploaded: s.effects()[0].handle.debug.camera(), altitude: (s.map._camera?.transform ?? s.map.transform).getCameraAltitude() };
+      // MapLibre's own camera altitude, so this stays an independent check of the effects code: its transform's
+      // getCameraAltitude() where the map has one; later 6.x (6.23) has none, so MercatorCameraMath.getCameraAltitude's
+      // formula (src/camera/mercator_camera_math.ts) over the map's projected camera
+      const tr = s.map._camera?.transform ?? s.map.transform;
+      const pc = tr ? null : s.map._camera.projectedCamera;
+      const altitude = tr ? tr.getCameraAltitude() : (Math.cos(pc.pitchInRadians) * pc.cameraToCenterDistance) / pc.pixelsPerMeter + pc.elevation;
+      return { uploaded: s.effects()[0].handle.debug.camera(), altitude };
     });
     expect(cam.uploaded[2]).toBeGreaterThan(0);
     expect(Math.abs(cam.uploaded[2] - cam.altitude) / cam.altitude).toBeLessThan(0.02);
@@ -412,15 +418,28 @@ test.describe("effects attributes (maplibre-gl 5+)", () => {
         const debug = s.effects()[0].handle.debug;
         const tr = s.map._camera?.transform ?? s.map.transform;
         const { anchor, metresPerMerc } = debug.worldFrame();
-        const world = (ll: { lng: number; lat: number }) => {
+        const merc = (ll: { lng: number; lat: number }) => {
           const lat = (ll.lat * Math.PI) / 180;
-          const mx = (ll.lng + 180) / 360;
-          const my = (1 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / Math.PI) / 2;
-          return [(mx - anchor[0]) * metresPerMerc, -(my - anchor[1]) * metresPerMerc];
+          return [(ll.lng + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / Math.PI) / 2] as const;
+        };
+        const fromMerc = ([mx, my]: readonly [number, number]) => [(mx - anchor[0]) * metresPerMerc, -(my - anchor[1]) * metresPerMerc];
+        const world = (ll: { lng: number; lat: number }) => fromMerc(merc(ll));
+        // MapLibre's own camera position, so this stays an independent check of the effects code: its transform's
+        // getCameraLngLat()/getCameraAltitude() where the map has one; later 6.x (6.23) has none, so MercatorCameraMath's
+        // getCameraLngLat (cameraMercatorCoordinateFromCenterAndRotation) and getCameraAltitude formulas
+        // (src/camera/mercator_camera_math.ts) over the map's projected camera
+        const camera = (): number[] => {
+          if (tr) return [...world(tr.getCameraLngLat()), tr.getCameraAltitude()];
+          const pc = s.map._camera.projectedCamera;
+          const [cx, cy] = merc(pc.center);
+          const d = pc.cameraToCenterDistance / pc.worldSize; // mercator units
+          const pitch = (pc.pitch * Math.PI) / 180, bearing = (pc.bearing * Math.PI) / 180;
+          const at = [cx - d * Math.sin(pitch) * Math.sin(bearing), cy + d * Math.sin(pitch) * Math.cos(bearing)] as const;
+          return [...fromMerc(at), (Math.cos(pc.pitchInRadians) * pc.cameraToCenterDistance) / pc.pixelsPerMeter + pc.elevation];
         };
         return {
           uploaded: debug.camera() as number[],
-          maplibre: [...world(tr.getCameraLngLat()), tr.getCameraAltitude()],
+          maplibre: camera(),
           centre: world(s.map.getCenter()),
           bearing: s.map.getBearing(),
         };
