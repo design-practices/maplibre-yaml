@@ -40,6 +40,8 @@
                                      as itself, a number v as rgb(v/scale, 1, 0)),
                                      magenta where absent; drops the screen passes, the
                                      labels and the pitch limits
+                     = feature           the same, every extrusion and fill effect drawing
+                                     its feature's i.feature as a flat colour (one per hash)
     Per-look host settings (HOST below) are this page's, not the document's: a
     document can set neither a canvas's CSS nor MapLibre's field of view (it
     has no map option; only map.setVerticalFieldOfView()). Isometric asks for
@@ -201,7 +203,21 @@
           // number v as rgb(v / scale, 1, 0) — and magenta where it is
           // absent; opaque and still, so the pixels are the values.
           let registerEffect = index.registerEffect;
-          if (probe) {
+          if (probe === "feature") {
+            // probe=feature: each extrusion and fill effect draws its
+            // feature's i.feature as a flat colour (one colour per hash), so
+            // the pixels say which buildings share an identity, and whether
+            // a building keeps it as the map crosses tile levels (ml-3mwb.5)
+            registerEffect = (def) => {
+              if (def.backend !== index.backends.extrusions && def.backend !== index.backends.fills) return index.registerEffect(def);
+              const { blend: _b, ...rest } = def;
+              return index.registerEffect({
+                ...rest,
+                animated: false,
+                fragment: "vec4 effect_color(EffectInput i) { return vec4(fract(sin(i.feature * 78.233 + vec3(1.0, 2.0, 3.0)) * 43758.5453), 1.0); }",
+              });
+            };
+          } else if (probe) {
             const [attr, scale = "1"] = probe.split(":");
             registerEffect = (def) => {
               const slot = def.attributes?.[attr];
