@@ -70,7 +70,8 @@
       }
       postMessage(message, transfer) {
         super.postMessage(message, transfer);
-        if (crash === "read" && message?.t === "chunk" && ++this.chunks === 2) this.crash();
+        // The first chunk: the network may deliver the whole file in one (a fast loopback does).
+        if (crash === "read" && message?.t === "chunk" && ++this.chunks === 1) this.crash();
       }
       terminate() {
         if (this.record) this.record.terminated = true;

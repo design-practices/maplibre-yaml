@@ -371,6 +371,10 @@ for (const when of ["read", "later"] as const) {
     });
 
     await open(crashed, `mode=tile&crash=${when}`);
+    // The stand-in fired (a check of the simulation itself, not the product): the worker stopped.
+    await expect
+      .poll(() => crashed.evaluate(() => (window as any).__tilers.map((t: any) => t.crashed)), { message: "the simulated worker stop fired" })
+      .toEqual([true]);
     await crashed.waitForFunction(() => (document.getElementById("map") as any).getMap().getSource("parcels")?.type === "geojson", undefined, {
       timeout: 60_000,
     });
