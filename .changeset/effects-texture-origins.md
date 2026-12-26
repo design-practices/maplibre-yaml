@@ -1,6 +1,0 @@
----
-"@maplibre-yaml/effects": patch
-"@maplibre-yaml/core": patch
----
-
-An effect's texture URLs now honour the page's `allowedOrigins`. Before, a document could make the page request any origin by naming a URL as an effect's texture (tonal-hatch's `atlas:`, or any `textures()` entry), bypassing the policy every other document URL goes through. The effects runtime now asks the host's URL check before it fetches a texture: a refused URL is never requested, and the effect declares absence with core's usual wording (``texture "u_atlas": `https://…` wasn't requested: its origin, …, isn't in the page's allowedOrigins.``) while the static layer draws, its fallback. In core, the renderer's own check is the new `MapRenderer#refuseUrl(url)`, which reads its `capabilities` per call; `<ml-map>` hands it to the effects it attaches (the new optional third argument of `EffectsHost.attach(map, layers, { refuseUrl })`, still apiVersion 1), so `<ml-map>` effects obey `allowedOrigins` as soon as the element sets one, with no further change. A MapRenderer host attaching effects itself passes `attachEffects(map, layers, { refuseUrl: (url) => renderer.refuseUrl(url) })`; core also exports `originRefusal` for hosts holding a policy directly. Named `images:` textures, and maps with no `allowedOrigins`, behave as before.

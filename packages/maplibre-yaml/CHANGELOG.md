@@ -1,5 +1,13 @@
 # maplibre-yaml
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [0513163]
+- Updated dependencies [a6930ba]
+  - @maplibre-yaml/cli@0.9.0
+
 ## 0.2.3
 
 ### Patch Changes
