@@ -4,7 +4,7 @@
  * split by a tile seam ends up with.
  */
 import { describe, it, expect } from "vitest";
-import { fnv1a, toUnit, idHash, geometricHash } from "../src/backends/extrusions/feature-hash";
+import { fnv1a, toUnit, idHash, geometricHash, footprintKey, keyHash, CORNER_QUANTUM_M } from "../src/backends/extrusions/feature-hash";
 import { buildTileMesh, readCuts, type MeshData } from "../src/backends/extrusions/mesh-build";
 import { SeamRegistry } from "../src/backends/extrusions/seams";
 import { makeTile } from "./helpers";
@@ -50,6 +50,28 @@ describe("feature hashes", () => {
     expect(geometricHash([ring], tile, E, isCut, 60, 0)).not.toBe(h);
     expect(geometricHash([ring], tile, E, isCut, 30, 3)).not.toBe(h);
   });
+
+  it("the footprint key is the north-west corner of the vertices in the tile's own square, in world metres (ml-3mwb.5)", () => {
+    const tile = { z: 14, x: 100, y: 6000 };
+    const mpu = 40075016.68557849 / (2 ** 14 * E);
+    const q = (units: number) => Math.floor((units * mpu) / CORNER_QUANTUM_M);
+    // a piece cut at the buffer on the west: its west corners lie in the
+    // buffer, so the corner comes from the vertices inside the square
+    const piece = [{ x: -B, y: 20 }, { x: 900, y: 20 }, { x: 900, y: 600 }, { x: 300, y: 700 }, { x: -B, y: 700 }];
+    const k = footprintKey([piece], tile, E, (p) => p.x === -B, 30, 0);
+    expect(k).toEqual({ x: q(100 * E + 300), y: q(6000 * E + 20), h: 60, b: 0, own: true });
+    // one building whole at z14 and one tile level up (z13, half the units): one key
+    const z14 = [{ x: 1000, y: 1000 }, { x: 1400, y: 1000 }, { x: 1400, y: 1300 }, { x: 1000, y: 1300 }];
+    const z13 = z14.map((p) => ({ x: p.x / 2, y: p.y / 2 }));
+    expect(footprintKey([z13], { z: 13, x: 2411, y: 3080 }, E, () => false, 30, 0)).toEqual(
+      footprintKey([z14], { z: 14, x: 4822, y: 6160 }, E, () => false, 30, 0)
+    );
+    // a piece with no vertex in its square (a wall across a tile corner) stands in with its buffer's
+    const outside = footprintKey([[{ x: -B, y: -10 }, { x: -20, y: -10 }, { x: -20, y: -B }]], tile, E, (p) => p.x === -B || p.y === -B, 30, 0);
+    expect(outside.own).toBe(false);
+    expect(outside.x).toBe(q(100 * E - 20));
+    expect(keyHash(k)).toBe(geometricHash([piece], tile, E, (p) => p.x === -B, 30, 0));
+  });
 });
 
 describe("buildTileMesh — the feature table's hash", () => {
@@ -88,6 +110,29 @@ describe("buildTileMesh — the feature table's hash", () => {
     expect([rowHash(a, 0), rowHash(a, 1)]).toEqual([rowHash(b, 0), rowHash(b, 1)]);
     expect(rowHash(a, 0)).not.toBe(rowHash(a, 1));
   });
+
+  it("in a re-encoded slice (drift), clip points a few units off the buffer line still count as cut (ml-3mwb.5)", () => {
+    // maplibre-gl 6's slices: the clip line is at -128, one clip point drifted to -130
+    const raw = makeTile("b", [{ properties: { h: 30 }, rings: [[[-130, 1000], [1500, 1000], [1500, 1200], [-128, 1200]]] }]);
+    const north = (m: MeshData) => readCuts(m.cuts).find((c) => c.oay === 1200 && c.oby === 1200)!;
+    expect(north(build(raw, 100)).cutB).toBe(false); // exact match on the outermost coordinate only
+    expect(north(build(raw, 100, { drift: 8 })).cutB).toBe(true);
+  });
+
+  it("a multipolygon's polygons each get a row, whose hash does not depend on the polygons beside it (ml-3mwb.5)", () => {
+    // OpenMapTiles merges a tile's buildings of equal attributes into one
+    // multipolygon, and maplibre-gl 6's overzoom slices keep only the
+    // polygons near their own square: three buildings in one feature, then
+    // the same feature without the first
+    const P1 = [[100, 100], [300, 100], [300, 300], [100, 300]];
+    const P2 = [[500, 100], [700, 100], [700, 300], [500, 300]];
+    const P3 = [[900, 100], [1100, 100], [1100, 300], [900, 300]];
+    const all = build(makeTile("b", [{ properties: { h: 30 }, rings: [P1, P2, P3] }]), 100);
+    const some = build(makeTile("b", [{ properties: { h: 30 }, rings: [P2, P3] }]), 100);
+    expect(all.rows).toBe(3);
+    expect(new Set([0, 1, 2].map((f) => rowHash(all, f))).size).toBe(3);
+    expect([rowHash(some, 0), rowHash(some, 1)]).toEqual([rowHash(all, 1), rowHash(all, 2)]);
+  });
 });
 
 describe("SeamRegistry — one i.feature for a building split across tiles (AE5's unit half)", () => {
@@ -119,20 +164,21 @@ describe("SeamRegistry — one i.feature for a building split across tiles (AE5'
     expect(readCuts(a.cuts).every((c) => c.fidx === 0)).toBe(true);
   });
 
-  it("both pieces take the minimum of their local hashes, in either load order", () => {
+  // the same building whole, one tile level up: z13 tile (50, 3000) holds z14 tiles 100 and 101
+  const whole = keyHash(footprintKey([[{ x: 1500, y: 500 }, { x: 2798, y: 500 }, { x: 2798, y: 600 }, { x: 1500, y: 600 }]], { z: 13, x: 50, y: 3000 }, E, () => false, 30, 0));
+
+  it("both pieces take the hash the building has whole — at another tile level too — in either load order (ml-3mwb.5)", () => {
     const a = build(tileA, 100), b = build(tileB, 101);
-    const la = rowHash(a, 0), lb = rowHash(b, 0);
-    expect(la).not.toBe(lb); // different pieces, different local hashes
-    const min = Math.min(la, lb);
+    expect(rowHash(a, 0)).not.toBe(rowHash(b, 0)); // different pieces, different local hashes
     for (const order of [["A", "B"], ["B", "A"]]) {
       const { seams, add } = registry();
       for (const k of order) (k === "A" ? add("A", a, 100) : add("B", b, 101));
-      expect(seams.featureHash("A", 0)).toBe(min);
-      expect(seams.featureHash("B", 0)).toBe(min);
+      expect(seams.featureHash("A", 0)).toBe(whole);
+      expect(seams.featureHash("B", 0)).toBe(whole);
     }
   });
 
-  it("a building split across three tiles unifies", () => {
+  it("a building split across three tiles unifies, to its west end's corner", () => {
     // 3 tiles wide: A (x=100) holds its west end, M (101) the middle, C (102) the east end
     const A = makeTile("b", [{ properties: { h: 30 }, rings: [[[3000, 1000], [E + B, 1000], [E + B, 1200], [3000, 1200]]] }]);
     const M = makeTile("b", [{ properties: { h: 30 }, rings: [[[-B, 1000], [E + B, 1000], [E + B, 1200], [-B, 1200]]] }]);
@@ -144,8 +190,39 @@ describe("SeamRegistry — one i.feature for a building split across tiles (AE5'
     // A and C share no wall yet: still apart
     expect(seams.featureHash("A", 0)).not.toBe(seams.featureHash("C", 0));
     add("M", m, 101);
-    const h = Math.min(rowHash(a, 0), rowHash(m, 0), rowHash(c, 0));
+    // the north-west corner is A's: the whole building's hash
+    const h = rowHash(a, 0);
     expect([seams.featureHash("A", 0), seams.featureHash("M", 0), seams.featureHash("C", 0)]).toEqual([h, h, h]);
+  });
+
+  it("copies of a slanted wall whose clip points the generator rounded differently still join (ml-3mwb.5)", () => {
+    // the wall runs 40 units north over 2,596: each tile rounds its own clip
+    // point, so the two copies differ in direction by 0.01° — which used to
+    // file them hundreds of buckets apart (the line's offset from the
+    // mercator origin), so they never joined
+    const sa = makeTile("b", [{ properties: { h: 30 }, rings: [[[3000, 1000], [E + B, 1018], [E + B, 1218], [3000, 1200]]] }]);
+    const sb = makeTile("b", [{ properties: { h: 30 }, rings: [[[-B, 1016], [1500, 1040], [1500, 1240], [-B, 1216]]] }]);
+    const a = build(sa, 100), b = build(sb, 101);
+    const { seams, add } = registry();
+    add("A", a, 100);
+    add("B", b, 101);
+    expect(seams.resolvedGroups).toBe(2);
+    expect(seams.featureHash("B", 0)).toBe(seams.featureHash("A", 0));
+    expect(seams.featureHash("A", 0)).toBe(rowHash(a, 0));
+  });
+
+  it("two parts on one facade line, of different heights, keep their own hashes (ml-3mwb.5)", () => {
+    // a podium and the tower on it, sharing the south facade, both split by the seam
+    const part = (x0: number, x1: number, h: number) => ({ properties: { h }, rings: [[[x0, 1000], [x1, 1000], [x1, 1200], [x0, 1200]]] });
+    const a = build(makeTile("b", [part(3000, E + B, 30), part(3500, E + B, 90)]), 100);
+    const b = build(makeTile("b", [part(-B, 1500, 30), part(-B, 1000, 90)]), 101);
+    const { seams, add } = registry();
+    add("A", a, 100);
+    add("B", b, 101);
+    const [podiumA, towerA, podiumB, towerB] = [seams.featureHash("A", 0), seams.featureHash("A", 1), seams.featureHash("B", 0), seams.featureHash("B", 1)];
+    expect(podiumB).toBe(podiumA);
+    expect(towerB).toBe(towerA);
+    expect(towerA).not.toBe(podiumA);
   });
 
   it("a row house that only touches the split building end to end keeps its own hash", () => {
@@ -173,7 +250,8 @@ describe("SeamRegistry — one i.feature for a building split across tiles (AE5'
     const { seams, hashes, add } = registry();
     add("A", a, 100);
     add("B", b, 101);
-    const loser = rowHash(a, 0) < rowHash(b, 0) ? "B" : "A";
+    // the piece whose own corner is not the building's takes the other's hash
+    const loser = seams.featureHash("A", 0) === rowHash(a, 0) ? "B" : "A";
     const lost = loser === "A" ? a : b;
     expect(seams.featureHash(loser, 0)).not.toBe(rowHash(lost, 0));
     seams.remove(loser === "A" ? "B" : "A");

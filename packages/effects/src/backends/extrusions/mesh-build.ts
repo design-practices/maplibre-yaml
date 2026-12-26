@@ -24,9 +24,16 @@
  *   distances to the triangle's three edge lines, so the fragment knows how
  *   far it is from the nearest TRUE roof edge (`i.edge`; never the tile
  *   square, never an interior diagonal — vertex-format.ts, KTD12);
- * - every extruded feature gets a row in the tile's feature table
- *   (feature-table.ts): its `i.feature` hash (feature-hash.ts) and the
- *   effect's declared attributes, evaluated from the document's bindings.
+ * - every extruded polygon gets a row in the tile's feature table
+ *   (feature-table.ts): its `i.feature` hash (feature-hash.ts) and its
+ *   feature's values of the effect's declared attributes, evaluated from the
+ *   document's bindings. A row per polygon, not per tile feature: a tile
+ *   feature can be many buildings (OpenMapTiles merges a tile's buildings
+ *   of equal attributes into one multipolygon — up to thousands), and
+ *   maplibre-gl 6's overzoom slices keep only the polygons near their own
+ *   square, so a feature's set of polygons changes with the tile level and
+ *   only a polygon's own footprint names one building at every level
+ *   (ml-3mwb.5).
  *
  * Vertices are staged as {@link STAGING} floats — x, y (tile units) · height
  * lo/hi, base lo/hi (metres) · u, v, normal x, normal y (north-up; (0, 0) =
@@ -49,11 +56,11 @@ import {
 } from "./expressions";
 import { EDGE_RANGE, STAGING, packVertices, posScaleFor } from "./vertex-format";
 import { tableFloats } from "../shared/feature-table";
-import { geometricHash, idHash } from "../shared/feature-hash";
+import { footprintKey, keyHash, idHash, type FootprintKey } from "../shared/feature-hash";
 import { compileBindings, evaluateRow, writeRow, type RowValues } from "../shared/feature-rows";
 
 /** Doubles per cut-wall record. */
-export const CUT_STRIDE = 12;
+export const CUT_STRIDE = 17;
 
 const EARTH_CIRCUMFERENCE = 40075016.68557849;
 /** Height/base are hashed at this zoom when they vary with zoom. */
@@ -90,13 +97,20 @@ export interface BuildInput extends LayerExpressions {
    * bindings evaluated, an empty table.
    */
   table?: boolean;
+  /**
+   * Known vertex drift, tile units (maplibre-gl 6's re-encoded overzoom
+   * slices; adapter.ts): a vertex within this of the layer's outermost
+   * coordinate beyond the extent counts as a clip point. 0 by default.
+   */
+  drift?: number;
 }
 
 /**
  * A wall whose edge the tile generator cut at the tile buffer. Packed as
  * {@link CUT_STRIDE} doubles: the feature's row, first vertex index, cutA,
  * cutB, then the clipped endpoints (ax, ay, bx, by) and the original edge
- * (oax, oay, obx, oby), all in tile units.
+ * (oax, oay, obx, oby), all in tile units, then the polygon's
+ * {@link FootprintKey} (x, y, h, b, own).
  */
 export interface CutWall {
   /** The feature's row in the mesh's feature table. */
@@ -106,6 +120,8 @@ export interface CutWall {
   cutB: boolean;
   ax: number; ay: number; bx: number; by: number;
   oax: number; oay: number; obx: number; oby: number;
+  /** The polygon's footprint key in this tile: what the seam registry's `i.feature` union combines (its height and base also pick which walls can be one). */
+  key: FootprintKey;
 }
 
 export interface MeshData {
@@ -120,10 +136,10 @@ export interface MeshData {
   /** Packed {@link CutWall} records. */
   cuts: Float64Array;
   interp: { height: ZoomInterp; base: ZoomInterp };
-  /** The feature table (feature-table.ts): `tableTexels` RGBA texels per extruded feature (empty with `table: false`). */
+  /** The feature table (feature-table.ts): `tableTexels` RGBA texels per extruded polygon (empty with `table: false`). */
   table: Float32Array;
   tableTexels: number;
-  /** Extruded features (rows in the table). */
+  /** Extruded polygons (rows in the table). */
   rows: number;
   /** Rows whose hash came from `promoteId`. */
   promoted: number;
@@ -381,6 +397,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
     values: RowValues | null;
   }> = [];
   let promoted = 0;
+  let rowCount = 0;
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     if (feat.type !== 3) continue;
@@ -405,27 +422,31 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
       }
     }
     const hash = withTable && input.promoteId ? idHash(feat.properties[input.promoteId]) : undefined;
-    if (hash !== undefined) promoted++;
-    const hashed = withTable && hash === undefined;
+    const polys = classifyRings(rings as never) as unknown as Pt[][][];
+    rowCount += polys.length;
+    if (hash !== undefined) promoted += polys.length;
     feats.push({
-      polys: classifyRings(rings as never) as unknown as Pt[][][],
+      polys,
       h0, h1, b0, b1,
       hash,
-      hashH: hashed && height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, ev, tile) : h0,
-      hashB: hashed && base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, ev, tile) : b0,
+      // at a fixed zoom: the hash, and the seam registry's wall matching
+      hashH: height.interp.zoomDependent ? height.evaluate(HASH_ZOOM, ev, tile) : h0,
+      hashB: base.interp.zoomDependent ? base.evaluate(HASH_ZOOM, ev, tile) : b0,
       values: withTable ? evaluateRow(attributes, z0, ev, tile) : null,
     });
   }
+  // (in a re-encoded slice the clip points drift a few units off the line)
+  const drift = input.drift ?? 0;
   const isCut = (p: Pt) =>
-    (minX < 0 && p.x === minX) ||
-    (maxX > E && p.x === maxX) ||
-    (minY < 0 && p.y === minY) ||
-    (maxY > E && p.y === maxY);
+    (minX < 0 && p.x <= minX + drift) ||
+    (maxX > E && p.x >= maxX - drift) ||
+    (minY < 0 && p.y <= minY + drift) ||
+    (maxY > E && p.y >= maxY - drift);
 
   const v: number[] = [];
   const idx: number[] = [];
   const cuts: number[] = [];
-  const table = withTable ? new Float32Array(tableFloats(feats.length, texels)) : new Float32Array(0);
+  const table = withTable ? new Float32Array(tableFloats(rowCount, texels)) : new Float32Array(0);
   let dropped = 0;
   let fidx = -1;
   const vert = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) => {
@@ -434,15 +455,14 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   };
 
   for (const { polys, h0, h1, b0, b1, hash, hashH, hashB, values } of feats) {
-    fidx++;
-    // --- the feature's table row -----------------------------------------
-    if (values) {
-      const local = hash ?? geometricHash(polys.map((p) => p[0]!), tile, E, isCut, hashH, hashB);
-      writeRow(table, fidx * texels * 4, local, hash !== undefined, values);
-    }
-
     const hb: [number, number, number, number] = [h0, h1, b0, b1];
     for (const poly of polys) {
+      fidx++;
+      // --- the polygon's table row ---------------------------------------
+      // (its height and base also tell the seam registry which walls can be one)
+      const key = footprintKey([poly[0]!], tile, E, isCut, hashH, hashB);
+      if (values) writeRow(table, fidx * texels * 4, hash ?? keyHash(key), hash !== undefined, values);
+
       // The outer ring's signed area (tile coords, y down) fixes which edge
       // normal points out of the solid, for the outer ring and its holes.
       const outer = poly[0]!;
@@ -483,7 +503,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
           const cutA = isCut(a), cutB = isCut(b);
           const crosses = t[0] > 0 || t[1] < 1;
           if (cutA || cutB || crosses) {
-            cuts.push(fidx, i0, cutA ? 1 : 0, cutB ? 1 : 0, ax, ay, bx, by, a.x, a.y, b.x, b.y);
+            cuts.push(fidx, i0, cutA ? 1 : 0, cutB ? 1 : 0, ax, ay, bx, by, a.x, a.y, b.x, b.y, key.x, key.y, key.h, key.b, key.own ? 1 : 0);
           }
         }
       }
@@ -547,7 +567,7 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
     interp: { height: height.interp, base: base.interp },
     table,
     tableTexels: withTable ? texels : 0,
-    rows: withTable ? feats.length : 0,
+    rows: withTable ? rowCount : 0,
     promoted,
     warnings,
   };
@@ -561,6 +581,7 @@ export function readCuts(cuts: Float64Array): CutWall[] {
       fidx: cuts[i]!, vi: cuts[i + 1]!, cutA: cuts[i + 2] === 1, cutB: cuts[i + 3] === 1,
       ax: cuts[i + 4]!, ay: cuts[i + 5]!, bx: cuts[i + 6]!, by: cuts[i + 7]!,
       oax: cuts[i + 8]!, oay: cuts[i + 9]!, obx: cuts[i + 10]!, oby: cuts[i + 11]!,
+      key: { x: cuts[i + 12]!, y: cuts[i + 13]!, h: cuts[i + 14]!, b: cuts[i + 15]!, own: cuts[i + 16] === 1 },
     });
   }
   return out;

@@ -13,13 +13,24 @@
  *    is the feature id" (Overture `id`, OSM `osm_id`) — the hash is FNV-1a
  *    over that property's value. It is then also stable across tile zoom
  *    levels;
- * 2. otherwise it is {@link geometricHash}: the footprint's lexicographically
- *    smallest outer-ring vertex the tile generator did not put there by
- *    clipping, quantised to 0.5 m, with the quantised height and base. Pieces
- *    of one building in different tiles can start with different hashes;
- *    the seam registry (seams.ts) unifies them through the walls they share.
- *    Generalisation moves vertices between zoom levels, so this hash is not
- *    zoom-stable: set `promoteId` for that.
+ * 2. otherwise it is {@link geometricHash}: the hash of the building's
+ *    {@link FootprintKey} — its footprint's north-west corner (the least x
+ *    and the least y over its outer-ring vertices, each quantised to
+ *    {@link CORNER_QUANTUM_M}) with its quantised height and base. A tile
+ *    takes the corner over the vertices inside its own square only, so each
+ *    true corner of a building counts in exactly one tile and a point the
+ *    tile generator (or maplibre-gl 6's overzoom slicer) put on a clip line
+ *    never does. The seam registry (seams.ts) joins the pieces of a building
+ *    that tile edges cut and takes the least corner over all of them: the
+ *    corner of the whole building. So the hash is the same whether the
+ *    building is drawn from one tile or from several, and at every tile
+ *    level whose geometry agrees — the source's own tiles and each overzoom
+ *    slice cut from them (ml-3mwb.5). The corner is coarse because those
+ *    slices are re-encoded with vertices up to about a metre off
+ *    (adapter.ts); a fine grid would move it. Between the SOURCE's zoom
+ *    levels the generator generalises (OpenMapTiles' z13 merges a tile's
+ *    buildings into one feature without attributes), so no geometric key
+ *    holds across them: set `promoteId` for that.
  *
  * Fills and lines take rule 1 too, and otherwise {@link propertyHash}: a
  * hash of the feature's properties (see there for why not geometry).
@@ -69,11 +80,43 @@ export function idHash(value: unknown): number | undefined {
   return undefined;
 }
 
-/** Quantisation step of {@link geometricHash}, metres. */
+/** Quantisation step of a {@link FootprintKey}'s height and base, metres. */
 export const HASH_QUANTUM_M = 0.5;
 
 /**
- * The geometric hash of one feature in one tile.
+ * Quantisation step of a {@link FootprintKey}'s corner, metres. Coarse
+ * enough that the vertex drift of maplibre-gl 6's re-encoded overzoom
+ * slices (up to 0.9 m measured over a z14 source; adapter.ts) seldom moves
+ * a corner to the next cell, fine enough that two buildings of one height
+ * and base seldom share a cell.
+ */
+export const CORNER_QUANTUM_M = 4;
+
+/**
+ * A building's identity as one tile sees it, quantised to integers: `x` and
+ * `y` its footprint's north-west corner (the least x and the least y of its
+ * outer-ring vertices, in global web-mercator metres east and south, over
+ * {@link CORNER_QUANTUM_M}); `h` and `b` its height and base (over
+ * {@link HASH_QUANTUM_M}). `own` is true when the corner was taken over
+ * vertices inside the tile's own square — the corners the seam registry
+ * combines across tiles. A piece with no vertex there (a wall across a tile
+ * corner) has `own` false and a stand-in corner from its buffer.
+ */
+export interface FootprintKey {
+  x: number;
+  y: number;
+  h: number;
+  b: number;
+  own: boolean;
+}
+
+/** The `i.feature` hash of a {@link FootprintKey}. */
+export function keyHash(key: Omit<FootprintKey, "own">): number {
+  return toUnit(fnv1aInts([key.x, key.y, key.h, key.b]));
+}
+
+/**
+ * The {@link FootprintKey} of one feature in one tile.
  *
  * @param outer - the feature's outer rings, tile units (closed or not)
  * @param tile - the tile the coordinates are in
@@ -81,6 +124,50 @@ export const HASH_QUANTUM_M = 0.5;
  * @param isCut - true for a vertex the tile generator put on its clip line
  * @param height - the feature's height, metres (evaluated at a fixed zoom)
  * @param base - its base, metres
+ */
+export function footprintKey(
+  outer: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
+  tile: { z: number; x: number; y: number },
+  extent: number,
+  isCut: (p: { x: number; y: number }) => boolean,
+  height: number,
+  base: number
+): FootprintKey {
+  // The corner over the vertices in the tile's own half-open square: each
+  // true corner of a building lies in exactly one tile's, a clip point (on
+  // the buffer's edge, outside the square) in none. Without any there, the
+  // buffer's uncut vertices stand in, else any vertex.
+  const own = { x: Infinity, y: Infinity };
+  const uncut = { x: Infinity, y: Infinity };
+  const any = { x: Infinity, y: Infinity };
+  const take = (m: { x: number; y: number }, p: { x: number; y: number }) => {
+    if (p.x < m.x) m.x = p.x;
+    if (p.y < m.y) m.y = p.y;
+  };
+  for (const ring of outer) {
+    for (const p of ring) {
+      take(any, p);
+      if (p.x >= 0 && p.x < extent && p.y >= 0 && p.y < extent) take(own, p);
+      else if (!isCut(p)) take(uncut, p);
+    }
+  }
+  const pick = Number.isFinite(own.x) ? own : Number.isFinite(uncut.x) ? uncut : Number.isFinite(any.x) ? any : { x: 0, y: 0 };
+  // Global metres: the same in every tile, at every tile level, that holds
+  // the vertex, so the quantised corner is too.
+  const metresPerUnit = EARTH_CIRCUMFERENCE / (2 ** tile.z * extent);
+  const q = (units: number) => Math.floor((units * metresPerUnit) / CORNER_QUANTUM_M);
+  return {
+    x: q(tile.x * extent + pick.x),
+    y: q(tile.y * extent + pick.y),
+    h: Math.round(height / HASH_QUANTUM_M),
+    b: Math.round(base / HASH_QUANTUM_M),
+    own: pick === own,
+  };
+}
+
+/**
+ * The geometric hash of one feature in one tile: the {@link keyHash} of its
+ * {@link footprintKey} (same parameters).
  */
 export function geometricHash(
   outer: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
@@ -90,25 +177,7 @@ export function geometricHash(
   height: number,
   base: number
 ): number {
-  // Global integer tile units at this zoom: identical in every tile of the
-  // zoom that holds the vertex, so the quantised value is too.
-  const ox = tile.x * extent, oy = tile.y * extent;
-  let best: { x: number; y: number } | undefined;
-  let bestCut: { x: number; y: number } | undefined;
-  for (const ring of outer) {
-    for (const p of ring) {
-      const gx = ox + p.x, gy = oy + p.y;
-      if (isCut(p)) {
-        if (!bestCut || gx < bestCut.x || (gx === bestCut.x && gy < bestCut.y)) bestCut = { x: gx, y: gy };
-      } else if (!best || gx < best.x || (gx === best.x && gy < best.y)) best = { x: gx, y: gy };
-    }
-  }
-  const pick = best ?? bestCut ?? { x: ox, y: oy };
-  const metresPerUnit = EARTH_CIRCUMFERENCE / (2 ** tile.z * extent);
-  const q = (units: number) => Math.round((units * metresPerUnit) / HASH_QUANTUM_M);
-  return toUnit(
-    fnv1aInts([q(pick.x), q(pick.y), Math.round(height / HASH_QUANTUM_M), Math.round(base / HASH_QUANTUM_M)])
-  );
+  return keyHash(footprintKey(outer, tile, extent, isCut, height, base));
 }
 
 /**

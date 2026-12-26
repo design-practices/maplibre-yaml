@@ -583,16 +583,24 @@ reload:
       promoteId: id            # or per source layer: { building: id }
   ```
 
-- Without it, `i.feature` comes from the building's geometry (its corner,
-  height and base). Tile feature ids aren't stable across tiles, so the
-  pieces of a building split by a seam are matched by the walls they share
-  and given one value as soon as both tiles have loaded. Pieces are matched
-  only within one tile zoom — while MapLibre briefly shows a z13 tile beside
-  its z14 children, the levels are hashed separately, so a z14 building's
-  value doesn't depend on whether the map arrived from z13. Generalisation
-  moves vertices between zoom levels, so this value can change when the map
-  crosses a tile zoom: set `promoteId` where that matters. (A hash from
-  `promoteId` is never re-matched: it is already the same everywhere.)
+- Without it, `i.feature` comes from the building's geometry: its
+  footprint's north-west corner (to 4 m), its height and its base. Each
+  polygon counts as a building, even when the tiles merge several into one
+  feature. Tile feature ids aren't stable across tiles, so the pieces of a
+  building split by a seam are matched by the walls they share and given
+  the value of the whole building's corner as soon as both tiles have
+  loaded. So the value doesn't depend on where tile edges cut the building,
+  and it holds as the map zooms past the source's maxzoom, where
+  maplibre-gl 6 cuts new overzoom slices at every whole zoom. Pieces are
+  matched only within one tile zoom — while MapLibre briefly shows a z13
+  tile beside its z14 children, the levels are hashed separately, so a z14
+  building's value doesn't depend on whether the map arrived from z13.
+  Between the source's own zoom levels the data changes (generalisation
+  moves vertices, and OpenMapTiles' z13 merges a tile's buildings into one
+  feature without attributes), so the value can change where MapLibre
+  switches to another of the source's levels: set `promoteId` where that
+  matters. (A hash from `promoteId` is never re-matched: it is already the
+  same everywhere.)
 
 On [fills](#fills) and [lines](#lines), `i.feature` without `promoteId`
 hashes the feature's properties instead of its geometry: a polygon or a

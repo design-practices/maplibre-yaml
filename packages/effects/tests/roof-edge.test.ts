@@ -105,18 +105,20 @@ describe("roof edge distances", () => {
         if (!m) continue;
         const mpu = metresPerTileUnit(14, ty, E);
         // What an indexed roof would have had (the clipped rings' vertices),
-        // and the TRUE edges of each feature's roof, from the source polygons:
+        // and the TRUE edges of each polygon's roof, from the source polygons:
         // ring edges after clipping, minus those on the tile square. Rows
-        // follow the extruded features in order (no filter here).
+        // follow the extruded polygons in order (no filter here).
         const layer = new VectorTile(new Pbf(raw)).layers["building"]!;
         const edges = new Map<number, Array<[number, number, number, number]>>();
         let fidx = -1;
         for (let i = 0; i < layer.length; i++) {
           const feat = layer.feature(i);
           if (feat.type !== 3) continue;
-          fidx++;
-          const list: Array<[number, number, number, number]> = [];
           for (const poly of classifyRings(feat.loadGeometry() as never) as unknown as Array<Array<Array<{ x: number; y: number }>>>) {
+            // one row per polygon (mesh-build.ts)
+            fidx++;
+            const list: Array<[number, number, number, number]> = [];
+            edges.set(fidx, list);
             const outer = clipRing(poly[0]!, E);
             if (outer.length === 0) continue;
             for (const ring of [outer, ...poly.slice(1).map((h) => clipRing(h, E))]) {
@@ -131,7 +133,6 @@ describe("roof edge distances", () => {
               }
             }
           }
-          edges.set(fidx, list);
         }
         const vs = vertices(m);
         for (const v of vs) (v.isRoof ? roofVerts++ : wallVerts++);
