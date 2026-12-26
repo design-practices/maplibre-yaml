@@ -59,7 +59,10 @@
  *     idle map schedules no frames; export ships the static layers; and the
  *     pixel follows the zoom (ml-5ya9): blocks of two CSS pixels from z13,
  *     one at z12 (measured from the frame), palette-exact at both, with more
- *     detail at z12 than the old fixed two-pixel pitch drew there.
+ *     detail at z12 than the old fixed two-pixel pitch drew there; and a
+ *     building keeps its skin across tile levels (ml-3mwb.5): on
+ *     probe=feature, its i.feature does not jump at z15, z16 or z17, where
+ *     maplibre-gl 6 cuts new overzoom slices.
  *
  * 11. binding profiles (U11, KTD10): every look, with each effect binding
  *     removed, still attaches and reads as itself (screenshots of the
@@ -1241,6 +1244,68 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     expect(shares[15]!.glint).toBeGreaterThan(Math.max(0.06, 3 * shares[12]!.glint));
     // and the water is nothing but water and glints
     for (const z of [12, 15]) expect(shares[z]!.water + shares[z]!.glint).toBeGreaterThan(0.995);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("10h. isometric: a building keeps its skin across tile levels — its i.feature does not jump at z15, z16 or z17 (ml-3mwb.5)", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { errors } = await guard(page);
+    // A building's material, lit windows, water tank and roof clutter all
+    // come from its i.feature. Past the source's maxzoom (14) maplibre-gl 6
+    // draws a new set of overzoom slices at every whole zoom, and a
+    // building's identity used to depend on where their edges cut it (and
+    // on a multipolygon's other buildings): at z16 and z17 about a fifth of
+    // this frame changed colour in one 0.05 zoom step, a tall building drew
+    // two materials. Measured on probe=feature (each building flat in its
+    // hash's colour, no screen passes): the frame just past a tile level,
+    // scaled back to the zoom just before it, differs no more than over the
+    // same step within one level. (z14 is the source's own level change:
+    // OpenMapTiles' z13 tile is one merged building feature without
+    // attributes, so the city does change there, in MapLibre's own fill too.)
+    const W = 1000, H = 700;
+    const frame = async (zoom: number) => {
+      const levels = await page.evaluate(async (z) => {
+        const s = (window as any).__look;
+        s.map.jumpTo({ zoom: z });
+        await s.whenEffectsReady();
+        await s.idle();
+        const fx = s.effects().find((e: any) => e.layerId === "buildings");
+        return [...new Set((fx.handle.debug.drawnTiles() as Array<{ overscaledZ: number }>).map((t) => t.overscaledZ))];
+      }, zoom);
+      return { img: await shot(page), levels };
+    };
+    /** Share of pixels (canvas minus a 60 px margin and the attribution) that differ between b and a scaled about the centre to b's zoom. */
+    const jump = (a: PNG, b: PNG, dz: number) => {
+      const k = 2 ** dz;
+      let n = 0, d = 0;
+      for (let y = 60; y < H - 100; y++) {
+        for (let x = 60; x < W - 60; x++) {
+          const ax = Math.round(W / 2 + (x - W / 2) / k), ay = Math.round(H / 2 + (y - H / 2) / k);
+          const i = (y * W + x) * 4, j = (ay * W + ax) * 4;
+          n++;
+          if (Math.abs(a.data[j]! - b.data[i]!) + Math.abs(a.data[j + 1]! - b.data[i + 1]!) + Math.abs(a.data[j + 2]! - b.data[i + 2]!) > 30) d++;
+        }
+      }
+      return d / n;
+    };
+    await open(page, "look=isometric&probe=feature&z=14.9");
+    const report: string[] = [];
+    const STEP = 0.03;
+    for (const level of [15, 16, 17]) {
+      const before2 = await frame(level - 1.5 * STEP);
+      const before = await frame(level - STEP / 2);
+      const after = await frame(level + STEP / 2);
+      // the frames straddle a change of tile level
+      expect(Math.max(...before.levels)).toBe(level - 1);
+      expect(Math.max(...after.levels)).toBe(level);
+      const within = jump(before2.img, before.img, STEP);
+      const across = jump(before.img, after.img, STEP);
+      report.push(`z${level}: across ${(across * 100).toFixed(1)}% vs within ${(within * 100).toFixed(1)}%`);
+      await test.info().attach(`iso-feature-z${level}-before.png`, { body: PNG.sync.write(before.img), contentType: "image/png" });
+      await test.info().attach(`iso-feature-z${level}-after.png`, { body: PNG.sync.write(after.img), contentType: "image/png" });
+      expect.soft(across, `z${level}: the frame changes more across the tile level than within one`).toBeLessThan(within * 1.25 + 0.005);
+    }
+    console.log(`[looks] isometric i.feature across tile levels: ${report.join("; ")}`);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 

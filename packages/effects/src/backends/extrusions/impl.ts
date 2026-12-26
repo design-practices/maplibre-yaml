@@ -820,6 +820,7 @@ class ExtrusionEffect implements ShadowCaster {
             ...(this.texels > 0 ? {} : { table: false }),
             z, x, y,
             zoom: coord.overscaledZ,
+            ...(this.tiles.reencoded(coord) ? { drift: REENCODED_DRIFT_UNITS } : {}),
           })
           .then((r) => {
             // built under expressions the page has since replaced: dropped, the tile rebuilds

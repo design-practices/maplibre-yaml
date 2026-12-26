@@ -120,8 +120,10 @@ export type LayerSpec = Record<string, unknown>;
  *
  * `feature` hashes the source's `promoteId` property when the source
  * declares one (then it is also stable across zoom levels), else the
- * building's geometry (on fills and lines, the feature's properties); either
- * way every piece of a feature split by tile seams gets the same value. `edge` never counts the tile square a roof was
+ * building's geometry — each polygon's footprint corner, height and base,
+ * the same at every tile level cut from one source zoom (on fills and lines,
+ * the feature's properties); either way every piece of a feature split by
+ * tile seams gets the same value. `edge` never counts the tile square a roof was
  * clipped to. `attr`/`has` exist only for an effect with `attributes`
  * (see {@link AttributeSpec}).
  *

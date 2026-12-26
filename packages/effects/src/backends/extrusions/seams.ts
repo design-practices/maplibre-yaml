@@ -36,9 +36,15 @@
  *
  * **`i.feature` across seams (KTD11).** The same groups say which pieces
  * of a building lie in which tiles: members of one group are the same wall,
- * so their features are the same building. A union-find over (mesh, feature
- * row) through the groups gives every piece of a split building one hash,
- * the minimum of its pieces' local hashes (independent of load order); a
+ * so their features are the same building — when their heights and bases
+ * agree (a podium and its tower can share a facade line; their pieces stay
+ * apart, as they are where no tile edge cuts them). A union-find over
+ * (mesh, feature row) through the groups gives every piece of a split
+ * building one hash: that of the least {@link FootprintKey} corner over its
+ * pieces' own squares, which is the corner of the whole building — so a
+ * building's `i.feature` does not depend on where tile edges cut it, and
+ * stays the same as the map crosses tile levels and maplibre-gl 6 cuts new
+ * overzoom slices (ml-3mwb.5). It is independent of load order too. A
  * piece whose hash changes is reported through the hash callback, and the
  * backend patches its tile's feature table. Groups never join walls that
  * only touch end to end (row houses), so neighbours stay apart. As with
@@ -58,6 +64,7 @@
  */
 
 import type { CutWall } from "./mesh-build";
+import { keyHash, type FootprintKey } from "../shared/feature-hash";
 import { VERTEX_BYTES, VB, writeUv, writeFacew, fromHalf } from "./vertex-format";
 
 const EARTH_CIRCUMFERENCE = 40075016.68557849;
@@ -96,7 +103,11 @@ interface Group {
   origin: Vec;
   tol: number;
   members: Set<Member>;
-  bucket: string;
+  /** Its walls' height and base (quantised, FootprintKey): copies of one wall share them. */
+  h: number;
+  b: number;
+  /** The buckets the group is filed under (one per member end on a tile edge). */
+  buckets: Set<string>;
   start?: Vec;
   end?: Vec;
   resolved: boolean;
@@ -115,6 +126,8 @@ interface FeatureNode {
   fidx: number;
   /** The worker's hash for this piece. */
   local: number;
+  /** The piece's footprint key (the union combines the `own` corners). */
+  key: FootprintKey;
   /** The hash the mesh's table currently holds. */
   applied: number;
 }
@@ -141,10 +154,31 @@ function mean(points: Vec[]): Vec | undefined {
 }
 
 const ANGLE_BIN = (2 * Math.PI) / 360; // 1°
-const OFFSET_BIN = 2e-6; // mercator units (~80 m at the equator)
+/**
+ * The bucket grid, mercator units (2^-19: about 76 m at the equator). A wall
+ * that leaves its tile square crosses the square's edge, and every copy of
+ * it in the tiles on either side crosses that edge at the same point, to
+ * within the generator's rounding and the slices' drift: so a group is filed
+ * by its angle and the cell of each such crossing, and a wall looks in the
+ * cells around its own. (Filing by the line's offset from the mercator
+ * origin, as before ml-3mwb.5, put copies whose directions differ by the
+ * rounding of a clip point — a fraction of a degree, over a lever arm of
+ * the whole world — hundreds of buckets apart, and they never joined.)
+ */
+const CELL = 2 ** -19;
+
+/** True when every member's true (uncut) ends are within `t` of the edge's where both see one. */
+function endsAgree(members: Iterable<Member>, a: Vec, b: Vec, cutA: boolean, cutB: boolean, t: number): boolean {
+  for (const m of members) {
+    if (!cutA && !m.wall.cutA && Math.hypot(a[0] - m.a[0], a[1] - m.a[1]) > t) return false;
+    if (!cutB && !m.wall.cutB && Math.hypot(b[0] - m.b[0], b[1] - m.b[1]) > t) return false;
+  }
+  return true;
+}
 
 export class SeamRegistry {
   private readonly buckets = new Map<string, Set<Group>>();
+  private readonly all = new Set<Group>();
   private readonly byMesh = new Map<string, Member[]>();
   private readonly nodes = new Map<string, FeatureNode>();
   /** Walls whose texture coordinates were rewritten from the unclipped wall. */
@@ -168,8 +202,8 @@ export class SeamRegistry {
     return n;
   }
 
-  private *groups(): Generator<Group> {
-    for (const set of this.buckets.values()) yield* set;
+  private groups(): Iterable<Group> {
+    return this.all;
   }
 
   /**
@@ -213,29 +247,35 @@ export class SeamRegistry {
       const len = Math.hypot(d[0], d[1]);
       if (len === 0) continue;
       const dir: Vec = [d[0] / len, d[1] / len];
-      const group = this.join(a, b, dir, tol);
+      const A = world(wall.ax, wall.ay), B = world(wall.bx, wall.by);
+      const edgeA = edge(wall.ax, wall.ay), edgeB = edge(wall.bx, wall.by);
+      // the clipped ends on the square's edge: where the neighbours' copies cross it too
+      const ends = [...(edgeA ? [A] : []), ...(edgeB ? [B] : [])];
+      if (ends.length === 0) ends.push(A, B);
+      const group = this.join(a, b, wall, dir, tol, ends);
       const member: Member = {
         meshKey,
         z: tile.z,
         wall,
         a,
         b,
-        A: world(wall.ax, wall.ay),
-        B: world(wall.bx, wall.by),
-        edgeA: edge(wall.ax, wall.ay),
-        edgeB: edge(wall.bx, wall.by),
+        A,
+        B,
+        edgeA,
+        edgeB,
         verts: vertices.slice(wall.vi * VERTEX_BYTES, (wall.vi + 4) * VERTEX_BYTES),
         patched: false,
         group,
       };
       group.members.add(member);
+      this.register(group, dir, ends);
       members.push(member);
       if (localHash) {
         const k = nodeKey(meshKey, wall.fidx);
         if (!this.nodes.has(k)) {
           const local = localHash(wall.fidx);
           if (local !== undefined) {
-            this.nodes.set(k, { meshKey, fidx: wall.fidx, local, applied: local });
+            this.nodes.set(k, { meshKey, fidx: wall.fidx, local, key: wall.key, applied: local });
             this.stale = true;
           }
         }
@@ -273,11 +313,14 @@ export class SeamRegistry {
       return r;
     };
     for (const g of this.groups()) {
-      // one chain per tile zoom: a z13 wall never joins z14 buildings
+      // one chain per tile zoom: a z13 wall never joins z14 buildings (a
+      // group's walls share a height and base: a podium never joins the
+      // tower on its facade)
       const first = new Map<number, string>();
       for (const m of g.members) {
         const k = nodeKey(m.meshKey, m.wall.fidx);
-        if (!this.nodes.has(k)) continue;
+        const node = this.nodes.get(k);
+        if (!node) continue;
         if (!parent.has(k)) parent.set(k, k);
         const f = first.get(m.z);
         if (f === undefined) first.set(m.z, k);
@@ -287,15 +330,25 @@ export class SeamRegistry {
         }
       }
     }
+    // Per building: the least corner over its pieces' own squares (the whole
+    // building's), else — no piece has a vertex in its own square yet — the
+    // least local hash.
     const root = (k: string) => (parent.has(k) ? find(k) : k);
-    const min = new Map<string, number>();
+    const best = new Map<string, { x: number; y: number; h: number; b: number; local: number }>();
     for (const [k, n] of this.nodes) {
       const r = root(k);
-      const cur = min.get(r);
-      if (cur === undefined || n.local < cur) min.set(r, n.local);
+      const cur = best.get(r) ?? { x: Infinity, y: Infinity, h: n.key.h, b: n.key.b, local: Infinity };
+      if (n.key.own) {
+        cur.x = Math.min(cur.x, n.key.x);
+        cur.y = Math.min(cur.y, n.key.y);
+      }
+      cur.local = Math.min(cur.local, n.local);
+      best.set(r, cur);
     }
+    const hashes = new Map<string, number>();
+    for (const [r, c] of best) hashes.set(r, Number.isFinite(c.x) ? keyHash(c) : c.local);
     for (const [k, n] of this.nodes) {
-      const hash = min.get(root(k))!;
+      const hash = hashes.get(root(k))!;
       if (hash === n.applied) continue;
       this.unifiedFeatures++;
       n.applied = hash;
@@ -313,7 +366,7 @@ export class SeamRegistry {
     for (const m of members) {
       const g = m.group;
       g.members.delete(m);
-      if (g.members.size === 0) this.buckets.get(g.bucket)?.delete(g);
+      if (g.members.size === 0) this.unregister(g);
       else touched.add(g);
       // the evicted tile's pieces no longer hold its neighbours' hashes together
       if (this.nodes.delete(nodeKey(meshKey, m.wall.fidx))) this.stale = true;
@@ -324,6 +377,7 @@ export class SeamRegistry {
 
   clear(): void {
     this.buckets.clear();
+    this.all.clear();
     this.byMesh.clear();
     this.nodes.clear();
     this.stale = false;
@@ -353,53 +407,113 @@ export class SeamRegistry {
     return out;
   }
 
-  private keyOf(dir: Vec, point: Vec): [number, number] {
-    const angle = Math.atan2(dir[1], dir[0]);
-    return [Math.round(angle / ANGLE_BIN), Math.round(cross(point, dir) / OFFSET_BIN)];
+  /** A wall's angle bin (0–359: walls just either side of due west are neighbours), and the grid cell of a point (mercator units). */
+  private static bin(dir: Vec, offset = 0): number {
+    return (((Math.round(Math.atan2(dir[1], dir[0]) / ANGLE_BIN) + offset) % 360) + 360) % 360;
+  }
+  private static cell(p: Vec): [number, number] {
+    return [Math.floor(p[0] / CELL), Math.floor(p[1] / CELL)];
   }
 
-  /** Find (or create) the group this edge belongs to, merging groups it bridges. */
-  private join(a: Vec, b: Vec, dir: Vec, tol: number): Group {
-    const [ka, ko] = this.keyOf(dir, a);
-    const found: Group[] = [];
-    for (let da = -1; da <= 1; da++) {
-      for (let dO = -1; dO <= 1; dO++) {
-        const set = this.buckets.get(`${ka + da}:${ko + dO}`);
-        if (!set) continue;
-        for (const g of set) {
-          if (dot(g.dir, dir) < 0.9995) continue;
-          const t = Math.max(tol, g.tol);
-          // on the same line …
-          if (Math.abs(cross(sub(a, g.origin), g.dir)) > t || Math.abs(cross(sub(b, g.origin), g.dir)) > t) continue;
-          // … and overlapping along it (touching end-to-end is a different wall)
-          const s0 = dot(sub(a, g.origin), g.dir), s1 = dot(sub(b, g.origin), g.dir);
-          let lo = Infinity, hi = -Infinity;
-          for (const m of g.members) {
-            lo = Math.min(lo, dot(sub(m.a, g.origin), g.dir));
-            hi = Math.max(hi, dot(sub(m.b, g.origin), g.dir));
+  /** File `g` under the bucket of each of `ends` (with the wall's angle bin). */
+  private register(g: Group, dir: Vec, ends: Vec[]): void {
+    const ka = SeamRegistry.bin(dir);
+    for (const p of ends) {
+      const [cx, cy] = SeamRegistry.cell(p);
+      const key = `${ka}:${cx}:${cy}`;
+      if (g.buckets.has(key)) continue;
+      g.buckets.add(key);
+      let set = this.buckets.get(key);
+      if (!set) {
+        set = new Set();
+        this.buckets.set(key, set);
+      }
+      set.add(g);
+    }
+  }
+
+  private unregister(g: Group): void {
+    for (const key of g.buckets) {
+      const set = this.buckets.get(key);
+      set?.delete(g);
+      if (set && set.size === 0) this.buckets.delete(key);
+    }
+    g.buckets.clear();
+    this.all.delete(g);
+  }
+
+  /**
+   * Find (or create) the group this edge belongs to, merging groups it
+   * bridges. Candidates come from the buckets around `ends`, the wall's
+   * clipped ends on its tile square's edge (see {@link CELL}); a group is
+   * the same wall when its height and base are the edge's, it lies on the
+   * same line, overlaps the edge along it, and its members' true (uncut)
+   * ends match the edge's.
+   */
+  private join(a: Vec, b: Vec, wall: CutWall, dir: Vec, tol: number, ends: Vec[]): Group {
+    const { cutA, cutB, key } = wall;
+    const found = new Set<Group>();
+    const seen = new Set<Group>();
+    for (const p of ends) {
+      const [cx, cy] = SeamRegistry.cell(p);
+      for (let da = -1; da <= 1; da++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const set = this.buckets.get(`${SeamRegistry.bin(dir, da)}:${cx + dx}:${cy + dy}`);
+            if (!set) continue;
+            for (const g of set) {
+              if (seen.has(g)) continue;
+              seen.add(g);
+              if (g.h !== key.h || g.b !== key.b || dot(g.dir, dir) < 0.9995) continue;
+              const t = Math.max(tol, g.tol);
+              // on the same line …
+              if (Math.abs(cross(sub(a, g.origin), g.dir)) > t || Math.abs(cross(sub(b, g.origin), g.dir)) > t) continue;
+              // … and overlapping along it (touching end-to-end is a different wall)
+              const s0 = dot(sub(a, g.origin), g.dir), s1 = dot(sub(b, g.origin), g.dir);
+              let lo = Infinity, hi = -Infinity;
+              for (const m of g.members) {
+                lo = Math.min(lo, dot(sub(m.a, g.origin), g.dir));
+                hi = Math.max(hi, dot(sub(m.b, g.origin), g.dir));
+              }
+              if (Math.min(s1, hi) - Math.max(s0, lo) <= 2 * t) continue;
+              // … and with the same true ends where both copies see one (a
+              // different wall on the line — a neighbour's facade, a part
+              // over its outline — ends elsewhere)
+              if (endsAgree(g.members, a, b, cutA, cutB, t)) found.add(g);
+            }
           }
-          if (Math.min(s1, hi) - Math.max(s0, lo) > 2 * t) found.push(g);
         }
       }
     }
-    if (found.length === 0) {
-      const bucket = `${ka}:${ko}`;
-      const g: Group = { dir, origin: a, tol, members: new Set(), bucket, resolved: false };
-      let set = this.buckets.get(bucket);
-      if (!set) {
-        set = new Set();
-        this.buckets.set(bucket, set);
-      }
-      set.add(g);
+    // A wall cut at both ends can lie on two different walls at once (they
+    // overlap along one line): it is either, so it joins neither — merged,
+    // the two would stitch to each other's ends.
+    const [first, ...others] = found;
+    const ambiguous = others.some((o) =>
+      [...o.members].some((m) => !endsAgree(first!.members, m.a, m.b, m.wall.cutA, m.wall.cutB, Math.max(o.tol, first!.tol)))
+    );
+    if (found.size === 0 || ambiguous) {
+      const g: Group = { dir, origin: a, tol, members: new Set(), h: key.h, b: key.b, buckets: new Set(), resolved: false };
+      this.all.add(g);
       return g;
     }
-    const [g, ...rest] = found;
+    const g = first, rest = others;
     for (const other of rest) {
       for (const m of other.members) {
         m.group = g!;
         g!.members.add(m);
       }
-      this.buckets.get(other.bucket)?.delete(other);
+      const keys = [...other.buckets];
+      this.unregister(other);
+      for (const key of keys) {
+        g!.buckets.add(key);
+        let set = this.buckets.get(key);
+        if (!set) {
+          set = new Set();
+          this.buckets.set(key, set);
+        }
+        set.add(g!);
+      }
       g!.merged = true;
     }
     g!.tol = Math.max(g!.tol, tol);

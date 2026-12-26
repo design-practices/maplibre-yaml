@@ -13,7 +13,9 @@
  *    stable across tiles, so this is the geometric hash unified by the seam
  *    registry; `seams=0` (no union) is the negative control.
  *  - AE5, promoteId: Overture-shaped buildings keep their grey across the
- *    z13 → z14 tile switch; without promoteId (`promote=0`) they don't.
+ *    z13 → z14 tile switch, and it is the id's hash, not the geometry's
+ *    (`promote=0`; since ml-3mwb.5 these buildings keep that one across
+ *    the switch too, but a generalising source need not).
  *  - AE10: `vec4(vec3(step(i.edge, 1.0)), 1)` is 0 along the seam on roofs.
  *  - R5: OpenMapTiles' `colour` reaches `i.attr.facade`; a binding that
  *    doesn't compile warns once and reads as absent.
@@ -194,6 +196,7 @@ test.describe("effects attributes (maplibre-gl 5+)", () => {
       );
       return { greys: centres.map((c: { x: number; y: number }) => px(img, c.x, c.y)), tiles: [...new Set(tiles)] };
     };
+    const z14s: Record<string, Array<readonly number[]>> = {};
     for (const promote of [true, false]) {
       await open(page, `doc=overture${promote ? "" : "&promote=0"}`);
       const z13 = await probeAt(13.6);
@@ -203,9 +206,15 @@ test.describe("effects attributes (maplibre-gl 5+)", () => {
       for (const c of [...z13.greys, ...z14.greys]) expect(isGround(c)).toBe(false);
       const moved = z13.greys.filter((c: readonly number[], i: number) => Math.abs(grey(c) - grey(z14.greys[i]!)) > 1).length;
       console.log(`[AE5 promoteId] v${VENDOR_MAJOR} promote=${promote}: ${moved}/${z13.greys.length} buildings change grey at z13→z14`);
+      // Without promoteId the hash is the footprint's corner to 4 m, its
+      // height and base (ml-3mwb.5): these buildings keep it across the
+      // switch too, but a generalising source need not — promoteId always does.
       if (promote) expect(moved).toBe(0);
-      else expect(moved).toBeGreaterThan(0);
+      z14s[String(promote)] = z14.greys;
     }
+    // the promoted hash is the id's, not the geometry's
+    const differ = z14s["true"]!.filter((c, i) => Math.abs(grey(c) - grey(z14s["false"]![i]!)) > 1).length;
+    expect(differ).toBeGreaterThan(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
