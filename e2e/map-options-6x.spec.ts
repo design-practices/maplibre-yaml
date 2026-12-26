@@ -23,9 +23,12 @@
  *     which has no setter, the map keeps MapLibre's default (its
  *     `transform.fov`) and the console says so once, with no error.
  *
- * The two 6.x shapes need maplibre-gl 6.16; on an older vendor their test is
+ * Both 6.x shapes need maplibre-gl 6.16; on an older vendor their test is
  * skipped (the renderer degrades there — unit-tested in
- * packages/core/tests/renderer/map-renderer-map-options.test.ts). The field
+ * packages/core/tests/renderer/map-renderer-map-options.test.ts) and the
+ * band map's degrade runs instead: the map renders with its longitude closed
+ * at ±180 and one notice (ml-a91w — it showed an error card, see
+ * packages/core/tests/renderer/max-bounds-conformance.test.ts). The field
  * of view runs on every major (CI's maplibre-gl 4 leg checks the warning).
  * VERIFY_MAPLIBRE_DIR serves another install locally (see e2e/server.mjs).
  */
@@ -60,6 +63,73 @@ async function guard(page: Page): Promise<string[]> {
   });
   return errors;
 }
+
+/**
+ * Below 6.16 (ml-a91w): the band map's `maxBounds: [-.inf, -60, .inf, 75]`
+ * closes its longitude just inside ±180 — MapLibre before 6.19 cannot take
+ * an exact 360° span (maplibre/maplibre-gl-js#9018) — so the map renders, at
+ * its own camera, with one notice; the latitude limits hold, and the
+ * longitude stops at the antimeridian instead of wrapping past it.
+ */
+test("below 6.16 the band map renders with its longitude closed at ±180 and one notice", async ({ page }) => {
+  test.skip(MAJOR > 6 || (MAJOR === 6 && MINOR >= 16), `maplibre-gl ${VENDOR_VERSION} takes an open longitude (the test below)`);
+  const errors = await guard(page);
+  const notices: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "warning" && /maxBounds/.test(m.text())) notices.push(m.text());
+  });
+  await page.goto("/examples/verification/map-options-6x.html", { waitUntil: "domcontentloaded" });
+
+  const r = await page.evaluate(async () => {
+    const band = await (document.getElementById("band") as any).mapReady();
+    const max = band.getMaxBounds();
+    const first = { zoom: band.getZoom(), center: band.getCenter().toArray() };
+    band.jumpTo({ center: [10, 85], zoom: 3 });
+    const north = band.getCenter().lat;
+    band.jumpTo({ center: [0, -80], zoom: 3 });
+    const south = band.getCenter().lat;
+    band.jumpTo({ center: [178, 20], zoom: 3 });
+    const east = band.getCenter().lng;
+    band.jumpTo({ center: [-178, 20], zoom: 3 });
+    const west = band.getCenter().lng;
+    // for the screenshot: the 75°N limit line in view
+    band.jumpTo({ center: [0, 55], zoom: 1 });
+    await new Promise((done) => {
+      band.once("idle", done);
+      band.triggerRepaint();
+    });
+    return { max: max && [max.getWest(), max.getSouth(), max.getEast(), max.getNorth()], first, north, south, east, west };
+  });
+
+  await expect(page.locator(".ml-map-error")).toHaveCount(0);
+  // the document's camera, not a constrain run away to the maximum zoom
+  expect(r.first.zoom).toBeCloseTo(1, 6);
+  expect(r.first.center[0]).toBeCloseTo(0, 6);
+  expect(r.first.center[1]).toBeCloseTo(30, 6);
+  // [-180, -60, 180, 75], the longitude 1e-10° inside the antimeridian
+  expect(r.max).not.toBeNull();
+  const [w, s, e, n] = r.max!;
+  expect(w).toBeCloseTo(-180, 6);
+  expect(s).toBe(-60);
+  expect(e).toBeCloseTo(180, 6);
+  expect(n).toBe(75);
+  // the latitude limits hold
+  expect(r.north).toBeLessThan(75);
+  expect(r.north).toBeGreaterThan(60);
+  expect(r.south).toBeGreaterThan(-60);
+  expect(r.south).toBeLessThan(-40);
+  // the longitude is closed: the view stops short of the antimeridian
+  expect(r.east).toBeLessThan(178);
+  expect(r.east).toBeGreaterThan(120);
+  expect(r.west).toBeGreaterThan(-178);
+  expect(r.west).toBeLessThan(-120);
+  // one notice, naming the floor and what the map does instead
+  expect(notices, notices.join("\n")).toHaveLength(1);
+  expect(notices[0]).toContain("needs maplibre-gl 6.16.0 or later");
+  expect(notices[0]).toContain("the latitude limits hold with longitude closed at ±180");
+  await page.locator("#band").screenshot({ path: "e2e/results/small_map-options-band-closed.png" });
+  expect(errors).toEqual([]);
+});
 
 test("dragRotate around the pointer and a one-axis maxBounds reach MapLibre as written", async ({ page }) => {
   test.skip(MAJOR < 6 || (MAJOR === 6 && MINOR < 16), `dragRotate options and an open-longitude maxBounds need maplibre-gl >= 6.16 (vendor ${VENDOR_VERSION})`);
@@ -108,8 +178,8 @@ test("verticalFieldOfView is the camera's field of view, set by the document and
   const errors = await guard(page);
   await page.goto("/examples/verification/map-options-6x.html", { waitUntil: "domcontentloaded" });
   await page.evaluate(() => (document.getElementById("lens") as any).mapReady());
-  // the lens map's own card (below 6.16 the open-longitude band map shows one: ml-a91w)
-  await expect(page.locator("#lens .ml-map-error")).toHaveCount(0);
+  // no map on the page shows an error card (below 6.16 the open-longitude band map used to: ml-a91w)
+  await expect(page.locator(".ml-map-error")).toHaveCount(0);
 
   // maplibre-gl 4 has no getter (or setter): its transform holds the field of view
   const lens = () =>

@@ -14,8 +14,10 @@
  * - `maxBounds: [-Infinity, south, Infinity, north]` (6.16, `setMaxBounds`:
  *   "Use `-Infinity` and `Infinity` for an unconstrained longitude range,
  *   with finite latitude limits"): below the floor an infinite longitude
- *   breaks the constrain maths, so the longitude closes at ±180 and the
- *   latitude limit — the author's point — holds.
+ *   breaks the constrain maths, so the longitude closes just inside ±180
+ *   (see {@link ALMOST_180}) and the latitude limit — the author's point —
+ *   holds. A finite span that is a multiple of 360° (`[-180, s, 180, n]`)
+ *   closes the same way, silently, below 6.19, where MapLibre cannot take it.
  * - `state:` defaults as the constructor's `globalState` (6.14): below the
  *   floor there is no such option; `setGlobalStateProperty` applies them on
  *   load (and does on every runtime for live updates and after a `setStyle`).
@@ -73,21 +75,59 @@ export function dragRotateForRuntime(value: unknown, version: string | undefined
 }
 
 /**
- * `maxBounds` as the running maplibre-gl takes it: anything but an open
- * longitude (`-Infinity` west with `Infinity` east, in either bounds form)
- * passes through on any runtime; an open longitude passes through from 6.16
- * and before that is closed at ±180 — as the flat `[-180, south, 180, north]`
- * whatever form the author wrote, since MapLibre takes either — with a notice.
+ * The longitude a `maxBounds` closes at where MapLibre cannot take its span:
+ * MapLibre's own "almost 180" (`180 - 1e-10`, what its constrain uses for
+ * one world copy without `maxBounds`), not ±180 itself. Before 6.19
+ * MapLibre wraps both longitude limits into `[0, worldSize)`, so a span
+ * that is a multiple of 360° collapses to zero width: the constrain zooms
+ * by `width / 0` and the map's constructor (or `setMaxBounds`) throws
+ * "Cannot read properties of null (reading '0')" on 5.x and 6.x (an
+ * infinite zoom makes the view matrix singular), or lands at the maximum
+ * zoom on 4.x (maplibre/maplibre-gl-js#9018; ml-a91w). 1e-10° is about a
+ * hundredth of a millimetre.
+ */
+export const ALMOST_180 = 180 - 1e-10;
+
+/**
+ * The maplibre-gl release that takes a longitude span that is a multiple of
+ * 360° (maplibre/maplibre-gl-js#9022, the fix for #9018): it reads such a
+ * span as no longitude limit. Below it the renderer closes the span just
+ * inside ±180 ({@link ALMOST_180}): the same whole-world map, in a shape
+ * that runtime can construct. Not a capability a document opts into, so not
+ * one of capabilities.ts's floors.
+ */
+export const MAX_BOUNDS_WHOLE_WORLD_RUNTIME_FLOOR = "6.19.0";
+
+/**
+ * `maxBounds` as the running maplibre-gl takes it. Where that runtime cannot
+ * take the author's longitude span it becomes the flat
+ * `[-ALMOST_180, south, ALMOST_180, north]`, whatever form the author wrote
+ * (MapLibre takes either):
+ *
+ * - an open longitude (`-Infinity` west with `Infinity` east, either bounds
+ *   form) passes through from 6.16; before that it closes just inside ±180,
+ *   with a notice, since the map then stops at the antimeridian;
+ * - a finite span that is a multiple of 360° (`[-180, s, 180, n]`) passes
+ *   through from 6.19; before that it closes just inside ±180 silently,
+ *   since the author asked for the whole world and gets it;
+ * - anything else passes through on any runtime.
  */
 export function maxBoundsForRuntime(value: unknown, version: string | undefined): RuntimeShaped<unknown> {
   const flat = toFlatBounds(value, { openLongitude: true });
-  const open = flat !== null && flat[0] === -Infinity && flat[2] === Infinity;
-  if (!open || meetsVersion(version, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR)) return { value };
-  const [, south, , north] = flat;
-  return {
-    value: [-180, south, 180, north],
-    notice: notice("maxBounds", `[-.inf, ${south}, .inf, ${north}]`, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR, version, "the latitude limits hold with longitude closed at ±180"),
-  };
+  if (flat === null) return { value };
+  const [west, south, east, north] = flat;
+  if (west === -Infinity && east === Infinity) {
+    if (meetsVersion(version, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR)) return { value };
+    return {
+      value: [-ALMOST_180, south, ALMOST_180, north],
+      notice: notice("maxBounds", `[-.inf, ${south}, .inf, ${north}]`, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR, version, "the latitude limits hold with longitude closed at ±180"),
+    };
+  }
+  // MapLibre 6.19's own test for a span it reads as no longitude limit (#9022).
+  if ((east - west) % 360 === 0 && !meetsVersion(version, MAX_BOUNDS_WHOLE_WORLD_RUNTIME_FLOOR)) {
+    return { value: [-ALMOST_180, south, ALMOST_180, north] };
+  }
+  return { value };
 }
 
 /**

@@ -13,7 +13,8 @@
  * - `dragRotate: { around: 'pointer' }` passes through from 6.15; below it
  *   the map gets `true` and one warning.
  * - `maxBounds: [-Infinity, s, Infinity, n]` passes through from 6.16;
- *   below it the longitude closes at ±180 and one warning.
+ *   below it the longitude closes just inside ±180 (MapLibre before 6.19
+ *   collapses an exact 360° span, ml-a91w) and one warning.
  * - a live update of `dragRotate` goes through `map.dragRotate.enable /
  *   disable`, of `maxBounds` through `setMaxBounds`, both with the same
  *   runtime shaping.
@@ -118,6 +119,7 @@ vi.mock("maplibre-gl", () => {
 
 import { MapRenderer, type MapRendererOptions } from "../../src/renderer/map-renderer";
 import type { MapConfig } from "../../src/schemas/map.schema";
+import { ALMOST_180 } from "../../src/renderer/map-options";
 
 const BASE: MapConfig = { center: [0, 0], zoom: 2, mapStyle: "https://example.com/style.json" } as MapConfig;
 const STATE = { year: { default: 2010 } };
@@ -238,12 +240,18 @@ describe("maxBounds with an open longitude (6.16)", () => {
     expect(warnings()).toEqual([]);
   });
 
-  it("on 6.12 the longitude closes at ±180 and one warning names the floor", () => {
+  it("on 6.12 the longitude closes just inside ±180 and one warning names the floor", () => {
     runtime.version = "6.12.0";
-    expect(render({ maxBounds: OPEN }).ctor["maxBounds"]).toEqual([-180, 40.5, 180, 40.9]);
+    expect(render({ maxBounds: OPEN }).ctor["maxBounds"]).toEqual([-ALMOST_180, 40.5, ALMOST_180, 40.9]);
     const notice = warnings().filter((w) => w.includes("maxBounds"));
     expect(notice).toHaveLength(1);
     expect(notice[0]).toContain("6.16.0");
+  });
+
+  it("below 6.19 a whole-world span closes just inside ±180 without a warning (MapLibre #9018)", () => {
+    runtime.version = "6.12.0";
+    expect(render({ maxBounds: [-180, 40.5, 180, 40.9] }).ctor["maxBounds"]).toEqual([-ALMOST_180, 40.5, ALMOST_180, 40.9]);
+    expect(warnings()).toEqual([]);
   });
 
   it("finite bounds pass through unchanged", () => {
@@ -290,7 +298,7 @@ describe("live updates (the runtime host)", () => {
     runtime.version = "6.12.0";
     const { renderer, map } = await loaded({});
     await renderer.update({ config: { ...BASE, maxBounds: [-Infinity, 40.5, Infinity, 40.9] }, layers: [], sources: {}, options: {} } as never);
-    expect(map.setMaxBounds).toHaveBeenCalledWith([-180, 40.5, 180, 40.9]);
+    expect(map.setMaxBounds).toHaveBeenCalledWith([-ALMOST_180, 40.5, ALMOST_180, 40.9]);
     runtime.version = "6.18.0";
     await renderer.update({ config: { ...BASE, maxBounds: [-Infinity, 40.5, Infinity, 40.9] }, layers: [], sources: {}, options: {} } as never);
     await renderer.update({ config: { ...BASE }, layers: [], sources: {}, options: {} } as never);
