@@ -17,7 +17,10 @@
  *
  * A tile MapLibre cancels (the map moved on) is dropped from the worker's
  * queue unbuilt. A tile of a file that failed to read, or that is gone,
- * is empty: the failure was reported once, on the source.
+ * is empty: the failure was reported once, on the source. A worker that
+ * stops after it started (out of memory on a huge file, a fault in its
+ * code) settles {@link TiledFile.crashed}, whenever it happens: the layer
+ * manager reads the file on the main thread instead (ml-yor8).
  *
  * Self-contained: no import of core, none of maplibre-gl (the protocol
  * registration is handed in).
@@ -25,8 +28,9 @@
 
 import WORKER_SOURCE from "./geojson-tiler-worker?worker-source";
 import type { TilerFacts, TilerOptions } from "./geojson-tiler-core";
+import { readHints, reseat, type ReadHint, type StyleLayer } from "./geojson-tiler-layers";
 
-export type { TilerFacts, TilerOptions };
+export type { TilerFacts, TilerOptions, ReadHint, StyleLayer };
 
 /** The URL protocol the tiles are served under. */
 export const PROTOCOL = "mlym-geojson";
@@ -119,18 +123,33 @@ export class TiledFile {
   private readonly ready: Promise<TilerFacts>;
   private settleReady!: { resolve: (facts: TilerFacts) => void; reject: (error: unknown) => void };
   private cancelled = false;
+  /** The bytes handed to the worker so far: the whole file's size once read. */
+  bytes = 0;
+  /** Move a source's layers onto tiles, or off them (geojson-tiler-layers): the chunk carries it, not the entry. */
+  readonly reseat = reseat;
+  /**
+   * Settles with the worker's failure when it stops after it started — an
+   * error it threw, or the worker itself erroring — not with the file's own
+   * failure (not JSON, not GeoJSON), nor when the file is disposed.
+   */
+  readonly crashed: Promise<TilerError>;
+  private settleCrashed!: (error: TilerError) => void;
+  /** The failure {@link crashed} settled with, once it has: the worker stopped, not the file failed. */
+  crash: TilerError | null = null;
 
   constructor(private readonly worker: Worker) {
     this.tiles = `${PROTOCOL}://${this.id}/{z}/{x}/{y}`;
     this.ready = new Promise<TilerFacts>((resolve, reject) => (this.settleReady = { resolve, reject }));
     // Nobody may wait on it (a file disposed early): a failure is reported by `read`.
     this.ready.catch(() => undefined);
+    this.crashed = new Promise<TilerError>((resolve) => (this.settleCrashed = resolve));
     worker.onmessage = ({ data }: MessageEvent) => {
       const message = data as { t: string; id?: number; code?: TilerError["code"]; message?: string } & Record<string, unknown>;
       if (message.t === "ready") this.settleReady.resolve({ count: message["count"] as number, bbox: message["bbox"] as TilerFacts["bbox"] });
       else if (message.t === "error") this.fail(new TilerError(message.code ?? "internal", message.message ?? ""));
       else if (message.t === "tile") this.answer(message.id!, message["buf"]);
       else if (message.t === "columns") this.answer(message.id!, message["columns"]);
+      else if (message.t === "kinds") this.answer(message.id!, message["kinds"]);
     };
     worker.onerror = (event) => {
       event.preventDefault?.();
@@ -230,9 +249,15 @@ export class TiledFile {
 
   /**
    * The rows computed `classify` breaks read: one feature per feature of
-   * the file, in its order, holding only the named properties.
+   * the file, in its order, holding only the named properties. Never
+   * settles once the worker has stopped ({@link crash}, ml-yor8): the file
+   * is read on the main thread instead, and classify computes from that.
    */
-  async rows(fields: readonly string[]): Promise<{ type: "FeatureCollection"; features: unknown[] }> {
+  rows(fields: readonly string[]): Promise<{ type: "FeatureCollection"; features: unknown[] }> {
+    return this.readRows(fields).catch((error: unknown) => (this.crash ? new Promise<never>(() => undefined) : Promise.reject(error)));
+  }
+
+  private async readRows(fields: readonly string[]): Promise<{ type: "FeatureCollection"; features: unknown[] }> {
     await this.ready;
     if (this.failure) throw this.failure;
     const id = this.nextRequest++;
@@ -251,6 +276,48 @@ export class TiledFile {
     return { type: "FeatureCollection", features };
   }
 
+  /**
+   * Which of the named properties hold, in some feature, an object or an
+   * array (`nested`) or null (`nulls`): what a vector tile can't hold as a
+   * `geojson` source does (see geojson-tiler-core). Empty when the file
+   * failed.
+   */
+  async kinds(fields: readonly string[]): Promise<Record<string, { nested: boolean; nulls: boolean }>> {
+    try {
+      await this.ready;
+    } catch {
+      return {};
+    }
+    if (this.failure) return {};
+    const id = this.nextRequest++;
+    const kinds = await new Promise((resolve) => {
+      this.waiting.set(id, resolve as (value: unknown) => void);
+      this.worker.postMessage({ t: "kinds", id, fields: [...fields] });
+    });
+    return (kinds as Record<string, { nested: boolean; nulls: boolean }> | null) ?? {};
+  }
+
+  /**
+   * The author hints for `layers` over this file (see geojson-tiler-layers):
+   * where one reads a property the file holds nested values or nulls in.
+   */
+  hints(sourceId: string, layers: readonly StyleLayer[]): Promise<ReadHint[]> {
+    return readHints(sourceId, layers, (fields) => this.kinds(fields));
+  }
+
+  /**
+   * The words for {@link crash} (ml-yor8): the console's notice that the
+   * file is read on the page instead, and the data error for a file too
+   * large to be (500 MB or more).
+   */
+  stopped(sourceId: string, url: string): { notice: string; tooLarge: Error } {
+    const why = this.crash?.message || "the tiler worker stopped";
+    return {
+      notice: `[maplibre-yaml] Source "${sourceId}": the worker tiling ${url} stopped (${why}), so the file is read on the page instead, as a small one is.`,
+      tooLarge: new Error(`GeoJSON from ${url} is too large to read on the page (500 MB or more), and the worker that was tiling it stopped: ${why}`),
+    };
+  }
+
   /** Stop: the worker ends, its tiles are empty from now on. */
   dispose(): void {
     this.cancelled = true;
@@ -260,6 +327,7 @@ export class TiledFile {
   }
 
   private send(chunk: Uint8Array): void {
+    this.bytes += chunk.byteLength;
     const buf =
       chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength ? chunk.buffer : chunk.slice().buffer;
     this.worker.postMessage({ t: "chunk", buf }, [buf as ArrayBuffer]);
@@ -274,6 +342,7 @@ export class TiledFile {
   private fail(error: unknown): void {
     if (this.failure) return;
     this.failure = error;
+    if (!this.cancelled && error instanceof TilerError && (error.code === "worker" || error.code === "internal")) this.settleCrashed((this.crash = error));
     this.settleReady.reject(error);
     for (const id of [...this.waiting.keys()]) this.answer(id, null);
   }

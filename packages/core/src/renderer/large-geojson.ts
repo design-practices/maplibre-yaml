@@ -20,7 +20,9 @@
  * for every map on the page. maplibre-gl 3 has no promise-form
  * `addProtocol` and never tiles; neither does a page whose Content Security
  * Policy refuses `blob:` workers (the chunk finds out, and the file is read
- * on the main thread).
+ * on the main thread). A worker that stops after it started is replaced by
+ * the main-thread path once, below {@link MAIN_THREAD_GEOJSON_BYTES}; a
+ * live `url:` edit is sized anew either way (ml-yor8).
  *
  * Side-effect free and maplibre-gl free: the layer manager and `<ml-map>`'s
  * `fitTo` prefetch read it.
@@ -73,6 +75,15 @@ export function keepsGeoJSON(spec: Record<string, unknown>, lineGradient: boolea
   const format = formatOfSource(spec);
   return format === "flatgeobuf" || format === "geoparquet" || templateKeys(spec).size > 0;
 }
+
+/**
+ * The decoded size from which a GeoJSON file can't be read on the main
+ * thread at all: V8 holds no string longer than 2^29 − 24 characters
+ * (~537 MB of ASCII), and the page parses a body from one. 500 MB leaves
+ * room for that. A tiled file whose worker stopped is read on the page
+ * instead only below it (ml-yor8).
+ */
+export const MAIN_THREAD_GEOJSON_BYTES = 500_000_000;
 
 /** The sources a `line-gradient` layer draws from, by name (named sources are added before any layer). */
 export function lineGradientSources(layers: readonly unknown[]): Set<string> {

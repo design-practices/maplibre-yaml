@@ -52,6 +52,15 @@ describe("TiledFile", () => {
     worker.onerror!({ message: "Uncaught RangeError: Array buffer allocation failed", preventDefault: vi.fn() });
     await expect(reading).rejects.toMatchObject({ name: "TilerError", code: "worker", message: "Uncaught RangeError: Array buffer allocation failed" });
     await expect(file.crashed).resolves.toBeInstanceOf(TilerError);
+    expect(file.crash?.code).toBe("worker");
+    // Its words: the console's notice, and the data error for a file too large for the page.
+    const { notice, tooLarge } = file.stopped("parcels", "/big.geojson");
+    expect(notice).toBe(
+      '[maplibre-yaml] Source "parcels": the worker tiling /big.geojson stopped (Uncaught RangeError: Array buffer allocation failed), so the file is read on the page instead, as a small one is.'
+    );
+    expect(tooLarge.message).toBe(
+      "GeoJSON from /big.geojson is too large to read on the page (500 MB or more), and the worker that was tiling it stopped: Uncaught RangeError: Array buffer allocation failed"
+    );
     // Later messages change nothing.
     say({ t: "ready", count: 3, bbox: null });
     file.dispose();
@@ -89,6 +98,24 @@ describe("TiledFile", () => {
     await expect(file.crashed).resolves.toMatchObject({ code: "worker" });
     expect((await tile).data.byteLength).toBe(0);
     expect((await file.tile(0, 0, 0)).data.byteLength).toBe(0);
+  });
+
+  it("whole columns (computed classify breaks) never settle once the worker stopped — the page reads the file instead — but reject on the file's own failure", async () => {
+    const stopped = fakeWorker();
+    const a = new TiledFile(stopped.worker as never);
+    void a.read(body([bytes(10)]), ...OPTIONS).catch(() => undefined);
+    const settled = vi.fn();
+    a.rows(["AssessTot"]).then(settled, settled);
+    stopped.worker.onerror!({ message: "Uncaught RangeError: Array buffer allocation failed" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).not.toHaveBeenCalled();
+
+    const broken = fakeWorker();
+    const b = new TiledFile(broken.worker as never);
+    void b.read(body([bytes(10)]), ...OPTIONS).catch(() => undefined);
+    const rows = b.rows(["AssessTot"]);
+    broken.say({ t: "error", code: "not-geojson", message: "not a FeatureCollection" });
+    await expect(rows).rejects.toMatchObject({ code: "not-geojson" });
   });
 
   it("disposing it is no crash", async () => {

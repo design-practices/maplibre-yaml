@@ -23,7 +23,7 @@ vi.mock("../../src/renderer/large-geojson", async (importOriginal) => ({
 }));
 
 import { LayerManager } from "../../src/renderer/layer-manager";
-import { propertyReads } from "../../src/renderer/large-geojson";
+import { propertyReads, readHints, reseat } from "../../src/formats/lib/geojson-tiler-layers";
 
 const enc = new TextEncoder();
 
@@ -514,22 +514,34 @@ describe("LayerManager: a tiler worker that stops after it started (ml-yor8)", (
     warn.mockRestore();
   });
 
-  /** A tiler whose read settles as `outcome` says; `stop()` makes its worker stop later; `bytes` what it was handed. */
+  /**
+   * A tiler whose read settles as `outcome` says (an error with a worker's
+   * code: its worker stopped); `stop()` makes its worker stop later;
+   * `bytes` what it was handed. Its words are TiledFile's (geojson-tiler.test.ts).
+   */
   function crashingTiler(outcome: { count: number } | Error, bytes = 1000) {
-    let stop!: (error: Error) => void;
+    let settle!: (error: Error) => void;
     const file = {
       bytes,
-      crashed: new Promise<Error>((resolve) => (stop = resolve)),
+      crash: null as Error | null,
+      crashed: new Promise<Error>((resolve) => (settle = resolve)),
       source: vi.fn(() => ({ type: "vector", tiles: ["mlym-geojson://f1/{z}/{x}/{y}"], tileSize: 512, maxzoom: 18 })),
       read: vi.fn(async (body: LargeResponse) => {
         body.done();
-        if (outcome instanceof Error) throw outcome;
+        if (outcome instanceof Error) {
+          if (["worker", "internal"].includes((outcome as { code?: string }).code ?? "")) file.stop(outcome);
+          throw outcome;
+        }
         return outcome;
       }),
       rows: vi.fn(),
-      kinds: vi.fn(async () => ({})),
       dispose: vi.fn(),
-      stop: (error: Error) => stop(error),
+      reseat,
+      stop: (error: Error) => settle((file.crash = error)),
+      stopped: (sourceId: string, url: string) => ({
+        notice: `[maplibre-yaml] Source "${sourceId}": the worker tiling ${url} stopped (${file.crash!.message}), so the file is read on the page instead, as a small one is.`,
+        tooLarge: new Error(`GeoJSON from ${url} is too large to read on the page (500 MB or more), and the worker that was tiling it stopped: ${file.crash!.message}`),
+      }),
     };
     tiler.open = vi.fn(async () => file);
     return file;
@@ -629,26 +641,6 @@ describe("LayerManager: a tiler worker that stops after it started (ml-yor8)", (
     expect(callbacks.onDataError).not.toHaveBeenCalled();
   });
 
-  it("a whole-column scan (computed classify breaks) over a worker that stopped never refuses: classify computes from the data read here", async () => {
-    const { map } = orderedMap();
-    const file = crashingTiler({ count: 40 });
-    file.rows.mockImplementation(async () => {
-      throw crash();
-    });
-    fetchSpy.mockResolvedValueOnce(streamed(collection(40)));
-    const manager = await drawn(map);
-    await vi.waitFor(() => expect(callbacks.onDataLoaded).toHaveBeenCalled());
-    const settled = vi.fn();
-    manager.wholeColumns("big", ["i"])!.then(settled, settled);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(settled).not.toHaveBeenCalled();
-    // The file's own failure still rejects.
-    file.rows.mockImplementation(async () => {
-      throw new Error("Invalid JSON response from /big.geojson");
-    });
-    await expect(manager.wholeColumns("big", ["j"])).rejects.toThrow("Invalid JSON response");
-  });
-
   it("a worker stopping after its map was torn down changes nothing", async () => {
     const { map, sources } = orderedMap();
     const file = crashingTiler({ count: 40 });
@@ -696,6 +688,7 @@ describe("LayerManager: a live url: edit across the size threshold (ml-yor8)", (
         }),
         rows: vi.fn(),
         dispose: vi.fn(),
+        reseat,
       };
       opened.push(file);
       return file;
@@ -837,8 +830,11 @@ describe("Nested and null property values on a tiled source (ml-yor8)", () => {
         return { count: 50 };
       }),
       kinds: vi.fn(async (fields: string[]) => Object.fromEntries(fields.map((f) => [f, { nested: f === "Zoning", nulls: f === "flag" }]))),
+      // As TiledFile words them: the chunk's readHints over the worker's kinds.
+      hints: (sourceId: string, layers: never[]) => readHints(sourceId, layers, (fields) => file.kinds(fields)),
       rows: vi.fn(),
       dispose: vi.fn(),
+      reseat,
     };
     tiler.open = vi.fn(async () => file);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(collection(50))));

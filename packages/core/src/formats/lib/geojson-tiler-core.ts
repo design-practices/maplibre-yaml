@@ -15,8 +15,14 @@
  * `_geojsonTileLayer`, nested property values as JSON — prefixed with
  * `__$json__:` for maplibre-gl 6, which parses them back into objects when
  * it is queried, and bare before 6, where `queryRenderedFeatures` has always
- * returned them as JSON strings. So a document's filters, popups and
- * `feature-state` see what they see on a `geojson` source.
+ * returned them as JSON strings. So a document's popups, queries and
+ * `feature-state` see what they see on a `geojson` source. Its expressions
+ * don't quite: MapLibre draws a `geojson` source from the features
+ * themselves (nested values as values, nulls kept), a `vector` source from
+ * the tile's bytes (JSON text, no nulls). No tile encoding carries either
+ * through MapLibre's vector tile reader, so {@link TilerCore.kinds} says
+ * where a layer would read one, and the layer manager tells the page
+ * (ml-yor8).
  *
  * `updateable: false`: MapLibre keeps the source's features for its
  * `updateData`; nothing updates these, so the index keeps only its own
@@ -131,6 +137,27 @@ export class TilerCore {
   columns(fields: readonly string[]): Record<string, unknown[]> {
     const out: Record<string, unknown[]> = {};
     for (const field of fields) out[field] = this.props.map((p) => (p ? p[field] : undefined));
+    return out;
+  }
+
+  /**
+   * Which of the named properties hold, in some feature, a value a vector
+   * tile can't (ml-yor8): an object or an array (written as JSON text, so a
+   * layer's expressions read a string where a `geojson` source hands them
+   * the value), or null (left out, so `["has", key]` is false there).
+   */
+  kinds(fields: readonly string[]): Record<string, { nested: boolean; nulls: boolean }> {
+    const out: Record<string, { nested: boolean; nulls: boolean }> = {};
+    for (const field of fields) {
+      const kind: { nested: boolean; nulls: boolean } = (out[field] = { nested: false, nulls: false });
+      for (const p of this.props) {
+        if (!p || !Object.prototype.hasOwnProperty.call(p, field)) continue;
+        const value = p[field];
+        if (value === null) kind.nulls = true;
+        else if (typeof value === "object") kind.nested = true;
+        if (kind.nested && kind.nulls) break;
+      }
+    }
     return out;
   }
 

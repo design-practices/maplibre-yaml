@@ -130,6 +130,31 @@ There is nothing to write: the same YAML draws the same map. Filters,
 reads the column) and `ml-map:layer-data-loaded`'s count work as on a small
 file, and a file that fails to load is reported in the same words.
 
+A live edit that points a source's `url:` at a large file moves the source
+onto tiles; pointing it back at a small file moves it back to a `geojson`
+source. Its layers keep their place either way. If the worker stops partway
+(it can run out of memory on a very large file), the file is read on the
+page instead, the way a small file is, and the console says why. The one
+exception is a file of 500 MB or more: the page can't parse that much
+GeoJSON, so the source reports a data error that says so.
+
+Vector tiles can't hold every value a `geojson` source can, and an
+expression reads two kinds differently from tiles:
+
+- **Objects and arrays** in a property become JSON text. MapLibre's own
+  `geojson` source passes the value itself to expressions, so
+  `["get", "district", ["get", "zoning"]]` works on a small file and finds
+  nothing on a tiled one. Popups and `queryRenderedFeatures` still get the
+  value (an object on maplibre-gl 6, JSON text before 6, the same as a
+  `geojson` source).
+- **Null values** are dropped, so `["has", "key"]` is false where the value
+  is null.
+
+When a layer's expressions read one of these properties from a tiled file,
+the console names the layer and the property. To fix it, flatten the value
+into top-level properties in the file (`zoning_district`), or keep the
+page's GeoJSON on the main thread (below).
+
 These sources keep the main-thread path whatever their size, because a
 vector source can't do what they ask: `cluster`, `lineMetrics` (and a layer
 over it that paints `line-gradient`), `refresh:`, `stream:` and
