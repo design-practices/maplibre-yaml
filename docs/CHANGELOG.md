@@ -1,5 +1,42 @@
 # @maplibre-yaml/docs
 
+## 0.1.11
+
+### Patch Changes
+
+- Updated dependencies [69cc7ab]
+- Updated dependencies [a46b152]
+- Updated dependencies [4ad8702]
+- Updated dependencies [55c746a]
+- Updated dependencies [e52a705]
+- Updated dependencies [4e1ec1f]
+- Updated dependencies [4f8bc89]
+- Updated dependencies [7088a92]
+- Updated dependencies [2ad1f10]
+- Updated dependencies [da95d96]
+- Updated dependencies [c43a9bf]
+- Updated dependencies [d2a7c18]
+- Updated dependencies [d077bec]
+- Updated dependencies [95d0180]
+- Updated dependencies [52b5b44]
+- Updated dependencies [abfa202]
+- Updated dependencies [0387c17]
+- Updated dependencies [88e2f64]
+- Updated dependencies [da95d96]
+- Updated dependencies [896e7b4]
+- Updated dependencies [bd4dab7]
+- Updated dependencies [e32a31c]
+- Updated dependencies [ec831ea]
+- Updated dependencies [a6930ba]
+- Updated dependencies [3a82788]
+- Updated dependencies [7c8f76c]
+- Updated dependencies [b9e5e5c]
+- Updated dependencies [b38c275]
+- Updated dependencies [95f609c]
+  - @maplibre-yaml/core@0.12.0
+  - @maplibre-yaml/effects@0.2.0
+  - @maplibre-yaml/astro@0.9.0
+
 ## 0.1.10
 
 ### Patch Changes

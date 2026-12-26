@@ -45,7 +45,7 @@ a story map, a thematic map, large data)
     <!-- Register the <ml-map> web component -->
     <script
       type="module"
-      src="https://unpkg.com/@maplibre-yaml/core@0.11/register.js"
+      src="https://unpkg.com/@maplibre-yaml/core@0.12/register.js"
     ></script>
   </head>
   <body>
@@ -141,7 +141,7 @@ if (result.success) {
 }
 ```
 
-From a CDN, import it from `https://esm.sh/@maplibre-yaml/core@0.11?external=maplibre-gl`.
+From a CDN, import it from `https://esm.sh/@maplibre-yaml/core@0.12?external=maplibre-gl`.
 See [Vanilla JavaScript](https://docs.maplibre-yaml.org/integrations/vanilla-js/)
 and the [TypeScript API reference](https://docs.maplibre-yaml.org/reference/api/maplibre-yaml/core/).
 

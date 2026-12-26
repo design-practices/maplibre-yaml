@@ -1,5 +1,33 @@
 # @maplibre-yaml/cli
 
+## 0.9.0
+
+### Minor Changes
+
+- a6930ba: The Protomaps basemap shorthand takes `key:` as the alternative to `pmtiles:`: `mapStyle: { key, flavor?, lang?, glyphs?, sprite? }` builds the same generated style on Protomaps' hosted tiles (`https://api.protomaps.com/tiles/v4.json?key=…`, the v4 tile schema), with flavors, labels in the page's language, the right-to-left plugin, the missing-icon placeholder and the basemap notices — in v1 and v2 documents, stories and `defaultMapStyle`. Exactly one of `key:` and `pmtiles:`: both is an error. The key can stay out of shared YAML: `<ml-map protomaps-key="…">` (each map's own, never an ancestor's) and `<ml-scrollytelling protomaps-key="…">` (passed on to the story's map, live), the `protomapsKey` property, the Astro components' `protomapsKey` prop and `mlym preview --protomaps-key` (or the `PROTOMAPS_KEY` environment variable) supply it and win over the document's; a document with neither then validates with a note (an empty `mapStyle: {}` stays an error), and on a page with no key the map draws on a plain background with a notice saying what to add. The hosted URL goes through `allowedOrigins` like any fetched URL, a refused key gets a notice saying what to check, and the key is never printed in a notice, error or warning. `mlym emit` writes `key=YOUR_PROTOMAPS_KEY` in place of the key, with a warning, unless `--include-key`.
+
+### Patch Changes
+
+- 0513163: The pages `mlym init --template basic` and `--template story` write now start maplibre-gl and the map's document downloading with the page: two optional lines under the import map, `<link rel="modulepreload">` for the import map's `maplibre-gl.mjs` and `<link rel="preload" as="fetch" crossorigin>` for `map.yaml` (or `story.yaml`). Without them the browser finds each file only after the one before it has arrived; with them a scaffolded page shows its map about two seconds sooner on a slow (Fast 3G) connection. Each line names exactly the address the page asks for later, so nothing downloads twice; delete both and the page works as before.
+- Updated dependencies [69cc7ab]
+- Updated dependencies [2ad1f10]
+- Updated dependencies [da95d96]
+- Updated dependencies [d2a7c18]
+- Updated dependencies [d077bec]
+- Updated dependencies [abfa202]
+- Updated dependencies [0387c17]
+- Updated dependencies [88e2f64]
+- Updated dependencies [da95d96]
+- Updated dependencies [896e7b4]
+- Updated dependencies [bd4dab7]
+- Updated dependencies [e32a31c]
+- Updated dependencies [ec831ea]
+- Updated dependencies [a6930ba]
+- Updated dependencies [b9e5e5c]
+- Updated dependencies [b38c275]
+- Updated dependencies [95f609c]
+  - @maplibre-yaml/core@0.12.0
+
 ## 0.8.0
 
 ### Minor Changes
