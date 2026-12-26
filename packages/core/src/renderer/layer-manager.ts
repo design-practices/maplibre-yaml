@@ -601,14 +601,19 @@ export class LayerManager {
       (sourceId, template) => this.retime(sourceId, template),
       data.timeNext,
       // The next frame of a grid, into the decode cache — unless allowedOrigins refuse it: then nothing is requested.
+      // Queued a microtask ahead, so a map destroyed meanwhile asks for nothing (ml-vuqw).
       (_sourceId, spec) => {
+        if (this.destroyed) return;
         if (isGridSource(spec) && !originRefusal(this.policy, sourceUrls(spec), containerUrls(spec))) this.gridSources().prefetch(spec);
       },
       // A templated source's first frame (playback's first step waits for it): a grid's field; a GeoJSON
       // `url:`'s first read (ml-tfyn); an image through the browser's cache, as a step preloads one
-      // (retime); the rest at once.
+      // (retime); the rest at once. Asked a microtask after the fill: a map destroyed meanwhile
+      // preloads nothing (ml-vuqw).
       (sourceId, spec) =>
-        this.grids?.has(sourceId)
+        this.destroyed
+          ? undefined
+          : this.grids?.has(sourceId)
           ? this.grids.ready(sourceId)
           : (this.firstLoads.get(sourceId) ??
             // On the map as an image: not a refused frame's stand-in.
@@ -1161,7 +1166,8 @@ export class LayerManager {
 
   /** The grid sources' manager (grid source, U3), created for the first grid; its outcomes feed the callbacks and the failed set. */
   private gridSources(): GridSourceManager {
-    return (this.grids ??= new GridSourceManager({
+    if (this.grids) return this.grids;
+    this.grids = new GridSourceManager({
       onLoaded: (sourceId) => {
         // A new field for the source (a URL change, a refit) is drawn in place by every layer over it (R11).
         this.flows.swap(sourceId, this.grids?.get(sourceId));
@@ -1171,7 +1177,10 @@ export class LayerManager {
         this.failed.add(sourceId);
         this.callbacks.onSourceError?.(sourceId, error);
       },
-    }));
+    });
+    // Asked for after destroy() (a frame's settle, a page's gridReady): one that loads nothing (ml-vuqw).
+    if (this.destroyed) this.grids.destroy();
+    return this.grids;
   }
 
   /** Whether `sourceId` is a grid source this manager holds (decoded or not). */
@@ -1860,6 +1869,8 @@ export class LayerManager {
       if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; "${named}" is type: ${String(spec["type"])}.`);
     } else {
       await this.addSource(sourceId, layer, awaitData);
+      // Torn down meanwhile: no chunk to download for a map that is gone (ml-vuqw).
+      if (this.destroyed) return;
     }
     await this.flows.load(owns, sourceId);
     if (awaitData && this.grids?.has(sourceId)) await this.grids.ready(sourceId).catch(() => undefined);
