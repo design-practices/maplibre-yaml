@@ -84,6 +84,15 @@
  * Effects reach a map that is already showing (ml-wyxo): the demo page
  * loads the map first and the effects after, as the docs page may.
  *
+ * The frame counts (2, 7c, 8d, 9d, 10d) are the demo page's counters, read
+ * through e2e/repaints.ts (ml-x94p): a quiet window (hidden, reduced motion,
+ * idle) settles first and asserts the effects' own repaints — calls whose
+ * stack passes through the effects package or the look's effect.js — are 0,
+ * with the callers' stacks as the failure message, and its frames (raf) at
+ * most 2; the total, MapLibre's late calls included, is logged. A visible
+ * window asserts the effects' repaints are > 3, so a stack match that broke
+ * (and would count 0 everywhere) fails there rather than passing quietly.
+ *
  * Hermetic: the demo runs on the vendored lower-Manhattan fixture
  * (OpenStreetMap, ODbL) and the e2e server's empty glyphs; the docs page's
  * OpenFreeMap requests are answered from the same fixture. Any other
@@ -97,6 +106,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 const ROOT = join(__dirname, "..");
 const DIST = join(ROOT, "docs", "dist");
@@ -272,15 +282,13 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
 
   test("2. the datastreams move: frames while visible, none in a hidden tab, and none at all under reduced motion", async ({ page }) => {
     const { errors } = await guard(page);
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__look;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
+    const quiet = async (ms: number) => {
+      await settle(page, "__look");
+      return countRepaints(page, ms, "__look");
+    };
     await open(page, "look=gridrunner");
-    const moving = await countFor(1000);
+    // 2 s, not 1: SwiftShader on a loaded runner can draw 3 frames a second
+    const moving = await countRepaints(page, 2000, "__look");
     // the roads' pulses at two moments differ; the buildings do not move
     const a = await shot(page);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
@@ -291,22 +299,24 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
-    const hidden = await countFor(2000);
+    const hidden = await quiet(2000);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "look=gridrunner");
-    const still = await countFor(2000);
+    const still = await quiet(2000);
     const c = await shot(page);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
     const d = await shot(page);
     console.log(
-      `[looks] gridrunner datastreams: visible 1 s ${JSON.stringify(moving)}, ${moved} px moved in 0.4 s; hidden 2 s ${JSON.stringify(hidden)}; reduced motion 2 s ${JSON.stringify(still)}, ${differingPixels(c, d)} px moved`
+      `[looks] gridrunner datastreams: visible 2 s ${JSON.stringify({ triggerRepaint: moving.triggerRepaint, effects: moving.effects, raf: moving.raf })}, ${moved} px moved in 0.4 s; hidden 2 s ${counts(hidden)}; reduced motion 2 s ${counts(still)}, ${differingPixels(c, d)} px moved`
     );
-    expect(moving.triggerRepaint).toBeGreaterThan(3);
+    // the look's own frames: a stack match that broke would count 0 here too
+    expect(moving.effects, callers(moving)).toBeGreaterThan(3);
     expect(moved).toBeGreaterThan(200);
-    expect(hidden.triggerRepaint).toBe(0);
+    // the effects ask for nothing; MapLibre's own late calls are logged, not failed
+    expect(hidden.effects, callers(hidden)).toBe(0);
     expect(hidden.raf).toBeLessThanOrEqual(2);
-    expect(still.triggerRepaint).toBe(0);
+    expect(still.effects, callers(still)).toBe(0);
     expect(still.raf).toBeLessThanOrEqual(2);
     expect(differingPixels(c, d)).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
@@ -451,15 +461,13 @@ test.describe("the Night look on the hermetic demo (maplibre-gl 5+)", () => {
 
   test("7c. night moves while visible, schedules nothing in a hidden tab, and holds still under reduced motion", async ({ page }) => {
     const { errors } = await guard(page);
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__look;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
+    const quiet = async (ms: number) => {
+      await settle(page, "__look");
+      return countRepaints(page, ms, "__look");
+    };
     await open(page, "look=night-kodachrome");
-    const moving = await countFor(1000);
+    // 2 s, not 1: SwiftShader on a loaded runner can draw 3 frames a second
+    const moving = await countRepaints(page, 2000, "__look");
     const a = await shot(page);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
     const b = await shot(page);
@@ -469,22 +477,24 @@ test.describe("the Night look on the hermetic demo (maplibre-gl 5+)", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
-    const hidden = await countFor(2000);
+    const hidden = await quiet(2000);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "look=night-kodachrome");
-    const still = await countFor(2000);
+    const still = await quiet(2000);
     const c = await shot(page);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
     const d = await shot(page);
     console.log(
-      `[looks] night: visible 1 s ${JSON.stringify(moving)}, ${moved} px moved in 0.4 s; hidden 2 s ${JSON.stringify(hidden)}; reduced motion 2 s ${JSON.stringify(still)}, ${differingPixels(c, d)} px moved`
+      `[looks] night: visible 2 s ${JSON.stringify({ triggerRepaint: moving.triggerRepaint, effects: moving.effects, raf: moving.raf })}, ${moved} px moved in 0.4 s; hidden 2 s ${counts(hidden)}; reduced motion 2 s ${counts(still)}, ${differingPixels(c, d)} px moved`
     );
-    expect(moving.triggerRepaint).toBeGreaterThan(3);
+    // the look's own frames: a stack match that broke would count 0 here too
+    expect(moving.effects, callers(moving)).toBeGreaterThan(3);
     expect(moved).toBeGreaterThan(200);
-    expect(hidden.triggerRepaint).toBe(0);
+    // the effects ask for nothing; MapLibre's own late calls are logged, not failed
+    expect(hidden.effects, callers(hidden)).toBe(0);
     expect(hidden.raf).toBeLessThanOrEqual(2);
-    expect(still.triggerRepaint).toBe(0);
+    expect(still.effects, callers(still)).toBe(0);
     expect(still.raf).toBeLessThanOrEqual(2);
     expect(differingPixels(c, d)).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
@@ -697,23 +707,21 @@ test.describe("the Watercolour look on the hermetic demo (maplibre-gl 5+)", () =
 
   test("8d. watercolour is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
     const { errors } = await guard(page);
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__look;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
+    const quiet = async (ms: number) => {
+      await settle(page, "__look");
+      return countRepaints(page, ms, "__look");
+    };
     await open(page, "look=watercolour");
-    const idle = await countFor(1500);
+    const idle = await quiet(1500);
     const a = await shot(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "look=watercolour");
-    const still = await countFor(1500);
+    const still = await quiet(1500);
     const b = await shot(page);
-    console.log(`[looks] watercolour: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    console.log(`[looks] watercolour: idle 1.5 s ${counts(idle)}; reduced motion 1.5 s ${counts(still)}; ${differingPixels(a, b)} px differ`);
     for (const c of [idle, still]) {
-      expect(c.triggerRepaint).toBe(0);
+      // the effects ask for nothing; MapLibre's own late calls are logged, not failed
+      expect(c.effects, callers(c)).toBe(0);
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame
@@ -928,23 +936,21 @@ test.describe("the Ink look on the hermetic demo (maplibre-gl 5+)", () => {
 
   test("9d. ink is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
     const { errors } = await guard(page);
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__look;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
+    const quiet = async (ms: number) => {
+      await settle(page, "__look");
+      return countRepaints(page, ms, "__look");
+    };
     await open(page, "look=ink");
-    const idle = await countFor(1500);
+    const idle = await quiet(1500);
     const a = await shot(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "look=ink");
-    const still = await countFor(1500);
+    const still = await quiet(1500);
     const b = await shot(page);
-    console.log(`[looks] ink: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    console.log(`[looks] ink: idle 1.5 s ${counts(idle)}; reduced motion 1.5 s ${counts(still)}; ${differingPixels(a, b)} px differ`);
     for (const c of [idle, still]) {
-      expect(c.triggerRepaint).toBe(0);
+      // the effects ask for nothing; MapLibre's own late calls are logged, not failed
+      expect(c.effects, callers(c)).toBe(0);
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame
@@ -1311,23 +1317,21 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
 
   test("10d. isometric is still: an idle map schedules no frames, and reduced motion changes nothing", async ({ page }) => {
     const { errors } = await guard(page);
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__look;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
+    const quiet = async (ms: number) => {
+      await settle(page, "__look");
+      return countRepaints(page, ms, "__look");
+    };
     await open(page, "look=isometric");
-    const idle = await countFor(1500);
+    const idle = await quiet(1500);
     const a = await shot(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "look=isometric");
-    const still = await countFor(1500);
+    const still = await quiet(1500);
     const b = await shot(page);
-    console.log(`[looks] isometric: idle 1.5 s ${JSON.stringify(idle)}; reduced motion 1.5 s ${JSON.stringify(still)}; ${differingPixels(a, b)} px differ`);
+    console.log(`[looks] isometric: idle 1.5 s ${counts(idle)}; reduced motion 1.5 s ${counts(still)}; ${differingPixels(a, b)} px differ`);
     for (const c of [idle, still]) {
-      expect(c.triggerRepaint).toBe(0);
+      // the effects ask for nothing; MapLibre's own late calls are logged, not failed
+      expect(c.effects, callers(c)).toBe(0);
       expect(c.raf).toBeLessThanOrEqual(2);
     }
     // nothing in the look moves, so reduced motion draws the same frame

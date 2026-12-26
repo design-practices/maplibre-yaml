@@ -84,8 +84,34 @@
       return target;
     };
 
-    // Counters for the idle check: no repaint, no frame while the map rests.
-    const counters = { triggerRepaint: 0, raf: 0, reset() { this.triggerRepaint = 0; this.raf = 0; } };
+    // Counters for the idle check: no repaint, no frame while the map rests
+    // (read by e2e/effects-gallery.spec.ts through e2e/repaints.ts).
+    // `triggerRepaint` counts every caller: MapLibre's own (a frame that
+    // ends dirty — 5.x keeps rendering a while after an animation stops —
+    // a tile or source event, a resize) as well as the effects'. `effects`
+    // counts the calls whose stack passes through the effects package's
+    // modules (/packages/effects/) or a look's own module
+    // (/looks/<look>/effect.js): an animated look asking for frames while
+    // hidden or under reduced motion is what R19 and the idle checks guard,
+    // whichever of the two schedules them. The first stacks are kept so a
+    // count says who asked. Stacks are read only once a spec has reset the
+    // counters, so a page nobody counts on pays nothing for them.
+    const EFFECT_FRAMES = /\/packages\/effects\/|\/looks\/[^/]+\/effect\.js/;
+    const counters = {
+      triggerRepaint: 0, effects: 0, raf: 0, stacks: [], armed: false,
+      reset() { this.triggerRepaint = 0; this.effects = 0; this.raf = 0; this.stacks = []; this.armed = true; },
+      read() { return { triggerRepaint: this.triggerRepaint, effects: this.effects, raf: this.raf, stacks: this.stacks }; },
+      repaint() {
+        this.triggerRepaint++;
+        if (!this.armed) return;
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 64;
+        const stack = new Error().stack ?? "";
+        Error.stackTraceLimit = limit;
+        if (EFFECT_FRAMES.test(stack)) this.effects++;
+        if (this.stacks.length < 8) this.stacks.push(stack);
+      },
+    };
     const origRaf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (cb) => { counters.raf++; return origRaf(cb); };
     const settle = (map) => new Promise((r) => { map.once("idle", () => r()); map.triggerRepaint(); });
@@ -184,7 +210,7 @@
       const map = await el.mapReady();
       hostMap(map);
       const origRepaint = map.triggerRepaint.bind(map);
-      map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
+      map.triggerRepaint = () => { counters.repaint(); origRepaint(); };
 
       // Then the effects, as the docs page loads them: the look's module
       // (it registers nothing on import), then the package with its

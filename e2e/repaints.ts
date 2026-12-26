@@ -1,7 +1,9 @@
 /**
- * The effects demo page's frame counters (examples/verification/effects/
- * index.html, `__fx.counters`), shared by the specs that check the
- * animation policy (R19) and the idle clause (KTD7). Not a spec.
+ * The demo pages' frame counters, shared by the specs that check the
+ * animation policy (R19) and the idle clause (KTD7): the effects page
+ * (examples/verification/effects/index.html, `__fx.counters`) and the
+ * effects gallery's looks page (examples/verification/looks/index.html,
+ * `__look.counters`, e2e/effects-gallery.spec.ts). Not a spec.
  *
  * @remarks
  * The page wraps `map.triggerRepaint` for every caller, so MapLibre's own
@@ -19,10 +21,16 @@
  */
 import type { Page } from "@playwright/test";
 
+/** The page's global: `__fx` on the effects page, `__look` on the looks page. */
+export type DemoGlobal = "__fx" | "__look";
+
 export interface Repaints {
   /** Every `map.triggerRepaint` call, MapLibre's included. */
   triggerRepaint: number;
-  /** The calls whose stack passes through `/packages/effects/`. */
+  /**
+   * The calls whose stack passes through `/packages/effects/` (on the looks
+   * page, or through a look's `/looks/<look>/effect.js`).
+   */
   effects: number;
   /** `requestAnimationFrame` calls: frames anyone scheduled. */
   raf: number;
@@ -31,25 +39,28 @@ export interface Repaints {
 }
 
 /** Reset the counters, wait `ms`, read them. */
-export function countRepaints(page: Page, ms: number): Promise<Repaints> {
-  return page.evaluate(async (d) => {
-    const s = (window as any).__fx;
-    s.counters.reset();
-    await new Promise((r) => setTimeout(r, d));
-    return s.counters.read();
-  }, ms);
+export function countRepaints(page: Page, ms: number, global: DemoGlobal = "__fx"): Promise<Repaints> {
+  return page.evaluate(
+    async ([d, g]) => {
+      const s = (window as any)[g];
+      s.counters.reset();
+      await new Promise((r) => setTimeout(r, d));
+      return s.counters.read();
+    },
+    [ms, global] as const
+  );
 }
 
 /**
  * Before a quiet window: the effects' in-flight work lands and the map goes
  * idle, so what the window counts is what the page schedules from rest.
  */
-export function settle(page: Page): Promise<void> {
-  return page.evaluate(async () => {
-    const s = (window as any).__fx;
+export function settle(page: Page, global: DemoGlobal = "__fx"): Promise<void> {
+  return page.evaluate(async (g) => {
+    const s = (window as any)[g];
     await s.whenEffectsReady();
     await s.idle();
-  });
+  }, global);
 }
 
 /** The counts for a log line; when anything asked for a frame, who did. */
