@@ -192,7 +192,7 @@ the document's `state:` values at runtime, and `camera="host"` on the
 element keeps an update from moving a reader's own view. Full rules:
 [`<ml-map>` reference](/reference/elements/#updating-the-document).
 
-## Five things agents get wrong \{#four-things-agents-get-wrong}
+## Six things agents get wrong \{#four-things-agents-get-wrong}
 
 ### 1. A map document is `type: map` with a `config:` block \{#1-ml-map-src-wants-a-type-map-block-not-a-pages-document}
 
@@ -327,6 +327,41 @@ layers:
 
 See [STAC catalogs](/guides/stac/) for `collection:`, `item:`, `asset:` and
 `version:`.
+
+### 6. The page decides what a document may do \{#6-the-page-decides}
+
+An agent that writes `click.emit`, `hover.emit` or an `!html` popup value
+often stops at the YAML, and the map then does nothing, or shows the tags as
+text. Nothing in a document can switch these on; the page that embeds it
+does ([Trust and allowed origins](/reference/elements/#trust-and-allowed-origins)):
+
+- **`emit` is inert unless the page sets `trust`** (`<ml-map trust>`, the
+  Astro `trust` prop). Then each event arrives as an `ml-map:emit` DOM event,
+  `detail: { event, payload }`
+  ([Host events](/reference/elements/#host-events-clickemit-under-ml-map)).
+  If you write `emit:`, write the listening page too.
+- **`!html` is escaped unless the page sets `allow-html`** (Astro
+  `allowHtml`); `trust` alone doesn't render it. Popup elements (`h3:`,
+  `p:`, `a:`) need neither.
+- **`allowed-origins`** (Astro `allowedOrigins`) limits where the
+  document's URLs may point; a source, basemap or image on an origin it
+  doesn't list is refused before it is requested.
+
+```html
+<ml-map src="/maps/quakes.yaml" trust></ml-map>
+<script type="module">
+  const handlers = new Map([["select", (payload) => console.log(payload)]]);
+  document.querySelector("ml-map").addEventListener("ml-map:emit", (e) => {
+    handlers.get(e.detail.event)?.(e.detail.payload);
+  });
+</script>
+```
+
+A [hosted Protomaps basemap](/guides/host-your-own-basemap/#page-key) is the
+same kind of decision: leave `key:` out of a document you share and give the
+page the key (`<ml-map protomaps-key>`, Astro `protomapsKey`), which wins over
+the document's. `mlym emit` writes a placeholder for the key unless
+`--include-key`.
 
 ## In CI
 

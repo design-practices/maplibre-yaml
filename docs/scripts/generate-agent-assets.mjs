@@ -391,6 +391,19 @@ function htmlPage(version) {
 </html>`;
 }
 
+/**
+ * 6. The page that trusts a document and listens for its \`emit\` events
+ * (docs/src/content/docs/reference/elements.mdx, Host events).
+ */
+const EMIT_PAGE_EXAMPLE = `<ml-map src="./map.yaml" trust></ml-map>
+<script type="module">
+  // The document names the event: look it up in a Map, never handlers[name].
+  const handlers = new Map([["select", (payload) => console.log(payload)]]);
+  document.querySelector("ml-map").addEventListener("ml-map:emit", (e) => {
+    handlers.get(e.detail.event)?.(e.detail.payload);
+  });
+</script>`;
+
 const SCHEMA_ROLES = {
   map: 'a map document (`type: map`)',
   scrollytelling: 'a story map (`type: scrollytelling`)',
@@ -477,6 +490,29 @@ ${LARGE_DATA_EXAMPLE}
 ${CLASSIFY_EXAMPLE}
 \`\`\`
 
+6. **The page decides what a document may do, never the document.**
+   Nothing written in a document can switch these on; the HTML page that
+   embeds it does (${SITE}/reference/elements/#trust-and-allowed-origins):
+   - \`click.emit\` / \`hover.emit\` are **inert** (they validate, then
+     nothing fires) unless the page sets \`trust\` (\`<ml-map trust>\`,
+     Astro \`trust\`). Then each one arrives as an \`ml-map:emit\` DOM event,
+     \`detail: { event, payload }\`. If you write \`emit:\`, also write the
+     page that trusts the document and listens for it (below). A
+     \`MapRenderer\` takes \`capabilities: { trust: "trusted" }\` and a
+     \`hostHandlers\` entry for the event's name instead.
+   - \`!html\` popup text (\`{ "$html": "…" }\` in JSON or TOML) is shown
+     **escaped**, tags and all, unless the page sets \`allow-html\`
+     (Astro \`allowHtml\`); \`trust\` alone doesn't render it. Prefer
+     popup elements (\`h3:\`, \`p:\`, \`a:\`), which need neither.
+   - \`allowed-origins\` on the page (Astro \`allowedOrigins\`) limits where
+     the document's URLs may point: a source, basemap, image or effect
+     texture on an unlisted origin is refused before it is requested. Put
+     data on the page's own origin or an origin the page lists.
+
+\`\`\`html
+${EMIT_PAGE_EXAMPLE}
+\`\`\`
+
 ## Show it on a page
 
 Save the document as \`map.yaml\` next to this \`index.html\`, and serve the
@@ -508,8 +544,10 @@ ${htmlPage(version)}
   \`mapStyle: data/city.pmtiles\`, or \`mapStyle: { pmtiles: data/city.pmtiles,
   flavor: dark }\`. The same basemap from Protomaps' hosted API:
   \`mapStyle: { key: <API key>, flavor: dark }\` — or leave \`key:\` out and
-  give the page the key (\`<ml-map protomaps-key>\`, Astro \`protomapsKey\`);
-  \`mlym emit\` writes a placeholder for the key unless \`--include-key\`.
+  give the page the key (\`<ml-map protomaps-key>\`, Astro \`protomapsKey\`),
+  which keeps it out of a shared document; the page's key wins over the
+  document's. \`mlym emit\` writes a \`YOUR_PROTOMAPS_KEY\` placeholder for the
+  key unless \`--include-key\`.
   ${SITE}/guides/host-your-own-basemap/
 - Story maps: chapters that move the camera, show and hide layers and run
   actions (\`onChapterEnter\`, \`onChapterExit\`) as the reader scrolls, with a
@@ -617,7 +655,8 @@ In a TOML document, these fail or mean something other than intended:
 - A layer's own key (\`minzoom\`, \`source\`) after a \`[layers.paint]\` header:
   every key after a header belongs to that table. Write plain keys first.
 - \`!html\`: JSON and TOML have no tags. Write \`{ "$html" = "<em>…</em>" }\`
-  (JSON: \`{ "$html": "…" }\`), under the same trust rule.
+  (JSON: \`{ "$html": "…" }\`), under the same rule: escaped unless the
+  page sets \`allow-html\`.
 
 ## Most instructive complete configs
 
@@ -672,7 +711,8 @@ TOML's gaps, and what to write instead:
   (\`[sources.quakes]\`, then \`source = "quakes"\` or
   \`source = { "$ref" = "#/sources/quakes" }\`); write repeated values out.
 - No tags. \`!html\` is \`{ "$html" = "…" }\` (JSON \`{ "$html": "…" }\`), and the
-  same trust rule decides whether it renders as markup.
+  same rule decides whether it renders as markup: only on a page that sets
+  \`allow-html\`.
 - Quote keys that start with \`$\` (\`"$ref"\`, \`"$html"\`, \`"$schema"\`) and every
   string value, colours included: a bare \`#\` starts a comment.
 - Dotted bare keys nest (\`a.b = 1\` is \`a = { b = 1 }\`); quote a key that

@@ -261,6 +261,20 @@ function emit(
   };
 }
 
+/**
+ * What every schema's root description says about the page's policy (ml-768):
+ * an agent reading only the schema must learn that a document can't grant
+ * itself `emit`, `!html` markup or unrestricted fetches. Mirrors
+ * docs/src/content/docs/reference/elements.mdx#trust-and-allowed-origins.
+ */
+export const PAGE_POLICY_NOTE =
+  " The embedding page, not the document, decides what a document may do: " +
+  "`click.emit` and `hover.emit` are inert unless the page sets `trust` " +
+  "(`<ml-map trust>`, Astro `trust`), and then arrive as `ml-map:emit` DOM " +
+  "events; `!html` popup text is escaped unless the page sets `allow-html`; " +
+  "and the page's `allowed-origins` limits where the document's URLs (sources, " +
+  "basemap, images) may point.";
+
 /** The block names emitted, in stable order. */
 export const SCHEMA_NAMES = ["map", "scrollytelling", "any"] as const;
 export type SchemaName = (typeof SCHEMA_NAMES)[number];
@@ -274,14 +288,16 @@ export function buildSchemas(): Record<SchemaName, JsonSchema> {
     title: "maplibre-yaml map block",
     description:
       "A single `type: map` block — the unit consumed by <ml-map src> and " +
-      "by `mlym validate`.",
+      "by `mlym validate`." +
+      PAGE_POLICY_NOTE,
   });
 
   const scrollytelling = emit(ScrollytellingBlockSchema, "scrollytelling", {
     title: "maplibre-yaml scrollytelling block",
     description:
       "A single `type: scrollytelling` block with chapters — the unit " +
-      "consumed by <ml-map src> and by `mlym validate`.",
+      "consumed by <ml-scrollytelling src> and by `mlym validate`." +
+      PAGE_POLICY_NOTE,
   });
 
   // `any` mirrors the safeParseAny dispatcher: map | scrollytelling,
@@ -294,7 +310,8 @@ export function buildSchemas(): Record<SchemaName, JsonSchema> {
       description:
         "Any maplibre-yaml document: a `type: map` block or a " +
         "`type: scrollytelling` block. Mirrors the `safeParseAny` dispatcher " +
-        "used by <ml-map> and `mlym validate`.",
+        "used by <ml-map> and `mlym validate`." +
+        PAGE_POLICY_NOTE,
     },
   );
   // zod unions convert to `anyOf`; rename to `oneOf` since exactly one of the

@@ -160,3 +160,106 @@ test("every docs-site link in llms.txt and llms-full.txt has a page or file behi
   const missing = links.filter((l) => !sourceOf(l));
   assert.deepEqual(missing, []);
 });
+
+/*
+ * The page's policy (ml-768): `emit` is inert unless the embedding page sets
+ * `trust`, `!html` is escaped unless it sets `allow-html`, `allowed-origins`
+ * limits fetches, and a page's Protomaps key wins over the document's. The
+ * docs pages (reference/elements.mdx#trust-and-allowed-origins) say so, but
+ * an agent reads llms.txt, llms-full.txt and the JSON Schemas (hosted at
+ * /schema/, printed by `mlym schema`) instead — so each must say it too, or
+ * an agent writes `click.emit` and ships a map that silently does nothing.
+ */
+
+/** Every `[name, node]` of a JSON Schema that is a property called `name`. */
+function propertiesNamed(schema, name) {
+  const out = [];
+  (function walk(node, path) {
+    if (!node || typeof node !== "object") return;
+    if (node.properties && typeof node.properties === "object" && node.properties[name]) {
+      out.push([`${path}/properties/${name}`, node.properties[name]]);
+    }
+    for (const [k, v] of Object.entries(node)) walk(v, `${path}/${k}`);
+  })(schema, "#");
+  return out;
+}
+
+function assertSaysPagePolicy(text, where) {
+  assert.match(text, /`click\.emit` \/ `hover\.emit` are \*\*inert\*\*|emit` is inert unless the page sets `trust`/, `${where}: emit is inert`);
+  for (const needle of ["`trust`", "ml-map:emit", "detail: { event, payload }", "`allow-html`", "`allowHtml`", "escaped", "`allowed-origins`", "`allowedOrigins`"]) {
+    assert.ok(text.includes(needle), `${where} says ${needle}`);
+  }
+}
+
+test("llms.txt says the page, not the document, decides emit, !html and allowed origins (ml-768)", () => {
+  const first = section(llms, "Read these first — the mistakes agents make most");
+  const item = first.slice(first.indexOf("6. **The page decides"));
+  assert.ok(item.length > 0 && first.includes("6. **The page decides"), "a sixth mistake: the page's policy");
+  assertSaysPagePolicy(item, "llms.txt");
+  assert.ok(item.includes('capabilities: { trust: "trusted" }') && item.includes("hostHandlers"), "MapRenderer's form");
+  // The listening page: trusts the document and handles ml-map:emit.
+  const page = fences(item, "html")[0];
+  assert.ok(page, "an HTML example of the listening page");
+  assert.match(page, /<ml-map [^>]*\btrust\b[^>]*>/);
+  assert.match(page, /addEventListener\("ml-map:emit"/);
+  // TOML/JSON `$html` follows the same switch, named as allow-html, not "trust".
+  assert.ok(!/same trust rule/.test(full), "the !html rule is allow-html, not trust");
+});
+
+test("llms.txt says the page's Protomaps key wins and `mlym emit` withholds the key (ml-768)", () => {
+  const can = section(llms, "What it can do");
+  for (const needle of ["protomaps-key", "protomapsKey", "page's key wins", "YOUR_PROTOMAPS_KEY", "--include-key"]) {
+    assert.ok(can.includes(needle), needle);
+  }
+});
+
+test("the AI-agents guide lists the page's policy among the mistakes (ml-768)", () => {
+  const guide = readFileSync(join(DOCS, "src", "content", "docs", "guides", "ai-agents.mdx"), "utf8");
+  const item = guide.slice(guide.indexOf("### 6. The page decides"));
+  assert.ok(guide.includes("### 6. The page decides"), "a sixth mistake");
+  assertSaysPagePolicy(item, "ai-agents.mdx");
+  assert.ok(item.includes("--include-key") && item.includes("protomaps-key"), "the Protomaps key");
+});
+
+for (const block of RECOMMENDED_BLOCKS) {
+  test(`${block}.schema.json carries the page's policy on emit, !html, images and the Protomaps key (ml-768)`, { skip: !haveSchemas && "core schemas not built" }, () => {
+    const schema = JSON.parse(readFileSync(join(CORE, "schemas", `${block}.schema.json`), "utf8"));
+    const root = schema.description;
+    for (const needle of ["`trust`", "ml-map:emit", "`allow-html`", "`allowed-origins`", "inert"]) {
+      assert.ok(root.includes(needle), `root description says ${needle}`);
+    }
+
+    // click.emit and hover.emit (on every layer kind, in stories too): a
+    // property description overrides the shared EmitConfig's, so each one
+    // must say it itself.
+    const emits = propertiesNamed(schema, "emit");
+    assert.ok(emits.length >= 2, "click.emit and hover.emit");
+    for (const [path, node] of emits) {
+      assert.match(node.description ?? "", /Inert unless the embedding page (sets|trusts)/, path);
+      assert.ok(node.description.includes("ml-map:emit"), `${path} names ml-map:emit`);
+    }
+
+    // Popup `str`, whose object form is `{ $html }`.
+    const htmlStrs = propertiesNamed(schema, "str").filter(([, n]) => JSON.stringify(n).includes('"$html"'));
+    assert.ok(htmlStrs.length >= 1, "popup str");
+    for (const [path, node] of htmlStrs) {
+      assert.ok(node.description.includes("`allow-html`") && /escaped/.test(node.description), path);
+    }
+
+    // Popup images.
+    const srcs = propertiesNamed(schema, "src").filter(([path]) => path.includes("popup"));
+    assert.ok(srcs.length >= 1, "popup img src");
+    for (const [path, node] of srcs) assert.ok(node.description.includes("`allowed-origins`"), path);
+
+    // The Protomaps basemap's key:.
+    const keys = propertiesNamed(schema, "key").filter(([, n]) => /Protomaps API key/.test(n.description ?? ""));
+    assert.ok(keys.length >= 1, "mapStyle key:");
+    for (const [path, node] of keys) {
+      assert.ok(node.description.includes("protomaps-key") && node.description.includes("wins"), `${path}: the page's key wins`);
+      assert.ok(node.description.includes("--include-key"), `${path}: mlym emit`);
+    }
+
+    // llms-full.txt prints the map and story schemas whole, so it says all this too.
+    if (block !== "any") assert.ok(full.includes(JSON.stringify(schema, null, 2)), `llms-full.txt prints ${block}.schema.json as built`);
+  });
+}
