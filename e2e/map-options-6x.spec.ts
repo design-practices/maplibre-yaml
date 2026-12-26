@@ -178,8 +178,8 @@ test("verticalFieldOfView is the camera's field of view, set by the document and
   const errors = await guard(page);
   await page.goto("/examples/verification/map-options-6x.html", { waitUntil: "domcontentloaded" });
   await page.evaluate(() => (document.getElementById("lens") as any).mapReady());
-  // the lens map's own card (below 6.16 the open-longitude band map shows one: ml-a91w)
-  await expect(page.locator("#lens .ml-map-error")).toHaveCount(0);
+  // no map on the page shows an error card (below 6.16 the open-longitude band map used to: ml-a91w)
+  await expect(page.locator(".ml-map-error")).toHaveCount(0);
 
   // maplibre-gl 4 has no getter (or setter): its transform holds the field of view
   const lens = () =>
