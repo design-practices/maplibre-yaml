@@ -15,6 +15,12 @@ map corner (a slot), mount and unmount under StrictMode with a config assigned f
 after the quick start: each loads `/map.yaml` (`public/map.yaml`, the quick
 start's document) and reads the quake's `place`.
 
+`decode-worker.html` has no React: it is the package as any Vite app bundles
+it, with FlatGeobuf and GeoParquet maps whose files are decoded in the
+library's background worker (`?inline` decodes them on the page, for
+comparison). Its data and style come from the repo's e2e server
+(`pnpm verify:serve`), which serves the built app at `/examples/react/dist/`.
+
 The basemap and data are local (Natural Earth 1:110m land and populated
 places, and a snapshot of the USGS week feed; all public domain, in
 `public/data/`), so the app needs no network.
