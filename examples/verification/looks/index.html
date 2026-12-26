@@ -25,8 +25,6 @@
       hour     = HH:MM               the `hour` state default (Watercolour's sun)
       shadows  = 0                   drop the document's `lighting:` (no ground shadows)
       z, b, p, lng, lat              camera overrides
-      fov      = <degrees>           the vertical field of view (default: the look's HOST
-                                     setting, else MapLibre's 36.87)
       profile  = openmaptiles (default) | protomaps | overture
                                      apply the look's binding profile
                                      (docs/public/looks/<look>/profiles/<schema>.yaml,
@@ -42,13 +40,13 @@
                                      labels and the pitch limits
                      = feature           the same, every extrusion and fill effect drawing
                                      its feature's i.feature as a flat colour (one per hash)
-    Per-look host settings (HOST below) are this page's, not the document's: a
-    document can set neither a canvas's CSS nor MapLibre's field of view (it
-    has no map option; only map.setVerticalFieldOfView()). Isometric asks for
-    a narrow field of view (near-orthographic), in both the live and the
-    exported (style=) panes; its square pixels are the document's own (the
-    pixelate screen pass). maplibre-gl 4 has no field-of-view method: there
-    the page skips the setting and the map keeps MapLibre's default.
+    The page makes no camera decision of its own: Isometric's narrow field of
+    view is its document's (config.verticalFieldOfView, ml-7w4k), and its
+    square pixels too (the pixelate screen pass). The exported (style=) pane
+    is plain maplibre-gl over the emitted style.json, which cannot carry a
+    field of view (emit reports it with the map options), so that pane draws
+    with MapLibre's default. maplibre-gl 4 has no field-of-view setter: there
+    the live map keeps MapLibre's default, with one console warning.
     No controls: the page is the map (the looks build no UI of their own).
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
@@ -66,16 +64,6 @@
     const q = new URLSearchParams(location.search);
     const LOOKS = ["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"];
     const look = LOOKS.includes(q.get("look")) ? q.get("look") : "gridrunner";
-    // The page's own per-look decisions (see the header): a narrow field of
-    // view for Isometric.
-    const HOST = { isometric: { fov: 10 } };
-    const host = HOST[look] ?? {};
-    const fov = q.has("fov") ? Number(q.get("fov")) : host.fov;
-    // MapLibre's field-of-view API is maplibre-gl 5's: on 4 (no such method,
-    // and no effects either — the static map) the map keeps MapLibre's own.
-    const hostMap = (map) => {
-      if (fov !== undefined && typeof map.setVerticalFieldOfView === "function") map.setVerticalFieldOfView(fov);
-    };
     const camera = (target) => {
       for (const [k, key] of [["z", "zoom"], ["b", "bearing"], ["p", "pitch"]]) {
         if (q.has(k)) target[key] = Number(q.get(k));
@@ -99,7 +87,6 @@
       document.body.appendChild(div);
       const map = new (maplibregl.Map ?? maplibregl.default.Map)(camera({ container: div, style }));
       await new Promise((r) => map.once("load", r));
-      hostMap(map);
       window.__look = { look, map, mode: "exported", counters, idle: () => settle(map), effects: () => [], async whenEffectsReady() {}, ready: true };
     } else {
       await import("/packages/core/register.js");
@@ -182,7 +169,6 @@
       el.config = doc;
       document.body.appendChild(el);
       const map = await el.mapReady();
-      hostMap(map);
       const origRepaint = map.triggerRepaint.bind(map);
       map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
 

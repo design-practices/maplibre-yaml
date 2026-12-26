@@ -240,7 +240,7 @@ const LOOKS = [
   // Isometric: pixel art. Its own block, canopy and water effects; the
   // built-in `pixelate` (its size following the zoom) and `palette` passes
   // over the whole frame. Besides its effects and passes, its export reports
-  // the map options (the pinned pitch, the camera's locks) once.
+  // the map options (the pinned pitch, the camera's locks, its field of view) once.
   {
     name: "isometric",
     effects: [
@@ -268,6 +268,8 @@ const LOOKS = [
       // the pixels follow the zoom: one CSS pixel up to z12, two from z13 (ml-5ya9); no map pixel ratio
       assert.deepEqual(doc.screen[0], { type: "pixelate", size: ["interpolate", ["linear"], ["zoom"], 12, 1, 13, 2] });
       assert.equal(doc.config.pixelRatio, undefined);
+      // the narrow field of view is the document's own (ml-7w4k), not the page's
+      assert.equal(doc.config.verticalFieldOfView, 10);
       // every colour the effects draw in is one of the palette's: they pass through it unchanged
       const palette = new Set(doc.screen.find((p) => p.type === "palette").colors.map((c) => c.toLowerCase()));
       for (const def of registered) {

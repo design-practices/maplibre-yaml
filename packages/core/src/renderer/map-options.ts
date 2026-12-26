@@ -23,12 +23,18 @@
  * An unknown version is not a claim the floor is met (`CapabilityPolicy`):
  * each falls back. Pure over data, so the renderer and the live-update path
  * shape a value the same way, and both are tested without MapLibre.
+ *
+ * One more has no `MapOptions` key at all: `verticalFieldOfView` (ml-7w4k),
+ * applied with `setVerticalFieldOfView()` (5.0). The renderer decides by the
+ * method, not the version — a runtime that has it uses it — and below the
+ * floor the map keeps MapLibre's default ({@link verticalFieldOfViewNotice}).
  */
 
 import {
   DRAG_ROTATE_OPTIONS_RUNTIME_FLOOR,
   GLOBAL_STATE_OPTION_RUNTIME_FLOOR,
   MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR,
+  VERTICAL_FIELD_OF_VIEW_RUNTIME_FLOOR,
   meetsVersion,
 } from "../capabilities";
 import { toFlatBounds } from "../utils/bounds";
@@ -100,4 +106,19 @@ export function globalStateForRuntime(
     if (value !== undefined) defaults[key] = value;
   }
   return Object.keys(defaults).length > 0 ? defaults : undefined;
+}
+
+/**
+ * The notice for a `verticalFieldOfView` on a maplibre-gl without
+ * `setVerticalFieldOfView()` (below 5.0; maplibre-gl 4 keeps the field of
+ * view private, ml-7w4k): the map keeps MapLibre's default.
+ */
+export function verticalFieldOfViewNotice(value: unknown, version: string | undefined): string {
+  return notice(
+    "verticalFieldOfView",
+    String(value),
+    VERTICAL_FIELD_OF_VIEW_RUNTIME_FLOOR,
+    version,
+    "the map keeps MapLibre's default field of view"
+  );
 }

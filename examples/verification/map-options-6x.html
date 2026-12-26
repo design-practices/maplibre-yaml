@@ -3,18 +3,26 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>map options: maplibre-gl 6.15–6.16 shapes</title>
+  <title>map options: the runtime's shapes</title>
   <!--
-    ml-vwz — two `config:` options in the shape MapLibre 6.x gave them:
-      left   dragRotate: { around: pointer }   (6.15, DragRotateOptions)
-      right  maxBounds: [-.inf, -60, .inf, 75] (6.16, an open longitude:
-             "Use -Infinity and Infinity for an unconstrained longitude
-             range, with finite latitude limits")
-    PASS = two maps, no error card; the left map's drag-rotate handler is
+    `config:` options whose effect depends on the running maplibre-gl:
+      ml-vwz — two in the shape MapLibre 6.x gave them:
+        left   dragRotate: { around: pointer }   (6.15, DragRotateOptions)
+        right  maxBounds: [-.inf, -60, .inf, 75] (6.16, an open longitude:
+               "Use -Infinity and Infinity for an unconstrained longitude
+               range, with finite latitude limits")
+      ml-7w4k — one MapLibre has a setter for but no option:
+        below  verticalFieldOfView: 10 (5.0, map.setVerticalFieldOfView();
+               the slider sets the document's value live, through an
+               update, and "default" removes the key)
+    PASS = three maps, no error card; the left map's drag-rotate handler is
     around the pointer; the right map pans to any longitude but never past
-    75°N / 60°S. Below each floor the renderer degrades with one console
-    line (dragRotate: true; longitude closed at ±180) — the e2e spec skips
-    there, this page still shows the maps.
+    75°N / 60°S; the grid below is seen through a 10° lens, its lines nearly
+    parallel, and widens to the slider's value. Below each floor the renderer
+    degrades with one console line (dragRotate: true; longitude closed at
+    ±180; MapLibre's default field of view on maplibre-gl 4) — the e2e spec
+    checks that line there, and skips the 6.16 shapes; this page still shows
+    the maps.
     Serve from the repo root:  pnpm verify:serve
     Then open: http://localhost:4174/examples/verification/map-options-6x.html
   -->
@@ -31,7 +39,7 @@
   </script>
 </head>
 <body>
-  <header>PASS = two maps; left rotates around the pointer, right never pans past 75°N / 60°S.</header>
+  <header>PASS = three maps; left rotates around the pointer, right never pans past 75°N / 60°S, the grid below is seen through a 10° lens.</header>
   <main>
     <div>
       <p><code>dragRotate: { around: pointer }</code> (right-drag or ctrl-drag to rotate)</p>
@@ -78,7 +86,78 @@ layers:
         </script>
       </ml-map>
     </div>
+    <div>
+      <p><code>verticalFieldOfView: <output id="fov-value">10</output></code>
+        <input id="fov" type="range" min="1" max="120" value="10" aria-label="vertical field of view, degrees" />
+        <button id="fov-default" type="button">default</button></p>
+      <ml-map id="lens">
+        <script type="text/yaml">
+type: map
+id: lens
+config:
+  center: [-74.006, 40.7128]
+  zoom: 13
+  pitch: 60
+  bearing: -20
+  verticalFieldOfView: 10
+  mapStyle: "/examples/verification/configs/local-style.json"
+layers:
+  - id: grid
+    type: line
+    source:
+      type: geojson
+      data:
+        type: Feature
+        properties: {}
+        geometry:
+          type: MultiLineString
+          coordinates:
+            - [[-74.036, 40.6828], [-74.036, 40.7428]]
+            - [[-74.026, 40.6828], [-74.026, 40.7428]]
+            - [[-74.016, 40.6828], [-74.016, 40.7428]]
+            - [[-74.006, 40.6828], [-74.006, 40.7428]]
+            - [[-73.996, 40.6828], [-73.996, 40.7428]]
+            - [[-73.986, 40.6828], [-73.986, 40.7428]]
+            - [[-73.976, 40.6828], [-73.976, 40.7428]]
+            - [[-74.036, 40.6828], [-73.976, 40.6828]]
+            - [[-74.036, 40.6928], [-73.976, 40.6928]]
+            - [[-74.036, 40.7028], [-73.976, 40.7028]]
+            - [[-74.036, 40.7128], [-73.976, 40.7128]]
+            - [[-74.036, 40.7228], [-73.976, 40.7228]]
+            - [[-74.036, 40.7328], [-73.976, 40.7328]]
+            - [[-74.036, 40.7428], [-73.976, 40.7428]]
+    paint: { line-color: "#1d3557", line-width: 2 }
+        </script>
+      </ml-map>
+    </div>
   </main>
+  <script type="module">
+    // The slider writes the DOCUMENT's verticalFieldOfView (a live update,
+    // ml-7w4k) — the page never calls MapLibre's setter itself. "default"
+    // removes the key. `window.__lens.set(value)` resolves with the update's
+    // event (the e2e spec drives it).
+    const lens = document.getElementById("lens");
+    const shown = document.getElementById("fov-value");
+    function set(value) {
+      return new Promise((resolve) => {
+        const done = (event) => {
+          lens.removeEventListener("ml-map:update-applied", done);
+          lens.removeEventListener("ml-map:update-rejected", done);
+          resolve({ type: event.type, rebuild: event.detail?.summary?.rebuild ?? null });
+        };
+        lens.addEventListener("ml-map:update-applied", done);
+        lens.addEventListener("ml-map:update-rejected", done);
+        const next = structuredClone(lens.getDocument());
+        if (value === undefined) delete next.config.verticalFieldOfView;
+        else next.config.verticalFieldOfView = value;
+        shown.textContent = value === undefined ? "(default)" : String(value);
+        lens.config = next;
+      });
+    }
+    document.getElementById("fov").addEventListener("input", (e) => void set(Number(e.target.value)));
+    document.getElementById("fov-default").addEventListener("click", () => void set(undefined));
+    window.__lens = { set };
+  </script>
   <script type="module" src="../../packages/core/register.js"></script>
 </body>
 </html>

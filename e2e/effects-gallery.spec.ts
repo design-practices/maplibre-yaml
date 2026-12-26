@@ -50,8 +50,9 @@
  *     an idle map schedules no frames; export ships the static layers.
  *
  * 10. the Isometric look: its block, canopy and water effects and the
- *     built-in pixelate and palette passes attach, on the page's narrow
- *     field of view at the screen's own pixel ratio; every pixel of the
+ *     built-in pixelate and palette passes attach, on the document's narrow
+ *     field of view (`config.verticalFieldOfView: 10`, ml-7w4k — the page
+ *     sets none) at the screen's own pixel ratio; every pixel of the
  *     frame is one of the palette's sixteen colours (the static map's are
  *     not); the faces take three tones — roof, lit side, shaded side — and
  *     turning the light behind the visible walls turns their lit tone to the
@@ -88,9 +89,10 @@
  * (OpenStreetMap, ODbL) and the e2e server's empty glyphs; the docs page's
  * OpenFreeMap requests are answered from the same fixture. Any other
  * off-origin request fails the test. On a maplibre-gl 4 leg the effect
- * backends declare absence and the static map renders (test 6), and the
- * pages skip Isometric's field of view (the method is maplibre-gl 5's). Test 5
- * needs the docs build (`pnpm --filter @maplibre-yaml/docs build`).
+ * backends declare absence and the static map renders (test 6), and
+ * Isometric's field of view keeps MapLibre's default with one warning (the
+ * setter is maplibre-gl 5's; tests 5f, 6b). Test 5 needs the docs build
+ * (`pnpm --filter @maplibre-yaml/docs build`).
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -112,6 +114,8 @@ const V5 = VENDOR_MAJOR >= 5;
 const DOCS_V5 =
   Number(JSON.parse(readFileSync(join(ROOT, "docs/node_modules/maplibre-gl/package.json"), "utf8")).version.split(".")[0]) >= 5;
 const CLI = join(ROOT, "packages/cli/dist/cli.js");
+/** MapLibre's default vertical field of view, degrees (0.6435011087932844 rad, its transform's default; `getVerticalFieldOfView()` on 5+, `transform.fov` on 4). */
+const MAPLIBRE_DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 
 test.use({ viewport: { width: 1000, height: 700 } });
 test.describe.configure({ mode: "serial" });
@@ -1078,7 +1082,9 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     // one placement over everything, the labels included: square pixels, then the palette
     expect(s.screen).toEqual([{ types: ["pixelate", "palette"], active: true, reason: undefined }]);
     expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill|Could not parse/.test(w)), warnings.join("\n")).toEqual([]);
-    // the map draws at the screen's own pixel ratio (the pixels are the pass's); the page's narrow field of view
+    // the map draws at the screen's own pixel ratio (the pixels are the pass's), on the document's
+    // narrow field of view (config.verticalFieldOfView: the page sets none, ml-7w4k), with no notice
+    expect(warnings.filter((w) => /verticalFieldOfView/.test(w)), warnings.join("\n")).toEqual([]);
     const host = await page.evaluate(() => {
       const map = (window as any).__look.map;
       const canvas = map.getCanvas() as HTMLCanvasElement;
@@ -1350,27 +1356,35 @@ test("10e. isometric export: --strict refuses, --with-fallbacks ships the static
   const emitted = spawnSync(process.execPath, [CLI, "emit", doc, "--with-fallbacks", "--out", join(out, "style.json")], { encoding: "utf8" });
   const report = `${emitted.stdout}${emitted.stderr}`.replace(/\x1b\[[0-9;]*m/g, "");
   expect(emitted.status, report).toBe(0);
-  // the map options are host decisions: reported, not shipped (no pixel ratio any more: the pixels are the passes')
+  // the map options are host decisions: reported, not shipped (no pixel ratio any more: the pixels are the passes'),
+  // the field of view among them — a style.json has no key for it (ml-7w4k)
   expect(report).toMatch(/runtime\.map: Map options \([^)]*maxPitch/);
+  expect(report).toMatch(/runtime\.map: Map options \([^)]*verticalFieldOfView/);
   expect(report).not.toMatch(/runtime\.map: Map options \([^)]*pixelRatio/);
   const style = JSON.parse(readFileSync(join(out, "style.json"), "utf8"));
   const text = JSON.stringify(style);
   expect(text).not.toContain('"effect"');
   expect(text).not.toContain('"screen"');
   expect(text).not.toContain("pixelRatio");
+  expect(text).not.toContain("verticalFieldOfView");
   expect(style.layers.find((l: any) => l.id === "water")).toMatchObject({ type: "fill", paint: { "fill-color": "#3a6e9c" } });
   expect(style.layers.find((l: any) => l.id === "buildings").paint["fill-extrusion-color"]).toEqual(["to-color", ["get", "colour"], "#b89a6c"]);
 
-  // the page gives the exported map the look's field of view (its HOST setting); no pixel art without the passes
+  // plain maplibre-gl over the emitted style: no pixel art without the passes, and — as the report
+  // says — MapLibre's default field of view (the page sets none; maplibre-gl 4 keeps it in its transform)
   await open(page, `look=isometric&style=/e2e/generated/looks/isometric/style.json`);
   const rendered = await page.evaluate(() => {
     const map = (window as any).__look.map;
-    return { n: map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length, pixelRatio: map.getPixelRatio(), fov: map.getVerticalFieldOfView?.() ?? null };
+    return {
+      n: map.queryRenderedFeatures(undefined, { layers: ["buildings"] }).length,
+      pixelRatio: map.getPixelRatio(),
+      fov: map.getVerticalFieldOfView?.() ?? map.transform.fov,
+    };
   });
   console.log(`[looks] isometric exported style renders ${rendered.n} buildings`);
   expect(rendered.n).toBeGreaterThan(100);
-  // maplibre-gl 4 has no field-of-view method: the page skips its setting there
-  expect(rendered).toMatchObject({ pixelRatio: 1, fov: V5 ? 10 : null });
+  expect(rendered.pixelRatio).toBe(1);
+  expect(rendered.fov).toBeCloseTo(MAPLIBRE_DEFAULT_FOV, 6);
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
@@ -1755,8 +1769,8 @@ test.describe("the built effects gallery page", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5f. Isometric's live pane runs its effects on the page's field of view", async ({ page }) => {
-    const { errors } = await guard(page);
+  test("5f. Isometric's live pane runs its effects on its document's field of view", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="isometric"]';
     await showLook(page, section);
@@ -1772,14 +1786,25 @@ test.describe("the built effects gallery page", () => {
       const m = (document.querySelector(sel) as any).__maps.live;
       return {
         pixelRatio: m.getPixelRatio(),
-        fov: m.getVerticalFieldOfView?.() ?? null,
+        // maplibre-gl 4 has no getter: its transform holds the field of view
+        fov: m.getVerticalFieldOfView?.() ?? m.transform.fov,
         pitch: m.getPitch(),
         rendering: getComputedStyle(m.getCanvas()).imageRendering,
       };
     }, section);
     // the screen's own pixels: the pixel art is the pixelate pass (ml-5ya9)
-    // (maplibre-gl 4 has no field-of-view method: the viewer skips its setting there)
-    expect(live).toEqual({ pixelRatio: 1, fov: DOCS_V5 ? 10 : null, pitch: 60, rendering: "auto" });
+    expect({ ...live, fov: undefined }).toEqual({ pixelRatio: 1, fov: undefined, pitch: 60, rendering: "auto" });
+    // the document's `verticalFieldOfView: 10` (the viewer sets none, ml-7w4k); maplibre-gl 4 has no
+    // setter, so there the map keeps MapLibre's default and the renderer says so once
+    const notices = warnings.filter((w) => /verticalFieldOfView/.test(w));
+    if (DOCS_V5) {
+      expect(live.fov).toBe(10);
+      expect(notices, warnings.join("\n")).toEqual([]);
+    } else {
+      expect(live.fov).toBeCloseTo(MAPLIBRE_DEFAULT_FOV, 6);
+      expect(notices, warnings.join("\n")).toHaveLength(1);
+      expect(notices[0]).toMatch(/needs maplibre-gl 5\.0\.0 or later/);
+    }
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -1824,6 +1849,24 @@ test("6. maplibre-gl 4: the look declares absence and the static map renders", a
   expect(n.effects.map((e: any) => e.layerId)).toEqual(["avenues-glow", "buildings"]);
   for (const e of n.effects) expect(e.active, e.layerId).toBe(false);
   expect(n.order.some((id) => id.includes("::fx-"))).toBe(false);
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
+test("6b. maplibre-gl 4: Isometric's field of view keeps MapLibre's default, with one warning (ml-7w4k)", async ({ page }) => {
+  test.skip(V5, "v4-leg-only: on maplibre-gl 5 the document's field of view applies (10a)");
+  const { errors, warnings } = await guard(page);
+  await open(page, "look=isometric");
+  // maplibre-gl 4 has no getVerticalFieldOfView(): its transform holds the field of view
+  const fov = await page.evaluate(() => {
+    const map = (window as any).__look.map;
+    return { getter: typeof map.getVerticalFieldOfView, fov: map.transform.fov, pitch: map.getPitch() };
+  });
+  expect(fov.getter).toBe("undefined");
+  expect(fov.fov).toBeCloseTo(MAPLIBRE_DEFAULT_FOV, 6);
+  expect(fov.pitch).toBe(60);
+  const notices = warnings.filter((w) => /verticalFieldOfView/.test(w));
+  expect(notices, warnings.join("\n")).toHaveLength(1);
+  expect(notices[0]).toMatch(/`verticalFieldOfView: 10`, but that needs maplibre-gl 5\.0\.0 or later \(running 4\./);
   expect(errors, errors.join("\n")).toEqual([]);
 });
 

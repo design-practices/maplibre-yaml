@@ -109,6 +109,15 @@ export const DRAG_ROTATE_OPTIONS_RUNTIME_FLOOR = "6.15.0";
 export const MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR = "6.16.0";
 
 /**
+ * The maplibre-gl release that introduced `Map#setVerticalFieldOfView` /
+ * `getVerticalFieldOfView` (ml-7w4k), which `config.verticalFieldOfView`
+ * goes through: MapLibre has no field-of-view `MapOptions` key. Below it
+ * (maplibre-gl 4 has only a private `transform._fov`) the renderer leaves
+ * MapLibre's default field of view and warns once.
+ */
+export const VERTICAL_FIELD_OF_VIEW_RUNTIME_FLOOR = "5.0.0";
+
+/**
  * The maplibre-gl release that draws MLT tiles with 64-bit integer columns
  * (maplibre-gl #9205 returns int64 and uint64 properties as numbers). Below
  * it MapLibre's worker decodes them as BigInt and every tile fails; the

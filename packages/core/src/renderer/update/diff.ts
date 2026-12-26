@@ -38,9 +38,10 @@ const CAMERA_KEYS = ["center", "zoom", "bearing", "pitch"] as const;
 
 /**
  * `config:` keys with a MapLibre setter: applied in place as `optionSet`
- * (KTD7). `dragRotate` through the handler's `enable` / `disable` (ml-vwz).
+ * (KTD7). `dragRotate` through the handler's `enable` / `disable` (ml-vwz),
+ * `verticalFieldOfView` through `setVerticalFieldOfView` (ml-7w4k).
  */
-const SETTABLE_CONFIG_KEYS = new Set<string>(["minZoom", "maxZoom", "maxBounds", "dragRotate"]);
+const SETTABLE_CONFIG_KEYS = new Set<string>(["minZoom", "maxZoom", "maxBounds", "dragRotate", "verticalFieldOfView"]);
 
 /** Option blocks compared whole, each its own `optionSet`. */
 const OPTION_BLOCKS: readonly OptionKey[] = [

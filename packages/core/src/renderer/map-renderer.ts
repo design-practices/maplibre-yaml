@@ -41,7 +41,7 @@ import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
 import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
-import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault } from './map-options';
+import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault, verticalFieldOfViewNotice } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
 import { CHROME_RANK, ChromeLayout, type ChromeCorner } from './chrome-layout';
 import type { ParamsBuilder, ParamsPanelConfig, ParameterMeta } from './params-builder';
@@ -860,6 +860,14 @@ export class MapRenderer {
    * (ml-3mwb U6), and only when the resolved light changed.
    */
   private lit?: [LightConfig, unknown, string?];
+  /**
+   * The map's field of view before the document set one (MapLibre's
+   * default, read from the map), restored when an update removes
+   * `verticalFieldOfView` (ml-7w4k).
+   */
+  private defaultFieldOfView?: number;
+  /** The "needs maplibre-gl 5" notice for `verticalFieldOfView` was printed (once per map). */
+  private fieldOfViewWarned = false;
   /** A relight is queued for the end of this burst of time writes. */
   private relighting = false;
   /** The host's chrome went into the corner system (at style load, or at the host's commit under `deferChrome`). */
@@ -1111,6 +1119,10 @@ export class MapRenderer {
       // to run first (see attribution-guard.ts).
       attributionControl: false,
     } as any);
+    // The camera's field of view (ml-7w4k): MapLibre has no option for it,
+    // only the setter, so it is set as soon as the map exists — before the
+    // first frame. Below maplibre-gl 5 the map keeps its default, with one notice.
+    if (config.verticalFieldOfView !== undefined) this.applyVerticalFieldOfView(config.verticalFieldOfView);
     // Accessible name and description on the canvas (every supported
     // maplibre-gl major; MapLibre's own role/label are extended, not fought).
     this.descriptionEl = applyAccessibleName(this.map, {
@@ -2802,6 +2814,8 @@ export class MapRenderer {
     // function-typed option a document spelled as a value (the parser warns)
     // is dropped before MapLibre would call it.
     delete config['globalState'];
+    // Not a MapLibre option (the setter applies it after construction, ml-7w4k).
+    delete config['verticalFieldOfView'];
     for (const key of MAPLIBRE_FUNCTION_OPTIONS) if (key in config && typeof config[key] !== 'function') delete config[key];
     const globalState = globalStateForRuntime(state, version);
     if (globalState) shaped['globalState'] = globalState;
@@ -2815,8 +2829,13 @@ export class MapRenderer {
    * (`undefined`, a removed key, clears it). The same shaping as construction.
    * A removed `dragRotate` goes back to MapLibre's own default, which is
    * enabled only on an interactive map (`interactive && dragRotate`).
+   * `verticalFieldOfView` goes through {@link applyVerticalFieldOfView}.
    */
-  private applyMapOption(option: 'dragRotate' | 'maxBounds', value: unknown): void {
+  private applyMapOption(option: 'dragRotate' | 'maxBounds' | 'verticalFieldOfView', value: unknown): void {
+    if (option === 'verticalFieldOfView') {
+      this.applyVerticalFieldOfView(value as number | undefined);
+      return;
+    }
     const version = this.mapVersion();
     if (option === 'dragRotate') {
       const handler = (this.map as unknown as { dragRotate?: { enable?: (o?: unknown) => void; disable?: () => void } }).dragRotate;
@@ -2833,6 +2852,30 @@ export class MapRenderer {
     const shaped = maxBoundsForRuntime(value, version);
     if (shaped.notice) console.warn(`[maplibre-yaml] ${shaped.notice}`);
     (this.map as unknown as { setMaxBounds: (b: unknown) => void }).setMaxBounds(shaped.value ?? null);
+  }
+
+  /**
+   * The document's `verticalFieldOfView` (ml-7w4k) through MapLibre's
+   * `setVerticalFieldOfView()` — there is no map option — at construction
+   * and on a live update; `undefined` (a removed key) restores the field of
+   * view the map had before the document set one. Decided by the method,
+   * not the version: maplibre-gl 4 has none, so the map keeps its default
+   * and the first value it is handed prints one notice naming the floor.
+   */
+  private applyVerticalFieldOfView(value: number | undefined): void {
+    const map = this.map as unknown as {
+      getVerticalFieldOfView?: () => number;
+      setVerticalFieldOfView?: (fov: number) => unknown;
+    };
+    if (typeof map.setVerticalFieldOfView !== 'function' || typeof map.getVerticalFieldOfView !== 'function') {
+      if (value === undefined || this.fieldOfViewWarned) return;
+      this.fieldOfViewWarned = true;
+      console.warn(`[maplibre-yaml] ${verticalFieldOfViewNotice(value, this.mapVersion())}`);
+      return;
+    }
+    this.defaultFieldOfView ??= map.getVerticalFieldOfView();
+    const next = value ?? this.defaultFieldOfView;
+    if (map.getVerticalFieldOfView() !== next) map.setVerticalFieldOfView(next);
   }
 
   /** One 3D, projection or light block applied in place, or cleared when the document dropped it. */

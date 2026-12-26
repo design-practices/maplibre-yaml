@@ -332,6 +332,42 @@ export const FitToSchema = z
 export type FitToConfig = z.infer<typeof FitToSchema>;
 
 /**
+ * The camera's vertical field of view, in degrees (ml-7w4k).
+ *
+ * @remarks
+ * Named after MapLibre's `Map#setVerticalFieldOfView` /
+ * `getVerticalFieldOfView`: MapLibre has no field-of-view `MapOptions` key
+ * and no style-spec root property, so this is the one name MapLibre gives
+ * it. The range is the one MapLibre clamps to (0.1–150); unset, the map
+ * keeps MapLibre's default, 36.87°. A narrow field of view moves the camera
+ * far away, so parallel lines stay nearly parallel (toward an orthographic
+ * view); a wide one exaggerates perspective.
+ *
+ * The renderer applies it with `setVerticalFieldOfView()` as the map is
+ * built and on a live update. maplibre-gl 4 has no such method: there the
+ * map keeps its default field of view, with one console warning. A
+ * `style.json` cannot carry it, so `mlym emit` reports it with the other map
+ * options (`runtime.map`, a host decision).
+ *
+ * @example
+ * ```yaml
+ * config:
+ *   center: [-74.0128, 40.7046]
+ *   zoom: 16
+ *   pitch: 60
+ *   verticalFieldOfView: 10   # near-orthographic
+ * ```
+ */
+export const VerticalFieldOfViewSchema = z
+  .number()
+  .min(0.1)
+  .max(150)
+  .describe(
+    "Camera's vertical field of view in degrees (0.1-150; MapLibre's default is 36.87), " +
+      "as map.setVerticalFieldOfView() sets it. Needs maplibre-gl 5 or later"
+  );
+
+/**
  * Map configuration with MapLibre options.
  *
  * @remarks
@@ -349,6 +385,7 @@ export type FitToConfig = z.infer<typeof FitToSchema>;
  * **View Options:**
  * - `pitch` - Camera tilt angle (0-85)
  * - `bearing` - Camera rotation (0-360)
+ * - `verticalFieldOfView` - Camera's vertical field of view (0.1-150°)
  * - `bounds` - Fit to bounds
  * - `minZoom`, `maxZoom` - Zoom constraints
  * - `minPitch`, `maxPitch` - Pitch constraints
@@ -423,6 +460,7 @@ export const MapConfigSchema = z
       .max(180)
       .default(0)
       .describe("Camera bearing (rotation) in degrees (-180 to 180)"),
+    verticalFieldOfView: VerticalFieldOfViewSchema.optional(),
     bounds: LngLatBoundsLikeSchema.optional().describe(
       "Fit the initial camera to these bounds: [west, south, east, north] or " +
         "[[west, south], [east, north]] (longitude first)"
