@@ -41,11 +41,6 @@
  * maps at once was more than an iPhone's shared JS+GPU memory, and iOS
  * killed the tab. A viewer that comes back starts from the camera it was
  * left at.
- *
- * A camera decision a document cannot make is the page's, by prop (the
- * Isometric look takes it): `fov`, the vertical field of view the viewer's
- * maps draw with (MapLibre has no map option for it, only
- * `map.setVerticalFieldOfView()`).
  */
 import { playgroundHref } from "../playground/starters.mjs";
 
@@ -70,11 +65,9 @@ interface Props {
    * a built-in.
    */
   register?: string;
-  /** Vertical field of view of the viewer's maps, degrees (MapLibre's default when unset) */
-  fov?: number;
 }
 
-const { name, effect, height = "460px", dir = "classics", register, fov, exported = true } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, exported = true } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
 // The playground runs only the built-in effects (see the header).
 const playground = register ? null : playgroundHref(doc);
@@ -86,7 +79,6 @@ const style = exported ? `/${dir}/${name}/exported/style.json` : null;
   data-classic={name}
   data-effect={effect}
   data-register={register}
-  data-fov={fov}
   style={`--classic-pane-height: ${height}`}
 >
   <!-- not-content: opt out of Starlight's markdown flow margins, which
@@ -410,17 +402,6 @@ const style = exported ? `/${dir}/${name}/exported/style.json` : null;
   }
 
   /**
-   * The page's field of view (the `fov` prop) on one pane. The method is
-   * maplibre-gl 5's: on 4 (where no effect runs either) the pane keeps
-   * MapLibre's default rather than throwing and never mounting.
-   */
-  function setFieldOfView(section: Section, map: MLMap): void {
-    const fov = section.dataset.fov;
-    const set = (map as { setVerticalFieldOfView?: (fov: number) => unknown }).setVerticalFieldOfView;
-    if (fov && typeof set === "function") set.call(map, Number(fov));
-  }
-
-  /**
    * The exported pane: plain maplibre-gl fed the emitted file — the honesty
    * claim. The emitted style.json carries an ABSOLUTE production sprite URL
    * (what a downloader needs, and what `mlym emit --sprite-base` wrote). On
@@ -448,8 +429,13 @@ const style = exported ? `/${dir}/${name}/exported/style.json` : null;
     // exported map the live map's, or one pane would clamp the shared camera.
     exported.setMinPitch(live.getMinPitch());
     exported.setMaxPitch(live.getMaxPitch());
-    // Likewise the page's field of view.
-    setFieldOfView(section, exported);
+    // Likewise its field of view (`config.verticalFieldOfView`). The methods
+    // are maplibre-gl 5's: on 4 both panes keep MapLibre's default.
+    const lens = live as { getVerticalFieldOfView?: () => number };
+    const exportedLens = exported as { setVerticalFieldOfView?: (fov: number) => unknown };
+    if (typeof lens.getVerticalFieldOfView === "function" && typeof exportedLens.setVerticalFieldOfView === "function") {
+      exportedLens.setVerticalFieldOfView(lens.getVerticalFieldOfView());
+    }
     // Start the exported pane on the live camera, then keep them together.
     exported.jumpTo(cameraOf(live));
     syncCameras(live, exported);
@@ -477,7 +463,6 @@ const style = exported ? `/${dir}/${name}/exported/style.json` : null;
     // A phone's pixels past DPR 2 cost memory (with the square of the
     // ratio) the eye barely sees: draw at most at DPR 2 there.
     if (SMALL.matches && live.getPixelRatio() > SMALL_MAX_PIXEL_RATIO) live.setPixelRatio(SMALL_MAX_PIXEL_RATIO);
-    setFieldOfView(section, live);
     const camera = cameras.get(section);
     if (camera) live.jumpTo(camera);
     section.__maps = { live, exported: null };

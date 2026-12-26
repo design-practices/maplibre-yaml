@@ -13,6 +13,7 @@ config:
   zoom: 16.2
   pitch: 60
   bearing: -16
+  verticalFieldOfView: 10
   minPitch: 60
   maxPitch: 60
   dragRotate: false

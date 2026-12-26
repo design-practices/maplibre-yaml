@@ -28,21 +28,22 @@
 # expression, one CSS pixel at z12 and below (the streets and parks keep
 # their detail) and two from z13 (the blocks' pixel-art pitch). The effects
 # draw their outlines, windows and glints on the same pitch (`i.block`), and
-# the palette dithers per pixel of it. A page narrows the camera's field of
-# view toward an isometric projection with `map.setVerticalFieldOfView()` — a
-# page decision, since MapLibre has no field-of-view map option. The camera
-# is near-isometric: pitch 60 (the 2:1 pixel-art
-# angle), the bearing turning Manhattan's grid to the diagonals, and both
-# held: `minPitch`/`maxPitch` pin the pitch and `dragRotate`/`touchPitch`
-# are off.
+# the palette dithers per pixel of it. The camera is near-isometric: pitch
+# 60 (the 2:1 pixel-art angle), the bearing turning Manhattan's grid to the
+# diagonals, and a narrow 10° field of view (`verticalFieldOfView`, what
+# MapLibre's `map.setVerticalFieldOfView()` sets), which puts the camera far
+# away so parallel walls stay nearly parallel. The angle holds:
+# `minPitch`/`maxPitch` pin the pitch and `dragRotate`/`touchPitch` are off.
 #
 # None of the three look effects is a built-in. The page registers them from
 # /looks/isometric/effect.js with `registerEffect()` (documents never carry
 # shader code). Without them — no effects package, no effect.js, or where
 # they cannot run (globe, terrain, no WebGL2, maplibre-gl 4) — the map
-# renders exactly as authored below. `mlym emit` (--with-fallbacks, the
-# default) ships the static layers with one lossy warning per effect, one for
-# the screen passes and one for the map options; `--strict` refuses.
+# renders exactly as authored below (on maplibre-gl 4, which cannot set a
+# field of view, with MapLibre's default one and a console line saying so).
+# `mlym emit` (--with-fallbacks, the default) ships the static layers with
+# one lossy warning per effect, one for the screen passes and one for the
+# map options, the field of view among them; `--strict` refuses.
 #
 # Base data: OpenMapTiles via OpenFreeMap. The look reads `render_height` and
 # `render_min_height` (the heights, and the `tall` binding), `colour` (the
@@ -58,6 +59,7 @@ config:
   zoom: 16.2
   pitch: 60
   bearing: -16
+  verticalFieldOfView: 10
   minPitch: 60
   maxPitch: 60
   dragRotate: false

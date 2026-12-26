@@ -260,14 +260,13 @@ isometry, with the bearing turning Manhattan's street grid onto the
 diagonals. `minPitch` and `maxPitch` pin the pitch, and `dragRotate` and
 `touchPitch` are off, so the angle holds while you pan and zoom.
 
-One more decision belongs to the page, because a document can't make it:
-the page narrows the field of view to 10° (`map.setVerticalFieldOfView()`),
-since MapLibre has no map option for it. A narrow field of view puts the
-camera far away, so parallel walls stay nearly parallel, close to a true
-isometric projection. This viewer takes it as a prop (`fov`) and gives it
-to the map. The method is maplibre-gl 5's; on maplibre-gl 4, where the
-look's effects don't run either, the page skips it and the static map keeps
-MapLibre's default field of view.
+The document also narrows the camera's field of view to 10°, with
+`verticalFieldOfView: 10` in `config:` (the name is MapLibre's, from
+`map.setVerticalFieldOfView()`; see [Field of view](/schema/map-config/#field-of-view)).
+A narrow field of view puts the camera far away, so parallel walls stay
+nearly parallel, close to a true isometric projection. It needs maplibre-gl
+5. On maplibre-gl 4, where the look's effects don't run either, the static
+map keeps MapLibre's default field of view and the console says so once.
 
 Three effects and two screen passes draw it:
 
@@ -297,7 +296,7 @@ Three effects and two screen passes draw it:
   The effects draw in the palette's own colours, so they pass through it
   unchanged.
 
-<ClassicViewer name="isometric" effect="iso-block" dir="looks" exported={false} register="/looks/isometric/effect.js" height="520px" fov={10} />
+<ClassicViewer name="isometric" effect="iso-block" dir="looks" exported={false} register="/looks/isometric/effect.js" height="520px" />
 
 ### Base data
 
