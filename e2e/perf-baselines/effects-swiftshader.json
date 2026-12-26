@@ -1,12 +1,12 @@
 {
-  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire for e2e/effects-perf.spec.ts. A case fails CI when its ratio (effect fps / the same document without it, median of 5 paired samples in one run) drops more than its `tolerance` (else the default `tolerance` below) under its baseline: `byMajor[<installed maplibre-gl major>].ratio` where the entry has one per major, else its pooled `ratio`. The GitHub ubuntu-latest runner (4 vCPU) is the reference, and a baseline is a DISTRIBUTION of CI runs, not one run (ml-vw4.10, ml-u2vt, ml-3mwb.3): the baseline ratio is the median of the per-run ratios over `ciCollection` (per major where the legs differ systematically: tonal-hatch reads ~5% and blueprint ~3% apart between 5.x and 6.x; pooled across legs where they do not), and `tolerance` is twice the worst observed spread below that median ((median - min) / median, over the groups), rounded up to a whole percent, so CI's own noise stays inside half the margin and a regression of at least twice the runner noise trips. Each entry's `ci` holds the data (n, min, median, max per group and per leg). Re-collect after an intended performance change, and say why in the PR: gh run list --repo design-practices/maplibre-yaml --workflow ci.yml --limit 60; for each run's browser-verification (^5.24.0, ^6.12.0, ^6.19.0) jobs, gh api repos/design-practices/maplibre-yaml/actions/jobs/<job-id>/logs, and take the JSON after the `[effects-perf]` and `[effects-perf shadows]` prefixes (include runs that failed for other reasons and earlier attempts of re-run runs; the ^4.7.1 leg skips). Use runs of the code being baselined, and enough of them (~20 per leg) that the minimum means something. EFFECTS_PERF_RECORD=1 writes one local run into byMajor for the installed major and keeps the rest: a stopgap, not a baseline. Local recordings are kept as context only; a loaded developer box is noisier and shifted (shadows measured 0.856 locally at load ~17 against 0.949 on CI).",
+  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire for e2e/effects-perf.spec.ts. A case fails CI when its ratio (effect fps / the same document without it, median of 5 paired samples in one run) drops more than its `tolerance` (else the default `tolerance` below) under its baseline: `byMajor[<installed maplibre-gl major>].ratio` where the entry has one per major, else its pooled `ratio`. The GitHub ubuntu-latest runner (4 vCPU) is the reference, and a baseline is a DISTRIBUTION of CI runs, not one run (ml-vw4.10, ml-u2vt, ml-3mwb.3): the baseline ratio is the median of the per-run ratios over `ciCollection` (per major where the legs differ systematically: tonal-hatch reads ~5% and blueprint ~3% apart between 5.x and 6.x; pooled across legs where they do not), and `tolerance` is twice the worst observed spread below that median ((median - min) / median, over the groups), rounded up to a whole percent, so CI's own noise stays inside half the margin and a regression of at least twice the runner noise trips. Each entry's `ci` holds the data (n, min, median, max per group and per leg). Re-collect after an intended performance change, and say why in the PR: gh run list --repo design-practices/maplibre-yaml --workflow ci.yml --limit 60; for each run's browser-verification (^5.24.0, ^6.12.0, ^6.19.0) jobs, gh api repos/design-practices/maplibre-yaml/actions/jobs/<job-id>/logs, and take the JSON after the `[effects-perf]` and `[effects-perf shadows]` prefixes (include runs that failed for other reasons and earlier attempts of re-run runs; the ^4.7.1 leg skips). Use runs of the code being baselined, and enough of them (~20 per leg) that the minimum means something. EFFECTS_PERF_RECORD=1 writes one local run into byMajor for the installed major and keeps the rest: a stopgap, not a baseline. Local recordings are kept as context only; a loaded developer box is noisier and shifted (shadows measured 0.856 locally at load ~17 against 0.949 on CI). Frame cap (ml-3mwb.4, 2026-12-26): the spec samples with Chromium's frame cap OFF (--disable-gpu-vsync --disable-frame-rate-limit, in its own browser launch), so neither side of a ratio can sit at 60 fps. That changes only screen-bloom, whose reference ran at the cap on CI: the effects' and shadows' references run at 2-40 fps, far under it, and on a quiet local box (load <= 1.5 at each start) capped and uncapped read the same (`frameCapCheck`), so their CI baselines stand. screen-bloom's baseline is PROVISIONAL: the median of 5 local uncapped runs, with a deliberately wide 15% tolerance until CI data exists; re-derive it from CI by the method above after ~20 uncapped runs per leg (ml-vw4.10), and drop the margin to the spread rule.",
   "tolerance": 0.1,
   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "viewport": {
     "width": 640,
     "height": 400
   },
-  "method": "per run: median of 5 paired 6 s samples (case fps / reference fps, fresh browser context per sample); baseline: median over CI runs; tolerance: ceil%(2 x max over groups of (median - min) / median)",
+  "method": "per run: median of 5 paired 6 s samples, frame cap off (case fps / reference fps, fresh browser context per sample); baseline: median over CI runs; tolerance: ceil%(2 x max over groups of (median - min) / median)",
   "recorded": "2026-12-25",
   "ciCollection": {
     "source": "design-practices/maplibre-yaml CI (ci.yml), browser-verification jobs, main and PR runs, every completed run in the window (green and red, plus earlier attempts of re-run runs)",
@@ -381,9 +381,69 @@
   "screen": {
     "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes.",
     "screen-bloom": {
-      "$comment": "NOT re-baselined: on CI this ratio is too runner-dependent to be a useful tripwire, so the local baseline (0.754, default 10% tolerance, floor 0.679) stands and `ci` records why. The document without bloom renders at the 60 fps frame cap in every CI run (off fps 59.4-59.95), so the ratio is bloom's headroom under the cap, set by the runner's CPU rather than by the code or the leg: runners where the fenced bloom pass takes 4-6 ms read 0.98-1.00, 7-8 ms reads 0.85-0.91, and the slowest runner seen (main 51798641583 ^6.12.0, 8.6 ms) read 0.715 (median 0.985, min 0.715 over 21 runs). The spread rule would give a 55% tolerance (floor ~0.44), a tripwire that catches almost nothing; the current floor is 5% under the slowest runner's reading, so a slower runner can fail it without a regression. The fenced ms tracks the runner too (per-run median 4.2-8.6 ms). Proposed (ml-3mwb.4): sample the SwiftShader cases uncapped (--disable-frame-rate-limit / --disable-gpu-vsync, as EFFECTS_PERF_GPU does) so both sides sit below the cap and the ratio cancels runner speed, then re-collect; until then, if it flakes, the choice between report-only on CI and a near-useless wide tolerance is the maintainer's.",
-      "ratio": 0.754,
-      "ci": {
+      "$comment": "PROVISIONAL, uncapped (ml-3mwb.4): ratio = median of 5 local uncapped runs on a quiet box (maplibre-gl 6.12.0; per-run 0.657-0.661, off ~111 fps, bloom ~73.5 fps, fenced pass 5.44-5.47 ms). Capped, the same box read 1.001 (both sides at the 60 fps cap), which is why the CI ratio tracked runner speed (`cappedCi`). The local spread is 0.2%, but how far CI's 4-vCPU runners sit from this box is not known yet (tonal-hatch reads ~18% apart; blueprint and shadows ~1%), so the tolerance is a deliberately wide 15% (floor 0.559) rather than the spread rule. It still trips a real regression: with every screen-pass draw doubled (scratch edit of the built backend, not committed) the same box read 0.536 (`regressionCheck`). Pooled, not per major: only 6.x was measured, and the capped CI legs did not differ systematically. Re-derive from CI after ~20 uncapped runs per leg (ml-vw4.10); if the first CI runs fall under the floor without a regression, re-derive from them then.",
+      "ratio": 0.658,
+      "tolerance": 0.15,
+      "local": {
+        "n": 5,
+        "ratios": [
+          0.657,
+          0.659,
+          0.658,
+          0.658,
+          0.661
+        ],
+        "min": 0.657,
+        "median": 0.658,
+        "max": 0.661,
+        "offFpsMedian": [
+          111.99,
+          111.45,
+          111.02,
+          111.62,
+          111.16
+        ],
+        "bloomFpsMedian": [
+          73.56,
+          73.58,
+          73.13,
+          73.5,
+          73.48
+        ],
+        "fencedMsMedian": [
+          5.46,
+          5.45,
+          5.47,
+          5.45,
+          5.44
+        ],
+        "loadAtStart": [
+          1.16,
+          1.36,
+          1.25,
+          1.49,
+          1.24
+        ],
+        "maplibre": "6.12.0",
+        "recorded": "2026-12-26",
+        "source": "local, quiet 12-core box (load <= 1.5 at each start), uncapped"
+      },
+      "regressionCheck": {
+        "change": "every screen-pass drawArrays issued twice (scratch edit of packages/effects/dist/backends/screen.browser.js, restored)",
+        "ratios": [
+          0.538,
+          0.536,
+          0.535,
+          0.536,
+          0.542
+        ],
+        "ratio": 0.536,
+        "fencedMsMedian": 8.45,
+        "result": "0.536 < floor 0.559: trips",
+        "loadAtStart": 1.34,
+        "recorded": "2026-12-26"
+      },
+      "cappedCi": {
         "n": 21,
         "min": 0.715,
         "median": 0.985,
@@ -416,7 +476,7 @@
           "max": 8.6
         }
       },
-      "local": {
+      "previous": {
         "ratio": 0.754,
         "ratios": [
           0.754,
@@ -440,8 +500,55 @@
         ],
         "recorded": "2026-12-24",
         "source": "local",
-        "note": "local, loaded 12-core box (load ~20), 3 rounds"
+        "note": "local, loaded 12-core box (load ~20), 3 rounds",
+        "$comment": "the capped local baseline (0.754, default 10%) this replaces"
       }
+    }
+  },
+  "frameCap": "off since 2026-12-26 (ml-3mwb.4): --disable-gpu-vsync --disable-frame-rate-limit; the screen-bloom CI data kept as `cappedCi` was taken at the 60 fps cap",
+  "frameCapCheck": {
+    "$comment": "local, quiet 12-core box, maplibre-gl 6.12.0, 640x400, 2026-12-26: per-run median ratios, 5 uncapped runs (U1-U5) against 1 capped run (C1), run in the order U1 C1 U2 U3 U4 U5, each started at load <= 1.5 (1-min load at start in that order: 1.16, 1.12, 1.36, 1.25, 1.49, 1.24). Local ratios are context: tonal-hatch reads ~18% higher here than on CI, blueprint and shadows within ~1%.",
+    "tonal-hatch": {
+      "uncapped": [
+        0.163,
+        0.161,
+        0.161,
+        0.162,
+        0.162
+      ],
+      "capped": 0.164
+    },
+    "blueprint": {
+      "uncapped": [
+        0.577,
+        0.568,
+        0.572,
+        0.574,
+        0.576
+      ],
+      "capped": 0.574
+    },
+    "shadows": {
+      "uncapped": [
+        0.939,
+        0.932,
+        0.935,
+        0.939,
+        0.937
+      ],
+      "capped": 0.937
+    },
+    "screen-bloom": {
+      "uncapped": [
+        0.657,
+        0.659,
+        0.658,
+        0.658,
+        0.661
+      ],
+      "capped": 1.001,
+      "offFpsUncapped": "107.3-112.5",
+      "offFpsCapped": "57.4-59.9"
     }
   }
 }

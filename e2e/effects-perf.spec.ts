@@ -32,7 +32,8 @@
  *                          keeps tolerances and the CI data — a stopgap until
  *                          the CI distribution is re-collected)
  *   EFFECTS_PERF_GPU=1     real GPU via ANGLE/Vulkan; writes
- *                          e2e/generated/effects-perf-gpu.json (no assertion)
+ *                          e2e/generated/effects-perf-gpu-*.json (no
+ *                          tripwire; fails if the renderer is software)
  *   EFFECTS_PERF_ROUNDS=n  paired samples per effect (default 5)
  *   EFFECTS_PERF_SAMPLE_MS=ms  sample length (default 6000)
  *   EFFECTS_PERF_VIEWPORT=WxH  (default 640x400; 1920x1200 with GPU)
@@ -44,23 +45,28 @@
  * static fps from back-to-back samples), so load drift between rounds
  * cancels instead of compounding.
  *
+ * Both modes sample with Chromium's frame cap off (ml-3mwb.4), in this
+ * file's own browser launch, so neither side of a ratio can sit at 60 fps
+ * and the ratio is the case's cost rather than its headroom under the cap.
+ *
  * The `screen-bloom` case (ml-3mwb U8) times the screen backend's bloom
  * over the screen fixture two ways: the same fps ratio (bloom over the
  * same document without it), and the pass's own GL time between 1-px
  * `readPixels` fences (S2: `gl.finish()` does not wait in Chromium; a
  * readback does), which is far less load-sensitive on SwiftShader. Its
  * baseline entry (`screen.screen-bloom`) is a tripwire on the ratio like
- * the effects'; the fenced ms is recorded for context. On CI that ratio is
- * NOT a useful tripwire yet, and its baseline is still the local one: the
- * document without bloom renders at the 60 fps frame cap, so the ratio
- * measures bloom's headroom under the cap, which the runner's CPU decides
- * (1.00 on fast runners, 0.85 on slower ones, 0.715 on the slowest seen);
- * the spread rule would give it a 55% tolerance. Sampling uncapped is the
- * proposed fix (ml-3mwb.4).
+ * the effects'; the fenced ms is recorded for context. Capped, the document
+ * without bloom rendered at 60 fps on CI, so the ratio measured bloom's
+ * headroom under the cap, which the runner's CPU decided (1.00 on fast
+ * runners, 0.715 on the slowest seen). Uncapped (ml-3mwb.4) it is bloom's
+ * cost (~0.66 on a quiet 12-core box, where capped it read 1.00); its
+ * baseline is provisional, from local runs with a wide tolerance, until CI
+ * data accrues (ml-vw4.10).
  */
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SWIFTSHADER_ARGS } from "../playwright.config";
 
 const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 const ORIGIN = `http://localhost:${PORT}`;
@@ -86,19 +92,39 @@ const EFFECTS = [
   { type: "blueprint", doc: "blueprint" },
 ] as const;
 
-if (GPU) {
-  test.use({
-    launchOptions: {
-      args: [
-        "--use-angle=vulkan",
-        "--enable-features=Vulkan",
-        "--ignore-gpu-blocklist",
-        "--enable-gpu",
-        "--disable-gpu-vsync",
-        "--disable-frame-rate-limit",
-      ],
-    },
-  });
+/**
+ * Chromium's frame cap off (ml-3mwb.4): rAF, and so the map's render loop,
+ * runs as fast as the frame can be drawn. Capped, a document that draws
+ * faster than 60 fps reads 60, so a ratio against it measures the effect's
+ * headroom under the cap — which the runner's CPU decides — rather than its
+ * cost. Both modes sample uncapped.
+ */
+const UNCAPPED = ["--disable-gpu-vsync", "--disable-frame-rate-limit"];
+
+// This file's own browser launch (a `test.use` launchOptions starts its own
+// worker), so the other specs keep playwright.config's capped SwiftShader.
+test.use({
+  launchOptions: {
+    args: GPU
+      ? ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu", ...UNCAPPED]
+      : [...SWIFTSHADER_ARGS, ...UNCAPPED],
+  },
+});
+
+/**
+ * GPU mode measures the hardware or nothing: Chromium falls back to a
+ * software rasterizer (SwiftShader, or Mesa's llvmpipe through ANGLE/Vulkan
+ * when the GPU's render node is unreadable) without an error, and a ratio
+ * from it is not a go/no-go input (ml-3mwb.3).
+ */
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|lavapipe|softpipe|software/i;
+function assertHardware(renderer: string): void {
+  if (!GPU) return;
+  expect(
+    renderer,
+    `EFFECTS_PERF_GPU=1 rendered on a software rasterizer (${renderer}), not the GPU; check that this user can open ` +
+      "/dev/dri/renderD* (the render group) and that the Vulkan driver loads"
+  ).not.toMatch(SOFTWARE_RENDERER);
 }
 
 async function hermetic(page: Page): Promise<void> {
@@ -126,7 +152,7 @@ async function sample(
   try {
     await page.goto(`${PAGE}?${query}`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 90_000 });
-    return await page.evaluate(async ([ms, fence]) => {
+    const result = await page.evaluate(async ([ms, fence]) => {
       const s = (window as any).__fx;
       await s.whenEffectsReady();
       await s.idle();
@@ -145,6 +171,8 @@ async function sample(
         ...(fence && frames > 0 ? { fencedMs: (shadows.stats.fencedMs - fenced0!.ms) / frames } : {}),
       };
     }, [SAMPLE_MS, fence] as const);
+    assertHardware(result.renderer);
+    return result;
   } finally {
     await ctx.close();
   }
@@ -298,7 +326,7 @@ test("shadows: frame rate with ground shadows relative to the effect alone, and 
 
   if (GPU) {
     console.log(
-      `[effects-perf shadows] real GPU: ratio ${result.ratio} against the 0.85 go/no-go (${result.ratio >= 0.85 ? "GO" : "NO-GO"})`
+      `[effects-perf shadows] real GPU (${renderer}, ${VW}x${VH}): ratio ${result.ratio} against the 0.85 go/no-go (${result.ratio >= 0.85 ? "GO" : "NO-GO"})`
     );
     return;
   }
@@ -333,7 +361,7 @@ async function sampleScreen(browser: Browser, query: string, fence: boolean) {
   try {
     await page.goto(`${PAGE}?doc=screen${query}`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 90_000 });
-    return await page.evaluate(
+    const result = await page.evaluate(
       async ({ ms, fence }) => {
         const s = (window as any).__fx;
         await s.whenEffectsReady();
@@ -343,8 +371,11 @@ async function sampleScreen(browser: Browser, query: string, fence: boolean) {
         const before = s.contextLosses;
         const { fps } = await s.sampleFps(ms);
         const stats = layer ? { ...layer.stats } : null;
+        const gl = s.map.getCanvas().getContext("webgl2");
+        const ext = gl?.getExtension("WEBGL_debug_renderer_info");
         return {
           fps,
+          renderer: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown",
           lostDuring: s.contextLosses - before,
           fencedMs: stats && stats.fencedFrames > 0 ? stats.fencedMs / stats.fencedFrames : null,
           fencedFrames: stats?.fencedFrames ?? 0,
@@ -352,6 +383,8 @@ async function sampleScreen(browser: Browser, query: string, fence: boolean) {
       },
       { ms: SAMPLE_MS, fence }
     );
+    assertHardware(result.renderer);
+    return result;
   } finally {
     await ctx.close();
   }
@@ -363,6 +396,7 @@ test("screen-bloom (U8): bloom's frame-rate ratio and its fenced pass time", asy
   const offFps: number[] = [];
   const bloomFps: number[] = [];
   const fenced: number[] = [];
+  let renderer = "unknown";
   for (let i = 0; i < ROUNDS; i++) {
     const off = await sampleScreen(browser, "", false);
     const on = await sampleScreen(browser, "&screen=bloom", false);
@@ -370,12 +404,14 @@ test("screen-bloom (U8): bloom's frame-rate ratio and its fenced pass time", asy
     const timed = await sampleScreen(browser, "&screen=bloom", true);
     expect(off.lostDuring + on.lostDuring + timed.lostDuring, "WebGL context lost during a sample").toBe(0);
     expect(timed.fencedFrames, "the fenced sample timed frames").toBeGreaterThan(0);
+    renderer = on.renderer;
     offFps.push(+off.fps.toFixed(2));
     bloomFps.push(+on.fps.toFixed(2));
     fenced.push(+timed.fencedMs!.toFixed(2));
   }
   const ratios = bloomFps.map((b, i) => +(b / offFps[i]!).toFixed(3));
   const result = {
+    renderer,
     viewport: VIEWPORT,
     rounds: ROUNDS,
     recorded: new Date().toISOString().slice(0, 10),
