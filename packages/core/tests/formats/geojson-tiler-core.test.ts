@@ -76,6 +76,20 @@ describe("TilerCore", () => {
     expect(core.columns(["name", "v"])).toEqual({ name: ["a", "b", "c", undefined], v: [undefined, 2, 3, undefined] });
   });
 
+  it("says which properties hold what a vector tile can't: nested values, nulls (ml-yor8)", () => {
+    const core = new TilerCore({ jsonPrefix: "" });
+    const rows = [{ a: { k: 1 }, b: null, c: "x" }, { a: 2, b: 3, d: [1] }, null];
+    core.push(enc.encode(JSON.stringify({ type: "FeatureCollection", features: rows.map((properties) => ({ type: "Feature", properties, geometry: null })) })));
+    core.end();
+    expect(core.kinds(["a", "b", "c", "d", "missing"])).toEqual({
+      a: { nested: true, nulls: false },
+      b: { nested: false, nulls: true },
+      c: { nested: false, nulls: false },
+      d: { nested: true, nulls: false },
+      missing: { nested: false, nulls: false },
+    });
+  });
+
   it("passes buffer, tolerance and maxzoom through MapLibre's scaling", () => {
     const coarse = read({ jsonPrefix: "", maxzoom: 4 }).core;
     // Past maxzoom geojson-vt cuts nothing deeper: MapLibre overzooms the z4 tile.

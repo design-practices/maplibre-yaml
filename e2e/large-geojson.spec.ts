@@ -16,6 +16,13 @@
  * 6.x); maplibre-gl 6 writes nested property values with its JSON prefix
  * and returns them as objects, earlier majors as JSON strings — on both
  * paths alike.
+ *
+ * ml-yor8: a tiler worker that stops (`?crash=read|later`, a stand-in for
+ * running out of memory) gives way to the main-thread path with the same
+ * map; a live `url:` edit across the threshold moves the source between a
+ * geojson source and tiles both ways, ending the old worker; an expression
+ * that reads a nested value on a tiled source is named to the page (vector
+ * tiles hold JSON text there — MapLibre's limitation as much as ours).
  */
 import { test, expect, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
@@ -334,6 +341,151 @@ test("the renderer option tiles, and an allowedOrigins refusal reads the same ei
   expect(tiled.notice).toContain("refused");
   expect(tiled.notice).toBe(plain.notice);
   expect(errors).toEqual([]);
+});
+
+/** Every `ml-map:layer-data-loaded` count so far. */
+const loadedCounts = (page: Page) =>
+  page.evaluate(() => (window as any).__events.filter((e: any) => e.type === "ml-map:layer-data-loaded").map((e: any) => e.featureCount));
+
+/** What a reader sees and queries: the legend, the features at 20 points, the picture. */
+async function sameMap(a: Page, b: Page, label: string): Promise<void> {
+  expect(await legendLines(a), `${label}: legend`).toEqual(await legendLines(b));
+  const at = await points(b);
+  const layers = ["lots", "outlines", "legacy-filter"];
+  expect(await queryAt(a, at, layers), `${label}: queryRenderedFeatures`).toEqual(await queryAt(b, at, layers));
+  const unmatched = unmatchedPixels(await canvasPng(a), await canvasPng(b), { radius: 1, tolerance: 24 });
+  expect(unmatched, `${label}: pixels`).toBeLessThan(1000 * 700 * 0.005);
+}
+
+for (const when of ["read", "later"] as const) {
+  test(`a tiler worker that stops ${when === "read" ? "while it reads the file" : "after the map drew from its tiles"} (ml-yor8): the file is read on the page instead — the same map — and the console says why, once`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+    const crashed = await context.newPage();
+    const plain = await context.newPage();
+    const errors = [...(await guard(crashed)), ...(await guard(plain))];
+    const warnings: string[] = [];
+    crashed.on("console", (m) => {
+      if (m.type() === "warning") warnings.push(m.text());
+    });
+
+    await open(crashed, `mode=tile&crash=${when}`);
+    await crashed.waitForFunction(() => (document.getElementById("map") as any).getMap().getSource("parcels")?.type === "geojson", undefined, {
+      timeout: 60_000,
+    });
+    await crashed.waitForFunction((n) => (window as any).__events.filter((e: any) => e.type === "ml-map:layer-data-loaded").length >= n, when === "read" ? 1 : 2);
+    await idle(crashed);
+    await open(plain, "mode=main");
+
+    // One worker, stopped; the source and every layer back on a geojson source, in place.
+    expect(await crashed.evaluate(() => (window as any).__tilers)).toEqual([{ terminated: true, crashed: true }]);
+    expect(await crashed.evaluate(() => (document.getElementById("map") as any).getMap().getLayer("lots").sourceLayer)).toBeUndefined();
+    // Read once by the worker (it stopped), once here.
+    expect(await loadedCounts(crashed)).toEqual(when === "read" ? [3000] : [3000, 3000]);
+    await sameMap(crashed, plain, `crash=${when}`);
+
+    // Not the file's failure: no notice on the map; one console line saying why.
+    await expect(crashed.locator("#map .ml-map-notice")).toHaveCount(0);
+    expect(warnings.filter((w) => /tiling .* stopped/.test(w))).toEqual([
+      expect.stringMatching(
+        /^\[maplibre-yaml\] Source "parcels": the worker tiling \/synthetic\/parcels\.geojson\?n=3000&nested stopped \(Uncaught RangeError: Array buffer allocation failed \(simulated\)\), so the file is read on the page instead/
+      ),
+    ]);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+}
+
+test("a live url: edit across the size threshold moves the source between a geojson source and tiles, both ways, leaving no worker behind (ml-yor8)", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const tiled = await context.newPage();
+  const plain = await context.newPage();
+  const errors = [...(await guard(tiled)), ...(await guard(plain))];
+  // 50 parcels: below the page's threshold, a geojson source on both.
+  await open(tiled, "mode=tile&n=50");
+  await open(plain, "mode=main&n=50");
+  expect(await sourceType(tiled, "parcels")).toBe("geojson");
+
+  /** Point the document's source at `n` parcels, as an editor's live update does; resolves once the new data is drawn. */
+  const edit = async (page: Page, n: number) => {
+    const before = (await loadedCounts(page)).length;
+    const outcome = await page.evaluate(async (n) => {
+      const el = document.getElementById("map") as any;
+      const doc = JSON.parse(JSON.stringify(el.getDocument()));
+      doc.sources.parcels.url = `/synthetic/parcels.geojson?n=${n}&nested`;
+      return (await el.update(doc)).outcome;
+    }, n);
+    expect(outcome).toBe("applied");
+    await page.waitForFunction(
+      ({ before, n }) => (window as any).__events.filter((e: any) => e.type === "ml-map:layer-data-loaded").slice(before).some((e: any) => e.featureCount === n),
+      { before, n },
+      { timeout: 60_000 }
+    );
+    await page.waitForFunction(() => (document.querySelectorAll(".ml-map-legend .legend-label").length ?? 0) >= 5);
+    await idle(page);
+  };
+
+  // Up: a large file — drawn from tiles, its layers moved onto them; the opt-out page parses it, as before.
+  await edit(tiled, 3000);
+  await edit(plain, 3000);
+  expect(await sourceType(tiled, "parcels")).toBe("vector");
+  expect(await sourceType(plain, "parcels")).toBe("geojson");
+  expect(await tiled.evaluate(() => (document.getElementById("map") as any).getMap().getLayer("outlines").sourceLayer)).toBe("_geojsonTileLayer");
+  expect(await tiled.evaluate(() => (window as any).__tilers)).toEqual([{ terminated: false, crashed: false }]);
+  await sameMap(tiled, plain, "edited to 3,000 parcels");
+
+  // Down again: a geojson source; the worker ended (no tiles of the old file left to draw).
+  await edit(tiled, 50);
+  await edit(plain, 50);
+  expect(await sourceType(tiled, "parcels")).toBe("geojson");
+  expect(await tiled.evaluate(() => (window as any).__tilers)).toEqual([{ terminated: true, crashed: false }]);
+  expect(await tiled.evaluate(() => (document.getElementById("map") as any).getMap().getLayer("lots").sourceLayer)).toBeUndefined();
+  await sameMap(tiled, plain, "edited back to 50 parcels");
+
+  // And up once more: a new worker, the old one still ended.
+  await edit(tiled, 3000);
+  expect(await sourceType(tiled, "parcels")).toBe("vector");
+  expect(await tiled.evaluate(() => (window as any).__tilers.map((t: any) => t.terminated))).toEqual([true, false]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("an expression reading a nested value on a tiled source sees JSON text, as MapLibre's vector tiles hold it — and the page is told (ml-yor8)", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const tiled = await context.newPage();
+  const plain = await context.newPage();
+  const errors = [...(await guard(tiled)), ...(await guard(plain))];
+  const said = (page: Page) => {
+    const lines: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "warning") lines.push(m.text());
+    });
+    return lines;
+  };
+  const tiledWarnings = said(tiled);
+  const plainWarnings = said(plain);
+  await open(tiled, "mode=tile&case=nested");
+  await open(plain, "mode=main&case=nested");
+  expect(await sourceType(tiled, "parcels")).toBe("vector");
+  // The console's words: code in quotes.
+  await expect.poll(() => tiledWarnings.filter((w) => /reads "Zoning"/.test(w)).length).toBe(1);
+  expect(tiledWarnings.find((w) => /reads "Zoning"/.test(w))).toMatch(
+    /Layer "zoned" reads "Zoning", which hold objects or arrays in source "parcels": a large GeoJSON file drawn from vector tiles, where its expressions see them as JSON text/
+  );
+  // The layer reading only flat values is not named; the main thread's geojson source has nothing to say.
+  expect(tiledWarnings.filter((w) => /Layer "plain"/.test(w))).toEqual([]);
+  expect(plainWarnings.filter((w) => /JSON text/.test(w))).toEqual([]);
+  // The limitation itself: the geojson source colours by district, the tiles can't (every lot the fallback grey).
+  // Should this ever match, MapLibre's vector tiles kept the values: drop the hint and this check.
+  const unmatched = unmatchedPixels(await canvasPng(tiled), await canvasPng(plain), { radius: 1, tolerance: 24 });
+  expect(unmatched).toBeGreaterThan(1000 * 700 * 0.01);
+  expect(errors).toEqual([]);
+  await context.close();
 });
 
 test("200,000 parcels: the page's heap after GC stays small — the features live in the worker", async ({ page }) => {
