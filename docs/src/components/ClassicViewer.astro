@@ -19,7 +19,10 @@
  * would fail validation there.
  *
  * The effects gallery's looks (/examples/effects-gallery/) use the same
- * viewer from public/looks/ (`dir="looks"`). A look's effect is not a
+ * viewer from public/looks/ (`dir="looks"`), with `exported={false}`: one
+ * live pane per look, no exported pane and no exported download (a look's
+ * export is documented in the effects and CLI guides and tested on the
+ * hermetic demo, e2e/effects-gallery.spec.ts). A look's effect is not a
  * built-in: `register` names its `effect.js`, which the page registers
  * through the public `registerEffect()` in the same task that installs the
  * effects package, so a document parsed after that names only registered
@@ -30,17 +33,18 @@
  * says why, while every other look runs its effects. Only a failure of the
  * package itself turns every live pane static.
  *
- * Only the looks in view have maps (ml-06fe): a viewer's two maps mount as
- * it nears the screen and are destroyed — effects detached, maps removed,
+ * Only the viewers in view have maps (ml-06fe): a viewer's maps mount as it
+ * nears the screen and are destroyed — effects detached, maps removed,
  * WebGL contexts released — when it leaves, at most two viewers at a time
  * (one on a small or touch screen, where the maps draw at most at DPR 2
- * and the exported pane mounts on a tap). Twelve live maps at once was more
- * than an iPhone's shared JS+GPU memory, and iOS killed the tab. A viewer
- * that comes back starts from the camera it was left at.
+ * and the exported pane, where there is one, mounts on a tap). Twelve live
+ * maps at once was more than an iPhone's shared JS+GPU memory, and iOS
+ * killed the tab. A viewer that comes back starts from the camera it was
+ * left at.
  *
  * A camera decision a document cannot make is the page's, by prop (the
- * Isometric look takes it): `fov`, the vertical field of view both panes
- * draw with (MapLibre has no map option for it, only
+ * Isometric look takes it): `fov`, the vertical field of view the viewer's
+ * maps draw with (MapLibre has no map option for it, only
  * `map.setVerticalFieldOfView()`).
  */
 import { playgroundHref } from "../playground/starters.mjs";
@@ -52,23 +56,29 @@ interface Props {
   effect: string;
   /** Pane height on wide screens */
   height?: string;
-  /** Folder under public/ holding the document and its exported pane */
+  /** Folder under public/ holding the document (and a classic's exported pane) */
   dir?: "classics" | "looks";
+  /**
+   * Show the exported pane (plain maplibre-gl over the docs build's
+   * `mlym emit` output) beside the live one, and its download. The classics
+   * do; the effects gallery's looks pass `false` and show the live map only.
+   */
+  exported?: boolean;
   /**
    * URL of a look's `effect.js` (an ES module exporting
    * `register({ registerEffect, backends, z })`), for an effect that is not
    * a built-in.
    */
   register?: string;
-  /** Vertical field of view of both panes, degrees (MapLibre's default when unset) */
+  /** Vertical field of view of the viewer's maps, degrees (MapLibre's default when unset) */
   fov?: number;
 }
 
-const { name, effect, height = "460px", dir = "classics", register, fov } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, fov, exported = true } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
 // The playground runs only the built-in effects (see the header).
 const playground = register ? null : playgroundHref(doc);
-const style = `/${dir}/${name}/exported/style.json`;
+const style = exported ? `/${dir}/${name}/exported/style.json` : null;
 ---
 
 <section
@@ -81,7 +91,7 @@ const style = `/${dir}/${name}/exported/style.json`;
 >
   <!-- not-content: opt out of Starlight's markdown flow margins, which
        would push each map (and the map inside <ml-map>) down 1rem. -->
-  <div class="classic-panes not-content">
+  <div class:list={["classic-panes", "not-content", { "classic-panes-single": !style }]}>
     <figure class="classic-pane">
       <figcaption>
         <span class="classic-pane-title">Live</span>
@@ -90,23 +100,29 @@ const style = `/${dir}/${name}/exported/style.json`;
       </figcaption>
       <div class="classic-map" data-pane-slot="live" data-doc={doc}></div>
     </figure>
-    <figure class="classic-pane">
-      <figcaption>
-        <span class="classic-pane-title">Exported</span>
-        <span class="classic-pane-what">vanilla <code>maplibre-gl</code>, no library code</span>
-        <span class="classic-fx" data-state="static">static fallback</span>
-      </figcaption>
-      <div class="classic-stage">
-        <div class="classic-map" data-pane="exported" data-style={style}></div>
-        <button type="button" class="classic-show" data-show-exported hidden>Show the exported map</button>
-      </div>
-    </figure>
+    {style && (
+      <figure class="classic-pane">
+        <figcaption>
+          <span class="classic-pane-title">Exported</span>
+          <span class="classic-pane-what">vanilla <code>maplibre-gl</code>, no library code</span>
+          <span class="classic-fx" data-state="static">static fallback</span>
+        </figcaption>
+        <div class="classic-stage">
+          <div class="classic-map" data-pane="exported" data-style={style}></div>
+          <button type="button" class="classic-show" data-show-exported hidden>Show the exported map</button>
+        </div>
+      </figure>
+    )}
   </div>
   <p class="classic-fallback not-content" data-fx-notice role="status" hidden></p>
   <p class="classic-links">
     <a href={doc} download={`${name}.yaml`} data-download="document">Download <code>{name}.yaml</code></a>
-    <span aria-hidden="true">·</span>
-    <a href={style} download={`${name}.style.json`} data-download="exported">Download the exported <code>style.json</code></a>
+    {style && (
+      <>
+        <span aria-hidden="true">·</span>
+        <a href={style} download={`${name}.style.json`} data-download="exported">Download the exported <code>style.json</code></a>
+      </>
+    )}
     {playground && (
       <>
         <span aria-hidden="true">·</span>
@@ -243,6 +259,9 @@ const style = `/${dir}/${name}/exported/style.json`;
     const status = section.querySelector<HTMLElement>("[data-fx-status]")!;
     const notice = section.querySelector<HTMLElement>("[data-fx-notice]")!;
     const effectName = section.dataset.effect ?? "shader";
+    const fallbackIs = section.querySelector('[data-pane="exported"]')
+      ? "the same map as the exported pane"
+      : "the document's own layers, without its effects";
     const set = (state: string, text: string, reason?: string) => {
       // The look left the screen and its maps are gone: say nothing more.
       if (!alive()) return;
@@ -253,7 +272,7 @@ const style = `/${dir}/${name}/exported/style.json`;
         notice.textContent =
           `The ${effectName} effect is not running in this browser` +
           (reason ? ` (${reason})` : "") +
-          ", so the live pane shows the static fallback: the same map as the exported pane.";
+          `, so the live pane shows the static fallback: ${fallbackIs}.`;
         notice.hidden = false;
       } else notice.hidden = true;
     };
@@ -336,15 +355,16 @@ const style = `/${dir}/${name}/exported/style.json`;
   // ------------------------------------------------------------------
   // Mount only the looks in view (ml-06fe). A phone shares a few hundred MB
   // between the page's JavaScript and the GPU, and iOS kills the tab past
-  // it: twelve live WebGL maps at once (the gallery's six looks, two panes
-  // each) did. So a look's maps exist only while it is near the screen —
-  // at most maxLive() looks at a time, the ones nearest the middle of the
-  // screen — and are DESTROYED when it leaves: `<ml-map>` removed (its
-  // effects detach, its MapLibre map is removed), the exported map
-  // removed, and each WebGL context released at once with
-  // WEBGL_lose_context rather than left for the garbage collector. On a
-  // small or touch screen one look at a time, its maps drawn at most at
-  // DPR 2, and the exported pane mounts only on a tap.
+  // it: twelve live WebGL maps at once (the gallery's six looks, when each
+  // had a live and an exported pane) did. So a viewer's maps exist only
+  // while it is near the screen — at most maxLive() viewers at a time, the
+  // ones nearest the middle of the screen — and are DESTROYED when it
+  // leaves: `<ml-map>` removed (its effects detach, its MapLibre map is
+  // removed), the exported map (a classic's) removed, and each WebGL
+  // context released at once with WEBGL_lose_context rather than left for
+  // the garbage collector. On a small or touch screen one viewer at a time,
+  // its maps drawn at most at DPR 2, and a classic's exported pane mounts
+  // only on a tap.
 
   /** Small or touch screens: the phone budget. */
   const SMALL = matchMedia("(max-width: 50rem), (pointer: coarse)");
@@ -461,12 +481,13 @@ const style = `/${dir}/${name}/exported/style.json`;
     const camera = cameras.get(section);
     if (camera) live.jumpTo(camera);
     section.__maps = { live, exported: null };
-    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]")!;
-    if (SMALL.matches) {
+    // The exported twin, where the viewer has one (`exported={false}` has none).
+    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]");
+    if (show && SMALL.matches) {
       // One look's live map at a time on a phone; its exported twin on a tap.
       show.hidden = false;
       show.onclick = () => mountExported(section, m, live);
-    } else mountExported(section, m, live);
+    } else if (show) mountExported(section, m, live);
     section.dataset.ready = "true";
     void watchEffect(section, live, alive);
   }
@@ -486,9 +507,11 @@ const style = `/${dir}/${name}/exported/style.json`;
       if (m.live) release(m.live, () => el.replaceWith(placeholder));
       else el.replaceWith(placeholder);
     }
-    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]")!;
-    show.hidden = true;
-    show.onclick = null;
+    const show = section.querySelector<HTMLButtonElement>("[data-show-exported]");
+    if (show) {
+      show.hidden = true;
+      show.onclick = null;
+    }
     const status = section.querySelector<HTMLElement>("[data-fx-status]")!;
     status.dataset.state = "paused";
     status.textContent = "paused off-screen";
@@ -553,6 +576,10 @@ const style = `/${dir}/${name}/exported/style.json`;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
+  }
+  /* A look: the live pane alone, full width. */
+  .classic-panes-single {
+    grid-template-columns: 1fr;
   }
   .classic-pane {
     margin: 0;

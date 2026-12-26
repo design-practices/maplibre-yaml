@@ -140,9 +140,11 @@ for (const { name, effect, effectOnlyImages } of CLASSICS) {
 
 
 /*
- * The effects gallery's looks (ml-3mwb U1, U9) ship the same way: an
- * exported pane that is fresh `mlym emit --with-fallbacks` output, lossy
- * exactly once per effect, refused by `--strict`. A look has no gallery
+ * The effects gallery's looks (ml-3mwb U1, U9). The gallery shows each look
+ * live only, with no exported pane, so nothing ships to pin byte-for-byte.
+ * Each document still exports: `mlym emit --with-fallbacks` ships its static
+ * layers, lossy exactly once per effect, and `--strict` refuses it (the
+ * hermetic demo renders that export: e2e/effects-gallery.spec.ts). A look has no gallery
  * preset; its hermetic twin (examples/verification/looks/<name>.yaml, the
  * browser fixture) is pinned to it instead, and its effect.js carries the
  * licence credit of the style it follows. `effects` maps each effect layer
@@ -284,31 +286,8 @@ const LOOKS = [
 
 for (const { name, effects, credit, check, script = name, screen: passes = [], extra = [] } of LOOKS) {
   const doc = join(PUBLIC, "looks", `${name}.yaml`);
-  const shipped = join(PUBLIC, "looks", name, "exported");
   const emit = (out) =>
-    mlym(["emit", doc, "--with-fallbacks", "--out", join(out, "style.json"), "--sprite-base", `${SITE}/looks/${name}/exported`]);
-
-  test(`look ${name}: the shipped exported pane is byte-identical to a fresh mlym emit`, (t) => {
-    assert.ok(
-      existsSync(join(shipped, "style.json")),
-      `${shipped}/style.json is missing — run the docs build (pnpm --filter @maplibre-yaml/docs build)`
-    );
-    const fresh = mkdtempSync(join(tmpdir(), `looks-${name}-`));
-    t.after(() => rmSync(fresh, { recursive: true, force: true }));
-    const run = emit(fresh);
-    assert.equal(run.status, 0, run.output);
-    const targets = [shipped];
-    if (existsSync(join(DIST, "looks", name, "exported"))) targets.push(join(DIST, "looks", name, "exported"));
-    for (const target of targets) {
-      assert.deepEqual(files(target), files(fresh), `${target}: different files than a fresh emit`);
-      for (const file of files(fresh)) {
-        assert.ok(
-          readFileSync(join(target, file)).equals(readFileSync(join(fresh, file))),
-          `${target}/${file} is stale: ${name}.yaml changed without regenerating — rebuild the docs`
-        );
-      }
-    }
-  });
+    mlym(["emit", doc, "--with-fallbacks", "--out", join(out, "style.json"), "--sprite-base", `${SITE}/looks/${name}`]);
 
   test(`look ${name}: lossy exactly once per effect; --strict refuses`, (t) => {
     const fresh = mkdtempSync(join(tmpdir(), `looks-${name}-`));
@@ -399,7 +378,7 @@ for (const { name, effects, credit, check, script = name, screen: passes = [], e
 // draws the building twice (the outline's flat-topped block over its parts),
 // so every OpenMapTiles building layer the looks and classics extrude skips
 // the outline: the documents, their hermetic twins, the looks' OpenMapTiles
-// profiles and the classics' gallery presets. The exported panes carry it too.
+// profiles and the classics' gallery presets. The classics' exported panes carry it too.
 // (Protomaps v4 has no such flag; Overture's profiles filter `has_parts`.)
 test("looks and classics: every OpenMapTiles building layer skips hide_3d outlines (no doubled buildings)", () => {
   const HIDE_3D = ["!=", ["get", "hide_3d"], true];
@@ -424,8 +403,8 @@ test("looks and classics: every OpenMapTiles building layer skips hide_3d outlin
     const file = join(PUBLIC, "looks", look, "profiles", "openmaptiles.yaml");
     assert.deepEqual(parseYAML(readFileSync(file, "utf8")).layers.buildings.filter, HIDE_3D, file);
   }
-  for (const [dir, name] of [...looks.map((l) => ["looks", l]), ["classics", "crosshatch"], ["classics", "blueprint"]]) {
-    const exported = join(PUBLIC, dir, name, "exported", "style.json");
+  for (const name of ["crosshatch", "blueprint"]) {
+    const exported = join(PUBLIC, "classics", name, "exported", "style.json");
     if (!existsSync(exported)) continue; // built by the docs build (checked byte-for-byte above)
     const style = JSON.parse(readFileSync(exported, "utf8"));
     assert.deepEqual(style.layers.find((l) => l.id === "buildings").filter, HIDE_3D, exported);
