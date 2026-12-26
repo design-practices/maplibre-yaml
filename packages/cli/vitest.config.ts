@@ -6,6 +6,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Many of these tests spawn the built CLI as a child process (several per
+    // test for the exit-code checks), which takes seconds on a CI runner or a
+    // loaded box, so vitest's 5 s default timed them out spuriously (ml-kw0r).
+    testTimeout: 30_000,
     include: ['test/**/*.test.ts'],
     coverage: {
       provider: 'v8',
