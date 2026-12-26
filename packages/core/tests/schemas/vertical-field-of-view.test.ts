@@ -12,6 +12,7 @@
  *   an error at the key's line, and it is a known key (no unknown-key
  *   warning);
  * - the published JSON Schema carries it with MapLibre's range;
+ * - a story sets it for its whole map in `config:`;
  * - `mlym emit` reports it with the other map options (`runtime.map`, a host
  *   decision a style.json can't carry) and the emitted style has no such key.
  *
@@ -24,6 +25,7 @@ import { MapConfigSchema } from "../../src/schemas/map.schema";
 import { buildSchemas } from "../../scripts/emit-json-schema";
 import { projectStyle } from "../../src/emitter/project";
 import { toModel } from "../../src/model/to-model";
+import { storyMapDocument } from "../../src/scrollytelling/engine";
 
 const v1 = (value: string) =>
   YAMLParser.safeParseMapBlock(
@@ -111,6 +113,31 @@ describe("the parser (v1 config:, v2 runtime.map)", () => {
         expect.objectContaining({ path: "runtime.map.verticalFieldOfView", message: "Value must be <= 150", line: 11 }),
       ]);
     }
+  });
+});
+
+describe("a story", () => {
+  it("sets the field of view for its whole map in config: (chapters carry MapLibre's camera options only)", () => {
+    const r = YAMLParser.safeParseScrollytellingBlock(
+      [
+        "type: scrollytelling",
+        "id: tour",
+        "config:",
+        "  center: [0, 0]",
+        "  zoom: 2",
+        '  mapStyle: "https://example.com/style.json"',
+        "  verticalFieldOfView: 20",
+        "chapters:",
+        "  - id: one",
+        "    title: One",
+        "    center: [0, 0]",
+        "    zoom: 3",
+        "",
+      ].join("\n")
+    );
+    expect(r.success).toBe(true);
+    if (!r.success) return;
+    expect((storyMapDocument(r.data).config as Record<string, unknown>).verticalFieldOfView).toBe(20);
   });
 });
 
