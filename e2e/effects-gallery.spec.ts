@@ -19,11 +19,12 @@
  *     one warning from the page and no error;
  *  4. export: `mlym emit --strict` refuses, `--with-fallbacks` ships the
  *     static layer, and that style renders in plain maplibre-gl;
- *  5. the built docs page: the live pane runs the look's effect beside the
- *     exported pane in plain maplibre-gl, and a missing effect.js turns the
- *     live pane's badge into the static-fallback notice; a look whose
- *     effect.js 404s or throws, or whose register() throws, falls back
- *     alone — every other look keeps its effects (5g, ml-e1o3);
+ *  5. the built docs page: each look is one live map running its effects
+ *     (the page has no exported pane: export is proven on the demo, 4, 7d,
+ *     8e, 9e, 10e), a missing effect.js turns its badge into the
+ *     static-fallback notice, and a look whose effect.js 404s or throws, or
+ *     whose register() throws, falls back alone — every other look keeps its
+ *     effects, and the page never holds more than two maps (5g, ml-e1o3);
  *  7. the Night look, both presets — Metropolis (black and white) and
  *     Kodachrome (deep blue): its two layer effects and its screen passes
  *     attach, and each preset reads as itself (a near-black, colourless
@@ -1564,29 +1565,39 @@ test.describe("the built effects gallery page", () => {
   };
   const status = (page: Page) => page.locator('section.classic[data-classic="gridrunner"] [data-fx-status]');
 
-  test("5a. the live pane runs gridrunner; the exported pane runs the emitted style in plain maplibre-gl", async ({ page }) => {
+  test("5a. the live pane runs gridrunner, alone: no exported pane, no exported download", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
+    const section = 'section.classic[data-classic="gridrunner"]';
     await page.waitForFunction(
-      () => {
-        const { live, exported } = (document.querySelector('section.classic[data-classic="gridrunner"]') as any).__maps;
-        const n = (m: any, id: string) => m.queryRenderedFeatures(undefined, { layers: [id] }).length;
-        return n(live, "roads") > 0 && n(exported, "roads") > 0 && n(exported, "buildings") > 0;
+      (sel) => {
+        const { live } = (document.querySelector(sel) as any).__maps;
+        const n = (id: string) => live.queryRenderedFeatures(undefined, { layers: [id] }).length;
+        return n("roads") > 0 && n("buildings") > 0;
       },
-      undefined,
+      section,
       { timeout: 60_000 }
     );
-    const exported = await page.evaluate(() => {
-      const m = (document.querySelector('section.classic[data-classic="gridrunner"]') as any).__maps.exported;
-      return { style: JSON.stringify(m.getStyle()), insideMlMap: Boolean(m.getContainer().closest("ml-map")), layers: m.getStyle().layers.map((l: any) => l.id) };
-    });
-    expect(exported.insideMlMap).toBe(false);
-    expect(exported.style).not.toContain('"effect"');
-    const emitted = JSON.parse(readFileSync(join(DIST, "looks", "gridrunner", "exported", "style.json"), "utf8"));
-    expect(emitted.layers.map((l: any) => l.id)).toEqual(exported.layers);
+    // One map per look: the exported pane, its tap-to-show button and its
+    // download are the classics page's, not the gallery's (export is proven
+    // on the hermetic demo: tests 4, 7d, 8e, 9e, 10e).
+    const panes = await page.evaluate((sel) => {
+      const s = document.querySelector(sel) as any;
+      return {
+        exported: s.__maps.exported,
+        insideMlMap: Boolean(s.__maps.live.getContainer().closest("ml-map")),
+        figures: s.querySelectorAll("figure.classic-pane").length,
+        canvases: s.querySelectorAll("canvas.maplibregl-canvas").length,
+      };
+    }, section);
+    expect(panes).toEqual({ exported: null, insideMlMap: true, figures: 1, canvases: 1 });
+    await expect(page.locator(`${section} [data-pane="exported"]`)).toHaveCount(0);
+    await expect(page.locator(`${section} [data-show-exported]`)).toHaveCount(0);
+    await expect(page.locator('section.classic [data-download="exported"]')).toHaveCount(0);
+    await expect(page.getByText("Show the exported map")).toHaveCount(0);
     // The playground runs only built-in effects, so a look (its effect is
-    // registered by this page) offers its downloads but no playground link.
-    const links = page.locator('section.classic[data-classic="gridrunner"] .classic-links');
+    // registered by this page) offers its document but no playground link.
+    const links = page.locator(`${section} .classic-links`);
     await expect(links.locator('[data-download="document"]')).toHaveAttribute("href", "/looks/gridrunner.yaml");
     await expect(links.locator("[data-playground]")).toHaveCount(0);
     if (DOCS_V5) {
@@ -1595,12 +1606,12 @@ test.describe("the built effects gallery page", () => {
       await expect(status(page)).toContainText("datastream");
     } else {
       await expect(status(page)).toHaveAttribute("data-state", "static", { timeout: 60_000 });
-      await expect(page.locator('section.classic[data-classic="gridrunner"] [data-fx-notice]')).toContainText("maplibre-gl 5");
+      await expect(page.locator(`${section} [data-fx-notice]`)).toContainText("maplibre-gl 5");
     }
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5c. the Night presets' live panes run the look's effects beside their exported panes", async ({ page }) => {
+  test("5c. the Night presets' live panes run the look's effects", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
     for (const preset of ["night", "night-kodachrome"]) {
@@ -1614,13 +1625,12 @@ test.describe("the built effects gallery page", () => {
       } else {
         await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
       }
-      const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
-      expect(exported).not.toContain('"effect"');
+      expect(await page.evaluate((sel) => (document.querySelector(sel) as any).__maps.exported, section)).toBeNull();
     }
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5d. Watercolour's live pane runs its effects and the library's playback control beside its exported pane", async ({ page }) => {
+  test("5d. Watercolour's live pane runs its effects and the library's playback control", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="watercolour"]';
@@ -1635,18 +1645,13 @@ test.describe("the built effects gallery page", () => {
     }
     // the hour is the library's chrome, inside the live pane: no UI of the look's own
     await expect(page.locator(`${section} ml-map .ml-map-playback`)).toHaveCount(1);
-    const panes = await page.evaluate((sel) => {
-      const { live, exported } = (document.querySelector(sel) as any).__maps;
-      return { style: JSON.stringify(exported.getStyle()), live: live.getPitch(), exported: exported.getPitch() };
-    }, section);
-    expect(panes.style).not.toContain('"effect"');
-    // the document's maxPitch reaches the exported pane too, so the shared camera isn't clamped
-    expect(panes.exported).toBeCloseTo(panes.live, 3);
-    expect(panes.live).toBeGreaterThan(60);
+    // the document's maxPitch lets the camera past MapLibre's default 60
+    const pitch = await page.evaluate((sel) => (document.querySelector(sel) as any).__maps.live.getPitch(), section);
+    expect(pitch).toBeGreaterThan(60);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5e. Ink's live pane runs its effects and its paper beside its exported pane", async ({ page }) => {
+  test("5e. Ink's live pane runs its effects and its paper", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="ink"]';
@@ -1659,12 +1664,10 @@ test.describe("the built effects gallery page", () => {
     } else {
       await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
     }
-    const exported = await page.evaluate((sel) => JSON.stringify((document.querySelector(sel) as any).__maps.exported.getStyle()), section);
-    expect(exported).not.toContain('"effect"');
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("5f. Isometric's live pane runs its effects beside its exported pane; both take the page's field of view", async ({ page }) => {
+  test("5f. Isometric's live pane runs its effects on the page's field of view", async ({ page }) => {
     const { errors } = await guard(page);
     await openDocs(page);
     const section = 'section.classic[data-classic="isometric"]';
@@ -1677,22 +1680,18 @@ test.describe("the built effects gallery page", () => {
     } else {
       await expect(badge).toHaveAttribute("data-state", "static", { timeout: 60_000 });
     }
-    const panes = await page.evaluate((sel) => {
-      const { live, exported } = (document.querySelector(sel) as any).__maps;
-      const pane = (m: any) => ({
+    const live = await page.evaluate((sel) => {
+      const m = (document.querySelector(sel) as any).__maps.live;
+      return {
         pixelRatio: m.getPixelRatio(),
         fov: m.getVerticalFieldOfView?.() ?? null,
         pitch: m.getPitch(),
         rendering: getComputedStyle(m.getCanvas()).imageRendering,
-      });
-      return { style: JSON.stringify(exported.getStyle()), live: pane(live), exported: pane(exported) };
+      };
     }, section);
-    expect(panes.style).not.toContain('"effect"');
-    // the screen's own pixels in both panes: the live pane's pixel art is its pixelate pass (ml-5ya9)
+    // the screen's own pixels: the pixel art is the pixelate pass (ml-5ya9)
     // (maplibre-gl 4 has no field-of-view method: the viewer skips its setting there)
-    const want = { pixelRatio: 1, fov: DOCS_V5 ? 10 : null, pitch: 60, rendering: "auto" };
-    expect(panes.live).toEqual(want);
-    expect(panes.exported).toEqual(want);
+    expect(live).toEqual({ pixelRatio: 1, fov: DOCS_V5 ? 10 : null, pitch: 60, rendering: "auto" });
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -1773,6 +1772,8 @@ test.describe("the built effects gallery page: a look that fails falls back alon
     for (const look of LOOK_NAMES) {
       const section = `section.classic[data-classic="${look}"]`;
       await showLook(page, section);
+      // Two looks' maps at most on a wide screen, one map each (ml-06fe; no exported pane).
+      expect(await page.locator("canvas.maplibregl-canvas").count(), `${look}: maps on the page`).toBeLessThanOrEqual(2);
       const badge = page.locator(`${section} [data-fx-status]`);
       const notice = page.locator(`${section} [data-fx-notice]`);
       const broken = BROKEN[look];
@@ -1783,7 +1784,7 @@ test.describe("the built effects gallery page: a look that fails falls back alon
         await expect(notice, look).toContainText(`(the look's effect (/looks/${look}/effect.js) ${broken.reason})`);
         // ... and its pane draws the static map: the document's buildings, no effect, no error card.
         // (Buildings' tiles loaded, not queryRenderedFeatures: at Watercolour's pitch of 72 it finds
-        // no extrusion in either pane.)
+        // no extrusion in the pane.)
         await page.waitForFunction(
           (sel) => {
             const live = (document.querySelector(sel) as any).__maps.live;

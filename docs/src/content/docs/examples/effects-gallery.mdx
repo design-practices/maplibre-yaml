@@ -1,6 +1,6 @@
 ---
 title: Effects gallery
-description: "Effects-forward looks: each a maplibre-yaml document whose buildings carry a shader effect the page registers, running live beside the static fallback that `mlym emit` exports."
+description: "Effects-forward looks: each a maplibre-yaml document whose buildings carry a shader effect the page registers, running live in `<ml-map>`."
 tableOfContents: false
 ---
 
@@ -19,35 +19,35 @@ go further. Each one is a maplibre-yaml document plus a shader that the
 **page** registers with `registerEffect()`. The shader isn't part of the
 library, and a document never carries shader code.
 
-As on the classics page, each look appears twice, from one YAML document:
+Each look is one live map: `<ml-map>` runs the document, and the effects
+the page registered draw on its layers. The badge above the map says
+whether they're running. Where they can't run, the map shows the static
+fallback, which is the document's own layers as plain MapLibre draws them.
 
-- **Live**: `<ml-map>` runs the document, with the look's effect on its
-  buildings.
-- **Exported**: plain `maplibre-gl` runs the `style.json` that
-  `mlym emit --with-fallbacks` produced from the same document when this site
-  was built. That pane loads no maplibre-yaml code.
+A look's document exports like any other: `mlym emit` writes a
+`style.json` with the static layers and reports what a style can't carry,
+such as the effects, the screen passes and the shadows, as lossy. To learn
+what an export keeps, read
+[Export to style.json](/guides/effects/#export-to-stylejson) in the effects
+guide and the [`emit` reference](/cli/reference/#emit). The
+[Mapzen classics](/examples/classics/) show each classic's export beside
+its live map.
 
-The two cameras are linked, so drag, zoom or rotate either map and the other
-one follows.
-
-A look's maps load as it scrolls into view and are released when it scrolls
-away, so the page holds only one or two looks' maps at a time. On a phone,
-tap **Show the exported map** to load the exported pane.
+A look's map loads as it scrolls into view and is released when it scrolls
+away, so the page holds only one or two maps at a time.
 
 ## Gridrunner
 
 A city drawn as light on a black grid, after Mapzen's
 [tron-style](https://github.com/tangrams/tron-style) for Tangram (MIT ©
-Mapzen). Live, the `gridrunner` effect lights every wall's edges, the corners
+Mapzen). The `gridrunner` effect lights every wall's edges, the corners
 and the roofline, in cyan, with about one building in five in orange. It
 bands each wall with windows a fixed number of metres per floor: lit ribbons
 on some buildings, a window grid on others. Roofs carry a faint metre grid.
 Along the roads, the `datastream` effect runs pulses of light through each
-road's glow, cyan on most streets and orange on the arterials. Exported, the
-buildings are dark blocks shaded by the document's `light:`, and the roads
-glow steadily as plain `line-blur` lines.
+road's glow, cyan on most streets and orange on the arterials.
 
-<ClassicViewer name="gridrunner" effect="gridrunner" dir="looks" register="/looks/gridrunner/effect.js" />
+<ClassicViewer name="gridrunner" effect="gridrunner" dir="looks" exported={false} register="/looks/gridrunner/effect.js" />
 
 ### What it runs on
 
@@ -99,7 +99,7 @@ black-and-white film still, and **Kodachrome**, a deep-blue colour night
 with warm light trails. The two documents differ only in their colours and
 params.
 
-Live, three effects draw the night:
+Three effects draw the night:
 
 - `night-windows` on the buildings: dark masses with a window grid in
   metres. Each building lights its own random share of windows, from
@@ -115,17 +115,15 @@ Live, three effects draw the night:
   black and white, and haze toward the top of the frame. The built-in
   `grain` and `vignette` passes finish the frame.
 
-MapLibre's own `sky` colours the horizon. Exported, the buildings are dark
-blocks shaded by `light:`, the avenues glow steadily as `line-blur` lines,
-and the frame is ungraded.
+MapLibre's own `sky` colours the horizon.
 
 ### Metropolis
 
-<ClassicViewer name="night" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+<ClassicViewer name="night" effect="night-windows" dir="looks" exported={false} register="/looks/night/effect.js" />
 
 ### Kodachrome
 
-<ClassicViewer name="night-kodachrome" effect="night-windows" dir="looks" register="/looks/night/effect.js" />
+<ClassicViewer name="night-kodachrome" effect="night-windows" dir="looks" exported={false} register="/looks/night/effect.js" />
 
 ### Base data
 
@@ -153,7 +151,7 @@ map. Nothing is remeshed, and the document keeps its `"{hour}"`. The
 playback control and the parameters panel are the library's own controls,
 positioned in the YAML; the look builds no UI.
 
-Live, three effects and the library's shadows paint the city:
+Three effects and the library's shadows paint the city:
 
 - `watercolour-facade` on the buildings: each face is a wash of pigment over
   the paper. Where the sun falls on it, from `i.lit`, the wash is warm ochre
@@ -174,15 +172,9 @@ Live, three effects and the library's shadows paint the city:
   of air lies over the distance, and the paper's tooth shows through,
   catching pigment in its hollows. A still built-in `grain` finishes it.
 
-MapLibre's own `sky` paints the lilac sky above the horizon. Exported, the
-`light.sun` becomes a plain `light` for the `hour` default, 10:00, so the
-static blocks are shaded by the same sun. The lawns and water are flat
-fills, the frame has no paper and there are no shadows. A style.json can't
-step the hour: `mlym emit` says so, and reports the shadows and the passes
-as lossy. MapLibre's `light` shades only extrusions, so in the export the
-sun falls on the buildings alone.
+MapLibre's own `sky` paints the lilac sky above the horizon.
 
-<ClassicViewer name="watercolour" effect="watercolour-facade" dir="looks" register="/looks/watercolour/effect.js" height="520px" />
+<ClassicViewer name="watercolour" effect="watercolour-facade" dir="looks" exported={false} register="/looks/watercolour/effect.js" height="520px" />
 
 ### Base data
 
@@ -200,7 +192,7 @@ dense cellular texture on every wall, column stripes, white voids and crisp
 outlines. The mood follows Paolo Soleri's arcology elevation drawings. The
 shaders are original, and nothing is traced from them.
 
-Live, three effects and two screen passes draw it:
+Three effects and two screen passes draw it:
 
 - `ink-elevation` on the buildings: each wall is a grid of cells in its own
   metres (`uv × faceSize`), one cell per bay and floor. The grid coarsens in
@@ -231,12 +223,7 @@ Live, three effects and two screen passes draw it:
   screenshot carries the paper too. The labels stay crisp above it, in
   spaced capitals (`text-transform: uppercase`, `text-letter-spacing`).
 
-Exported, the buildings are pale blocks shaded by the document's `light:`,
-the water and parks are flat fills, and there's no paper or street ink.
-`mlym emit` reports the effects, the passes and the `maxPitch` map option
-as lossy.
-
-<ClassicViewer name="ink" effect="ink-elevation" dir="looks" register="/looks/ink/effect.js" height="520px" />
+<ClassicViewer name="ink" effect="ink-elevation" dir="looks" exported={false} register="/looks/ink/effect.js" height="520px" />
 
 ### Base data
 
@@ -278,11 +265,11 @@ the page narrows the field of view to 10° (`map.setVerticalFieldOfView()`),
 since MapLibre has no map option for it. A narrow field of view puts the
 camera far away, so parallel walls stay nearly parallel, close to a true
 isometric projection. This viewer takes it as a prop (`fov`) and gives it
-to both panes. The method is maplibre-gl 5's; on maplibre-gl 4, where the
+to the map. The method is maplibre-gl 5's; on maplibre-gl 4, where the
 look's effects don't run either, the page skips it and the static map keeps
 MapLibre's default field of view.
 
-Live, three effects and two screen passes draw it:
+Three effects and two screen passes draw it:
 
 - `iso-block` on the buildings. Each face takes one of three tones of its
   material: the roof, the side the light falls on, or the side in shade.
@@ -310,12 +297,7 @@ Live, three effects and two screen passes draw it:
   The effects draw in the palette's own colours, so they pass through it
   unchanged.
 
-Exported, the buildings take the data's own colours, shaded by the
-document's `light:`, and the parks and the water are flat fills, at the
-screen's own resolution: a style has no screen passes, so no pixelation.
-`mlym emit` reports the effects, the passes and the map options as lossy.
-
-<ClassicViewer name="isometric" effect="iso-block" dir="looks" register="/looks/isometric/effect.js" height="520px" fov={10} />
+<ClassicViewer name="isometric" effect="iso-block" dir="looks" exported={false} register="/looks/isometric/effect.js" height="520px" fov={10} />
 
 ### Base data
 
@@ -352,16 +334,17 @@ So register the look in the same task that installs the package, before a
 map parses its document. If the look's file can't load, or its `register`
 throws, give that look's map its document without the `effect:`,
 `screen:` and `lighting:` keys: it renders as its static fallback, and
-every other look on the page keeps its effects. The live panes above do
-exactly this, and their badges say which one you're looking at.
+every other look on the page keeps its effects. The maps above do exactly
+this, and their badges say which one you're looking at.
 
 ## Make it yours
 
 YAML is the source. Download the document, change the `edge` or `accent`
 colour, the share of lit windows (`lit`) or the floor height (`floor`), or
 the datastreams' `spacing`, `length` and `speed`, and open it in a page that
-registers the effects as shown above. Run `mlym emit` on your copy to get
-your own exported style.
+registers the effects as shown above. Run
+[`mlym emit`](/cli/reference/#emit) on your copy to export it as a
+`style.json`.
 
 For Night, change the window colours (`window`, `cool`), the share of lit
 windows (`lit`), the haze (`haze`, `hazeNear`, `hazeFar`), the trails'

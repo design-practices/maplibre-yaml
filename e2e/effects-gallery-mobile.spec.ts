@@ -12,12 +12,16 @@
  * targets 41 MB, the building meshes 29–54 MB. After: no map at load, one
  * look's map at a time (3–24 MB each at rest, maps at DPR 2), Watercolour
  * with its exported pane after six pans 78–104 MB in two live contexts.
+ * Since the gallery's exported pane was retired (each look is one live map;
+ * the classics keep theirs), the phone never holds more than ONE live
+ * context: every look 1 at rest, and Watercolour after six pans 1 (53–70
+ * MB), where it was 2 (78–103 MB) with the exported pane tapped open.
  *
  * What only a real page proves:
  *
  *  1. scrolled top to bottom and back twice, with each look's badge reached
- *     and Watercolour panned by touch: never more than two live WebGL
- *     contexts (one look's live map, and its exported map after a tap), no
+ *     and Watercolour panned by touch: never more than one live WebGL
+ *     context (the look's live map: the gallery has no exported pane), no
  *     context left live on a canvas the page dropped, the GL objects and
  *     the JS heap of the second round no larger than the first (nothing
  *     leaks across mount/unmount), no crash, no error;
@@ -131,7 +135,7 @@ test.describe("the built effects gallery page on a phone", () => {
   test.skip(VENDOR_MAJOR < 5, "the looks' effects need maplibre-gl 5+");
   test.setTimeout(480_000);
 
-  test("1. scrolled top to bottom and back twice, Watercolour panned: at most two live contexts, nothing leaks, no crash", async ({ page }) => {
+  test("1. scrolled top to bottom and back twice, Watercolour panned: at most one live context, nothing leaks, no crash", async ({ page }) => {
     expect(
       existsSync(join(DIST, "examples", "effects-gallery", "index.html")),
       "docs/dist/examples/effects-gallery/index.html is missing — build the docs first (pnpm --filter @maplibre-yaml/docs build)"
@@ -167,9 +171,8 @@ test.describe("the built effects gallery page on a phone", () => {
         expect(others, `${name}: no other look has maps`).toEqual([]);
         if (name !== "watercolour") continue;
 
-        // Watercolour: the exported pane on a tap, then pan the live pane by touch.
-        await page.locator(`${section(name)} [data-show-exported]`).tap();
-        await page.waitForFunction((sel) => !!(document.querySelector(sel) as any)?.__maps?.exported, section(name));
+        // Watercolour: one live map and nothing to tap open (no exported pane); pan it by touch.
+        await expect(page.locator(`${section(name)} [data-show-exported]`)).toHaveCount(0);
         const before = await page.evaluate((sel) => (document.querySelector(sel) as any).__maps.live.getCenter().toArray(), section(name));
         for (let i = 0; i < 6; i++) {
           await touchPan(page, cdp, `${section(name)} [data-pane="live"]`, i % 2 ? 110 : -110, 70);
@@ -178,13 +181,13 @@ test.describe("the built effects gallery page on a phone", () => {
         await settle(page, section(name));
         const after = await page.evaluate((sel) => {
           const { live, exported } = (document.querySelector(sel) as any).__maps;
-          return { live: live.getCenter().toArray(), exported: exported.getCenter().toArray() };
+          return { live: live.getCenter().toArray(), exported };
         }, section(name));
         expect(after.live, "the touch pans moved the map").not.toEqual(before);
-        expect(after.exported[0]).toBeCloseTo(after.live[0], 6);
+        expect(after.exported, "no exported map").toBeNull();
         const panned = await readGlLedger(page);
         t.note(panned);
-        expect(panned.contextsLive, "Watercolour live + exported").toBe(2);
+        expect(panned.contextsLive, "Watercolour: the live map only").toBe(1);
         const heap = await jsHeap(cdp);
         rounds.push({
           objects: sum(panned.objects),
@@ -217,7 +220,7 @@ test.describe("the built effects gallery page on a phone", () => {
       await page.waitForTimeout(1000);
     }
 
-    expect(t.seen.maxLive, "never more than two live WebGL contexts").toBeLessThanOrEqual(2);
+    expect(t.seen.maxLive, "never more than one live WebGL context").toBeLessThanOrEqual(1);
     expect(t.seen.orphaned, "no context left live on a dropped canvas").toBe(0);
     // Every destroyed map's context was released (lost), not left for the GC.
     const end = await readGlLedger(page);

@@ -865,8 +865,8 @@ const server = createServer(async (req, res) => {
       path === "/classics" ||
       path.startsWith("/classics/") ||
       path.startsWith("/examples/classics/") ||
-      // The effects gallery (ml-3mwb U1): its page, and the looks' documents,
-      // effect.js files and exported panes it loads.
+      // The effects gallery (ml-3mwb U1): its page, and the looks' documents
+      // and effect.js files it loads.
       path.startsWith("/looks/") ||
       path.startsWith("/examples/effects-gallery/") ||
       path.startsWith("/examples/gallery/fly-to-a-location-based-on-scroll-position/") ||
