@@ -495,20 +495,36 @@ test("8 the playback control: named buttons, a menu of the values that jumps, Pl
   expect(await page.evaluate(() => (window as any).__nullEarth.el.getState().time)).toBe("f000");
   await expect(control.getByRole("button", { name: "Play" })).toBeEnabled();
   await expect.poll(label.textContent).toBe("14 Nov 00:00Z (+0 h)");
-  // Play: +6 h, then (loop: true) back to +0 h, each after its frame is in.
+  // Play: +3 h, +6 h, then (loop: true) back to +0 h, each after its frame
+  // is in. Every step is recorded as it lands — the value from the
+  // `state:change` the step writes, the menu and the live region as the
+  // control renders them in that same dispatch — so a step shown for less
+  // than one round trip is still seen. (Sampling the menu from the test
+  // missed +6 h for 20 s on a loaded CI runner, where one sample took ~2 s
+  // and a loop about as long: ml-7xst.)
   await control.getByRole("combobox", { name: "Speed" }).selectOption({ label: "4×" });
-  const seen = new Set<string>();
+  await page.evaluate(() => {
+    const ne = (window as any).__nullEarth;
+    const menu = ne.el.querySelector('.ml-map-playback [data-playback="jump"]') as HTMLSelectElement;
+    const status = ne.el.querySelector('.ml-map-playback [data-playback="value"]') as HTMLElement;
+    const steps: Array<{ time: string; menu: string | null; status: string | null }> = (ne.playbackSteps = []);
+    ne.el.addEventListener("ml-map:state-change", (e: CustomEvent<{ changed: string[] }>) => {
+      if (!e.detail.changed.includes("time")) return;
+      const time = String(ne.el.getState().time);
+      // The control renders from its own state:change listener, after this one, in the same dispatch.
+      queueMicrotask(() => steps.push({ time, menu: menu.selectedOptions[0]?.textContent ?? null, status: status.textContent }));
+    });
+  });
   await play.click();
   await expect(control.getByRole("button", { name: "Pause" })).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        seen.add((await label.textContent())!);
-        return seen.has("14 Nov 06:00Z (+6 h)") && seen.has("14 Nov 00:00Z (+0 h)");
-      },
-      { timeout: 20_000, intervals: [100] }
-    )
-    .toBe(true);
+  const steps = () => page.evaluate(() => (window as any).__nullEarth.playbackSteps.slice(0, 3));
+  await expect.poll(async () => (await steps()).length, { timeout: 30_000 }).toBe(3);
+  const step = (time: string, label: string) => ({ time, menu: label, status: label });
+  expect(await steps()).toEqual([
+    step("f003", "14 Nov 03:00Z (+3 h)"),
+    step("f006", "14 Nov 06:00Z (+6 h)"),
+    step("f000", "14 Nov 00:00Z (+0 h)"),
+  ]);
   await control.getByRole("button", { name: "Pause" }).click();
   await expect(control.getByRole("button", { name: "Play" })).toBeVisible();
   expect(errors).toEqual([]);
