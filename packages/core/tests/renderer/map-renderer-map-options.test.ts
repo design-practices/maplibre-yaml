@@ -248,6 +248,12 @@ describe("maxBounds with an open longitude (6.16)", () => {
     expect(notice[0]).toContain("6.16.0");
   });
 
+  it("below 6.19 a whole-world span closes just inside ±180 without a warning (MapLibre #9018)", () => {
+    runtime.version = "6.12.0";
+    expect(render({ maxBounds: [-180, 40.5, 180, 40.9] }).ctor["maxBounds"]).toEqual([-ALMOST_180, 40.5, ALMOST_180, 40.9]);
+    expect(warnings()).toEqual([]);
+  });
+
   it("finite bounds pass through unchanged", () => {
     runtime.version = "6.12.0";
     expect(render({ maxBounds: [-74.3, 40.5, -73.7, 40.9] }).ctor["maxBounds"]).toEqual([-74.3, 40.5, -73.7, 40.9]);

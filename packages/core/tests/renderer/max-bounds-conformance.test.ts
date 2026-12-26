@@ -1,7 +1,7 @@
 /**
- * Conformance: an open-longitude `maxBounds`, as the renderer shapes it for
- * an older runtime, is bounds the real MapLibre can construct a map with
- * (ml-a91w).
+ * Conformance: a `maxBounds` the renderer reshapes for an older runtime — an
+ * open longitude (below 6.16), or a finite span of a multiple of 360° (below
+ * 6.19) — is bounds the real MapLibre can construct a map with (ml-a91w).
  *
  * @remarks
  * map-options.test.ts and map-renderer-map-options.test.ts prove what value
@@ -12,6 +12,9 @@
  * `width / 0`, and the constructor throws "Cannot read properties of null
  * (reading '0')" (5.x, 6.x: the infinite zoom makes the view matrix
  * singular) or lands at the maximum zoom (4.x) — maplibre/maplibre-gl-js#9018.
+A document that writes `[-180, s, 180, n]` itself hit the same wall; 6.19
+(#9022) reads such a span as no longitude limit, and below it the renderer
+now closes it just inside ±180 too, silently.
  *
  * This file does NOT mock maplibre-gl: it builds the genuine `Map`, with its
  * genuine transform and constrain, on whatever maplibre-gl is installed (CI
@@ -96,7 +99,7 @@ const bounds = (map: maplibregl.Map) => {
   return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
 };
 
-describe(`an open-longitude maxBounds on the real maplibre-gl ${INSTALLED}`, () => {
+describe(`maxBounds MapLibre cannot take as written, on the real maplibre-gl ${INSTALLED}`, () => {
   it.runIf(!meetsVersion(INSTALLED, "6.19.0"))("MapLibre before 6.19 cannot take an exact 360° span (why the renderer closes just inside ±180)", () => {
     // maplibre/maplibre-gl-js#9018: 5.x and 6.x throw, 4.x lands at the maximum zoom.
     let map: maplibregl.Map | null = null;
@@ -110,34 +113,42 @@ describe(`an open-longitude maxBounds on the real maplibre-gl ${INSTALLED}`, () 
     else expect(map!.getZoom()).not.toBeCloseTo(CAMERA.zoom, 3);
   });
 
-  // The shape for each runtime the repo supports below the floor, and the one installed.
-  for (const version of new Set(["4.7.1", "5.24.0", "6.12.0", INSTALLED])) {
-    it(`the shape for ${version} constructs a map that keeps its camera and holds the latitude limits`, () => {
-      const { value } = maxBoundsForRuntime(OPEN, version);
-      const map = realMap({ ...CAMERA, maxBounds: value });
-      expect(map.getZoom()).toBeCloseTo(CAMERA.zoom, 6);
-      expect(map.getCenter().lng).toBeCloseTo(0, 6);
-      expect(map.getCenter().lat).toBeCloseTo(30, 6);
-      const [west, south, east, north] = bounds(map)!;
-      expect([south, north]).toEqual([-60, 75]);
-      if (meetsVersion(version, "6.16.0")) {
-        expect([west, east]).toEqual([-Infinity, Infinity]);
-      } else {
-        expect(west).toBeCloseTo(-180, 6);
-        expect(east).toBeCloseTo(180, 6);
-      }
-      // the latitude limit holds
-      map.jumpTo({ center: [10, 85], zoom: 3 });
-      expect(map.getCenter().lat).toBeLessThan(75);
-      expect(map.getZoom()).toBeCloseTo(3, 6);
-    });
+  // Each shape the renderer passes MapLibre, for each runtime the repo supports below a floor and
+  // the one installed: an open longitude (6.16) and a finite span of a multiple of 360° (6.19).
+  const SHAPES = [
+    { name: "an open longitude", value: OPEN, open: (v: string) => meetsVersion(v, "6.16.0") },
+    { name: "a whole-world span", value: [-180, -60, 180, 75], open: () => false },
+    { name: "a whole-world span (corners)", value: [[-180, -60], [180, 75]], open: () => false },
+  ];
+  for (const shape of SHAPES) {
+    for (const version of new Set(["4.7.1", "5.24.0", "6.12.0", "6.18.0", INSTALLED])) {
+      it(`${shape.name}, shaped for ${version}, constructs a map that keeps its camera and holds the latitude limits`, () => {
+        const { value } = maxBoundsForRuntime(shape.value, version);
+        const map = realMap({ ...CAMERA, maxBounds: value });
+        expect(map.getZoom()).toBeCloseTo(CAMERA.zoom, 6);
+        expect(map.getCenter().lng).toBeCloseTo(0, 6);
+        expect(map.getCenter().lat).toBeCloseTo(30, 6);
+        const [west, south, east, north] = bounds(map)!;
+        expect([south, north]).toEqual([-60, 75]);
+        if (shape.open(version)) {
+          expect([west, east]).toEqual([-Infinity, Infinity]);
+        } else {
+          expect(west).toBeCloseTo(-180, 6);
+          expect(east).toBeCloseTo(180, 6);
+        }
+        // the latitude limit holds
+        map.jumpTo({ center: [10, 85], zoom: 3 });
+        expect(map.getCenter().lat).toBeLessThan(75);
+        expect(map.getZoom()).toBeCloseTo(3, 6);
+      });
 
-    it(`the shape for ${version} through setMaxBounds (a live update) keeps the camera`, () => {
-      const map = realMap({ ...CAMERA });
-      map.setMaxBounds(maxBoundsForRuntime(OPEN, version).value as maplibregl.LngLatBoundsLike);
-      expect(map.getZoom()).toBeCloseTo(CAMERA.zoom, 6);
-      expect(bounds(map)![1]).toBe(-60);
-      expect(bounds(map)![3]).toBe(75);
-    });
+      it(`${shape.name}, shaped for ${version}, through setMaxBounds (a live update) keeps the camera`, () => {
+        const map = realMap({ ...CAMERA });
+        map.setMaxBounds(maxBoundsForRuntime(shape.value, version).value as maplibregl.LngLatBoundsLike);
+        expect(map.getZoom()).toBeCloseTo(CAMERA.zoom, 6);
+        expect(bounds(map)![1]).toBe(-60);
+        expect(bounds(map)![3]).toBe(75);
+      });
+    }
   }
 });
