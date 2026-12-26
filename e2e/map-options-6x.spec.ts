@@ -37,8 +37,8 @@ const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "nod
 const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
 const [MAJOR = 0, MINOR = 0] = VENDOR_VERSION.split(".").map(Number);
 
-/** MapLibre's default vertical field of view, degrees (2·atan(0.375)). */
-const DEFAULT_FOV = (2 * Math.atan(0.375) * 180) / Math.PI;
+/** MapLibre's default vertical field of view, degrees (0.6435011087932844 rad, its transform's default). */
+const DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 
 /** Console warnings, for the tests that read them (the guard collects them). */
 let warnings: string[] = [];
@@ -108,7 +108,8 @@ test("verticalFieldOfView is the camera's field of view, set by the document and
   const errors = await guard(page);
   await page.goto("/examples/verification/map-options-6x.html", { waitUntil: "domcontentloaded" });
   await page.evaluate(() => (document.getElementById("lens") as any).mapReady());
-  await expect(page.locator(".ml-map-error")).toHaveCount(0);
+  // the lens map's own card (below 6.16 the open-longitude band map shows one: ml-a91w)
+  await expect(page.locator("#lens .ml-map-error")).toHaveCount(0);
 
   // maplibre-gl 4 has no getter (or setter): its transform holds the field of view
   const lens = () =>

@@ -114,8 +114,8 @@ const V5 = VENDOR_MAJOR >= 5;
 const DOCS_V5 =
   Number(JSON.parse(readFileSync(join(ROOT, "docs/node_modules/maplibre-gl/package.json"), "utf8")).version.split(".")[0]) >= 5;
 const CLI = join(ROOT, "packages/cli/dist/cli.js");
-/** MapLibre's default vertical field of view, degrees (2·atan(0.375); `getVerticalFieldOfView()` on 5+, `transform.fov` on 4). */
-const MAPLIBRE_DEFAULT_FOV = (2 * Math.atan(0.375) * 180) / Math.PI;
+/** MapLibre's default vertical field of view, degrees (0.6435011087932844 rad, its transform's default; `getVerticalFieldOfView()` on 5+, `transform.fov` on 4). */
+const MAPLIBRE_DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 
 test.use({ viewport: { width: 1000, height: 700 } });
 test.describe.configure({ mode: "serial" });
