@@ -270,7 +270,11 @@ export const PopupContentItemSchema: z.ZodType<{
     str: z
       .union([z.string(), z.object({ $html: z.string() }).passthrough()])
       .optional()
-      .describe("Static text; an `!html`-tagged value carries raw markup"),
+      .describe(
+        "Static text, always shown as text. An `!html`-tagged value (`{ $html: … }` in JSON or TOML) " +
+          "renders as markup only when the embedding page sets `allow-html` (`<ml-map allow-html>`, " +
+          "Astro `allowHtml`); anywhere else, `trust` included, its tags are shown escaped"
+      ),
     property: z.string().optional().describe("Feature property name"),
     else: z.string().optional().describe("Fallback value if property missing"),
     format: z
@@ -289,7 +293,13 @@ export const PopupContentItemSchema: z.ZodType<{
     target: PopupLinkTargetSchema.optional().describe(
       "Where the link opens: _blank (default), _self, _parent or _top"
     ),
-    src: z.string().url().optional().describe("Image source"),
+    src: z
+      .string()
+      .url()
+      .optional()
+      .describe(
+        "Image source. Under the page's `allowed-origins`, an image from an origin it doesn't list is never requested"
+      ),
     alt: z.string().optional().describe("Image alt text"),
   })
   .passthrough()
@@ -412,7 +422,11 @@ export const EmitConfigSchema: z.ZodType<{
         "Declarative payload: named keys projected from feature properties"
       ),
   })
-  .describe("Dispatch a named event with a declarative payload to the host");
+  .describe(
+    "Dispatch a named event with a declarative payload to the host. Inert unless the embedding page " +
+      "trusts the document (`<ml-map trust>`, Astro `trust`); a document can't turn it on. Under " +
+      "`trust` it arrives as an `ml-map:emit` DOM event, `detail: { event, payload }`"
+  );
 
 /** Inferred type for the emit interaction config. */
 export type EmitConfig = z.infer<typeof EmitConfigSchema>;
@@ -501,7 +515,10 @@ export const InteractiveConfigSchema: z.ZodType<
           .describe("Highlight feature on hover"),
         emit: EmitConfigSchema.optional().describe(
           "Dispatch a named host event with a declarative payload once per " +
-            "feature entered on hover (per-feature dedupe, not per mousemove)"
+            "feature entered on hover (per-feature dedupe, not per mousemove). " +
+            "Inert unless the embedding page sets `trust` (`<ml-map trust>`, " +
+            "Astro `trust`): then the page receives an `ml-map:emit` event, " +
+            "`detail: { event, payload }`; without it nothing fires"
         ),
         popup: PopupContentSchema.optional().describe(
           "Popup shown while hovering a feature (no close button; dismissed " +
@@ -563,7 +580,10 @@ export const InteractiveConfigSchema: z.ZodType<
           .optional()
           .describe("Fit the camera to the clicked feature's own bounds on click"),
         emit: EmitConfigSchema.optional().describe(
-          "Dispatch a named host event with a declarative payload on click"
+          "Dispatch a named host event with a declarative payload on click. " +
+            "Inert unless the embedding page sets `trust` (`<ml-map trust>`, " +
+            "Astro `trust`): then the page receives an `ml-map:emit` event, " +
+            "`detail: { event, payload }`; without it nothing fires"
         ),
         tolerance: z
           .number()

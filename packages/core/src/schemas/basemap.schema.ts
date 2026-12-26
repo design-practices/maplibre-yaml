@@ -292,7 +292,9 @@ export const ProtomapsBasemapSchema = z
       .optional()
       .describe(
         "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; " +
-          "leave both out when the page supplies the key)"
+          "leave both out when the page supplies the key). The page's key (`protomaps-key` on <ml-map>, " +
+          "Astro `protomapsKey`) wins over this one. `mlym emit` writes a YOUR_PROTOMAPS_KEY placeholder " +
+          "in its place unless `--include-key`"
       ),
     pmtiles: z
       .string()

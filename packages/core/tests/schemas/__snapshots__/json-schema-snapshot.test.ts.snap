@@ -5,7 +5,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://docs.maplibre-yaml.org/schema/latest/any.schema.json",
   "title": "maplibre-yaml document (any block)",
-  "description": "Any maplibre-yaml document: a \`type: map\` block or a \`type: scrollytelling\` block. Mirrors the \`safeParseAny\` dispatcher used by <ml-map> and \`mlym validate\`.",
+  "description": "Any maplibre-yaml document: a \`type: map\` block or a \`type: scrollytelling\` block. Mirrors the \`safeParseAny\` dispatcher used by <ml-map> and \`mlym validate\`. The embedding page, not the document, decides what a document may do: \`click.emit\` and \`hover.emit\` are inert unless the page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`), and then arrive as \`ml-map:emit\` DOM events; \`!html\` popup text is escaped unless the page sets \`allow-html\`; and the page's \`allowed-origins\` limits where the document's URLs (sources, basemap, images) may point.",
   "$ref": "#/$defs/any",
   "$defs": {
     "any": {
@@ -87,7 +87,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                       "properties": {
                         "key": {
                           "type": "string",
-                          "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key)"
+                          "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key). The page's key (\`protomaps-key\` on <ml-map>, Astro \`protomapsKey\`) wins over this one. \`mlym emit\` writes a YOUR_PROTOMAPS_KEY placeholder in its place unless \`--include-key\`"
                         },
                         "pmtiles": {
                           "type": "string",
@@ -1651,7 +1651,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                       "event"
                                     ],
                                     "additionalProperties": false,
-                                    "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove)",
+                                    "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove). Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires",
                                     "patternProperties": {
                                       "^x-": {}
                                     }
@@ -1683,7 +1683,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                                   "additionalProperties": true
                                                 }
                                               ],
-                                              "description": "Static text; an \`!html\`-tagged value carries raw markup"
+                                              "description": "Static text, always shown as text. An \`!html\`-tagged value (\`{ $html: … }\` in JSON or TOML) renders as markup only when the embedding page sets \`allow-html\` (\`<ml-map allow-html>\`, Astro \`allowHtml\`); anywhere else, \`trust\` included, its tags are shown escaped"
                                             },
                                             "property": {
                                               "type": "string",
@@ -1766,7 +1766,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                             "src": {
                                               "type": "string",
                                               "format": "uri",
-                                              "description": "Image source"
+                                              "description": "Image source. Under the page's \`allowed-origins\`, an image from an origin it doesn't list is never requested"
                                             },
                                             "alt": {
                                               "type": "string",
@@ -1860,7 +1860,7 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                                   },
                                   "emit": {
                                     "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/interactive/properties/hover/properties/emit",
-                                    "description": "Dispatch a named host event with a declarative payload on click"
+                                    "description": "Dispatch a named host event with a declarative payload on click. Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires"
                                   },
                                   "tolerance": {
                                     "type": "number",
@@ -4893,7 +4893,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://docs.maplibre-yaml.org/schema/latest/map.schema.json",
   "title": "maplibre-yaml map block",
-  "description": "A single \`type: map\` block — the unit consumed by <ml-map src> and by \`mlym validate\`.",
+  "description": "A single \`type: map\` block — the unit consumed by <ml-map src> and by \`mlym validate\`. The embedding page, not the document, decides what a document may do: \`click.emit\` and \`hover.emit\` are inert unless the page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`), and then arrive as \`ml-map:emit\` DOM events; \`!html\` popup text is escaped unless the page sets \`allow-html\`; and the page's \`allowed-origins\` limits where the document's URLs (sources, basemap, images) may point.",
   "$ref": "#/$defs/map",
   "$defs": {
     "map": {
@@ -4973,7 +4973,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                   "properties": {
                     "key": {
                       "type": "string",
-                      "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key)"
+                      "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key). The page's key (\`protomaps-key\` on <ml-map>, Astro \`protomapsKey\`) wins over this one. \`mlym emit\` writes a YOUR_PROTOMAPS_KEY placeholder in its place unless \`--include-key\`"
                     },
                     "pmtiles": {
                       "type": "string",
@@ -6537,7 +6537,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                                   "event"
                                 ],
                                 "additionalProperties": false,
-                                "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove)",
+                                "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove). Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires",
                                 "patternProperties": {
                                   "^x-": {}
                                 }
@@ -6569,7 +6569,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                                               "additionalProperties": true
                                             }
                                           ],
-                                          "description": "Static text; an \`!html\`-tagged value carries raw markup"
+                                          "description": "Static text, always shown as text. An \`!html\`-tagged value (\`{ $html: … }\` in JSON or TOML) renders as markup only when the embedding page sets \`allow-html\` (\`<ml-map allow-html>\`, Astro \`allowHtml\`); anywhere else, \`trust\` included, its tags are shown escaped"
                                         },
                                         "property": {
                                           "type": "string",
@@ -6652,7 +6652,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                                         "src": {
                                           "type": "string",
                                           "format": "uri",
-                                          "description": "Image source"
+                                          "description": "Image source. Under the page's \`allowed-origins\`, an image from an origin it doesn't list is never requested"
                                         },
                                         "alt": {
                                           "type": "string",
@@ -6746,7 +6746,7 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                               },
                               "emit": {
                                 "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/interactive/properties/hover/properties/emit",
-                                "description": "Dispatch a named host event with a declarative payload on click"
+                                "description": "Dispatch a named host event with a declarative payload on click. Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires"
                               },
                               "tolerance": {
                                 "type": "number",
@@ -9339,7 +9339,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://docs.maplibre-yaml.org/schema/latest/scrollytelling.schema.json",
   "title": "maplibre-yaml scrollytelling block",
-  "description": "A single \`type: scrollytelling\` block with chapters — the unit consumed by <ml-map src> and by \`mlym validate\`.",
+  "description": "A single \`type: scrollytelling\` block with chapters — the unit consumed by <ml-scrollytelling src> and by \`mlym validate\`. The embedding page, not the document, decides what a document may do: \`click.emit\` and \`hover.emit\` are inert unless the page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`), and then arrive as \`ml-map:emit\` DOM events; \`!html\` popup text is escaped unless the page sets \`allow-html\`; and the page's \`allowed-origins\` limits where the document's URLs (sources, basemap, images) may point.",
   "$ref": "#/$defs/scrollytelling",
   "$defs": {
     "scrollytelling": {
@@ -9406,7 +9406,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                   "properties": {
                     "key": {
                       "type": "string",
-                      "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key)"
+                      "description": "A Protomaps API key: tiles from Protomaps' hosted API. Instead of pmtiles: (exactly one of the two; leave both out when the page supplies the key). The page's key (\`protomaps-key\` on <ml-map>, Astro \`protomapsKey\`) wins over this one. \`mlym emit\` writes a YOUR_PROTOMAPS_KEY placeholder in its place unless \`--include-key\`"
                     },
                     "pmtiles": {
                       "type": "string",
@@ -10986,7 +10986,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                   "event"
                                 ],
                                 "additionalProperties": false,
-                                "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove)",
+                                "description": "Dispatch a named host event with a declarative payload once per feature entered on hover (per-feature dedupe, not per mousemove). Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires",
                                 "patternProperties": {
                                   "^x-": {}
                                 }
@@ -11018,7 +11018,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                               "additionalProperties": true
                                             }
                                           ],
-                                          "description": "Static text; an \`!html\`-tagged value carries raw markup"
+                                          "description": "Static text, always shown as text. An \`!html\`-tagged value (\`{ $html: … }\` in JSON or TOML) renders as markup only when the embedding page sets \`allow-html\` (\`<ml-map allow-html>\`, Astro \`allowHtml\`); anywhere else, \`trust\` included, its tags are shown escaped"
                                         },
                                         "property": {
                                           "type": "string",
@@ -11101,7 +11101,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                         "src": {
                                           "type": "string",
                                           "format": "uri",
-                                          "description": "Image source"
+                                          "description": "Image source. Under the page's \`allowed-origins\`, an image from an origin it doesn't list is never requested"
                                         },
                                         "alt": {
                                           "type": "string",
@@ -11195,7 +11195,7 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                               },
                               "emit": {
                                 "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/interactive/properties/hover/properties/emit",
-                                "description": "Dispatch a named host event with a declarative payload on click"
+                                "description": "Dispatch a named host event with a declarative payload on click. Inert unless the embedding page sets \`trust\` (\`<ml-map trust>\`, Astro \`trust\`): then the page receives an \`ml-map:emit\` event, \`detail: { event, payload }\`; without it nothing fires"
                               },
                               "tolerance": {
                                 "type": "number",
