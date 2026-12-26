@@ -24,6 +24,13 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 
+/**
+ * MapLibre needs WebGL; headless Chromium supplies it via SwiftShader.
+ * Exported for e2e/effects-perf.spec.ts, which launches its own browser
+ * with these plus the frame cap off.
+ */
+export const SWIFTSHADER_ARGS = ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+
 export default defineConfig({
   testDir: "./e2e",
   // Software rendering (SwiftShader) is CPU-bound; generous but bounded.
@@ -43,14 +50,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        launchOptions: {
-          // MapLibre needs WebGL; headless Chromium supplies it via SwiftShader.
-          args: [
-            "--use-gl=swiftshader",
-            "--enable-unsafe-swiftshader",
-            "--ignore-gpu-blocklist",
-          ],
-        },
+        launchOptions: { args: SWIFTSHADER_ARGS },
       },
     },
   ],
