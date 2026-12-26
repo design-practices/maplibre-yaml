@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>maplibre-yaml · FlatGeobuf and GeoParquet decoded off the page, under Vite</title>
+    <!--
+      The decode worker under a bundler (ml-xe2c): the npm build of
+      @maplibre-yaml/core, rebundled by Vite into lazy chunks of this app,
+      decodes FlatGeobuf and GeoParquet files in a background worker
+      (DevTools > Sources > Threads: "maplibre-yaml decode"), as the CDN
+      build does (examples/verification/cloud-native/decode-worker.html).
+      Before the fix the worker imported the app's rebundled reader chunk,
+      which imports the app's entry chunk (Vite's modulepreload polyfill
+      touches `document`), so it failed and every file was decoded on the
+      page, silently. Now the worker imports the package's self-contained
+      dist/chunks/<reader>.js, which Vite emits as an asset; a failure to
+      start one is one console warning.
+        ?inline  every file decoded on the page (the test hook
+                 `window.__MAPLIBRE_YAML_DECODE_WORKER__ = false`): the
+                 counts under the maps must be the same.
+      Checked by e2e/react-example.spec.ts on every build of this app; data
+      and style are the hermetic e2e server's (pnpm verify:serve, then open
+      http://localhost:4174/examples/react/dist/decode-worker.html).
+    -->
+    <script>
+      if (new URLSearchParams(location.search).has("inline")) window.__MAPLIBRE_YAML_DECODE_WORKER__ = false;
+    </script>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; }
+      main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 8px; padding: 8px; }
+      h2 { font-size: 13px; margin: 0 0 4px; }
+      ml-map { display: block; height: 300px; }
+      output { display: block; font-size: 12px; color: #444; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h2>FlatGeobuf, whole file</h2>
+        <ml-map id="fgb">
+          <script type="text/yaml">
+type: map
+id: decode-fgb
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  points:
+    type: geojson
+    url: /gallery-assets/cloud-native/points.fgb
+layers:
+  - { id: points, type: circle, source: points, paint: { circle-color: "#e63946", circle-radius: 3 } }
+          </script>
+        </ml-map>
+        <output data-for="fgb"></output>
+      </section>
+      <section>
+        <h2>FlatGeobuf, by view (load: viewport)</h2>
+        <ml-map id="fgb-view">
+          <script type="text/yaml">
+type: map
+id: decode-fgb-view
+config:
+  center: [10.1, 42.08]
+  zoom: 12
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  points:
+    type: geojson
+    url: /gallery-assets/cloud-native/points.fgb
+    load: viewport
+layers:
+  - { id: points, type: circle, source: points, paint: { circle-color: "#f4a261", circle-radius: 4 } }
+          </script>
+        </ml-map>
+        <output data-for="fgb-view"></output>
+      </section>
+      <section>
+        <h2>GeoParquet, whole file</h2>
+        <ml-map id="gpq">
+          <script type="text/yaml">
+type: map
+id: decode-gpq
+config:
+  center: [10.2, 42.15]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  points:
+    type: geojson
+    url: /gallery-assets/cloud-native/points.parquet
+layers:
+  - { id: points, type: circle, source: points, paint: { circle-color: "#2a9d8f", circle-radius: 3 } }
+          </script>
+        </ml-map>
+        <output data-for="gpq"></output>
+      </section>
+      <section>
+        <h2>GeoParquet, by view (load: viewport)</h2>
+        <ml-map id="gpq-view">
+          <script type="text/yaml">
+type: map
+id: decode-gpq-view
+config:
+  center: [10.1, 42.08]
+  zoom: 12
+  mapStyle: "/examples/verification/configs/local-style.json"
+sources:
+  points:
+    type: geojson
+    url: /gallery-assets/cloud-native/points.parquet
+    load: viewport
+layers:
+  - { id: points, type: circle, source: points, paint: { circle-color: "#1d3557", circle-radius: 4 } }
+          </script>
+        </ml-map>
+        <output data-for="gpq-view"></output>
+      </section>
+    </main>
+    <script type="module" src="/src/decode-worker/main.ts"></script>
+  </body>
+</html>

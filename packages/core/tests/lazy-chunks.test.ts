@@ -996,6 +996,23 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
     ? new Set(staticClosure(STORY_ENTRIES).filter((f) => !staticClosure(entries.filter((e) => !STORY_ENTRIES.includes(e))).includes(f)))
     : new Set<string>();
 
+  it("the FlatGeobuf and GeoParquet readers name the CDN chunk their decode worker imports, in the form bundlers emit (ml-xe2c)", () => {
+    // A reader rebundled into an app's lazy chunk imports the app's chunks,
+    // which a worker can't run: the worker imports the self-contained CDN
+    // chunk instead, by a literal `new URL(…, import.meta.url)` that Vite,
+    // Rollup, webpack 5 and Parcel emit as an asset. `../chunks/` resolves
+    // from dist/formats/ and dist/shared/ alike.
+    for (const reader of ["flatgeobuf", "geoparquet"]) {
+      const npm = [`formats/${reader}.js`, ...readdirSync(join(DIST, "shared")).map((f) => `shared/${f}`)]
+        .filter((f) => f.endsWith(".js"))
+        .filter((f) => readFileSync(join(DIST, f), "utf8").includes(`new URL("../chunks/${reader}.js", import.meta.url)`));
+      expect(npm, reader).toHaveLength(1);
+      expect(existsSync(join(DIST, "chunks", `${reader}.js`))).toBe(true);
+      // The CDN chunk itself has no such reference (its worker imports it).
+      expect(readFileSync(join(DIST, "chunks", `${reader}.js`), "utf8")).not.toContain("../chunks/");
+    }
+  });
+
   it("the story code reaches the element only through formats/story.js; /scrollytelling carries the engine on purpose (ml-7qa.5 U1)", () => {
     expect(existsSync(join(DIST, "formats/story.js"))).toBe(true);
     const register = staticClosure(["register.js"]);

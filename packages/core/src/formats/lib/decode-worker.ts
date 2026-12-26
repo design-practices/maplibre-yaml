@@ -16,6 +16,21 @@
  *   from a `blob:` URL, imports the chunk the page already downloaded (by
  *   its own `import.meta.url`, so the browser's cache answers) and calls its
  *   `serveDecodeWorker`. No new file ships, nothing reaches the entry.
+ *   That is the CDN build, whose chunks are self-contained. **The npm
+ *   build** (ml-xe2c) can't do that: a bundler rebundles the reader into a
+ *   lazy chunk of the app that imports the app's own chunks — under Vite,
+ *   the entry with its modulepreload polyfill, which throws on `document`
+ *   in a worker (and webpack 5 rewrites `import.meta.url` to a `file:`
+ *   URL). There the worker imports the CDN build's copy of the reader
+ *   instead (`dist/chunks/<reader>.js`, which the package ships anyway),
+ *   named by `new URL("../chunks/<reader>.js", import.meta.url)` — the
+ *   form Vite, Rollup, webpack 5 and Parcel emit as an asset and rewrite.
+ *   (Not `new Worker(new URL(…))`: bundled that way the reader's own
+ *   dynamic imports break Vite's default `iife` worker format.) When that
+ *   copy doesn't load (Vite's dev server, whose pre-bundled dependencies the
+ *   asset URL misses) the worker tries the chunk itself, as on the CDN. A
+ *   build-time switch, `__MAPLIBRE_YAML_NPM__`, adds the copy; see
+ *   {@link WorkerStart}.
  * - **Requests stay on the page** (KTD7): every byte is fetched by the main
  *   thread, as before — a GeoParquet read asks for its ranges through the
  *   page's range reader (an `AsyncBuffer` whose `slice` is a message), a
@@ -35,10 +50,13 @@
  *   page, started on the first read that can use it.
  *
  * **When there is no worker** the read happens on the page, as before, with
- * no notice: no `Worker` (Node, `mlym emit`, the unit tests), a chunk not
- * loaded from http(s) (a bundler that rewrote `import.meta.url`), a Content
- * Security Policy without `blob:` in `worker-src`, a worker that fails to
- * load the chunk, or no answer within {@link HANDSHAKE_MS}.
+ * no notice on the map. With no `Worker` at all (Node, `mlym emit`, the
+ * unit tests) that is quiet; otherwise one console warning per reader says
+ * why — a reader not loaded from http(s) (a bundler that rewrote
+ * `import.meta.url`, or did not emit the npm build's `new URL` asset), a
+ * Content Security Policy without `blob:` in `worker-src`, a worker that
+ * fails to load the reader, or no answer within {@link HANDSHAKE_MS} — so
+ * a bundler or a deployment never takes the worker away silently.
  *
  * Errors read the same either way: the worker posts what the library threw
  * (its name and message, an HTTP status), or the page's own error when a
@@ -71,6 +89,9 @@ export type JobHandler = (args: never, context: JobContext) => Promise<unknown>;
 
 /** How long a new worker may take to say it loaded the chunk before the page reads on its own. */
 export const HANDSHAKE_MS = 3000;
+
+/** The name every decode worker carries (DevTools' threads; the browser checks look for it). */
+export const DECODE_WORKER_NAME = "maplibre-yaml decode";
 
 /** The name a handler throws when the job is better done on the page (a projected header). */
 const NEEDS_INLINE = "MaplibreYamlNeedsInline";
@@ -442,6 +463,26 @@ function hook(): unknown {
 /** One worker per reader chunk (KTD10), by the chunk's URL; `undefined` when it couldn't start. */
 const clients = new Map<string, Promise<DecodeClient | undefined>>();
 
+/** The chunks that can't start one here at all (their warning given). */
+const cannotStart = new Set<string>();
+
+
+/** How a reader chunk's worker gets the reader, and what a console warning calls it. */
+export interface WorkerStart {
+  /** The format, as the warning names it (`"FlatGeobuf"`). */
+  format: string;
+  /**
+   * The npm build's reader for the worker: the URL of the CDN build's
+   * self-contained chunk, `new URL("../chunks/<reader>.js", import.meta.url)`
+   * — the form a bundler (Vite, Rollup, webpack 5, Parcel) emits as an asset
+   * and rewrites to its URL. Tried first; the chunk itself (`chunkUrl`) is
+   * the second try (Vite's dev server, whose pre-bundled dependencies the
+   * asset URL misses, serves a chunk a worker can import). Absent in the
+   * CDN build: there the worker imports the chunk the page loaded (KTD6).
+   */
+  chunk?: () => string;
+}
+
 /**
  * The decode worker for the reader chunk at `chunkUrl` — started on first
  * use — or `undefined`, synchronously, when this page reads on its own
@@ -449,10 +490,12 @@ const clients = new Map<string, Promise<DecodeClient | undefined>>();
  *
  * @param chunkUrl - The chunk's own `import.meta.url`.
  * @param serveHere - The chunk's `serveDecodeWorker`, for the `"channel"` hook.
+ * @param how - The reader's name (for the warning) and, in the npm build, the chunk the worker imports.
  */
 export function decodeWorker(
   chunkUrl: string,
-  serveHere: (port: PortLike) => void
+  serveHere: (port: PortLike) => void,
+  how: WorkerStart = { format: "These" }
 ): Promise<DecodeClient | undefined> | undefined {
   const mode = hook();
   if (mode === false) return undefined;
@@ -465,82 +508,142 @@ export function decodeWorker(
       serveHere(channel.port2 as unknown as PortLike);
       client = Promise.resolve(new DecodeClient(channel.port1 as unknown as PortLike));
     } else {
-      if (!workersHere(chunkUrl)) return undefined;
-      client = startWorker(chunkUrl);
+      // No workers at all (Node, `mlym emit`, the unit tests): quietly the page's.
+      if (typeof Worker !== "function") return undefined;
+      const { readers, cannot } = readersFor(chunkUrl, how);
+      if (readers.length === 0) {
+        if (!cannotStart.has(key)) readsOnThePage(how.format, cannot);
+        cannotStart.add(key);
+        return undefined;
+      }
+      client = startWorker(key, readers, how.format);
     }
     clients.set(key, client);
   }
   return client;
 }
 
-/** Whether a module worker could load the chunk at `chunkUrl` here at all. */
-function workersHere(chunkUrl: string): boolean {
-  return (
-    typeof Worker === "function" &&
-    typeof Blob === "function" &&
-    typeof URL?.createObjectURL === "function" &&
-    /^https?:/i.test(chunkUrl)
+function messageOf(error: unknown): string {
+  return String((error as { message?: unknown } | null)?.message ?? error);
+}
+
+/**
+ * The URLs a `blob:` module here could import the reader from, in the order
+ * to try them — the npm build's copy, then the chunk itself — and, when
+ * there are none, why.
+ */
+function readersFor(chunkUrl: string, how: WorkerStart): { readers: string[]; cannot: string } {
+  if (typeof Blob !== "function" || typeof URL?.createObjectURL !== "function") {
+    return { readers: [], cannot: "this browser has no blob: URLs" };
+  }
+  let copy: string | undefined;
+  try {
+    copy = how.chunk?.();
+  } catch {
+    // No URL for the copy here: the chunk itself is the only try.
+  }
+  const readers = [...new Set([copy, chunkUrl])].filter((url): url is string => !!url && /^https?:/i.test(url));
+  return {
+    readers,
+    cannot:
+      `its code runs from ${JSON.stringify(chunkUrl.slice(0, 100))}, not an http(s) URL a worker can import ` +
+      "(a bundler rewrote import.meta.url)",
+  };
+}
+
+/**
+ * The one console warning a reader chunk gives when its files are decoded
+ * on the page after all: what that costs and why — so a bundler, a policy
+ * or a broken deployment never takes the worker away silently.
+ */
+function readsOnThePage(format: string, why: string): void {
+  console.warn(
+    `[maplibre-yaml] ${format} files are decoded on the page, not in a background worker, ` +
+      `so a large one can freeze the page while it loads: ${why}.`
   );
 }
 
 /**
- * Start the worker and wait for it to say it loaded the chunk: a `blob:`
- * module that imports the chunk by URL (the browser's cache answers) and
- * serves. Resolves `undefined` — the page reads on its own — when the page
- * refuses `blob:` workers (an exception, an `error` event or a CSP
- * violation report), the chunk fails to load in it, or nothing answers in
- * {@link HANDSHAKE_MS}.
+ * Start the worker and wait for it to say it loaded the reader: a `blob:`
+ * module that imports the reader's chunk by URL — the chunk the page loaded
+ * (the browser's cache answers), or in the npm build first the CDN build's
+ * copy — and serves. Each of `readers` is tried in turn; resolves
+ * `undefined` — the page reads on its own, after one console warning —
+ * when the page refuses `blob:` workers (an exception, an `error` event or
+ * a CSP violation report), or no reader loads in one (an `error` event, or
+ * no answer within {@link HANDSHAKE_MS}).
  */
-function startWorker(chunkUrl: string): Promise<DecodeClient | undefined> {
+function startWorker(key: string, readers: string[], format: string): Promise<DecodeClient | undefined> {
   return new Promise((resolve) => {
     let href: string | undefined;
     let worker: Worker | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let client: DecodeClient | undefined;
+    let next = 0;
+    let warned = false;
+    const misses: string[] = [];
     const onViolation = (event: Event) => {
       const e = event as SecurityPolicyViolationEvent;
-      if (/^worker-src|^script-src/.test(e.effectiveDirective ?? "") && /^blob/.test(e.blockedURI ?? "")) failed();
+      if (/^worker-src|^script-src/.test(e.effectiveDirective ?? "") && /^blob/.test(e.blockedURI ?? "")) {
+        failed(`the page's Content-Security-Policy refuses blob: workers (${e.effectiveDirective})`);
+      }
     };
     const cleanUp = () => {
       clearTimeout(timer);
       if (href) URL.revokeObjectURL(href);
       href = undefined;
-      if (typeof document !== "undefined") document.removeEventListener("securitypolicyviolation", onViolation);
-    };
-    const failed = () => {
-      cleanUp();
       worker?.terminate();
+    };
+    const failed = (why: string) => {
+      cleanUp();
+      if (typeof document !== "undefined") document.removeEventListener("securitypolicyviolation", onViolation);
+      if (!warned) readsOnThePage(format, why);
+      warned = true;
       if (client) client.die();
       else resolve(undefined);
     };
-    try {
-      if (typeof document !== "undefined") document.addEventListener("securitypolicyviolation", onViolation);
-      const source =
-        `import { serveDecodeWorker } from ${JSON.stringify(chunkUrl)};\n` + "serveDecodeWorker(self, self);\n";
-      href = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-      worker = new Worker(href, { type: "module", name: "maplibre-yaml decode" });
+    /** This try didn't load its reader: the next one, or the warning. */
+    const missed = (reader: string, why: string) => {
+      misses.push(`${reader} (${why})`);
+      if (next < readers.length) attempt();
+      else failed(`the worker could not load the reader from ${misses.join(", nor from ")}`);
+    };
+    const attempt = () => {
+      cleanUp();
+      const reader = readers[next++]!;
+      try {
+        const source = `import { serveDecodeWorker } from ${JSON.stringify(reader)};\n` + "serveDecodeWorker(self, self);\n";
+        href = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        worker = new Worker(href, { type: "module", name: DECODE_WORKER_NAME });
+      } catch (error) {
+        failed(`the browser would not start it (${messageOf(error)})`);
+        return;
+      }
       const started = worker;
-      timer = setTimeout(failed, HANDSHAKE_MS);
+      timer = setTimeout(() => missed(reader, `no answer within ${HANDSHAKE_MS / 1000} s`), HANDSHAKE_MS);
       started.onerror = (event) => {
         event.preventDefault?.();
-        failed();
+        missed(reader, "it failed to load or threw");
       };
-      started.onmessageerror = failed;
+      started.onmessageerror = () => failed("a message from the worker could not be read");
       started.onmessage = (event) => {
         if ((event.data as Message | null)?.t !== "ready") return;
-        cleanUp();
+        clearTimeout(timer);
+        if (href) URL.revokeObjectURL(href);
+        href = undefined;
+        if (typeof document !== "undefined") document.removeEventListener("securitypolicyviolation", onViolation);
         client = new DecodeClient(started as unknown as PortLike);
         // A later failure (the worker ran out of memory): the reads in
         // flight, and every later one, are the page's.
         started.onerror = (e) => {
           e.preventDefault?.();
-          failed();
-          clients.set(chunkUrl, Promise.resolve(undefined));
+          failed("the worker stopped (out of memory?)");
+          clients.set(key, Promise.resolve(undefined));
         };
         resolve(client);
       };
-    } catch {
-      failed();
-    }
+    };
+    if (typeof document !== "undefined") document.addEventListener("securitypolicyviolation", onViolation);
+    attempt();
   });
 }
