@@ -156,6 +156,8 @@ export class GridSourceManager {
    * settle with the outcome.
    */
   set(sourceId: string, spec: GridSource): void {
+    // A map that is gone loads nothing (`ready` says why to whoever asks).
+    if (this.destroyed) return;
     let entry = this.entries.get(sourceId);
     if (!entry) this.entries.set(sourceId, (entry = { spec, generation: 0 }));
     const current = entry;
@@ -172,6 +174,10 @@ export class GridSourceManager {
     getDecoder("grid")
       .then((chunk) => {
         this.chunk = chunk;
+        // Removed, or the map destroyed, while the chunk downloaded: nothing
+        // to fetch for (ml-vuqw). A cached load carries no signal, so this
+        // check is all that stops its download; the load settles as dropped.
+        if (this.destroyed || this.entries.get(sourceId) !== current) throw new Error(`Grid source "${sourceId}" is gone.`);
         return chunk.loadGrid(spec, this.host, controller.signal).then((field) => chunk.refitGrid(field, current.spec));
       })
       .then(
@@ -200,11 +206,13 @@ export class GridSourceManager {
    * later {@link set} never aborts it, and the {@link set} that asks for the
    * file shares its download. A source whose cache is off is skipped (it
    * would fetch the frame twice); a failure is left to that set to report.
+   * A map destroyed before the chunk is in fetches nothing (ml-vuqw); a
+   * download already started is shared through the cache, so it runs on.
    */
   prefetch(spec: GridSource): void {
     if (this.destroyed || spec.cache?.enabled === false) return;
     getDecoder("grid")
-      .then((chunk) => chunk.loadGrid(spec, this.host))
+      .then((chunk) => (this.destroyed ? undefined : chunk.loadGrid(spec, this.host)))
       .catch(() => undefined);
   }
 
