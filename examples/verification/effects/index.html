@@ -443,9 +443,33 @@ vec4 effect_color(EffectInput i) {
     }
 
     // --- counters: KTD7's static clause (no repaint, no rAF while idle) ----
-    const counters = { triggerRepaint: 0, raf: 0, reset() { this.triggerRepaint = 0; this.raf = 0; } };
+    // `triggerRepaint` counts every caller: MapLibre's own (a frame that
+    // ends dirty — 5.x keeps rendering a while after an animation stops —
+    // a tile or source event, a resize) as well as the effects'. `effects` counts the calls whose stack passes through the
+    // effects package's modules (served from /packages/effects/) — what R19
+    // and KTD7 are about. The first stacks are kept so a count says who asked.
+    // Stacks are read only once a spec has reset the counters, so the fps
+    // samples (which never do) pay nothing for them.
+    const counters = {
+      triggerRepaint: 0, effects: 0, raf: 0, stacks: [], armed: false,
+      reset() { this.triggerRepaint = 0; this.effects = 0; this.raf = 0; this.stacks = []; this.armed = true; },
+      read() { return { triggerRepaint: this.triggerRepaint, effects: this.effects, raf: this.raf, stacks: this.stacks }; },
+    };
     const origRepaint = map.triggerRepaint.bind(map);
-    map.triggerRepaint = () => { counters.triggerRepaint++; origRepaint(); };
+    map.triggerRepaint = () => {
+      if (!counters.armed) {
+        counters.triggerRepaint++;
+        return origRepaint();
+      }
+      const limit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 64;
+      const stack = new Error().stack ?? "";
+      Error.stackTraceLimit = limit;
+      counters.triggerRepaint++;
+      if (stack.includes("/packages/effects/")) counters.effects++;
+      if (counters.stacks.length < 8) counters.stacks.push(stack);
+      origRepaint();
+    };
     const origRaf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (cb) => { counters.raf++; return origRaf(cb); };
     let contextLosses = 0;

@@ -45,6 +45,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { unmatchedPixels } from "./pixels";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
 const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
@@ -320,35 +321,31 @@ test.describe(`line backend on maplibre-gl ${VENDOR_VERSION}`, () => {
   test("5. R19: an animated line effect repaints while visible, schedules nothing hidden, and is still under reduced motion", async ({ page }) => {
     const { errors } = await guard(page);
     await open(page, withEffect("lines", { type: "line-pulse" }));
-    const countFor = (ms: number) =>
-      page.evaluate(async (dt) => {
-        const s = (window as any).__fx;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, dt));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
-    expect((await countFor(1000)).triggerRepaint).toBeGreaterThan(3);
+    expect((await countRepaints(page, 1000)).effects).toBeGreaterThan(3);
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
-    const hidden = await countFor(2000);
-    console.log(`[lines] hidden 2 s: ${JSON.stringify(hidden)}`);
-    expect(hidden.triggerRepaint).toBe(0);
+    await settle(page);
+    const hidden = await countRepaints(page, 2000);
+    console.log(`[lines] hidden 2 s: ${counts(hidden)}`);
+    // the effect asks for nothing; MapLibre's own late calls are logged, not failed
+    expect(hidden.effects, callers(hidden)).toBe(0);
     expect(hidden.raf).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => (window as any).__fx.effects()[0].handle.debug.animation())).toMatchObject({ running: false, hidden: true });
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, withEffect("lines", { type: "line-pulse" }));
-    const still = await countFor(1500);
+    await settle(page);
+    const still = await countRepaints(page, 1500);
     const one = await shot(page);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 1000)));
     const two = await shot(page);
     let differ = 0;
     for (let i = 0; i < one.data.length; i++) if (one.data[i] !== two.data[i]) differ++;
-    console.log(`[lines] reduced motion: ${JSON.stringify(still)}, ${differ} bytes differ 1 s apart`);
-    expect(still.triggerRepaint).toBe(0);
+    console.log(`[lines] reduced motion: ${counts(still)}, ${differ} bytes differ 1 s apart`);
+    expect(still.effects, callers(still)).toBe(0);
     expect(differ).toBe(0);
     expect(errors, errors.join("\n")).toEqual([]);
   });

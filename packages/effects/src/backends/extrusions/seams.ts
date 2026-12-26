@@ -22,6 +22,15 @@
  * recomputed from the unclipped wall and patched into its vertices —
  * identical on both sides of the seam.
  *
+ * The true ends are a function of the walls held, not of the order they
+ * arrived in (ml-x2si). maplibre-gl 6's re-encoded slices give each tile
+ * its own copy of a wall, a few units apart, and often several tiles see
+ * the same true end; taking the first one registered made the stitch depend
+ * on which mesh worker finished first, so two loads of one map drew a
+ * wall's ink and windows a pixel apart. Each end is the mean of every
+ * member's copy of it (summed in a fixed order), recomputed whenever a
+ * member comes or goes; when the ends move, every member is re-patched.
+ *
  * A wall stays on its local parametrisation until a tile that sees its far
  * end has loaded; it is only visible on both sides once both have.
  *
@@ -91,6 +100,8 @@ interface Group {
   start?: Vec;
   end?: Vec;
   resolved: boolean;
+  /** Members joined from another group: re-patch them all on the next settle. */
+  merged?: boolean;
 }
 
 /** Called with a wall's four patched (packed) vertices (first vertex index `vi`). */
@@ -113,6 +124,21 @@ const nodeKey = (meshKey: string, fidx: number) => `${meshKey}#${fidx}`;
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1];
 const cross = (a: Vec, b: Vec) => a[0] * b[1] - a[1] * b[0];
+
+const same = (a: Vec, b: Vec) => a[0] === b[0] && a[1] === b[1];
+
+/** The mean of `points`, summed in sorted order so it does not depend on theirs. */
+function mean(points: Vec[]): Vec | undefined {
+  if (points.length === 0) return undefined;
+  if (points.length === 1) return points[0];
+  const sorted = [...points].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  let x = 0, y = 0;
+  for (const p of sorted) {
+    x += p[0];
+    y += p[1];
+  }
+  return [x / sorted.length, y / sorted.length];
+}
 
 const ANGLE_BIN = (2 * Math.PI) / 360; // 1°
 const OFFSET_BIN = 2e-6; // mercator units (~80 m at the equator)
@@ -203,7 +229,6 @@ export class SeamRegistry {
         group,
       };
       group.members.add(member);
-      this.learnEnds(group, member);
       members.push(member);
       if (localHash) {
         const k = nodeKey(meshKey, wall.fidx);
@@ -215,8 +240,7 @@ export class SeamRegistry {
           }
         }
       }
-      if (group.resolved) this.patchMember(group, member);
-      else this.tryResolve(group);
+      this.settle(group, member);
     }
     const existing = this.byMesh.get(meshKey);
     this.byMesh.set(meshKey, existing ? existing.concat(members) : members);
@@ -285,13 +309,17 @@ export class SeamRegistry {
     const members = this.byMesh.get(meshKey);
     if (!members) return;
     this.byMesh.delete(meshKey);
+    const touched = new Set<Group>();
     for (const m of members) {
       const g = m.group;
       g.members.delete(m);
       if (g.members.size === 0) this.buckets.get(g.bucket)?.delete(g);
+      else touched.add(g);
       // the evicted tile's pieces no longer hold its neighbours' hashes together
       if (this.nodes.delete(nodeKey(meshKey, m.wall.fidx))) this.stale = true;
     }
+    // the ends the remaining tiles see (a group that no longer sees both keeps its stitch)
+    for (const g of touched) this.settle(g);
   }
 
   clear(): void {
@@ -370,24 +398,39 @@ export class SeamRegistry {
       for (const m of other.members) {
         m.group = g!;
         g!.members.add(m);
-        this.learnEnds(g!, m);
       }
       this.buckets.get(other.bucket)?.delete(other);
+      g!.merged = true;
     }
     g!.tol = Math.max(g!.tol, tol);
     return g!;
   }
 
-  private learnEnds(g: Group, m: Member): void {
-    if (!m.wall.cutA && !g.start) g.start = m.a;
-    if (!m.wall.cutB && !g.end) g.end = m.b;
-  }
-
-  private tryResolve(g: Group): void {
-    if (!g.start || !g.end) return;
-    if (dot(sub(g.end, g.start), g.dir) <= 0) return;
+  /**
+   * Recompute the group's true ends from its members (order-free: see the
+   * module description). When they moved, re-patch every member; otherwise
+   * patch only `fresh`, the member just added. A group that does not see
+   * both ends keeps the stitch it had, if any.
+   */
+  private settle(g: Group, fresh?: Member): void {
+    const starts: Vec[] = [];
+    const ends: Vec[] = [];
+    for (const m of g.members) {
+      if (!m.wall.cutA) starts.push(m.a);
+      if (!m.wall.cutB) ends.push(m.b);
+    }
+    const start = mean(starts), end = mean(ends);
+    if (!start || !end || dot(sub(end, start), g.dir) <= 0) {
+      if (g.resolved && fresh) this.patchMember(g, fresh);
+      return;
+    }
+    const moved = !g.resolved || g.merged || !same(start, g.start!) || !same(end, g.end!);
+    g.start = start;
+    g.end = end;
     g.resolved = true;
-    for (const m of g.members) this.patchMember(g, m);
+    g.merged = false;
+    if (moved) for (const m of g.members) this.patchMember(g, m);
+    else if (fresh) this.patchMember(g, fresh);
   }
 
   private patchMember(g: Group, m: Member): void {

@@ -149,6 +149,43 @@ describe("SeamRegistry", () => {
     expect(Math.abs(h!.u1 - l!.u0)).toBeLessThan(1e-3);
   });
 
+  it("stitches the same wall whatever order the tiles arrive in (ml-x2si)", () => {
+    // The drifting slices above: both tiles see both true ends of the wall,
+    // 4 units apart. Which tile's ends the stitched wall used depended on
+    // which mesh registered first — the worker that finished first — so two
+    // loads of one map drew the wall's ink and windows a pixel apart.
+    const below = makeTile("b", [
+      { id: 1, properties: { h: 30 }, rings: [[[3776, -112], [3688, 32], [3600, -20], [3688, -164], [3776, -112]]] },
+    ]);
+    const above = makeTile("b", [
+      { id: 1, properties: { h: 30 }, rings: [[[3776, 3980], [3688, 4124], [3600, 4072], [3688, 3928], [3776, 3980]]] },
+    ]);
+    const b17 = (raw: Uint8Array, y: number) =>
+      buildTileMesh({ raw, sourceLayer: "b", z: 17, x: 38592, y, zoom: 17, height: ["get", "h"] })!;
+    const tiles = {
+      lo: { mesh: b17(below, 49281), tile: { z: 17, x: 38592, y: 49281 } },
+      hi: { mesh: b17(above, 49280), tile: { z: 17, x: 38592, y: 49280 } },
+    };
+    const run = (order: Array<keyof typeof tiles>, evictAndReload = false) => {
+      const patched = new Map<string, string>();
+      const seams = new SeamRegistry((mesh, vi, verts) => patched.set(`${mesh}:${vi}`, Buffer.from(verts).toString("hex")));
+      const add = (k: keyof typeof tiles) =>
+        seams.add(k, tiles[k].tile, E, readCuts(tiles[k].mesh.cuts), tiles[k].mesh.vertices, 8);
+      for (const k of order) add(k);
+      if (evictAndReload) {
+        // the first tile leaves and comes back: the result is the tiles held, not the history
+        seams.remove(order[0]!);
+        add(order[0]!);
+      }
+      expect(seams.resolvedGroups).toBeGreaterThan(0);
+      return [...patched].sort();
+    };
+    const loHi = run(["lo", "hi"]);
+    expect(run(["hi", "lo"])).toEqual(loHi);
+    expect(run(["lo", "hi"], true)).toEqual(loHi);
+    expect(run(["hi", "lo"], true)).toEqual(loHi);
+  });
+
   it("the neighbour holding the whole wall in its buffer supplies the far end", () => {
     // 256 units long, crossing the seam: tile A sees it end in its buffer;
     // tile B gets it generator-cut at its own buffer

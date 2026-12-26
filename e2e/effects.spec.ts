@@ -39,6 +39,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 const ORIGIN = `http://localhost:${PORT}`;
@@ -225,14 +226,11 @@ test.describe("effects (maplibre-gl 5+)", () => {
   test("5. an idle map with a static effect schedules no repaint and no frame (KTD7)", async ({ page }) => {
     const errors = await guard(page);
     await open(page, "doc=crosshatch");
-    const idle = await page.evaluate(async () => {
-      const s = (window as any).__fx;
-      s.counters.reset();
-      await new Promise((r) => setTimeout(r, 2000));
-      return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-    });
-    console.log(`[effects] idle 2 s: ${JSON.stringify(idle)}`);
-    expect(idle.triggerRepaint).toBe(0);
+    await settle(page);
+    const idle = await countRepaints(page, 2000);
+    console.log(`[effects] idle 2 s: ${counts(idle)}`);
+    // the effect asks for nothing; MapLibre's own late calls are logged, not failed
+    expect(idle.effects, callers(idle)).toBe(0);
     expect(idle.raf).toBeLessThanOrEqual(2);
     expect(errors, errors.join("\n")).toEqual([]);
   });

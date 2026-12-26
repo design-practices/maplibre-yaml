@@ -48,6 +48,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { callers, countRepaints, counts, settle } from "./repaints";
 
 // e2e/server.mjs serves VERIFY_MAPLIBRE_DIR when set (another major, locally)
 const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
@@ -304,22 +305,17 @@ test.describe(`fills backend on maplibre-gl ${VENDOR_VERSION}`, () => {
   test("5. R19: an animated fill effect repaints while visible and schedules nothing in a hidden tab", async ({ page }) => {
     const { errors } = await guard(page);
     await open(page, withEffect({ type: "fill-pulse" }));
-    const countFor = (ms: number) =>
-      page.evaluate(async (d) => {
-        const s = (window as any).__fx;
-        s.counters.reset();
-        await new Promise((r) => setTimeout(r, d));
-        return { triggerRepaint: s.counters.triggerRepaint, raf: s.counters.raf };
-      }, ms);
-    expect((await countFor(1000)).triggerRepaint).toBeGreaterThan(3);
+    expect((await countRepaints(page, 1000)).effects).toBeGreaterThan(3);
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
-    const hidden = await countFor(2000);
-    console.log(`[fills] hidden 2 s: ${JSON.stringify(hidden)}`);
-    expect(hidden.triggerRepaint).toBe(0);
+    await settle(page);
+    const hidden = await countRepaints(page, 2000);
+    console.log(`[fills] hidden 2 s: ${counts(hidden)}`);
+    // the effect asks for nothing; MapLibre's own late calls are logged, not failed
+    expect(hidden.effects, callers(hidden)).toBe(0);
     expect(hidden.raf).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => (window as any).__fx.effects()[0].handle.debug.animation())).toMatchObject({
       running: false,
