@@ -155,6 +155,12 @@ describe.each(BACKENDS)("$name backend: the mesh cache under its byte budget (ml
 
   beforeEach(() => {
     posted.length = 0;
+    // A clock that runs 20 ms between readings, as a loaded box can between
+    // two uploads in one frame (ml-tcse): these tests count builds and draws
+    // per frame, so they lift the frame's upload budget (buildBudgetMs, a
+    // wall-time limit on uploads) rather than race it.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 20));
     stubBrowser((msg, w) => {
       const m = msg as { id: number; kind: string; x: number };
       posted.push(m.x - X0);
@@ -187,7 +193,7 @@ describe.each(BACKENDS)("$name backend: the mesh cache under its byte budget (ml
     tm.getVisibleCoordinates.mockImplementation(() => view.map(coord));
     const weight = b.weigh(b.build({ kind: b.kind, raw, sourceLayer: "building", z: 15, x: X0, y: 12319, zoom: 15 }));
     const budget = Math.floor(meshes * weight);
-    const handle = b.attach({ map: map as never, layerId: "static", definition: def, params: {}, options: {} }, budget);
+    const handle = b.attach({ map: map as never, layerId: "static", definition: def, params: {}, options: { buildBudgetMs: Infinity } }, budget);
     handles.push(handle);
     await settle();
     expect(handle.active).toBe(true);
