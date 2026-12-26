@@ -14,8 +14,9 @@
  * - `maxBounds: [-Infinity, south, Infinity, north]` (6.16, `setMaxBounds`:
  *   "Use `-Infinity` and `Infinity` for an unconstrained longitude range,
  *   with finite latitude limits"): below the floor an infinite longitude
- *   breaks the constrain maths, so the longitude closes at ±180 and the
- *   latitude limit — the author's point — holds.
+ *   breaks the constrain maths, so the longitude closes just inside ±180
+ *   (see {@link ALMOST_180}) and the latitude limit — the author's point —
+ *   holds.
  * - `state:` defaults as the constructor's `globalState` (6.14): below the
  *   floor there is no such option; `setGlobalStateProperty` applies them on
  *   load (and does on every runtime for live updates and after a `setStyle`).
@@ -73,11 +74,25 @@ export function dragRotateForRuntime(value: unknown, version: string | undefined
 }
 
 /**
+ * The longitude an open `maxBounds` closes at below 6.16: MapLibre's own
+ * "almost 180" (`180 - 1e-10`, what its constrain uses for one world copy
+ * without `maxBounds`), not ±180 itself. Before 6.19 MapLibre wraps both
+ * longitude limits into `[0, worldSize)`, so a 360° span collapses to zero
+ * width: the constrain zooms by `width / 0` and the map's constructor throws
+ * "Cannot read properties of null (reading '0')" on 5.x and 6.x (an
+ * infinite zoom makes the view matrix singular), or lands at the maximum
+ * zoom on 4.x (maplibre/maplibre-gl-js#9018, fixed in 6.19.0 by #9022;
+ * ml-a91w). 1e-10° is about a hundredth of a millimetre.
+ */
+export const ALMOST_180 = 180 - 1e-10;
+
+/**
  * `maxBounds` as the running maplibre-gl takes it: anything but an open
  * longitude (`-Infinity` west with `Infinity` east, in either bounds form)
  * passes through on any runtime; an open longitude passes through from 6.16
- * and before that is closed at ±180 — as the flat `[-180, south, 180, north]`
- * whatever form the author wrote, since MapLibre takes either — with a notice.
+ * and before that is closed at ±180 — as the flat
+ * `[-ALMOST_180, south, ALMOST_180, north]` whatever form the author wrote,
+ * since MapLibre takes either — with a notice.
  */
 export function maxBoundsForRuntime(value: unknown, version: string | undefined): RuntimeShaped<unknown> {
   const flat = toFlatBounds(value, { openLongitude: true });
@@ -85,7 +100,7 @@ export function maxBoundsForRuntime(value: unknown, version: string | undefined)
   if (!open || meetsVersion(version, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR)) return { value };
   const [, south, , north] = flat;
   return {
-    value: [-180, south, 180, north],
+    value: [-ALMOST_180, south, ALMOST_180, north],
     notice: notice("maxBounds", `[-.inf, ${south}, .inf, ${north}]`, MAX_BOUNDS_OPEN_LONGITUDE_RUNTIME_FLOOR, version, "the latitude limits hold with longitude closed at ±180"),
   };
 }
