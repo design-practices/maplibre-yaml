@@ -46,12 +46,23 @@ vi.mock("maplibre-gl", () => {
     public setMaxZoom = vi.fn();
     public dragRotate = { enable: vi.fn(), disable: vi.fn() };
     public setStyle = vi.fn();
+    // The field of view's methods are maplibre-gl 5's (ml-7w4k): a 4.x map has neither.
+    public fov = 36.86989764584402;
+    public getVerticalFieldOfView?: () => number = vi.fn(() => this.fov);
+    public setVerticalFieldOfView?: (fov: number) => unknown = vi.fn((fov: number) => {
+      this.fov = Math.min(150, Math.max(0.1, fov));
+      return this;
+    });
     public _locale: Record<string, unknown> = {};
     private layers: any[] = [];
     private sources: Record<string, any> = {};
     constructor(options?: any) {
       this.ctorOptions = options;
       this.container = options.container;
+      if (Number(runtime.version.split(".")[0]) < 5) {
+        this.getVerticalFieldOfView = undefined;
+        this.setVerticalFieldOfView = undefined;
+      }
     }
     getContainer = () => this.container;
     getCanvasContainer = () => this.container;
@@ -284,5 +295,77 @@ describe("live updates (the runtime host)", () => {
     await renderer.update({ config: { ...BASE, maxBounds: [-Infinity, 40.5, Infinity, 40.9] }, layers: [], sources: {}, options: {} } as never);
     await renderer.update({ config: { ...BASE }, layers: [], sources: {}, options: {} } as never);
     expect(map.setMaxBounds).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("verticalFieldOfView (setVerticalFieldOfView, maplibre-gl 5; ml-7w4k)", () => {
+  const DEFAULT_FOV = 36.86989764584402;
+  const update = (renderer: MapRenderer, config: Partial<MapConfig>) =>
+    renderer.update({ config: { ...BASE, ...config }, layers: [], sources: {}, options: {} } as never);
+
+  it("is set as the map is built (before load), and never reaches the constructor", () => {
+    runtime.version = "6.12.0";
+    const { ctor, map } = render({ verticalFieldOfView: 10 });
+    expect("verticalFieldOfView" in ctor).toBe(false);
+    expect(map.setVerticalFieldOfView.mock.calls).toEqual([[10]]);
+    expect(map.getVerticalFieldOfView()).toBe(10);
+    expect(warnings()).toEqual([]);
+  });
+
+  it("unset, the map keeps MapLibre's default and the setter is never called", async () => {
+    runtime.version = "6.12.0";
+    const { map } = await loaded({});
+    expect(map.setVerticalFieldOfView).not.toHaveBeenCalled();
+    expect(map.getVerticalFieldOfView()).toBe(DEFAULT_FOV);
+  });
+
+  it("a live update sets a changed value in place (no rebuild); a removed key restores the map's default", async () => {
+    runtime.version = "6.12.0";
+    const { renderer, map } = await loaded({ verticalFieldOfView: 10 });
+    const changed = await update(renderer, { verticalFieldOfView: 30 });
+    expect(changed.outcome).toBe("applied");
+    expect(changed.summary.rebuild).toBe(false);
+    expect(map.getVerticalFieldOfView()).toBe(30);
+    const removed = await update(renderer, {});
+    expect(removed.outcome).toBe("applied");
+    expect(map.getVerticalFieldOfView()).toBe(DEFAULT_FOV);
+    // ... and one added later, on a map built without it
+    const fresh = await loaded({});
+    await update(fresh.renderer, { verticalFieldOfView: 20 });
+    expect(fresh.map.getVerticalFieldOfView()).toBe(20);
+    await update(fresh.renderer, {});
+    expect(fresh.map.getVerticalFieldOfView()).toBe(DEFAULT_FOV);
+    expect(warnings()).toEqual([]);
+  });
+
+  it("an unchanged value sets nothing on an update", async () => {
+    runtime.version = "6.12.0";
+    const { renderer, map } = await loaded({ verticalFieldOfView: 10 });
+    await update(renderer, { verticalFieldOfView: 10, minZoom: 3 });
+    expect(map.setVerticalFieldOfView.mock.calls).toEqual([[10]]);
+  });
+
+  it("on maplibre-gl 4 (no setter) the map keeps its default: one warning naming the floor, never a throw", async () => {
+    runtime.version = "4.7.1";
+    const { renderer, map } = await loaded({ verticalFieldOfView: 10 });
+    expect(map.setVerticalFieldOfView).toBeUndefined();
+    const notice = warnings().filter((w) => w.includes("verticalFieldOfView"));
+    expect(notice).toHaveLength(1);
+    expect(notice[0]).toContain("`verticalFieldOfView: 10`");
+    expect(notice[0]).toContain("maplibre-gl 5.0.0 or later");
+    expect(notice[0]).toContain("running 4.7.1");
+    expect(notice[0]).toContain("MapLibre's default field of view");
+    // a live update neither throws nor warns again; removing the key is silent
+    const changed = await update(renderer, { verticalFieldOfView: 30 });
+    expect(changed.outcome).toBe("applied");
+    expect(changed.summary.failures).toEqual([]);
+    await update(renderer, {});
+    expect(warnings().filter((w) => w.includes("verticalFieldOfView"))).toHaveLength(1);
+  });
+
+  it("on maplibre-gl 4 a document without the key warns nothing", async () => {
+    runtime.version = "4.7.1";
+    await loaded({});
+    expect(warnings().filter((w) => w.includes("verticalFieldOfView"))).toEqual([]);
   });
 });

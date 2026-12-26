@@ -367,6 +367,19 @@ describe("diff: fallback and map options", () => {
     const result = diff(doc(), withConfig(doc(), { maxBounds: open } as never), NO_HINTS);
     expect(result.ops).toEqual([{ op: "optionSet", option: "maxBounds", value: open }]);
   });
+
+  it("changing verticalFieldOfView produces optionSet (setVerticalFieldOfView), not a fallback or a camera move (ml-7w4k)", () => {
+    const set = diff(doc(), withConfig(doc(), { verticalFieldOfView: 10 }), NO_HINTS);
+    expect(set.ops).toEqual([{ op: "optionSet", option: "verticalFieldOfView", value: 10 }]);
+    expect(set.summary.rebuild).toBe(false);
+    expect(set.summary.cameraMoved).toBe(false);
+    const changed = diff(withConfig(doc(), { verticalFieldOfView: 10 }), withConfig(doc(), { verticalFieldOfView: 30 }), NO_HINTS);
+    expect(changed.ops).toEqual([{ op: "optionSet", option: "verticalFieldOfView", value: 30 }]);
+    // Removed: back to the map's default (`undefined`).
+    const gone = diff(withConfig(doc(), { verticalFieldOfView: 10 }), doc(), NO_HINTS);
+    expect(gone.ops).toEqual([{ op: "optionSet", option: "verticalFieldOfView", value: undefined }]);
+    expect(diff(withConfig(doc(), { verticalFieldOfView: 10 }), withConfig(doc(), { verticalFieldOfView: 10 }), NO_HINTS).changed).toBe(false);
+  });
 });
 
 describe("diff: camera (KTD13)", () => {

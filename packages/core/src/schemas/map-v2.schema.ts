@@ -492,6 +492,8 @@ export const RuntimeMapSchema = z
     // Both bounds forms, checked like v1's `config.bounds` (ml-aot.76).
     bounds: MapConfigSchema.shape.bounds,
     maxBounds: MapConfigSchema.shape.maxBounds,
+    // Not a style-spec root key (no `style.verticalFieldOfView`): a map option (ml-7w4k).
+    verticalFieldOfView: MapConfigSchema.shape.verticalFieldOfView,
   })
   .passthrough()
   .describe("MapLibre `Map` constructor options (minZoom, scrollZoom, ...)");

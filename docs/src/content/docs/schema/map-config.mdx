@@ -85,6 +85,31 @@ both say so:
 center is [40.75, -73.98] — coordinates are [longitude, latitude]; did you mean [-73.98, 40.75]?
 ```
 
+### Field of view \{#field-of-view}
+
+`verticalFieldOfView` sets how wide the camera's lens is, in degrees from the
+top of the map to the bottom. The name is MapLibre's own, from
+`map.setVerticalFieldOfView()`. MapLibre takes 0.1 to 150, and without the
+key the map uses MapLibre's default, 36.87. A narrow field of view puts the
+camera far away, so the walls of a tilted city stay nearly parallel, close
+to an isometric drawing. A wide one makes the perspective stronger.
+
+```yaml
+config:
+  center: [-74.0128, 40.7046]
+  zoom: 16.2
+  pitch: 60
+  verticalFieldOfView: 10   # nearly orthographic
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+```
+
+It needs maplibre-gl 5 or later. On maplibre-gl 4, which has no way to set
+it, the map keeps the default field of view and says so once in the
+console. A `style.json` can't carry it, so [`mlym emit`](/cli/reference/#emit)
+reports it with the other map options, and a plain MapLibre page that
+loads the exported style calls `map.setVerticalFieldOfView()` itself. The
+[Isometric look](/examples/effects-gallery/#isometric) uses it.
+
 ### Fit to bounds
 
 `bounds` frames an area instead of a point. It takes either of MapLibre's

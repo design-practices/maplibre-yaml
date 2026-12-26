@@ -123,6 +123,8 @@ export type OptionKey =
   | "maxBounds"
   /** `config.dragRotate`: `map.dragRotate.enable(options)` / `disable()` (ml-vwz). */
   | "dragRotate"
+  /** `config.verticalFieldOfView`: `map.setVerticalFieldOfView()` (maplibre-gl 5; ml-7w4k). */
+  | "verticalFieldOfView"
   | "title"
   | "description"
   | "controls"
@@ -349,9 +351,11 @@ export interface RuntimeHost {
    * Apply one map option whose value the running maplibre-gl may need
    * reshaped first (ml-vwz): `dragRotate` (`enable(options)` / `disable()`,
    * options from 6.15) and `maxBounds` (`setMaxBounds`; an open longitude
-   * from 6.16, closed at ±180 before). `undefined` clears or resets it.
+   * from 6.16, closed at ±180 before), and `verticalFieldOfView`
+   * (`setVerticalFieldOfView`, maplibre-gl 5; ml-7w4k). `undefined` clears
+   * or resets it.
    */
-  applyMapOption(option: "dragRotate" | "maxBounds", value: unknown): void;
+  applyMapOption(option: "dragRotate" | "maxBounds" | "verticalFieldOfView", value: unknown): void;
   /** Frame `fitTo`'s source once, now or when its data lands, as first render does. */
   fitTo(fitTo: FitToConfig, sources: Record<string, LayerSource>): void;
 }

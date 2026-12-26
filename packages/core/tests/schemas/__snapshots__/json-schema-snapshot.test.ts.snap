@@ -181,6 +181,12 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                   "default": 0,
                   "description": "Camera bearing (rotation) in degrees (-180 to 180)"
                 },
+                "verticalFieldOfView": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 150,
+                  "description": "Camera's vertical field of view in degrees (0.1-150; MapLibre's default is 36.87), as map.setVerticalFieldOfView() sets it. Needs maplibre-gl 5 or later"
+                },
                 "bounds": {
                   "anyOf": [
                     {
@@ -5061,6 +5067,12 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
               "default": 0,
               "description": "Camera bearing (rotation) in degrees (-180 to 180)"
             },
+            "verticalFieldOfView": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 150,
+              "description": "Camera's vertical field of view in degrees (0.1-150; MapLibre's default is 36.87), as map.setVerticalFieldOfView() sets it. Needs maplibre-gl 5 or later"
+            },
             "bounds": {
               "anyOf": [
                 {
@@ -9487,6 +9499,12 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
               "maximum": 180,
               "default": 0,
               "description": "Camera bearing (rotation) in degrees (-180 to 180)"
+            },
+            "verticalFieldOfView": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 150,
+              "description": "Camera's vertical field of view in degrees (0.1-150; MapLibre's default is 36.87), as map.setVerticalFieldOfView() sets it. Needs maplibre-gl 5 or later"
             },
             "bounds": {
               "anyOf": [

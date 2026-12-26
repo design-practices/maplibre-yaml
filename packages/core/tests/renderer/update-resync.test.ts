@@ -284,6 +284,15 @@ describe("runUpdate: camera ownership (KTD13, AE6)", () => {
     const { runtime } = await update(applied, doc([circle("a")]));
     expect(runtime.applyMapOption).toHaveBeenCalledWith("maxBounds", undefined);
   });
+
+  it("verticalFieldOfView goes through applyMapOption (the renderer knows whether the runtime has the setter, ml-7w4k)", async () => {
+    const next = doc([circle("a")]);
+    next.config = { ...next.config, verticalFieldOfView: 10 } as never;
+    const { runtime } = await update(doc([circle("a")]), next);
+    expect(runtime.applyMapOption).toHaveBeenCalledWith("verticalFieldOfView", 10);
+    const removed = await update(next, doc([circle("a")]));
+    expect(removed.runtime.applyMapOption).toHaveBeenCalledWith("verticalFieldOfView", undefined);
+  });
 });
 
 describe("runUpdate: runtime features (KTD6b)", () => {
