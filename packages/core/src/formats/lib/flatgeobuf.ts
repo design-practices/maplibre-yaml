@@ -790,7 +790,16 @@ export async function readBbox(
 
 /** This chunk's decode worker, or `undefined` when reads happen here. */
 function workerClient(): Promise<DecodeClient | undefined> | undefined {
-  return decodeWorker(import.meta.url, serveDecodeWorker);
+  return decodeWorker(import.meta.url, serveDecodeWorker, {
+    format: "FlatGeobuf",
+    // The npm build (ml-xe2c): the worker imports the CDN build's
+    // self-contained chunk, which bundlers emit for this `new URL` (it
+    // resolves from dist/formats/ and dist/shared/ alike). The CDN build
+    // imports this chunk itself.
+    ...(typeof __MAPLIBRE_YAML_NPM__ !== "undefined" && __MAPLIBRE_YAML_NPM__
+      ? { chunk: () => new URL("../chunks/flatgeobuf.js", import.meta.url).href }
+      : {}),
+  });
 }
 
 /** A job's "read it here instead". */

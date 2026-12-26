@@ -300,9 +300,106 @@ describe("when there is no worker", () => {
     expect(decodeWorkerStats.jobs).toBe(before);
   });
 
-  it("a chunk a bundler gave a file: URL never starts one", () => {
+  it("a chunk a bundler gave a file: URL never starts one, and says so once", () => {
     vi.stubGlobal("Worker", class {});
-    expect(decodeWorker("file:///app/node_modules/x/flatgeobuf.js", serveDecodeWorker)).toBeUndefined();
+    const how = { format: "FlatGeobuf" };
+    expect(decodeWorker("file:///app/node_modules/x/flatgeobuf.js", serveDecodeWorker, how)).toBeUndefined();
+    expect(decodeWorker("file:///app/node_modules/x/flatgeobuf.js", serveDecodeWorker, how)).toBeUndefined();
+    expect(fallbackWarnings()).toEqual([expect.stringMatching(/^\[maplibre-yaml\] FlatGeobuf files are decoded on the page.*rewrote import\.meta\.url/)]);
+  });
+});
+
+/** The "decoded on the page" warnings given so far. */
+const fallbackWarnings = () =>
+  vi
+    .mocked(console.warn)
+    .mock.calls.map((c) => String(c[0]))
+    .filter((m) => /decoded on the page, not in a background worker/.test(m));
+
+/**
+ * A `Worker` for the start-up tests (ml-xe2c): it reads the `blob:` module
+ * it is given, records the reader it imports, and either answers `ready`
+ * or fails to load, as `loads(reader)` says.
+ */
+function fakeWorkers(loads: (reader: string) => boolean): string[] {
+  const imported: string[] = [];
+  const blobs = new Map<string, Blob>();
+  let n = 0;
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+    createObjectURL: (blob: Blob) => {
+      const href = `blob:test/${++n}`;
+      blobs.set(href, blob);
+      return href;
+    },
+    revokeObjectURL: () => {},
+  }));
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      onerror: ((e: { preventDefault(): void }) => void) | null = null;
+      onmessageerror: (() => void) | null = null;
+      constructor(href: string, options: { name?: string }) {
+        expect(options.name).toBe("maplibre-yaml decode");
+        void blobs.get(href)!.text().then((source) => {
+          const reader = /from "([^"]+)"/.exec(source)![1]!;
+          imported.push(reader);
+          if (loads(reader)) this.onmessage?.({ data: { t: "ready" } });
+          else this.onerror?.({ preventDefault() {} });
+        });
+      }
+      postMessage() {}
+      terminate() {}
+    }
+  );
+  return imported;
+}
+
+describe("starting the worker under a bundler (ml-xe2c)", () => {
+  it("the npm build's copy of the reader is imported first; the worker serves from it", async () => {
+    const imported = fakeWorkers(() => true);
+    const copy = "https://app.test/assets/flatgeobuf-asset.js";
+    const client = await decodeWorker("https://app.test/assets/flatgeobuf-a1.js", serveDecodeWorker, {
+      format: "FlatGeobuf",
+      chunk: () => copy,
+    });
+    expect(client).toBeInstanceOf(DecodeClient);
+    expect(imported).toEqual([copy]);
+    expect(fallbackWarnings()).toEqual([]);
+  });
+
+  it("a copy that does not load (Vite's dev server): the chunk itself, quietly", async () => {
+    const chunk = "https://app.test/node_modules/.vite/deps/flatgeobuf-b2.js";
+    const imported = fakeWorkers((reader) => reader === chunk);
+    const client = await decodeWorker(chunk, serveDecodeWorker, {
+      format: "FlatGeobuf",
+      chunk: () => "https://app.test/node_modules/.vite/chunks/flatgeobuf.js",
+    });
+    expect(client).toBeInstanceOf(DecodeClient);
+    expect(imported).toEqual(["https://app.test/node_modules/.vite/chunks/flatgeobuf.js", chunk]);
+    expect(fallbackWarnings()).toEqual([]);
+  });
+
+  it("webpack's file: import.meta.url: the copy is the only try", async () => {
+    const imported = fakeWorkers(() => true);
+    const client = await decodeWorker("file:///app/node_modules/@maplibre-yaml/core/dist/shared/c3.js", serveDecodeWorker, {
+      format: "GeoParquet",
+      chunk: () => "https://app.test/static/geoparquet-c3.js",
+    });
+    expect(client).toBeInstanceOf(DecodeClient);
+    expect(imported).toEqual(["https://app.test/static/geoparquet-c3.js"]);
+  });
+
+  it("neither loads (the Vite build before the fix: the app's chunk throws on document): one warning naming both", async () => {
+    const imported = fakeWorkers(() => false);
+    const how = { format: "GeoParquet", chunk: () => "https://app.test/assets/geoparquet-asset-d4.js" };
+    expect(await decodeWorker("https://app.test/assets/geoparquet-d4.js", serveDecodeWorker, how)).toBeUndefined();
+    // Not tried again: the page reads on its own from now on.
+    expect(await decodeWorker("https://app.test/assets/geoparquet-d4.js", serveDecodeWorker, how)).toBeUndefined();
+    expect(imported).toHaveLength(2);
+    expect(fallbackWarnings()).toEqual([
+      expect.stringMatching(/GeoParquet files are decoded on the page.*geoparquet-asset-d4\.js.*nor from.*geoparquet-d4\.js/),
+    ]);
   });
 });
 

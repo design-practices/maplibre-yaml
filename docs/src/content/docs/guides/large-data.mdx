@@ -105,7 +105,12 @@ page busy while they're read):
   `blob:` workers. Add `worker-src 'self' blob:` to let decoding run off the
   page ([COG images](/guides/cog/) need the same);
 - every file, where the worker can't start: a browser without module
-  workers, or a bundler that rewrites the library's own file URLs.
+  workers, or a bundler that doesn't emit the reader file the library names
+  with `new URL(…, import.meta.url)` (Vite, Astro, Rollup, webpack 5 and
+  Parcel all do).
+
+In the last two cases the console says so once per format, with the reason:
+*FlatGeobuf files are decoded on the page, not in a background worker…*.
 
 A GeoJSON `url:` is still read on the page, unless it is large: then a
 worker tiles it ([below](#large-geojson)).

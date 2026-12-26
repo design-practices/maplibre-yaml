@@ -1335,7 +1335,13 @@ async function read(
 
 /** This chunk's decode worker, or `undefined` when reads happen here. */
 function workerClient(): ReturnType<typeof decodeWorker> {
-  return decodeWorker(import.meta.url, serveDecodeWorker);
+  return decodeWorker(import.meta.url, serveDecodeWorker, {
+    format: "GeoParquet",
+    // The npm build: the CDN build's chunk, as in formats/lib/flatgeobuf (ml-xe2c).
+    ...(typeof __MAPLIBRE_YAML_NPM__ !== "undefined" && __MAPLIBRE_YAML_NPM__
+      ? { chunk: () => new URL("../chunks/geoparquet.js", import.meta.url).href }
+      : {}),
+  });
 }
 
 /** A read, as the worker is asked for it. */

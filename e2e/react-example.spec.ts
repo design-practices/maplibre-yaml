@@ -25,8 +25,14 @@
  * shows the quake's `place`, the fly-to button moves the map, the
  * `useMapEvent` hook fires once per click under StrictMode, and the
  * "putting it together" example shows the zoom, the click and an error.
+ *
+ * decode-worker.html (ml-xe2c) is the package as a Vite app imports it, no
+ * React: FlatGeobuf and GeoParquet files, whole and by view, are decoded in
+ * the "maplibre-yaml decode" worker — the npm build's readers, rebundled
+ * into the app's lazy chunks — with the same features as `?inline` (every
+ * file decoded on the page) and no "decoded on the page" warning.
  */
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page, type Worker } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -398,6 +404,69 @@ for (const { major, dir: build, dev } of BUILDS) {
       // A YAML syntax error arrives as `errors`, joined into one line.
       await expect(page.locator("#together").getByText("Map problem: YAML syntax error")).toBeVisible();
       await expect(page.locator("#together .ml-map-error")).toBeVisible();
+    });
+  });
+}
+
+/** The maps of decode-worker.html: FlatGeobuf and GeoParquet, whole and by view. */
+const DECODE_MAPS = ["fgb", "fgb-view", "gpq", "gpq-view"] as const;
+
+/** The one console warning a reader gives when its files are decoded on the page after all. */
+const DECODED_ON_THE_PAGE = /decoded on the page, not in a background worker/;
+
+for (const { major, dir: build, dev } of BUILDS) {
+  // ml-xe2c: the npm build's readers, rebundled by Vite into lazy chunks of
+  // the app, still decode in the worker. Before the fix the worker imported
+  // the app's reader chunk, which imports the app's entry (Vite's
+  // modulepreload polyfill reads `document`): it failed, and every file was
+  // decoded on the page with no sign of it. The CDN build's own check is
+  // e2e/decode-worker.spec.ts.
+  test.describe(`examples/react decode-worker.html on React ${major} (${dev ? "development" : "production"} build)`, () => {
+    /** Every map's feature count once each has its data (by-view maps: their first view). */
+    async function counts(page: Page): Promise<Record<string, number>> {
+      await page.waitForFunction(
+        (ids) => ids.every((id) => /^\d+ features/.test(document.querySelector(`output[data-for="${id}"]`)?.textContent ?? "")),
+        DECODE_MAPS,
+        { timeout: 60_000 }
+      );
+      return page.evaluate(
+        (ids) =>
+          Object.fromEntries(
+            ids.map((id) => [id, Number(/^(\d+)/.exec(document.querySelector(`output[data-for="${id}"]`)!.textContent!)![1])])
+          ),
+        DECODE_MAPS
+      );
+    }
+
+    test("FlatGeobuf and GeoParquet are decoded in the 'maplibre-yaml decode' worker, with the same features as on the page", async ({
+      page,
+    }) => {
+      const errors = await guard(page);
+      const warnings: string[] = [];
+      page.on("console", (m) => {
+        if (DECODED_ON_THE_PAGE.test(m.text())) warnings.push(m.text());
+      });
+      const url = `/examples/react/${build}/decode-worker.html`;
+      await page.goto(`${url}?inline`, { waitUntil: "domcontentloaded" });
+      const inline = await counts(page);
+      for (const id of DECODE_MAPS) expect(inline[id], id).toBeGreaterThan(0);
+
+      const workers: Worker[] = [];
+      page.on("worker", async (worker) => {
+        const name = await worker.evaluate(() => (self as unknown as { name: string }).name).catch(() => "");
+        if (name === "maplibre-yaml decode") workers.push(worker);
+      });
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      expect(await counts(page)).toEqual(inline);
+      // One worker per reader (FlatGeobuf, GeoParquet), each still running:
+      // one that failed to load its reader is terminated, with a warning.
+      await expect.poll(() => workers.length).toBe(2);
+      for (const w of workers) {
+        expect(await w.evaluate(() => typeof (self as unknown as { fetch: unknown }).fetch)).toBe("function");
+      }
+      expect(warnings).toEqual([]);
+      await expect(page.locator(".ml-map-notice")).toHaveCount(0);
+      expect(errors).toEqual([]);
     });
   });
 }

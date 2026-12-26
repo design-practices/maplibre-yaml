@@ -12,7 +12,7 @@
  * every other off-origin request fails the test, so no tile server can turn
  * CI red. (Run with ASTRO_SITE_LIVE_TILES=1 to let the real basemap load.)
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Worker } from "@playwright/test";
 
 const LIVE = process.env.ASTRO_SITE_LIVE_TILES === "1";
 
@@ -158,6 +158,18 @@ test.describe("cloud-native data: PMTiles, FlatGeobuf and GeoParquet from YAML (
     page.on("response", (r) => {
       if (/districts\.pmtiles/.test(r.url())) ranged.push(r.status());
     });
+    // The FlatGeobuf and GeoParquet files are decoded in the library's
+    // background worker, here too where Vite rebundled the readers (ml-xe2c):
+    // a reader that falls back to the page says so in one console warning.
+    const decodeWorkers: Worker[] = [];
+    page.on("worker", async (worker) => {
+      const name = await worker.evaluate(() => (self as unknown as { name: string }).name).catch(() => "");
+      if (name === "maplibre-yaml decode") decodeWorkers.push(worker);
+    });
+    const decodedOnThePage: string[] = [];
+    page.on("console", (m) => {
+      if (/decoded on the page, not in a background worker/.test(m.text())) decodedOnThePage.push(m.text());
+    });
     await page.goto("/cloud-native/", { waitUntil: "domcontentloaded" });
     const map = '[data-testid="cloud-native-map"] ml-map';
     await mapReady(page, map);
@@ -191,6 +203,13 @@ test.describe("cloud-native data: PMTiles, FlatGeobuf and GeoParquet from YAML (
     // The archive was read in parts (HTTP range requests), as on any static host.
     expect(ranged.length).toBeGreaterThan(0);
     expect(ranged.every((s) => s === 206)).toBe(true);
+    // One worker per reader, each still running (one that could not load
+    // its reader is terminated).
+    await expect.poll(() => decodeWorkers.length).toBe(2);
+    for (const w of decodeWorkers) {
+      expect(await w.evaluate(() => typeof (self as unknown as { fetch: unknown }).fetch)).toBe("function");
+    }
+    expect(decodedOnThePage).toEqual([]);
     await expect(page.locator(`${map} .ml-map-notice`)).toHaveCount(0);
     expect(errors).toEqual([]);
   });

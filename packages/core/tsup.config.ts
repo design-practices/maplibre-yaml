@@ -332,6 +332,12 @@ export default defineConfig([
       options.alias = { ...(options.alias ?? {}), fflate: "fflate/browser" };
       options.chunkNames = "shared/[name]-[hash]";
       addEntries(options, seamEntries("formats", (spec) => !isDependency(spec)));
+      // The decode worker (ml-xe2c): a reader rebundled into an app imports
+      // the app's chunks, which a worker can't run, so this build's readers
+      // hand their worker the CDN build's self-contained chunk instead, by a
+      // `new URL("../chunks/<reader>.js", import.meta.url)` bundlers emit
+      // (src/formats/lib/decode-worker.ts).
+      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "true" };
     },
   },
   // Browser/CDN build of `register` — what `register.js` (the unpkg root
@@ -424,6 +430,8 @@ function browserBuild(entry: Record<string, string>, kind: "entry" | "core-chunk
       // page cannot resolve the bare specifier, so here it resolves to a stub
       // that fails plainly (ml-aot.109); bundler builds keep the dependency.
       options.alias = { ...(options.alias ?? {}), ...BROWSER_ALIAS };
+      // A CDN chunk is self-contained: its decode worker imports the chunk itself.
+      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "false" };
       // The format chunks; the core-code chunks are their own build (host link).
       if (chunks) addEntries(options, { ...seamEntries("chunks", (_spec, name) => !coreChunks.has(name)), ...cogCodecEntries() });
     },
