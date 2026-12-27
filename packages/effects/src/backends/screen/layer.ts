@@ -62,7 +62,8 @@ import type { CustomLayerInterface, Map as MapLibreMap } from "maplibre-gl";
 import type { ResolvedUniform } from "../../glsl";
 import { AnimationGate } from "../../animation";
 import { warnOnce } from "../../log";
-import { hasTerrain, isMercator, layerOrder } from "../extrusions/adapter";
+import { layerOrder } from "../extrusions/adapter";
+import { effectsUnsupported, runtimeFloor } from "../shared/guard";
 import { offscreenScale, scaledSize } from "../shared/budget";
 import { blockPixels, mapZoom } from "../shared/block";
 import {
@@ -343,8 +344,9 @@ export class ScreenLayer {
 
   /** Check the environment, then install once the style has loaded. */
   start(): void {
-    if (!isMercator(this.map)) return this.absent("the map uses the globe projection; screen passes are mercator-only");
-    if (hasTerrain(this.map)) return this.absent("3D terrain is enabled; screen passes do not run over terrain");
+    // the scene module asked first; this catches a switch while the chunk loaded
+    const unsupported = effectsUnsupported(this.map, "frame");
+    if (unsupported) return this.absent(unsupported);
     const go = () => {
       if (this.status !== "pending") return;
       if (this.passes.some((p) => p.animated)) {
@@ -437,7 +439,7 @@ export class ScreenLayer {
   }
 
   private onEnvironmentChange(): void {
-    const unsupported = !isMercator(this.map) || hasTerrain(this.map);
+    const unsupported = effectsUnsupported(this.map, "frame") !== undefined;
     if (unsupported && this.status === "active") {
       this.status = "suspended";
       this.uninstall();
@@ -609,7 +611,7 @@ export class ScreenLayer {
     // maplibre-gl 4 passes the bare matrix: the scene module already
     // declared absence there, so this only guards a direct caller.
     if (Array.isArray(args) || ArrayBuffer.isView(args)) {
-      setTimeout(() => this.absent("maplibre-gl 5 or later is required"));
+      setTimeout(() => this.absent(runtimeFloor()));
       return;
     }
     const pool = this.join(gl);

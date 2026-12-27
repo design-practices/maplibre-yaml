@@ -93,7 +93,7 @@ export class EffectRegistry {
   /**
    * Call `listener` with each type registered from now on, after it is
    * registered. What lets a map that attached before a type existed attach
-   * it once the page registers it (ml-wyxo). Returns an unsubscribe.
+   * it once the page registers it. Returns an unsubscribe.
    *
    * @experimental
    */

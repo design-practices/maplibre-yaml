@@ -67,7 +67,8 @@ import {
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain, type TileView, type TileCoord } from "./adapter";
+import { probeTiles, probeMainMatrix, type TileView, type TileCoord } from "./adapter";
+import { effectsUnsupported, runtimeFloor } from "../shared/guard";
 import { StaticLayer, type Status } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
@@ -347,12 +348,8 @@ class ExtrusionEffect implements ShadowCaster {
         : promote && typeof promote === "object"
           ? (promote[layer.sourceLayer ?? ""] ?? undefined)
           : undefined;
-    if (!isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
-    if (hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
-    const canvas = map.getCanvas();
-    if (!(canvas.getContext("webgl2") instanceof WebGL2RenderingContext)) {
-      return "the map is not rendering with WebGL2";
-    }
+    const unsupported = effectsUnsupported(map, "extrusion");
+    if (unsupported) return unsupported;
     this.sourceId = sourceId!;
     const probe = probeTiles(map, sourceId!);
     if (!probe.ok) return probe.reason;
@@ -481,7 +478,7 @@ class ExtrusionEffect implements ShadowCaster {
   }
 
   private onEnvironmentChange(): void {
-    const unsupported = !isMercator(this.map) || hasTerrain(this.map);
+    const unsupported = effectsUnsupported(this.map, "extrusion") !== undefined;
     if (unsupported && this.status === "active") {
       this.status = "suspended";
       this.uninstall();
@@ -693,9 +690,7 @@ class ExtrusionEffect implements ShadowCaster {
     const map = this.map;
     const main = probeMainMatrix(args);
     if (!main) {
-      setTimeout(() =>
-        this.absent("the custom-layer render arguments carry no defaultProjectionData (maplibre-gl 5 required)")
-      );
+      setTimeout(() => this.absent(runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return null;
     }
     const zoom = map.getZoom();

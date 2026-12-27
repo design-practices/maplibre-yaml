@@ -120,20 +120,6 @@ export function probeMainMatrix(renderArgs: unknown): ArrayLike<number> | null {
   return m && typeof m.length === "number" && m.length === 16 ? m : null;
 }
 
-/** True unless the map renders a non-mercator projection (globe). */
-export function isMercator(map: MapLibreMap): boolean {
-  const getProjection = (map as unknown as { getProjection?: () => { type?: unknown } | undefined }).getProjection;
-  if (typeof getProjection !== "function") return true;
-  const type = getProjection.call(map)?.type;
-  return type === undefined || type === "mercator";
-}
-
-/** True when 3D terrain is on (the backend does not drape onto terrain). */
-export function hasTerrain(map: MapLibreMap): boolean {
-  const getTerrain = (map as unknown as { getTerrain?: () => unknown }).getTerrain;
-  return typeof getTerrain === "function" && !!getTerrain.call(map);
-}
-
 /** Layer ids in render order (v5 API, with a getStyle() fallback). */
 export function layerOrder(map: MapLibreMap): string[] {
   const m = map as unknown as { getLayersOrder?: () => string[] };

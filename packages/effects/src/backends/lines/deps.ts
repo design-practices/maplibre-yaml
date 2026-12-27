@@ -11,7 +11,8 @@ import { fragmentPrelude, uniformDeclaration, resolveUniform, checkUniformName }
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain } from "../shared/adapter";
+import { probeTiles, probeMainMatrix } from "../shared/adapter";
+import { effectsUnsupported, runtimeFloor } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
@@ -33,8 +34,8 @@ export const lineDeps = {
   AnimationGate,
   probeTiles,
   probeMainMatrix,
-  isMercator,
-  hasTerrain,
+  effectsUnsupported,
+  runtimeFloor,
   StaticLayer,
   acquirePool,
   releasePool,
