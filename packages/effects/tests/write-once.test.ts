@@ -5,9 +5,11 @@
  * draws: at attach, the layer's type picks the backend (`Backend.layerTypes`).
  * A definition with `backend:` (deprecated) is pinned to that backend, as
  * before. An effect on a layer type no backend draws yet shows its static
- * layer with one warning naming the kind. With the layer's type, parse-time
- * validation reports a pinned effect on a type its backend does not draw as
- * one warning, never an error.
+ * layer with one warning naming the kind, and one on a type outside the
+ * contract (background, MapLibre custom layers) says effects do not apply
+ * there. With the layer's type, parse-time validation reports a pinned
+ * effect on a type its backend does not draw as one warning, never an
+ * error.
  *
  * The browser half (one definition drawn by all three backends on one page,
  * the built-ins and one effect per look applied unpinned) is
@@ -26,6 +28,8 @@ import {
   validateEffect,
 } from "../src/index";
 import { backendFor, LAYER_BACKENDS } from "../src/backends";
+import { PENDING_LAYER_TYPES } from "../src/backends/shared/guard";
+import { CONTRACT_KINDS } from "../src/contract-inputs-doc";
 import type { Backend, BackendHandle, EffectDefinition } from "../src/contract";
 import { resetWarnings } from "../src/log";
 
@@ -167,6 +171,12 @@ describe("a layer type no backend draws yet", () => {
     });
   }
 
+  it("the guard's pending layer types are the contract's pending kinds' layer types", () => {
+    const pending = CONTRACT_KINDS.filter((k) => k.status === "pending" && k.layerType).map((k) => k.layerType);
+    expect([...PENDING_LAYER_TYPES].sort()).toEqual([...new Set(pending)].sort());
+    expect([...PENDING_LAYER_TYPES].sort()).toEqual([...UNBUILT].sort());
+  });
+
   it("a layer that is not in the map: the static fallback with that reason", () => {
     const r = new EffectRegistry();
     r.register(unpinned("wo-missing"));
@@ -175,6 +185,32 @@ describe("a layer type no backend draws yet", () => {
     expect(fx.effects[0]!.reason).toBe('layer "nowhere" is not in the map');
     expect(warnings()).toHaveLength(1);
   });
+});
+
+describe("a layer type outside the contract", () => {
+  // background, and MapLibre custom layers (core's flow and field layers
+  // among them): no matrix cell covers them, so no "not available yet"
+  for (const kind of ["custom", "background"]) {
+    it(`${kind}: the static layer, and one warning that effects do not apply there`, () => {
+      const drawn = spyBackends();
+      const r = new EffectRegistry();
+      r.register(unpinned("wo-outside"));
+      const map = mapOf(kind);
+      const fx = attachEffects(map, [{ layerId: `${kind}-layer`, effect: { type: "wo-outside" } }], {}, r);
+      attachEffects(map, [{ layerId: `${kind}-layer`, effect: { type: "wo-outside" } }], {}, r);
+      expect(drawn).toEqual([]);
+      const [entry] = fx.effects;
+      expect(entry!.active).toBe(false);
+      expect(entry!.handle).toBeUndefined();
+      expect(entry!.backend).toBeUndefined();
+      expect(entry!.reason).toBe(`effects do not apply to ${kind} layers`);
+      expect(warnings()).toEqual([
+        `[effects] wo-outside on "${kind}-layer" is not drawn (effects do not apply to ${kind} layers); ` +
+          "the static layer renders instead — its declared fallback.",
+      ]);
+      expect(warnings().join("\n")).not.toMatch(/not available|\bml-[a-z0-9]/);
+    });
+  }
 });
 
 describe("parse-time validation sees the layer's type", () => {

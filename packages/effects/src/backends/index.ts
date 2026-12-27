@@ -40,7 +40,9 @@ export { extrusions, screen, fills, lines };
  * The layer backends, which an effect without `backend:` attaches through:
  * at attach, the one whose `layerTypes` include the layer's type (ml-3mwb.7
  * U5, KTD4). A layer type none of them lists (circle, symbol, heatmap,
- * raster, hillshade) has no backend yet: its effect shows the static layer.
+ * raster, hillshade) has no backend yet, and one outside the contract
+ * (background, custom) none at all: either way its effect shows the static
+ * layer (the reason says which, shared/guard.ts `kindUnbuilt`).
  * @internal
  */
 export const LAYER_BACKENDS: readonly Backend[] = [extrusions, fills, lines];
