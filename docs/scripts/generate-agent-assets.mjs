@@ -567,6 +567,14 @@ ${htmlPage(version)}
 - Time series: a \`type: time\` parameter lists frames, a source's \`url:\` or
   \`tiles:\` names it as \`{key}\`, and \`controls.playback\` plays it.
   ${SITE}/guides/time/
+- Shader effects (experimental, \`@maplibre-yaml/effects\`): a layer's
+  \`effect:\` names a registered effect, and the layer as written is its
+  static fallback: what draws where the effect can't, and what \`mlym emit\`
+  exports.
+  ${SITE}/guides/effects/. To write your own with \`registerEffect()\`: one
+  definition without \`backend:\` shades fills, lines and extrusions; every
+  input, its neutral value per kind and the support matrix are in
+  ${SITE}/guides/writing-effects/
 - Sources, layers, named sources and \`$ref\`: ${SITE}/schema/sources-and-layers/
 - Popups, hover and controls: ${SITE}/guides/popups/
 - Export to a MapLibre style.json with \`mlym emit\`: ${SITE}/guides/export/

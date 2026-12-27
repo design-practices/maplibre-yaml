@@ -167,11 +167,15 @@ Other formats for the same findings (`sarif`, `vscode`) are in
 | Agent index (`llms.txt`) | `https://docs.maplibre-yaml.org/llms.txt` |
 | Full reference (`llms-full.txt`) | `https://docs.maplibre-yaml.org/llms-full.txt` |
 | JSON Schema for a map document | `https://docs.maplibre-yaml.org/schema/latest/map.schema.json` |
+| Writing effects: the shader effect contract, its inputs and support matrix | `https://docs.maplibre-yaml.org/guides/writing-effects/` |
 
 `llms.txt` is a short index. `llms-full.txt` holds the complete JSON Schemas
 and example documents in one file. Both are built from the same sources as
 these docs. The schema for story files, and how to pin a version, are in
 [Editor setup › Schema URLs](/guides/editor-setup/#stable-schema-urls).
+Load [Writing effects](/guides/writing-effects/) when the task is writing an
+effect with `registerEffect()`; a document that only applies one needs
+[Effects](/guides/effects/).
 
 To use exactly the schema of the core version a project has installed, print
 it with the CLI:
