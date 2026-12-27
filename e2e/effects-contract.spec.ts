@@ -19,18 +19,29 @@
  *    the static fallback) does not.
  *
  * Each built kind's pixel probe is below (PROBES): a colour its demo's
- * effect draws and its static fallback never does. A kind built later adds
- * its probe here and its demo to the matrix.
+ * effect draws and its static fallback never does, in the part of the frame
+ * where its demo draws that kind. Every built cell's demo is the guide's
+ * first example, doc=contract (examples/verification/effects/contract.yaml):
+ * the fill, the line and the extrusion side by side (`screen=`: without the
+ * document's pass), and the frame kind with its palette pass. A kind built
+ * later adds its probe here and its demo to the matrix.
  *
  * After the matrix, "write once" (ml-3mwb.7 U5, AE1 for the built kinds):
  * one definition without `backend:` drawn on a fill, a line and an
  * extrusion by three backends on one page (doc=write-once), a circle left
  * static with one warning naming the kind, and the built-ins and one effect
  * per look, unpinned, drawing on all three kinds.
+ *
+ * Then the guide's examples (ml-3mwb.7 U7): AE1 on doc=contract (one effect
+ * shades the fill, the line and the extrusion, and the screen pass runs over
+ * them), AE2 on doc=neutral (a fill reads i.along at its neutral value, 0),
+ * and every demo the matrix names, its pending cells' included, loading
+ * without a console error. AE3 (globe and terrain) and AE6 (shadows between
+ * kinds) are pending cells above: they skip with their beads.
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { PNG } from "pngjs";
-import { atLeast, fxState, guard, MATRIX, open, PAGE as PAGE_PATH, share, shot, VENDOR_MAJOR, VENDOR_VERSION, type Cell } from "./effects-contract-page";
+import { atLeast, EXAMPLES, fxState, guard, MATRIX, open, PAGE as PAGE_PATH, share, shot, VENDOR_MAJOR, VENDOR_VERSION, type Cell } from "./effects-contract-page";
 
 test.use({ viewport: { width: 800, height: 600 } });
 
@@ -45,21 +56,38 @@ interface Probe {
   max: number;
   /** The kind's "not drawn" warning. */
   warning: RegExp;
+  /** Where in the frame the demo draws this kind: [from, to] as shares of its width (default: all of it). */
+  region?: readonly [number, number];
 }
 
 const LAYER_WARNING = /^\[effects\] .*on "[^"]+" is not drawn \(/;
 
+// contract.yaml's columns (shares of the frame's width): the park (fill)
+// ends before 3/8, the block (fill-extrusion) starts after 5/8.
+const LEFT = [0, 3 / 8] as const;
+const MIDDLE = [3 / 8, 5 / 8] as const;
+const RIGHT = [5 / 8, 1] as const;
+// contract-shade's two inks at full strength (its stripes mix them with paper):
+// pink #e0457b on upward-facing surfaces, teal #2a9d8f on walls. No static
+// layer has either: the park is #3a7d44, the zigzag white, the block grey.
+const pink: Rgb = (r, g, b) => r - g > 100 && r - b > 50;
+const teal: Rgb = (r, g, b) => g - r > 80 && b - r > 70;
+const near = (c: readonly [number, number, number], tol = 2): Rgb => (r, g, b) =>
+  Math.abs(r - c[0]) <= tol && Math.abs(g - c[1]) <= tol && Math.abs(b - c[2]) <= tol;
+// contract.yaml's palette pass, as the colours it prints
+const PALETTE = [[0x23, 0x1f, 0x3a], [0xe0, 0x45, 0x7b], [0x2a, 0x9d, 0x8f], [0xf2, 0xe8, 0xcf]] as const;
+
 const PROBES: Record<string, Probe> = {
-  // attributes.yaml with the edge probe: walls pure green; the static buildings are #cccccc on magenta
-  wall: { ink: (r, g, b) => g > 200 && r < 60 && b < 60, min: 0.1, max: 0.001, warning: LAYER_WARNING },
-  // ... and roofs black inside a white outline (within 1 m of a true roof edge)
-  roof: { ink: (r, g, b) => r < 30 && g < 30 && b < 30, min: 0.05, max: 0.001, warning: LAYER_WARNING },
-  // park.yaml with fill-world: fract(i.world / period) in red and green, blue 0; the static park is #5a8f4e on #1c1c1c
-  fill: { ink: (r, g, b) => b < 10 && Math.max(r, g) > 40, min: 0.1, max: 0.001, warning: LAYER_WARNING },
-  // lines.yaml with line-along: fract(i.along / period) in red, i.across in green, blue 0; the static lines are white
-  line: { ink: (_r, g, b) => g - b > 40, min: 0.01, max: 0.0002, warning: LAYER_WARNING },
-  // screen.yaml with an invert pass: the dark ground comes out light
-  frame: { ink: (r, g, b) => r > 180 && g > 180 && b > 180, min: 0.5, max: 0.05, warning: /^\[effects\] screen pass not drawn \(/ },
+  // doc=contract&screen=: the block's walls teal (right column)
+  wall: { ink: teal, region: RIGHT, min: 0.003, max: 0.0002, warning: LAYER_WARNING },
+  // ... its roof pink
+  roof: { ink: pink, region: RIGHT, min: 0.01, max: 0.0002, warning: LAYER_WARNING },
+  // ... the park pink (left column)
+  fill: { ink: pink, region: LEFT, min: 0.02, max: 0.0002, warning: LAYER_WARNING },
+  // ... the zigzag pink (middle column)
+  line: { ink: pink, region: MIDDLE, min: 0.004, max: 0.0002, warning: LAYER_WARNING },
+  // doc=contract: the palette pass prints the dark ground (#14181c) in its first ink, #231f3a
+  frame: { ink: near(PALETTE[0]), min: 0.5, max: 0.001, warning: /^\[effects\] screen pass not drawn \(/ },
 };
 
 const fmt = (x: number) => `${(100 * x).toFixed(2)}%`;
@@ -102,7 +130,7 @@ async function draws(page: Page, cell: Cell, probe: Probe) {
   const live = await shot(page);
   await open(page, cell.demo!, "fx=0");
   const still = await shot(page);
-  const [inkLive, inkStill] = [share(live, probe.ink), share(still, probe.ink)];
+  const [inkLive, inkStill] = [share(live, probe.ink, probe.region), share(still, probe.ink, probe.region)];
   console.log(`[contract] ${cell.kind} × ${cell.projection} on ${VENDOR_VERSION}: ink ${fmt(inkLive)} with the effect, ${fmt(inkStill)} static`);
   expect(inkLive, "the effect draws").toBeGreaterThanOrEqual(probe.min);
   expect(inkStill, "the static fallback draws no ink (the probe is the effect's)").toBeLessThanOrEqual(probe.max);
@@ -143,13 +171,13 @@ const ground: Rgb = (r, g, b) => Math.abs(r - 0x14) + Math.abs(g - 0x18) + Math.
 /** Where the columns split, as a share of the frame's width: the park ends before 3/8, the block starts after 5/8. */
 const SPLITS = [0, 3 / 8, 5 / 8, 1];
 
-/** Per column (park; zigzag and dot; block): how many of the static shape's pixels `changed` holds for. */
-function columnShares(still: PNG, changed: (i: number) => boolean): number[] {
+/** Per column (park; zigzag and dot; block — or `splits`' columns): how many of the static shape's pixels `changed` holds for. */
+function columnShares(still: PNG, changed: (i: number) => boolean, splits: readonly number[] = SPLITS): number[] {
   const w = still.width;
-  return [0, 1, 2].map((c) => {
+  return splits.slice(1).map((_, c) => {
     let shape = 0, hit = 0;
     for (let y = 0; y < still.height; y++) {
-      for (let x = Math.floor(SPLITS[c]! * w); x < Math.floor(SPLITS[c + 1]! * w); x++) {
+      for (let x = Math.floor(splits[c]! * w); x < Math.floor(splits[c + 1]! * w); x++) {
         const i = (y * w + x) * 4;
         const [r, g, b] = [still.data[i]!, still.data[i + 1]!, still.data[i + 2]!];
         if (ground(r, g, b) || yellow(r, g, b)) continue;
@@ -253,7 +281,7 @@ test.describe("write once (ml-3mwb.7 U5)", () => {
   }
 });
 
-/** Below the floor (maplibre-gl 4 for Mercator): one "not drawn" warning, nothing attached, the static fallback on screen. */
+/** Below the floor (maplibre-gl 4 for Mercator): one "not drawn" warning per effect or scene, nothing attached, the static fallback on screen. */
 async function absent(page: Page, cell: Cell, probe: Probe) {
   const { errors, warnings } = await guard(page);
   await open(page, cell.demo!);
@@ -266,11 +294,185 @@ async function absent(page: Page, cell: Cell, probe: Probe) {
     expect(a.reason).toMatch(/maplibre-gl 5/);
   }
   expect(state.fxLayers, "no effect layer is added").toEqual([]);
-  expect(warnings.filter((w) => probe.warning.test(w)), warnings.join("\n")).toHaveLength(1);
+  // one warning for each thing that declares itself (the demo's three layer effects, or its scene)
+  expect(warnings.filter((w) => probe.warning.test(w)), warnings.join("\n")).toHaveLength(attached.length);
   expect(warnings.find((w) => probe.warning.test(w))).toMatch(/not drawn/);
   const img = await shot(page);
-  const ink = share(img, probe.ink);
+  const ink = share(img, probe.ink, probe.region);
   console.log(`[contract] ${cell.kind} × ${cell.projection} on ${VENDOR_VERSION} (below ${cell.floor}): ink ${fmt(ink)}, the static fallback`);
   expect(ink, "the static fallback renders (no effect ink)").toBeLessThanOrEqual(probe.max);
   expect(errors, errors.join("\n")).toEqual([]);
 }
+
+// ---------------------------------------------------------------- the guide's examples
+
+/**
+ * The "Writing effects" guide's examples (ml-3mwb.7 U7, R13): each is a
+ * demo in the matrix's `examples`, and each is asserted here.
+ *
+ * AE1 (doc=contract): `contract-shade`, registered once without `backend:`,
+ * on the park (fill), the zigzag (line) and the block (fill-extrusion), in
+ * contract.yaml's three columns (the write-once columns, COLUMNS), with a
+ * `palette` pass over the scene. Without the pass (`screen=`) each column's
+ * shape is the effect's colours; with it, every pixel is one of the
+ * palette's four inks, and each is the ink nearest to what the layers drew
+ * there — the pass ran over the shaded layers.
+ *
+ * AE2 (doc=neutral): `dash-along` reads i.along. On the line it draws
+ * dashes, each darkening toward its end; on the fill, which has no
+ * along-distance, i.along reads its neutral value 0, so the whole park is
+ * the dash colour undimmed — and no warning says anything about it.
+ */
+const CONTRACT = EXAMPLES.find((e) => e.id === "write-once")!.demo;
+const NEUTRAL = EXAMPLES.find((e) => e.id === "neutral-values")!.demo;
+
+/** contract-shade's colours, its stripes included (pinkish or tealish): no static layer of contract.yaml has them. */
+const contractInk: Rgb = (r, g, b) => r - g > 40 || (g - r > 30 && b - r > 12);
+
+/** The palette colour the pass prints for (r, g, b): the nearest, as palette with dither 0 picks it. */
+function nearestInk(r: number, g: number, b: number): readonly [number, number, number] {
+  let best: readonly [number, number, number] = PALETTE[0];
+  let bestD = Infinity;
+  for (const c of PALETTE) {
+    const d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2;
+    if (d < bestD) [best, bestD] = [c, d];
+  }
+  return best;
+}
+
+const rgbAt = (img: PNG, i: number) => [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!] as const;
+const differs = (a: PNG, b: PNG) => (i: number) =>
+  Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 40;
+
+/** The attached layer effects, with the backend each layer's type picked. */
+const attachedWithBackend = (page: Page) =>
+  page.evaluate(() =>
+    (window as any).__fx.effects().map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, reason: e.reason, backend: e.backend, customLayerId: e.handle?.customLayerId }))
+  );
+
+/** Below the floor: every effect (and the scene) declares absence with its warning, and the frame is the static one. */
+async function guideExampleAbsent(
+  page: Page,
+  { errors, warnings }: { errors: string[]; warnings: string[] },
+  demo: { page: string; query: string },
+  still: PNG,
+  layers: number,
+  scenes: number,
+  splits: readonly number[]
+) {
+  await open(page, demo);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  const state = await fxState(page);
+  expect(state.effects).toHaveLength(layers);
+  expect(state.scenes).toHaveLength(scenes);
+  for (const a of [...state.effects, ...state.scenes]) {
+    expect(a.active).toBe(false);
+    expect(a.reason).toMatch(/maplibre-gl 5/);
+  }
+  expect(state.fxLayers, "no effect layer is added").toEqual([]);
+  expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toHaveLength(layers);
+  expect(warnings.filter((w) => w.startsWith("[effects] screen pass not drawn")), warnings.join("\n")).toHaveLength(scenes);
+  expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+  const live = await shot(page);
+  const shares = columnShares(still, differs(live, still), splits);
+  console.log(`[guide] ${demo.query} on ${VENDOR_VERSION} (below 5): changed ${shares.map(fmt).join(", ")}, the static fallback`);
+  for (const s of shares) expect(s, "the static fallback").toBeLessThan(0.01);
+  expect(errors, errors.join("\n")).toEqual([]);
+}
+
+test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
+  test("AE1: one effect shades a fill, a line and an extrusion, and the screen pass runs over them (doc=contract)", async ({ page }) => {
+    const seen = await guard(page);
+    const { errors, warnings } = seen;
+    await open(page, CONTRACT, "fx=0");
+    const still = await shot(page);
+    if (VENDOR_MAJOR < 5) return guideExampleAbsent(page, seen, CONTRACT, still, 3, 1, SPLITS);
+
+    // the layers as the one effect draws them: no pass
+    await open(page, CONTRACT, "screen=");
+    const effects = await attachedWithBackend(page);
+    expect(effects).toHaveLength(3);
+    for (const { layerId, backend } of COLUMNS) {
+      const fx = effects.find((e: any) => e.layerId === layerId);
+      expect(fx, `contract-shade attached to ${layerId}`).toBeDefined();
+      expect(fx.type).toBe("contract-shade");
+      expect(fx.active, `${layerId}: ${fx.reason}`).toBe(true);
+      expect(fx.backend, `${layerId} is drawn by the backend its type picks`).toBe(backend);
+    }
+    const drawn = await shot(page);
+    const shaded = columnShares(still, (i) => contractInk(...rgbAt(drawn, i)));
+    console.log(`[guide] AE1 on ${VENDOR_VERSION}: contract-shade over ${COLUMNS.map((c, k) => `${c.kind} ${fmt(shaded[k]!)}`).join(", ")}`);
+    for (const [k, c] of COLUMNS.entries()) expect(shaded[k], `${c.kind}: the one effect shades the shape`).toBeGreaterThan(0.8);
+    expect(share(still, contractInk), "the static fallback has none of the effect's colours").toBeLessThan(0.0005);
+
+    // the document as written: the palette pass over the scene
+    await open(page, CONTRACT);
+    const state = await fxState(page);
+    expect(state.scenes, "the scene is attached").toHaveLength(1);
+    expect(state.scenes[0]!.active, state.scenes[0]!.reason).toBe(true);
+    expect(state.screen, "the pass is placed").toBe(1);
+    const pass = state.order.findIndex((id) => id.startsWith("::fx-screen"));
+    expect(pass, state.order.join(", ")).toBeGreaterThan(-1);
+    for (const fx of state.effects) {
+      expect(fx.active, `${fx.layerId}: ${fx.reason}`).toBe(true);
+      expect(state.order.indexOf(fx.customLayerId!), `${fx.layerId}'s effect draws before the pass`).toBeLessThan(pass);
+    }
+    const printed = await shot(page);
+    let inks = 0, agree = 0;
+    for (let i = 0; i < printed.data.length; i += 4) {
+      const [r, g, b] = rgbAt(printed, i);
+      if (PALETTE.some((c) => near(c, 1)(r, g, b))) inks++;
+      if (near(nearestInk(...rgbAt(drawn, i)), 2)(r, g, b)) agree++;
+    }
+    const n = printed.width * printed.height;
+    const stripes = columnShares(still, (i) => { const [r, g, b] = rgbAt(printed, i); return near(PALETTE[1])(r, g, b) || near(PALETTE[2])(r, g, b); });
+    console.log(`[guide] AE1 pass on ${VENDOR_VERSION}: ${fmt(inks / n)} of the frame in the palette's inks, ${fmt(agree / n)} the ink nearest the shaded frame; pink or teal over ${stripes.map(fmt).join(", ")}`);
+    expect(inks / n, "every pixel is one of the palette's inks").toBeGreaterThan(0.99);
+    expect(agree / n, "each pixel is the ink nearest what the layers drew there").toBeGreaterThan(0.95);
+    for (const [k, c] of COLUMNS.entries()) expect(stripes[k], `${c.kind}: the effect's stripes survive the pass`).toBeGreaterThan(0.3);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w) || w.startsWith("[effects] screen pass not drawn")), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("AE2: an effect that reads i.along, on a fill, reads along's neutral value 0 and draws without a warning (doc=neutral)", async ({ page }) => {
+    const seen = await guard(page);
+    const { errors, warnings } = seen;
+    await open(page, NEUTRAL, "fx=0");
+    const still = await shot(page);
+    const HALVES = [0, 0.5, 1];
+    if (VENDOR_MAJOR < 5) return guideExampleAbsent(page, seen, NEUTRAL, still, 2, 0, HALVES);
+    await open(page, NEUTRAL);
+    const effects = await attachedWithBackend(page);
+    expect(effects.map((e: any) => [e.layerId, e.type, e.active, e.backend])).toEqual([
+      ["park", "dash-along", true, "fills"],
+      ["path", "dash-along", true, "lines"],
+    ]);
+    const live = await shot(page);
+    // dash-along's dash colour #ffb000, undimmed: what t = fract(along / dash) = 0 draws
+    const undimmed = near([0xff, 0xb0, 0x00], 1);
+    const [fill, line] = columnShares(still, (i) => undimmed(...rgbAt(live, i)), HALVES);
+    const [, gaps] = columnShares(still, (i) => { const [r, , b] = rgbAt(live, i); return b - r > 30; }, HALVES);
+    const [, dashes] = columnShares(still, (i) => { const [r, , b] = rgbAt(live, i); return r - b > 100; }, HALVES);
+    console.log(`[guide] AE2 on ${VENDOR_VERSION}: the fill ${fmt(fill!)} undimmed dash colour (along = 0); the line ${fmt(dashes!)} dash, ${fmt(gaps!)} gap, ${fmt(line!)} undimmed`);
+    expect(fill, "the whole fill is the dash colour at along = 0").toBeGreaterThan(0.95);
+    expect(dashes, "the line shows dashes").toBeGreaterThan(0.15);
+    expect(gaps, "... and the gaps between them").toBeGreaterThan(0.15);
+    expect(line, "along varies on the line, so its dashes darken toward their ends").toBeLessThan(0.3);
+    expect(warnings, "no warning: an absent input is not an error").toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  // Every demo the matrix names — built cells', pending cells' (globe,
+  // terrain: the effects declare absence there) and the examples' — opens
+  // without a console error, and no warning names a bead.
+  const demos = new Map<string, { page: string; query: string }>();
+  for (const d of [...MATRIX.flatMap((c) => (c.demo ? [c.demo] : [])), ...EXAMPLES.map((e) => e.demo)]) demos.set(`${d.page}?${d.query}`, d);
+  for (const [url, demo] of demos) {
+    test(`the demo ${url} loads without a console error`, async ({ page }) => {
+      const { errors, warnings } = await guard(page);
+      await open(page, demo);
+      expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});

@@ -267,9 +267,14 @@ describe.skipIf(!built || !budgets)("size budgets (size-budgets.json, D5)", () =
     // every shipped file, so no console warning can name a bead either.
     const matrix = JSON.parse(readFileSync(join(PKG_ROOT, "src", "contract-matrix.json"), "utf8")) as {
       cells: Array<{ demo?: { page: string; query: string }; note?: string }>;
+      examples: Array<{ demo: { page: string; query: string } }>;
     };
     const fromMatrix = [
-      ...new Set(matrix.cells.flatMap((c) => [c.demo?.page, c.demo?.query, c.note].filter((s): s is string => !!s))),
+      ...new Set(
+        [...matrix.cells, ...matrix.examples].flatMap((c) =>
+          [c.demo?.page, c.demo?.query, "note" in c ? c.note : undefined].filter((s): s is string => !!s)
+        )
+      ),
     ];
     expect(fromMatrix.length).toBeGreaterThan(3);
     const leaks: string[] = [];

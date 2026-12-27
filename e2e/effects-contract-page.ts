@@ -39,8 +39,18 @@ export interface Cell {
   note?: string;
 }
 
+/** One of the guide's other examples: what it covers (an acceptance example or requirement) and its demo. */
+export interface Example {
+  id: string;
+  covers: string;
+  demo: { page: string; query: string };
+}
+
+const MATRIX_FILE = JSON.parse(readFileSync(join(process.cwd(), MATRIX_PATH), "utf8"));
 /** Every cell, in the file's order. */
-export const MATRIX: readonly Cell[] = JSON.parse(readFileSync(join(process.cwd(), MATRIX_PATH), "utf8")).cells;
+export const MATRIX: readonly Cell[] = MATRIX_FILE.cells;
+/** The guide's other examples, in the file's order. */
+export const EXAMPLES: readonly Example[] = MATRIX_FILE.examples;
 
 const parts = (v: string): number[] => v.split("-")[0]!.split(".").map(Number);
 
@@ -124,8 +134,14 @@ export async function shot(page: Page): Promise<PNG> {
 }
 
 /** The share of an image's pixels for which `test` holds. */
-export function share(img: PNG, test: (r: number, g: number, b: number) => boolean): number {
+export function share(img: PNG, test: (r: number, g: number, b: number) => boolean, region: readonly [number, number] = [0, 1]): number {
+  const [x0, x1] = [Math.floor(region[0] * img.width), Math.floor(region[1] * img.width)];
   let n = 0;
-  for (let i = 0; i < img.data.length; i += 4) if (test(img.data[i]!, img.data[i + 1]!, img.data[i + 2]!)) n++;
+  for (let y = 0; y < img.height; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * img.width + x) * 4;
+      if (test(img.data[i]!, img.data[i + 1]!, img.data[i + 2]!)) n++;
+    }
+  }
   return n / (img.width * img.height);
 }
