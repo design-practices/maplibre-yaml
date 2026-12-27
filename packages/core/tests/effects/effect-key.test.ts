@@ -12,7 +12,7 @@ import { YAMLParser } from "../../src/parser";
 import { toModel } from "../../src/model";
 import { projectStyle, EmitError } from "../../src/emitter/project";
 import { z } from "zod/v3";
-import { LayerSchema } from "../../src/schemas/layer.schema";
+import { LayerSchema, FillLayerSchema } from "../../src/schemas/layer.schema";
 import { LayerV2Schema } from "../../src/schemas/map-v2.schema";
 import {
   registerEffectsHost,
@@ -199,16 +199,17 @@ const onLayer = (doc: string, layerType: string, effectType: string) =>
     .replace(/^(\s+)paint:\n\s+fill-extrusion-color: .*\n\s+fill-extrusion-height: .*\n/m, "")
     .replace("type: tonal-hatch", `type: ${effectType}`);
 
-describe("effect: validated on the layer, with its type (ml-3mwb.7 U5)", () => {
+describe("effect: the block validates on its own, the layer type reaches the host for warnings (ml-3mwb.7 U5)", () => {
   it("core passes the layer's type to the host, in v1 and v2", () => {
     const calls: Array<[string, string | undefined]> = [];
     registerEffectsHost(writeOnceHost(calls));
     expect(YAMLParser.safeParseMapBlock(onLayer(V1, "fill", "free")).success).toBe(true);
     expect(YAMLParser.safeParseMapBlock(onLayer(V2, "line", "free")).success).toBe(true);
+    // the warning walker passes the layer's type ...
     expect(calls).toContainEqual(["free", "fill"]);
     expect(calls).toContainEqual(["free", "line"]);
-    // never without the type: every call is the layer-level check's or the warning walker's
-    expect(calls.every(([, type]) => type !== undefined)).toBe(true);
+    // ... and the block's own refine validates it without one
+    expect(calls).toContainEqual(["free", undefined]);
   });
 
   it("v1: a pinned effect on a layer type its backend does not draw parses, with one warning at effect.type", () => {
@@ -286,6 +287,62 @@ chapters:
     // composable as before: a union containing it, a parse of one layer
     expect(z.union([LayerSchema, z.null()]).safeParse(null).success).toBe(true);
     expect(LayerSchema.safeParse({ id: "x", type: "background" }).success).toBe(true);
+  });
+
+  it("a lone layer parsed with LayerSchema / FillLayerSchema reports a bad effect param at effect.<param>", () => {
+    registerEffectsHost(writeOnceHost());
+    const layer = {
+      id: "parks",
+      type: "fill",
+      source: "omt",
+      paint: { "fill-color": "#00ff00" },
+      effect: { type: "free", gain: "loud" },
+    };
+    for (const schema of [LayerSchema, FillLayerSchema]) {
+      const result = schema.safeParse(layer);
+      expect(result.success).toBe(false);
+      const issue = !result.success ? result.error.issues.find((i) => i.path.join(".") === "effect.gain") : undefined;
+      expect(issue, JSON.stringify(!result.success && result.error.issues)).toBeDefined();
+      expect(issue!.message).toMatch(/gain must be a number/);
+    }
+    // v2: the block sits under runtime
+    const v2 = LayerV2Schema.safeParse({ ...layer, effect: undefined, runtime: { effect: layer.effect } });
+    expect(v2.success).toBe(false);
+    expect(!v2.success && v2.error.issues.map((i) => i.path.join("."))).toContain("runtime.effect.gain");
+  });
+
+  it("an invalid sibling layer does not hide a bad effect param: both errors are reported", () => {
+    registerEffectsHost(writeOnceHost());
+    const doc = `type: map
+id: fx
+config:
+  center: [-74.01, 40.70]
+  zoom: 15
+  mapStyle: "https://example.com/style.json"
+sources:
+  omt:
+    type: vector
+    tiles: ["https://example.com/{z}/{x}/{y}.pbf"]
+layers:
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: park
+    effect:
+      type: free
+      gain: "loud"
+  - id: roads
+    type: line
+    source: omt
+    source-layer: road
+    paint:
+      line-width: "wide"
+`;
+    const result = YAMLParser.safeParseMapBlock(doc);
+    expect(result.success).toBe(false);
+    const paths = result.errors.map((e) => e.path);
+    expect(paths, JSON.stringify(result.errors)).toContain("layers.0.effect.gain");
+    expect(paths.some((p) => p.startsWith("layers.1.paint.line-width")), JSON.stringify(result.errors)).toBe(true);
   });
 
   it("an older host that ignores the layer type validates as before", () => {

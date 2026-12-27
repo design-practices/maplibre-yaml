@@ -110,9 +110,11 @@ export interface EffectsHost {
    * Validate a block's type and params. An empty array means valid; issues
    * of severity `"warning"` leave it valid.
    *
-   * `layerType` is the type of the layer the block sits on. Core passes it
-   * from the layer-level check (v1 and v2 layer schemas). Additive and
-   * optional, so apiVersion 1 holds: an older host ignores it.
+   * `layerType` is the type of the layer the block sits on. Core validates
+   * the block without it (the `effect:` schema's refine, which reports the
+   * errors) and again with it from the parse-warning walker, which reports
+   * only the `"warning"` issues. Additive and optional, so apiVersion 1
+   * holds: an older host ignores it.
    */
   validate(effect: EffectBlock, layerType?: string): EffectIssue[];
   /**

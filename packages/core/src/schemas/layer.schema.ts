@@ -680,12 +680,17 @@ export const LayerLegendSchema = z
  * with one `lossy` warning per effect.
  *
  * When `@maplibre-yaml/effects` is loaded, the params validate against the
- * registered effect's zod schema, so a bad param is a positioned parse
- * error like any other. That check runs where layers are collected (each
- * document's `layers` array, {@link checkLayersEffects}), not here, because
- * it needs the layer's type.
- * Without the package the block is an open object and the validator
- * reports one `unimplemented` warning instead.
+ * registered effect's zod schema here, so a bad param is a positioned parse
+ * error like any other — on a lone layer parsed with {@link LayerSchema} as
+ * much as in a document, and whatever its sibling layers hold. Without it
+ * the block is an open object and the validator reports one `unimplemented`
+ * warning instead.
+ *
+ * The block does not know its layer's type, so it validates without one;
+ * issues of severity `"warning"` are not errors and are skipped here. The
+ * check that needs the type (an effect pinned to a backend that does not
+ * draw this layer type, ml-3mwb.7 U5) is a parse warning the warning walker
+ * reports, once per layer (`parser/effect-checks.ts`).
  *
  * @example
  * ```yaml
@@ -707,6 +712,18 @@ export const EffectConfigSchema = z
       .describe("A registered effect type, e.g. tonal-hatch or blueprint"),
   })
   .passthrough()
+  .superRefine((value, ctx) => {
+    const host = getEffectsHost();
+    if (!host) return;
+    for (const issue of host.validate(value as EffectBlock)) {
+      if (issue.severity === "warning") continue;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: issue.path,
+        message: issue.message,
+      });
+    }
+  })
   .describe(
     "Experimental: a registered shader effect (`type` + flat params) that " +
       "enhances this layer; the layer itself is the static fallback"
@@ -717,60 +734,6 @@ markOpenSchema(EffectConfigSchema);
 
 /** Inferred type for an `effect:` block. */
 export type EffectConfig = z.infer<typeof EffectConfigSchema>;
-
-/**
- * Validate a layer's `effect:` block with the effects host, telling it the
- * layer's type (ml-3mwb.7 U5). Only the layer knows its type, so this runs
- * where layers are collected — on each document's `layers` array, through
- * {@link checkLayersEffects} — not on the block. Neither the block, nor
- * {@link BaseLayerPropertiesSchema} (which the layer schemas extend), nor
- * the public {@link LayerSchema} union carries a refine, so all three stay
- * composable. `at` is where the block sits relative to the refined value
- * (`[i, "effect"]` in a v1 `layers` array, `[i, "runtime", "effect"]` in
- * v2's `style.layers`), so each issue keeps its position.
- *
- * Issues of severity `"warning"` (an effect pinned to a backend that does
- * not draw this layer type) are not errors: the warning walker reports
- * them. Without a host this does nothing. An older host ignores the type.
- *
- * @internal
- */
-export function checkLayerEffect(
-  effect: unknown,
-  layerType: unknown,
-  at: readonly (string | number)[],
-  ctx: z.RefinementCtx
-): void {
-  if (effect === null || typeof effect !== "object") return;
-  const host = getEffectsHost();
-  if (!host) return;
-  for (const issue of host.validate(effect as EffectBlock, typeof layerType === "string" ? layerType : undefined)) {
-    if (issue.severity === "warning") continue;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [...at, ...issue.path],
-      message: issue.message,
-    });
-  }
-}
-
-/**
- * The refinement a `layers` array carries: {@link checkLayerEffect} on every
- * layer, with the block at `effect` (v1, `version: 1`) or `runtime.effect`
- * (v2). Entries that are not layer objects (a `$ref`) are skipped.
- *
- * @internal
- */
-export function checkLayersEffects(version: 1 | 2) {
-  return (layers: readonly unknown[], ctx: z.RefinementCtx): void => {
-    layers.forEach((layer, i) => {
-      if (layer === null || typeof layer !== "object") return;
-      const l = layer as { type?: unknown; effect?: unknown; runtime?: { effect?: unknown } };
-      if (version === 2) checkLayerEffect(l.runtime?.effect, l.type, [i, "runtime", "effect"], ctx);
-      else checkLayerEffect(l.effect, l.type, [i, "effect"], ctx);
-    });
-  };
-}
 
 // A layer's `source:` field, typed by an interface so every layer's
 // declaration names it instead of expanding the whole source union in
@@ -1671,9 +1634,6 @@ type LayerUnionMembers = [
   typeof FlowLayerSchema,
   typeof FieldLayerSchema,
 ];
-// A plain union on purpose (public API: `.options`, composition). The
-// effect check that needs the layer's type runs on the documents' `layers`
-// arrays instead (checkLayersEffects).
 export const LayerSchema: z.ZodDiscriminatedUnion<"type", LayerUnionMembers> =
   z.discriminatedUnion("type", [
     CircleLayerSchema,

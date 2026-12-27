@@ -94,7 +94,6 @@ import {
   InteractiveConfigSchema,
   LayerLegendSchema,
   EffectConfigSchema,
-  checkLayersEffects,
 } from "./layer.schema";
 import { GeoJSONSchema } from "./geojson.schema";
 import { SOURCE_RUNTIME_KEYS } from "../model/normalize";
@@ -469,8 +468,6 @@ export const StyleV2Schema: z.ZodTypeAny = z
       .describe("Map sources, each with an optional nested `runtime:`"),
     layers: z
       .array(LayerV2Schema)
-      // each layer's runtime.effect, validated with its layer type (ml-3mwb.7 U5)
-      .superRefine(checkLayersEffects(2))
       .default([])
       .describe("Map layers, each with an optional nested `runtime:`"),
   })

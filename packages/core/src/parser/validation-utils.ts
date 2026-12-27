@@ -24,7 +24,8 @@ import { isMap } from "yaml";
 import { ExpressionSchema } from "../schemas/base.schema";
 import { GeoJSONSchema } from "../schemas/geojson.schema";
 import { SPEC_PAINT_KEYS, SPEC_LAYOUT_KEYS, SPEC_EXPRESSION_OPERATORS, SPEC_ZERO_ARG_OPERATORS } from "./spec-keys.generated";
-import { getEffectsHost, type EffectBlock } from "../effects-host";
+import { getEffectsHost } from "../effects-host";
+import { checkEffectLayerType } from "./effect-checks";
 import { suggest, spellingVariantOf } from "../utils/suggest";
 import { formatTypeMessage } from "./format-messages";
 
@@ -838,41 +839,6 @@ function checkUnimplemented(
       message: typeof rule.message === "function" ? rule.message(value) : rule.message,
       ...(pos ? { line: pos.line, column: pos.column } : {}),
       kind: "unimplemented",
-    });
-  }
-}
-
-/**
- * The effects host's warnings for a layer's `effect:` block, which need the
- * layer's type (ml-3mwb.7 U5): today one, an effect registered with a
- * `backend:` (deprecated) that does not draw this layer type. The document
- * loads as before and the layer renders as its static fallback, so this is
- * a `deprecation`-class warning (exempt from strict promotion), reported
- * once per layer at the block's position: `effect` in v1, `runtime.effect`
- * in v2. The block's errors come from the `layers` arrays' own check
- * (`checkLayersEffects`).
- */
-function checkEffectLayerType(
-  value: Record<string, unknown>,
-  path: (string | number)[],
-  ctx: WalkContext
-): void {
-  if (path[path.length - 2] !== "layers" || typeof value.type !== "string") return;
-  const host = getEffectsHost();
-  if (!host) return;
-  const v2 = (ctx.root as { version?: unknown } | null)?.version === 2;
-  const at = v2 ? ["runtime", "effect"] : ["effect"];
-  const effect = v2 ? (value.runtime as { effect?: unknown } | undefined)?.effect : value.effect;
-  if (effect === null || typeof effect !== "object" || typeof (effect as { type?: unknown }).type !== "string") return;
-  for (const issue of host.validate(effect as EffectBlock, value.type)) {
-    if (issue.severity !== "warning") continue;
-    const where = [...path, ...at, ...issue.path];
-    const pos = positionForPath(ctx.doc, ctx.lineCounter, where);
-    ctx.warnings.push({
-      path: where.join("."),
-      message: issue.message,
-      ...(pos ? { line: pos.line, column: pos.column } : {}),
-      kind: "deprecation",
     });
   }
 }
