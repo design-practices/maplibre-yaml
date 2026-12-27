@@ -1,7 +1,7 @@
 /**
  * The effect contract's inputs as data (ml-3mwb.7 U1): the emitted
- * `EffectInput` struct, the two hand-written copies of it (contract.ts's
- * comment, the guide's block) and the docs part all agree with
+ * `EffectInput` struct, the hand-written copy of it (contract.ts's comment;
+ * the guides' tables are generated since ml-3mwb.7 U8) and the docs part all agree with
  * contract-inputs.ts; every input has a neutral value on every kind that
  * parses as a GLSL literal of its type; the built kinds' neutral values are
  * what each kind supplies today; and emitting the struct from data left
@@ -87,10 +87,14 @@ describe("the EffectInput struct is emitted from the data", () => {
     expect(structFields(fragmentPrelude(LAYOUT))).toEqual([...scalar, ...structs]);
   });
 
-  it("the hand-written copies (contract.ts's comment, the guide) list the same fields and types", () => {
+  it("the hand-written copy (contract.ts's comment) lists the same fields and types; the guide keeps none", () => {
     const contract = readFileSync(join(PKG_ROOT, "src/contract.ts"), "utf8");
     expect(structFields(contract)).toEqual([...scalar, ...structs]);
-    expect(structFields(readFileSync(GUIDE, "utf8"))).toEqual([...scalar, ...structs]);
+    // effects.mdx links the Writing effects guide, whose input tables are
+    // generated from the docs part (ml-3mwb.7 U8; docs/test/effects-matrix.test.mjs)
+    const guide = readFileSync(GUIDE, "utf8");
+    expect(guide).not.toContain("struct EffectInput {");
+    expect(guide).toContain("](/guides/writing-effects/#the-inputs)");
   });
 
   it("the docs part lists every input once, in struct order", () => {
@@ -296,11 +300,9 @@ describe("roof faceSize", () => {
     same("vec2", neutralFor("faceSize", "roof"), "vec2(0.0, 0.0)");
   });
 
-  it("the contract comment and the guide say roofs read (0, 0)", () => {
+  it("the contract comment says roofs read (0, 0) (the guide's table is generated from neutralFor)", () => {
     const line = /^\s*(?:\*\s*)?vec2\s+faceSize;\s*\/\/(.*)$/m;
-    for (const src of [readFileSync(join(PKG_ROOT, "src/contract.ts"), "utf8"), readFileSync(GUIDE, "utf8")]) {
-      expect(line.exec(src)![1]).toMatch(/roofs: \(0, 0\)/);
-    }
+    expect(line.exec(readFileSync(join(PKG_ROOT, "src/contract.ts"), "utf8"))![1]).toMatch(/roofs: \(0, 0\)/);
   });
 });
 

@@ -1,0 +1,454 @@
+---
+title: "Writing effects"
+description: "The effect contract: one registerEffect() definition, without a backend, shades fills, lines and extrusions alike. Every input with its units, frame and neutral value per kind, the portable GLSL subset, parameters, animation, the fallback rule, lighting, projections, the whole frame, and the support matrix."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import { Content as InputTable } from "../../../generated/effects/inputs.md";
+import { Content as InputKinds } from "../../../generated/effects/kinds.md";
+import { Content as NeutralTable } from "../../../generated/effects/neutrals.md";
+import { Content as SupportMatrix } from "../../../generated/effects/matrix.md";
+
+An effect is one shader body over one set of inputs, and you write it once:
+the same definition shades a fill, a line and an extruded building, and the
+same inputs mean the same thing on every kind of geometry. This page is that
+contract. Read it when you write an effect with `registerEffect()`; to put an
+existing effect on a layer, see [Effects](/guides/effects/).
+
+<Aside type="caution" title="Experimental">
+`@maplibre-yaml/effects` is experimental: the contract may change in a minor
+release. Pin the package version if you depend on it. Parts of the contract
+that aren't built yet say **pending** where they appear, with the issue that
+builds them; the [support matrix](#support-matrix) lists them all.
+</Aside>
+
+Every example here has a demo page, which is also a browser test
+(`e2e/effects-contract.spec.ts`). The demos run from a clone of the
+repository:
+
+```bash
+pnpm install
+pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects build
+pnpm verify:serve
+```
+
+Then each example's demo link opens on `http://localhost:4174`.
+
+## Write an effect once
+
+Register the effect without a `backend:`. It then applies to `fill`, `line`
+and `fill-extrusion` layers, and each layer's type picks the code that
+draws it:
+
+```js
+import "@maplibre-yaml/core/register";
+import { registerEffect, z } from "@maplibre-yaml/effects";
+
+registerEffect({
+  type: "contract-shade",
+  params: z.object({
+    up: z.string().default("#e0457b"),
+    side: z.string().default("#2a9d8f"),
+    paper: z.string().default("#f2e8cf"),
+    period: z.number().positive().default(12),
+  }).strict(),
+  uniforms: (p) => ({ u_up: p.up, u_side: p.side, u_paper: p.paper, u_period: p.period }),
+  fragment: `vec4 effect_color(EffectInput i) {
+  vec3 ink = i.isRoof ? u_up : u_side;
+  float band = step(0.5, fract((i.world.x + i.world.y + i.world.z) / u_period));
+  return vec4(mix(ink, u_paper, 0.65 * band), 1.0);
+}`,
+  fallback: (_params, layer) => layer,
+});
+```
+
+The body reads two inputs. `i.world` is the fragment's position in metres,
+in one frame shared by every kind, so the stripes line up across the park,
+the path and the building's roof and run up its walls. `i.isRoof` is true on
+every upward-facing surface: a roof, and a fill or a line, which lie flat.
+
+Then name the effect on any of the three layer types. A document can add a
+screen pass over the whole frame in the same breath:
+
+```yaml
+type: map
+id: contract
+config:
+  center: [-74.0039, 40.7056]
+  zoom: 16.2
+  pitch: 40
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00670, 40.70674], [-74.00520, 40.70674], [-74.00520, 40.70446], [-74.00670, 40.70446], [-74.00670, 40.70674]]]
+  zigzag:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-74.00433, 40.70682], [-74.00347, 40.70601], [-74.00433, 40.70519], [-74.00347, 40.70438]]
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00260, 40.70633], [-74.00110, 40.70633], [-74.00110, 40.70487], [-74.00260, 40.70487], [-74.00260, 40.70633]]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: contract-shade
+  - id: zigzag
+    type: line
+    source: zigzag
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ffffff"
+      line-width: 26
+    effect:
+      type: contract-shade
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#9a9a9a"
+      fill-extrusion-height: 40
+    effect:
+      type: contract-shade
+screen:
+  - type: palette
+    colors: ["#231f3a", "#e0457b", "#2a9d8f", "#f2e8cf"]
+    dither: 0
+```
+
+You see the park, the zigzag and the block's roof in pink and paper
+stripes 12 m apart, the block's walls in teal stripes, all of it printed in
+the palette's four inks. Without the effects package, the three layers draw
+as written: a green park, a white path, a grey block.
+
+Demo: [`doc=contract`](http://localhost:4174/examples/verification/effects/index.html?doc=contract)
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
+The demo draws this document over a local basemap, which the `ground` layer
+covers as it covers this one.
+
+A definition that leaves out `backend:` needs `@maplibre-yaml/effects` 0.2
+or later. `backend:` is deprecated: a definition that names one is pinned to
+that backend's layer type, as before, and a document that applies it to
+another type parses with one warning and shows the static layer. See
+[Moving from `backend:`](#moving-from-backend).
+
+## The inputs
+
+`effect_color(EffectInput i)` receives every input below on every kind of
+geometry, with the same name, units and frame. `i.attr` and `i.has` exist
+only for an effect that declares `attributes`
+([per-feature attributes](/guides/effects/#attributes)).
+
+<InputTable />
+
+### What each input reads on each kind
+
+<InputKinds />
+
+## Neutral values
+
+Every input exists on every kind. Where a kind can't supply one (a line's
+along-distance on a fill, a wall's edge distance on a line), the input reads
+that kind's **neutral value**, and the effect draws as usual: an absent input
+is never an error and never a warning.
+
+Neutral values are per kind. A value that means "nothing here" differs from
+one kind to the next: `i.edge` reads 0 on a wall (it is all edge) and 1024 on
+fills and lines (far from any edge), so a roof outline written as
+`step(i.edge, 1.0)` is 1 on every wall and 0 on every fill. In the tables,
+"supplied" means the kind writes the input from its geometry or the scene;
+the neutral value it would read otherwise is under
+[What each input reads on each kind](#what-each-input-reads-on-each-kind).
+
+<NeutralTable />
+
+### Write shaders that tolerate absent inputs
+
+This effect reads `i.along`, the metres along a line. On a fill, which has
+no along-distance, `i.along` reads 0:
+
+```js
+registerEffect({
+  type: "dash-along",
+  params: z.object({
+    dash: z.number().positive().default(20),
+    color: z.string().default("#ffb000"),
+    gap: z.string().default("#3d7ab8"),
+  }).strict(),
+  uniforms: (p) => ({ u_dash: p.dash, u_color: p.color, u_gap: p.gap }),
+  fragment: `vec4 effect_color(EffectInput i) {
+  float t = fract(i.along / u_dash);
+  vec3 c = t < 0.5 ? u_color : u_gap;
+  return vec4(c * (1.0 - 0.5 * t), 1.0);
+}`,
+  fallback: (_params, layer) => layer,
+});
+```
+
+```yaml
+type: map
+id: neutral
+config:
+  center: [-74.0039, 40.7056]
+  zoom: 16.2
+  pitch: 0
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00670, 40.70674], [-74.00470, 40.70674], [-74.00470, 40.70446], [-74.00670, 40.70446], [-74.00670, 40.70674]]]
+  path:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-74.00290, 40.70682], [-74.00160, 40.70560], [-74.00290, 40.70438]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: dash-along
+  - id: path
+    type: line
+    source: path
+    layout:
+      line-join: round
+      line-cap: butt
+    paint:
+      line-color: "#ffffff"
+      line-width: 22
+    effect:
+      type: dash-along
+```
+
+The path shows amber dashes and blue gaps, each darkening toward its end.
+The park is solid amber at full strength: `i.along` reads 0 there, the very
+start of a dash. The console shows no warning.
+
+Demo: [`doc=neutral`](http://localhost:4174/examples/verification/effects/index.html?doc=neutral)
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/neutral.yaml)).
+
+To give a kind its own look, test an input whose neutral value tells the
+kinds apart rather than asking which layer type you are on: `i.width > 0.0`
+holds only on a line, `!i.isRoof` only on a wall, and `i.height` is 0 on
+everything flat. For per-feature data, read `i.attr.<name>` only where
+`i.has.<name>` is true, and otherwise fall back to a choice from `i.feature`.
+
+## The portable GLSL subset
+
+Effect bodies are GLSL ES 3.0, written to a subset that translates cleanly
+to other shading languages (WGSL among them), so a definition can move to
+another renderer unchanged:
+
+- **GLSL ES 3.0 only**, with no `#extension`. The library writes the
+  `#version` line and the precision.
+- **No reliance on implementation-defined precision.** Don't write precision
+  qualifiers, and don't write code whose result depends on whether a float
+  is `mediump` or `highp`. `i.world` is anchored near the map centre, so
+  metre values stay small.
+- **Only the contract's inputs and helpers.** Read positions, light and time
+  through `i` (`i.screen`, not `gl_FragCoord`), declare uniforms with
+  `uniforms` and samplers with `textures`, and call the `fx_` helpers
+  ([helpers](/guides/effects/#helpers)) and your own functions.
+
+The subset is documented, not yet checked: registration doesn't reject an
+effect outside it (pending: ml-3mwb.7.19).
+
+## Parameters, uniforms and textures
+
+The same model holds on every kind:
+
+- **Params** are a zod schema of flat values that the document writes
+  beside `type` in `effect:`. Give every optional param a `.default()`;
+  unknown params are parse errors with their line.
+- **Uniforms** come from `uniforms: (params) => ({ u_name: value })`, their
+  types inferred from the value: a number is a `float`, a hex colour a
+  `vec3`, a boolean a `bool`, and an array of 2 to 4 numbers a `vec2` to
+  `vec4`. In `contract-shade` above, the `up`, `side` and `paper` params
+  become `vec3` uniforms and `period` a `float`.
+- **Textures** come from `textures: (params) => ({ u_sampler: "image-name" })`,
+  naming an image in the document's `images:` (or a URL, or decoded
+  pixels). They are mipmapped and repeat.
+- **Per-feature values** are `attributes`, which the document binds to
+  expressions ([per-feature attributes](/guides/effects/#attributes)).
+
+The built-in `tonal-hatch` samples a texture, its tonal atlas, and like the
+other built-ins it names no backend, so it draws on fills and lines as well
+as buildings. Demo:
+[`doc=write-once&effect={"type":"tonal-hatch"}`](http://localhost:4174/examples/verification/effects/index.html?doc=write-once&effect=%7B%22type%22%3A%22tonal-hatch%22%7D).
+Every field of the definition is in [the contract table](/guides/effects/#the-contract).
+
+## Animation
+
+An effect that reads `i.time` sets `animated: true`, and every animated
+effect follows one policy, on every kind and in screen passes alike:
+
+- frames are asked for only while the map is visible: nothing in a hidden
+  tab or while the map is scrolled off screen;
+- under `prefers-reduced-motion: reduce`, `i.time` freezes and the map
+  holds a still frame;
+- `i.time` counts seconds of animation, resuming where it stopped after a
+  pause.
+
+An effect without `animated` never repaints on its own: an idle map stays
+idle. The details are in [Animation](/guides/effects/#animation).
+
+## The fallback rule
+
+The layer an effect sits on is a complete static layer, and that layer is
+the effect's fallback. An effect refuses to draw only where the runtime
+can't run effects at all: maplibre-gl 4, or a page without WebGL2. Then
+every effect layer shows its static layer, with one console warning each
+(`[effects] … is not drawn (…); the static layer renders instead — its
+declared fallback.`), and screen passes are skipped with one warning.
+
+A missing input is never a reason to refuse: it reads its neutral value. A
+cell of the [support matrix](#support-matrix) that is still pending behaves
+like the runtime floor, with the static layer and one warning naming what is
+missing, such as `effects on circle layers are not available yet` or
+`terrain needs maplibre-gl 6.23 or later`.
+
+On export, `mlym emit` ships the static layer and reports the effect as
+`lossy` ([export classes](/guides/export-classes/)). A definition's
+`fallback(params, layer)` can adjust the layer, or return `null` to drop it,
+when you emit with the package loaded.
+
+## Lighting and shadows
+
+Every kind is lit by the scene's one sun: the map's own `light`, including
+a [`light.sun`](/schema/map-config/#the-sun). `i.sun` points toward it,
+`i.lit` is that light on the surface, and `i.sun.z < 0.0` is a sun below the
+horizon, the cue for a night look. `i.diffuse` is the library's own fixed
+two-light shading, the same whatever the map's light.
+
+Shadows come from the document's `lighting.shadows`
+([ground shadows](/guides/effects/#shadows)). Under the contract, every 3D
+kind casts and receives them, including on the others. Today extrusions
+cast onto the ground; one shadow pass shared by extrusions, glTF models and
+3D Tiles, with shadows falling on other objects, is pending (ml-3mwb.7.18),
+and so are models (ml-3mwb.7.16) and 3D Tiles (ml-3mwb.7.17) themselves.
+Their demo is the [`doc=contract`](http://localhost:4174/examples/verification/effects/index.html?doc=contract)
+page, which they join when they are built.
+
+## Projections and terrain
+
+Every kind draws on Mercator, on the globe and over 3D terrain with the
+same inputs and no notice of its own. Each needs a maplibre-gl that can
+draw custom layers there:
+
+- **Globe: maplibre-gl 5.24 or later.** Pending for every kind (ml-chh.20).
+- **Terrain: maplibre-gl 6.23 or later**, whose custom-layer draping and
+  terrain sampling MapLibre marks experimental. Pending for fills and lines
+  (ml-3mwb.7.8) and for extrusions, ground shadows and screen passes
+  (ml-3mwb.7.9).
+
+Below a projection's floor, every effect shows its static layer with one
+warning naming the floor, such as `terrain needs maplibre-gl 6.23 or later`,
+the same rule as maplibre-gl 4 on Mercator. Until a cell is built, the
+globe or terrain shows the static layers with one warning each. Demos:
+[`doc=contract&projection=globe`](http://localhost:4174/examples/verification/effects/index.html?doc=contract&projection=globe)
+and [`doc=contract&terrain=1`](http://localhost:4174/examples/verification/effects/index.html?doc=contract&terrain=1).
+
+## The whole frame
+
+A screen pass runs over the whole frame MapLibre has drawn: the document
+lists passes under `screen:`, as `contract.yaml` above does with its
+`palette` ([screen passes](/guides/effects/#screen-passes) has the built-in
+passes and their params). In the contract's vocabulary, the frame is one
+more kind: it has no layer geometry, so a layer input on the frame reads its
+neutral value. It follows the same params, animation and fallback rules as
+every other kind.
+
+A screen effect is written today as `vec4 screen_color(ScreenInput s)`,
+registered with `backend: backends.screen`, and returns the pixel after the
+pass (premultiplied):
+
+| `ScreenInput` field | Meaning |
+| --- | --- |
+| `vec4 color` | The frame at this pixel, as drawn (premultiplied) |
+| `vec2 uv` | 0–1 across the drawing buffer, y up |
+| `vec2 pixel` | Device pixels, y up (`gl_FragCoord.xy`) |
+| `vec2 texel` | One device pixel in `uv` units |
+| `vec2 size` | The drawing buffer, device pixels |
+| `float time` | Seconds of animation, when the effect is `animated` |
+
+Screen passes reading the same `EffectInput` struct as layer effects, with
+one registration path, is pending (ml-3mwb.7.10). Layer effects under a
+`pixelate` pass already read its block size as `i.block`.
+
+## Support matrix
+
+Each kind on each projection is built or pending. A pending cell names the
+issue that builds it, the same one its browser test reports when it skips,
+and links the demo it will use, which shows the static layers until then.
+The table is generated from the matrix the browser tests run
+(`packages/effects/src/contract-matrix.json`), so it can't claim a cell the
+tests don't.
+
+<SupportMatrix />
+
+## Moving from `backend:`
+
+Effects written before the contract name a backend. They keep working, and
+moving them takes one deletion:
+
+1. Remove `backend: backends.…` from the definition.
+2. If the body reads inputs its old kind always supplied, check what it
+   draws on the other kinds: a wall-only input such as `i.uv` reads its
+   neutral value on fills and roofs (see [Neutral values](#neutral-values)).
+
+No input was renamed, and every input reads on every kind what it read
+before. The built-ins `tonal-hatch` and `blueprint` name no backend, so they
+draw on fills and lines too.
+
+## Troubleshooting
+
+- **The effect draws on one layer type but not another**: the definition
+  names a `backend:`; remove it. The console says
+  `… is not drawn (…)` for the layer it skips.
+- **A layer shows its static style with a warning**: read the reason in the
+  warning. `maplibre-gl 5` means the runtime can't run effects; a kind,
+  projection or terrain reason is a pending cell of the
+  [support matrix](#support-matrix).
+- **A fill or line looks flat where a building has detail**: it reads the
+  neutral value of an input only walls supply (`i.uv`, `i.faceSize`).
+  Shade from `i.world` instead.
+- More: [Effects](/guides/effects/) and [Troubleshooting](/troubleshooting/).

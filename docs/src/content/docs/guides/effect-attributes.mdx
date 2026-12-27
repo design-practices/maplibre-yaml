@@ -117,9 +117,11 @@ by its height band and, where the data has one, its class. A building's
 floors come from `num_floors` where the data has it, or else from its height
 at 3.2 m a floor.
 
-The rule is the same on every backend: effects on fills (parks, water)
+The rule is the same on every kind: effects on fills (parks, water)
 and lines (roads) declare attributes, read `i.has`, and fall back to
-`i.feature` exactly as building effects do.
+`i.feature` exactly as building effects do. What `i.attr`, `i.has` and
+`i.feature` read on each kind, and their neutral values, are in
+[Writing effects](/guides/writing-effects/#the-inputs).
 
 An attribute reads as absent when the document doesn't bind it, when the
 expression yields `null` or fails (a property missing from a `*`, say), or
