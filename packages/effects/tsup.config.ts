@@ -29,6 +29,15 @@ import { defineConfig } from "tsup";
  *   bare specifier left is `maplibre-gl` — and that is type-only here, so in
  *   practice none.
  *
+ * - `contract-inputs-doc.js`: the effect contract's docs part (every
+ *   input's units, frame and per-kind meaning), the
+ *   `@maplibre-yaml/effects/contract-inputs-doc` subpath (ml-3mwb.7 U1).
+ *   Prose, so no main entry reaches it (tests/size-budgets.test.ts checks).
+ *   A build of its own, unsplit: it carries its own copy of the small
+ *   runtime part it reads (contract-inputs.ts), so that module stays inside
+ *   glsl.ts's chunk instead of becoming a shared chunk every main entry
+ *   would fetch. npm build only.
+ *
  * The ground-shadow pass (ml-3mwb U7) is a stable-named lazy entry in both
  * builds — `backends/extrusions-shadows.js` (npm) and
  * `backends/extrusions-shadows.browser.js` (CDN) — that `attachScene`
@@ -56,8 +65,15 @@ export default defineConfig([
     },
     format: ["esm"],
     // Declarations for the public entries only: the lazy backends' types
-    // are internal (their stubs are the API).
-    dts: { entry: { index: "src/index.ts", register: "src/register.ts" } },
+    // are internal (their stubs are the API). contract-inputs-doc's are
+    // emitted here, where `clean` runs, though its code is the last build's.
+    dts: {
+      entry: {
+        index: "src/index.ts",
+        register: "src/register.ts",
+        "contract-inputs-doc": "src/contract-inputs-doc.ts",
+      },
+    },
     clean: true,
     sourcemap: true,
     splitting: true,
@@ -108,6 +124,20 @@ export default defineConfig([
     esbuildOptions(options) {
       options.banner = banner;
       options.chunkNames = "browser-[name]-[hash]";
+    },
+  },
+  {
+    entry: { "contract-inputs-doc": "src/contract-inputs-doc.ts" },
+    format: ["esm"],
+    // its declarations come from the first build (a dts build here races
+    // that build's `clean`)
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    splitting: false,
+    treeshake: true,
+    esbuildOptions(options) {
+      options.banner = banner;
     },
   },
 ]);

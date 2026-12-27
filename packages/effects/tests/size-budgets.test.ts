@@ -15,7 +15,10 @@
  *   is checked to stay identical rather than budgeted twice);
  * - every lazy backend entry, `dist/backends/*.js` (KTD14's stable-named
  *   entries) — a new one without a budget fails, naming it;
- * - the published declarations: total raw bytes of `dist/**\/*.d.ts`.
+ * - the published declarations: total raw bytes of `dist/**\/*.d.ts`;
+ * - and that no entry or backend closure reaches the contract's docs part
+ *   (`dist/contract-inputs-doc.js`, its own subpath: prose a page never
+ *   needs).
  *
  * Each budget is the recorded size plus the larger of `allowance.pct`
  * percent and `allowance.minBytes`. Raising one means editing a recorded
@@ -32,6 +35,7 @@ import { join, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
+import { CONTRACT_KINDS, EFFECT_INPUT_DOCS } from "../src/contract-inputs-doc";
 
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(PKG_ROOT, "dist");
@@ -204,6 +208,28 @@ describe.skipIf(!built || !budgets)("size budgets (size-budgets.json, D5)", () =
     const strip = (f: string) => readFileSync(join(DIST, f), "utf8").replace(/\/\/# sourceMappingURL=.*$/gm, "");
     expect(existsSync(join(DIST, "extrusions-worker.js"))).toBe(true);
     expect(strip("extrusions-worker.js")).toBe(strip("mesh-worker.js"));
+  });
+
+  it("no main entry or lazy backend reaches the contract's docs part (contract-inputs-doc, ml-3mwb.7 U1)", () => {
+    // Its prose, as plain strings a bundle would carry verbatim.
+    const prose = [
+      ...EFFECT_INPUT_DOCS.flatMap((d) => [d.summary, d.frame, ...Object.values(d.kinds).map((k) => k.meaning)]),
+      ...CONTRACT_KINDS.map((k) => k.label),
+    ].filter((p) => p.length >= 20 && !/[`'"\\]/.test(p));
+    // (the ones composed from shared phrases at load time are in no file verbatim)
+    const doc = readFileSync(join(DIST, "contract-inputs-doc.js"), "utf8");
+    const unique = [...new Set(prose)].filter((p) => doc.includes(p));
+    expect(unique.length, "the docs entry carries its prose verbatim").toBeGreaterThan(30);
+    const leaks: string[] = [];
+    for (const [label, files] of Object.entries(now.files)) {
+      for (const file of files) {
+        if (file === "contract-inputs-doc.js") leaks.push(`${label} imports ${file}`);
+        const code = readFileSync(join(DIST, file), "utf8");
+        const hit = unique.find((p) => code.includes(p));
+        if (hit) leaks.push(`${label}: ${file} carries ${JSON.stringify(hit)}`);
+      }
+    }
+    expect(leaks).toEqual([]);
   });
 
   it("the published .d.ts files stay within their total-size budget", () => {

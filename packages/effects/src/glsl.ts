@@ -13,6 +13,7 @@
 
 import type { UniformValue } from "./contract";
 import { TABLE_WIDTH, type AttributeLayout, type AttributeSlot } from "./backends/shared/feature-table";
+import { CONTRACT_INPUTS, CONTRACT_STRUCT_INPUTS } from "./contract-inputs";
 
 /** GLSL type of an inferred uniform. @experimental */
 export type UniformType = "float" | "bool" | "vec2" | "vec3" | "vec4";
@@ -266,6 +267,12 @@ function attributeStructs(layout?: AttributeLayout | null): string {
   return `struct EffectAttributes {\n${attr}\n};\nstruct EffectPresence {\n${has}\n};\n`;
 }
 
+/** The struct's fields, one line each, from the contract's data (contract-inputs.ts). */
+const field = ([type, name]: readonly [string, string]) => `  ${type} ${name};\n`;
+const INPUT_FIELDS = CONTRACT_INPUTS.map(field).join("");
+/** `attr` and `has`: only in the struct of a layout that declares attributes. */
+const STRUCT_FIELDS = CONTRACT_STRUCT_INPUTS.map(field).join("");
+
 /**
  * The `EffectInput` struct (with the `EffectAttributes` and `EffectPresence`
  * structs of a layout that declares attributes) and the `fx_*` helpers.
@@ -275,25 +282,7 @@ function attributeStructs(layout?: AttributeLayout | null): string {
 export function fragmentPrelude(layout?: AttributeLayout | null): string {
   const attrs = !!layout && layout.slots.length > 0;
   return `${attributeStructs(layout)}struct EffectInput {
-  vec2 uv;
-  vec2 faceSize;
-  vec3 normal;
-  float diffuse;
-  float height;
-  bool isRoof;
-  vec2 screen;
-  float time;
-  vec3 world;
-  vec3 sun;
-  float lit;
-  float feature;
-  vec3 camera;
-  float edge;
-  float along;
-  float across;
-  float width;
-  float block;
-${attrs ? "  EffectAttributes attr;\n  EffectPresence has;\n" : ""}};
+${INPUT_FIELDS}${attrs ? STRUCT_FIELDS : ""}};
 
 float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 

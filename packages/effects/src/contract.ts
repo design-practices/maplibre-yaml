@@ -15,6 +15,7 @@
 
 import type { ZodType, ZodTypeDef } from "zod/v3";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import type { EffectInputName } from "./contract-inputs";
 
 /**
  * A uniform value an effect hands its fragment shader.
@@ -91,7 +92,8 @@ export type LayerSpec = Record<string, unknown>;
 /**
  * What the library supplies to `effect_color(EffectInput i)`.
  *
- * Documented here for TypeScript readers; the GLSL struct is:
+ * Documented here for TypeScript readers; the GLSL struct (emitted from
+ * contract-inputs.ts, which this copy is pinned to) is:
  *
  * ```glsl
  * struct EffectInput {
@@ -171,6 +173,21 @@ export interface EffectInputDoc {
   attr: Record<string, number | [number, number, number, number]>;
   has: Record<string, boolean>;
 }
+
+/** `true` when `A` and `B` are the same union of keys, else `false`. */
+type SameKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+/** Compiles only for `true`. */
+type Holds<T extends true> = T;
+
+/**
+ * Compile-time pin (ml-3mwb.7 U1): {@link EffectInputDoc}'s keys are exactly
+ * the contract's inputs (contract-inputs.ts, from which the GLSL struct is
+ * emitted). Adding, removing or renaming an input on one side and not the
+ * other fails `pnpm typecheck` here.
+ *
+ * @internal
+ */
+export type EffectInputDocPinned = Holds<SameKeys<keyof EffectInputDoc, EffectInputName>>;
 
 /** Options a host passes when attaching (all optional). @experimental */
 export interface AttachOptions {
