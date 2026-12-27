@@ -16,7 +16,11 @@
  * - a projection or terrain cell whose floor this maplibre-gl is below:
  *   `terrain needs maplibre-gl 6.23 or later (running 6.12.0)`;
  * - a cell that is not built yet: `effects on fills are not available on
- *   globe yet`, `terrain is not available for fills yet`.
+ *   globe yet`, `terrain is not available for fills yet`;
+ * - a layer type the contract covers but no backend draws yet: `effects on
+ *   circle layers are not available yet`; one outside the contract
+ *   (`background`, MapLibre `custom`): `effects do not apply to custom
+ *   layers`.
  *
  * @internal
  */
@@ -87,13 +91,27 @@ export function runtimeFloor(running?: string): string {
 }
 
 /**
- * Why an effect on a layer type no backend draws yet (circle, symbol,
- * heatmap, raster, hillshade: pending cells of the matrix) is not drawn.
- * Names the kind, as every reason here does, never a bead.
+ * The MapLibre layer types the contract covers but no backend draws yet:
+ * its pending kinds' layer types (contract-inputs-doc.ts CONTRACT_KINDS,
+ * which `tests/write-once.test.ts` keeps this equal to; that module stays
+ * out of the bundles).
+ * @internal
+ */
+export const PENDING_LAYER_TYPES: readonly string[] = ["circle", "symbol", "heatmap", "raster", "hillshade"];
+
+/**
+ * Why an effect on a layer type no backend draws is not drawn. A type the
+ * contract covers (circle, symbol, heatmap, raster, hillshade: pending
+ * cells of the matrix) is not available yet; any other (`background`,
+ * `custom`, core's `flow` and `field` among them) is outside the contract,
+ * which no cell will build. Names the type, as every reason here does,
+ * never a bead.
  * @internal
  */
 export function kindUnbuilt(layerType: string): string {
-  return `effects on ${layerType} layers are not available yet`;
+  return PENDING_LAYER_TYPES.includes(layerType)
+    ? `effects on ${layerType} layers are not available yet`
+    : `effects do not apply to ${layerType} layers`;
 }
 
 /**

@@ -37,7 +37,10 @@
  * them), AE2 on doc=neutral (a fill reads i.along at its neutral value, 0),
  * and every demo the matrix names, its pending cells' included, loading
  * without a console error. AE3 (globe and terrain) and AE6 (shadows between
- * kinds) are pending cells above: they skip with their beads.
+ * kinds) are pending cells above: they skip with their beads. Last, the
+ * pending globe and terrain cells' demos declare absence, in a test of their
+ * own: every effect and pass inactive with the guard's reason, no `::fx`
+ * layer, one warning each.
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { PNG } from "pngjs";
@@ -471,6 +474,72 @@ test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
     test(`the demo ${url} loads without a console error`, async ({ page }) => {
       const { errors, warnings } = await guard(page);
       await open(page, demo);
+      expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});
+
+// ------------------------------------------- pending globe and terrain demos
+
+/**
+ * The demos the pending globe and terrain cells will use (doc=contract and
+ * doc=write-once with `projection=globe` or `terrain=1`) declare absence
+ * today: every layer effect and screen pass is attached but inactive, with
+ * the shared guard's wording (a pending cell names the capability it lacks,
+ * a projection below its floor names the floor, maplibre-gl 4 the shared
+ * floor, the circle its kind), no `::fx` layer is in the style, and each
+ * effect and scene warns exactly once. Separate from the matrix's cells, so
+ * those stay pure skips and the skip count stays the pending count (AE5).
+ */
+const GUARD_REASON = new RegExp(
+  "^(" +
+    [
+      "effects on (extrusions|fills|lines|the whole frame) are not available on (globe|terrain) yet",
+      "terrain is not available for (extrusions|fills|lines|the whole frame) yet",
+      "(globe|terrain) needs maplibre-gl [0-9.]+ or later \\(running [^)]+\\)",
+      "maplibre-gl 5 or later is required( \\(running [^)]+\\))?",
+      "effects on circle layers are not available yet",
+    ].join("|") +
+    ")$"
+);
+const SCREEN_WARNING = /^\[effects\] screen pass not drawn \(/;
+
+test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", () => {
+  const pending = new Map<string, { page: string; query: string }>();
+  for (const c of MATRIX) {
+    if (c.status === "pending" && c.projection !== "mercator" && c.demo) pending.set(`${c.demo.page}?${c.demo.query}`, c.demo);
+  }
+  test("the pending globe and terrain cells name demos", () => {
+    expect(pending.size, "a globe and a terrain demo at least").toBeGreaterThanOrEqual(2);
+  });
+  for (const [url, demo] of pending) {
+    test(`${url}: every effect and screen pass is inactive with the guard's reason, no ::fx layer, one warning each`, async ({ page }) => {
+      const { errors, warnings } = await guard(page);
+      await open(page, demo);
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+      const state = await fxState(page);
+      const reasons = [...new Set([...state.effects, ...state.scenes].map((x) => x.reason))];
+      console.log(`[contract] ${url} on ${VENDOR_VERSION}: ${state.effects.length} effects, ${state.scenes.length} scenes absent: ${reasons.join("; ")}`);
+      expect(state.effects.length + state.scenes.length, "the demo attaches something to declare absent").toBeGreaterThan(0);
+      for (const fx of state.effects) {
+        expect(fx.active, `${fx.type} on ${fx.layerId} is not drawn`).toBe(false);
+        expect(fx.reason, `${fx.type} on ${fx.layerId}`).toMatch(GUARD_REASON);
+      }
+      for (const scene of state.scenes) {
+        expect(scene.active, "the screen passes are not drawn").toBe(false);
+        expect(scene.reason).toMatch(GUARD_REASON);
+      }
+      expect(state.screen, "no screen pass is placed").toBe(0);
+      expect(state.fxLayers, "no effect layer is in the style").toEqual([]);
+      // one "not drawn" warning per effect, naming its layer and reason; one per scene
+      const layerWarnings = warnings.filter((w) => LAYER_WARNING.test(w));
+      expect(layerWarnings, warnings.join("\n")).toHaveLength(state.effects.length);
+      for (const fx of state.effects) {
+        const mine = layerWarnings.filter((w) => w.includes(` on "${fx.layerId}" is not drawn (${fx.reason})`));
+        expect(mine, `${fx.layerId}: one warning, with its reason`).toHaveLength(1);
+      }
+      expect(warnings.filter((w) => SCREEN_WARNING.test(w)), warnings.join("\n")).toHaveLength(state.scenes.length);
       expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
       expect(errors, errors.join("\n")).toEqual([]);
     });

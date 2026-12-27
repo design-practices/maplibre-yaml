@@ -22,5 +22,13 @@ The spec answers the pages' requests for
 one-line module re-exporting the file here, so every import, lazy backend
 and the worker of the base run resolve inside this folder.
 
+`SHA256SUMS` records each vendored file's sha-256 (`sha256sum` format; check
+with `sha256sum -c SHA256SUMS` in this folder). The spec checks it before
+any case, and checks that at least one entry or backend here differs from
+`packages/effects/dist`'s, so a folder overwritten with the working tree's
+build fails instead of comparing a build with itself.
+
 Do not edit these files. When the comparison should move to a newer base,
-rebuild at that commit and replace the folder, and update this README.
+rebuild at that commit and replace the folder, then regenerate `SHA256SUMS`
+(`find . -name '*.js' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum >
+SHA256SUMS`) and update this README.

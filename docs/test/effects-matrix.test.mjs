@@ -17,7 +17,9 @@
  *  - the guide (guides/writing-effects.mdx, ml-3mwb.7 U8): its generated
  *    support matrix shows each pending cell's bead as the spec skips with
  *    it, its generated input tables match the inputs' data field for field,
- *    every demo it links is in this file, its samples are its demos, and
+ *    every demo it shows is in this file (its path in code, its document
+ *    linked on GitHub, never a localhost link), every bead its prose names
+ *    is one the matrix names, its samples are its demos, and
  *    every YAML sample validates.
  *
  * The browser half — built cells drawing, pending cells skipping, absence
@@ -140,9 +142,22 @@ const demoKey = (page, query) => `${page}?${[...new URLSearchParams(query)].map(
 const matrixDemos = new Set(
   [...cells.flatMap((c) => (c.demo ? [c.demo] : [])), ...examples.map((e) => e.demo)].map((d) => demoKey(d.page, d.query))
 );
-/** Every demo link (on the verification server) in `text`, decoded. */
+/** Where the guide links a demo's document: the repository on GitHub, at main. */
+const SOURCE_BASE = "https://github.com/design-practices/maplibre-yaml/blob/main";
+/**
+ * Every demo in `text`, as the guide shows one: its path and query in code
+ * (the published docs can't link a reader's localhost), then `([source](…))`,
+ * its document on GitHub. Decoded; `source` is null when the link is missing.
+ */
 const linkedDemos = (text) =>
-  [...text.matchAll(/\]\((http:\/\/localhost:4174([^?)\s]+)\?([^)\s]*))\)/g)].map((m) => ({ url: m[1], key: demoKey(m[2], m[3]) }));
+  [...text.matchAll(/`(\/examples\/[^`?\s]+)\?([^`\s]*)`(\s*\(\[source\]\(([^)\s]+)\)\))?/g)].map((m) => ({
+    url: `${m[1]}?${m[2]}`,
+    key: demoKey(m[1], m[2]),
+    source: m[4] ?? null,
+    expectedSource: `${SOURCE_BASE}${dirname(m[1])}/${new URLSearchParams(m[2]).get("doc")}.yaml`,
+  }));
+/** The demos of a sentence such as "Demos: `a` and `b` ([source](…))": one source link may follow the last. */
+const sourced = (demos) => demos.map((d, k) => ({ ...d, source: d.source ?? demos.slice(k + 1).find((n) => n.source)?.source ?? null }));
 
 const { EFFECT_INPUT_DOCS } = await import("@maplibre-yaml/effects/contract-inputs-doc");
 const render = await import("../scripts/effects-matrix.mjs");
@@ -180,7 +195,10 @@ test("AE5: the rendered support matrix shows every pending cell with the bead it
       else assert.ok(text.startsWith("built,"), `${name(c)}: "${text}" shows built`);
       assert.ok(text.includes(`maplibre-gl ${c.floor.split(".").slice(0, 2).join(".")}+`), `${name(c)}: shows its floor`);
       if (c.note) assert.ok(text.includes(c.note), `${name(c)}: shows its note`);
-      if (c.demo) assert.ok(text.includes(`(${render.demoUrl(c.demo)})`), `${name(c)}: links its demo`);
+      if (c.demo) {
+        assert.ok(text.includes(`\`${render.demoPath(c.demo)}\``), `${name(c)}: shows its demo's path and query`);
+        assert.ok(text.includes(`([source](${render.demoSource(c.demo)}))`), `${name(c)}: links its demo's document`);
+      }
     }
   }
   // every bead the matrix names appears in the rendered table, and no other
@@ -234,16 +252,41 @@ test("the guide renders the generated tables, and the docs build generates them 
   assert.deepEqual(Object.keys(files).sort(), ["inputs.md", "kinds.md", "matrix.md", "neutrals.md"]);
 });
 
-test("every demo the guide links is in the matrix, and the guide links every example's demo", () => {
-  const linked = linkedDemos(GUIDE);
-  assert.ok(linked.length >= 3, "the guide links its demos");
-  for (const { url, key } of linked) {
-    assert.ok(url.startsWith(`http://localhost:4174${DEMO_PAGE}?`), `${url}: on the verification page`);
-    assert.ok(matrixDemos.has(key), `${url}: a demo in ${MATRIX_PATH} (a cell's or an example's)`);
+test("every demo the guide shows is in the matrix, as its path in code with its document on GitHub, and the guide shows every example's demo", () => {
+  const matrixMd = render.renderSupportMatrix(cells, CONTRACT_KINDS);
+  // no link to a reader's localhost: the published docs can't reach it
+  for (const [where, text] of [["the guide", GUIDE], ["the rendered matrix", matrixMd]]) {
+    assert.doesNotMatch(text, /\]\(\s*https?:\/\/(localhost|127\.0\.0\.1)/, `${where} links no localhost address`);
   }
-  for (const e of examples) assert.ok(linked.some((l) => l.key === demoKey(e.demo.page, e.demo.query)), `the guide links ${e.id}'s demo`);
-  // and the rendered matrix links only matrix demos
-  for (const { url, key } of linkedDemos(render.renderSupportMatrix(cells, CONTRACT_KINDS))) assert.ok(matrixDemos.has(key), url);
+  assert.ok(GUIDE.includes("pnpm verify:serve"), "the guide says how to serve the demos");
+  const shown = sourced(linkedDemos(GUIDE));
+  assert.ok(shown.length >= 3, "the guide shows its demos");
+  for (const demos of [shown, linkedDemos(matrixMd)]) {
+    for (const { url, key, source, expectedSource } of demos) {
+      assert.ok(url.startsWith(`${DEMO_PAGE}?`), `${url}: on the verification page`);
+      assert.ok(matrixDemos.has(key), `${url}: a demo in ${MATRIX_PATH} (a cell's or an example's)`);
+      assert.equal(source, expectedSource, `${url}: links its document on GitHub`);
+      assert.ok(existsSync(join(ROOT, source.slice(SOURCE_BASE.length))), `${url}: ${source} is a file in the repository`);
+    }
+  }
+  for (const e of examples) assert.ok(shown.some((l) => l.key === demoKey(e.demo.page, e.demo.query)), `the guide shows ${e.id}'s demo`);
+});
+
+// The guide's prose names issues (beads) next to pending parts; the
+// generated matrix is the record, so every one the prose names must be a
+// bead the matrix gives a pending cell or a note — a prose id can't drift
+// from the cells the tests skip.
+test("every bead the guide's prose names is one the matrix names on a pending cell or in a note", () => {
+  const matrixBeads = new Set(
+    cells.flatMap((c) => [c.status === "pending" ? c.bead : undefined, ...(String(c.note ?? "").match(/ml-[a-z0-9]+(?:\.[0-9]+)*/g) ?? [])]).filter(Boolean)
+  );
+  const prose = GUIDE.replace(/```[\s\S]*?```/g, "");
+  const named = [...new Set(prose.match(/\bml-[a-z0-9]+(?:\.[0-9]+)*/g) ?? [])];
+  for (const id of named) assert.ok(matrixBeads.has(id), `the guide names ${id}, which no pending cell or note of ${MATRIX_PATH} names`);
+  // "pending for every kind" on globe and terrain holds only while every such cell is
+  if (/Both are pending for every kind/.test(prose)) {
+    for (const c of cells.filter((c) => c.projection !== "mercator")) assert.equal(c.status, "pending", `${name(c)}: the guide says globe and terrain are pending for every kind`);
+  }
 });
 
 /** The guide's fences of `lang`, in order. */

@@ -31,11 +31,22 @@
  * a change. A case that differs attaches both frames and lists the first
  * pixels that differ.
  *
+ * The comparison means something only if the two builds differ. The spec
+ * first checks the fixture against its manifest (SHA256SUMS, one sha-256
+ * per vendored file) and that at least one vendored entry or backend
+ * differs byte for byte from packages/effects/dist's (source-map comments
+ * aside), so a fixture overwritten with the working tree's build fails
+ * instead of comparing a build with itself. And the looks with screen passes
+ * (their document lists `screen:`) assert in both runs that the scene and
+ * its passes are active, so a regression that drops the passes can't draw
+ * two identical pass-less frames.
+ *
  * maplibre-gl 5+: below it every effect declares absence and both runs draw
  * the same static map, which proves nothing about the assembly.
  */
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { differingPixels } from "./pixels";
@@ -51,6 +62,8 @@ const TOLERANCE = 0;
 
 /** The vendored base build, served from the repo root by e2e/server.mjs. */
 const BASE = "/e2e/fixtures/effects-base";
+const BASE_DIR = join(process.cwd(), BASE.slice(1));
+const DIST_DIR = join(process.cwd(), "packages/effects/dist");
 /** The entry modules the demo pages import, each answered in the base run by a shim over the vendored one. */
 const ENTRIES = /\/packages\/effects\/dist\/(register|index)\.browser\.js(?:\?.*)?$/;
 
@@ -63,11 +76,16 @@ interface Case {
   query: string;
   /** The page's probe global. */
   probe: "__look" | "__fx";
+  /** The document lists screen passes (`screen:`): both runs must draw them. */
+  screen?: boolean;
 }
+
+/** A look's document lists screen passes. */
+const hasScreen = (look: string) => /^screen:/m.test(readFileSync(join(process.cwd(), `examples/verification/looks/${look}.yaml`), "utf8"));
 
 const CASES: Case[] = [
   ...["gridrunner", "night", "night-kodachrome", "watercolour", "ink", "isometric"].map(
-    (look): Case => ({ name: `look ${look}`, page: LOOKS, query: `look=${look}`, probe: "__look" })
+    (look): Case => ({ name: `look ${look}`, page: LOOKS, query: `look=${look}`, probe: "__look", screen: hasScreen(look) })
   ),
   { name: "built-in tonal-hatch (doc=crosshatch)", page: EFFECTS, query: "doc=crosshatch", probe: "__fx" },
   { name: "built-in blueprint (doc=blueprint)", page: EFFECTS, query: "doc=blueprint", probe: "__fx" },
@@ -109,8 +127,32 @@ async function useBase(page: Page): Promise<void> {
   });
 }
 
+/** The vendored files and their sha-256, as SHA256SUMS records them (`sha256sum` format). */
+function manifest(): Map<string, string> {
+  const lines = readFileSync(join(BASE_DIR, "SHA256SUMS"), "utf8").trim().split("\n");
+  return new Map(lines.map((l) => { const [hash, file] = l.split(/\s+\*?/); return [file!, hash!]; }));
+}
+
+/** Every .js file in the fixture, relative to it. */
+function vendored(dir = BASE_DIR, prefix = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? vendored(join(dir, e.name), `${prefix}${e.name}/`) : e.name.endsWith(".js") ? [`${prefix}${e.name}`] : []
+  );
+}
+
+const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+/** A build file's text without its `//# sourceMappingURL=` comment (the fixture carries none). */
+const withoutSourceMap = (text: string) => text.replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, "\n").trimEnd();
+
+/** What a run attached: each layer effect, and the scene's screen passes (`::fx-screen` layers in the style). */
+interface Drawn {
+  png: PNG;
+  effects: { layerId: string; type: string; active: boolean }[];
+  scene: { active: boolean; reason?: string; passes: number; layers: number } | null;
+}
+
 /** Open a case and wait until it has drawn: effects and screen passes ready, the map idle, page chrome hidden. */
-async function render(page: Page, c: Case): Promise<{ png: PNG; effects: { layerId: string; type: string; active: boolean }[] }> {
+async function render(page: Page, c: Case): Promise<Drawn> {
   await page.goto(`${c.page}?${c.query}`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction((g) => (window as any)[g]?.ready, c.probe, { timeout: 60_000 });
   const effects = await page.evaluate(async (g) => {
@@ -122,11 +164,17 @@ async function render(page: Page, c: Case): Promise<{ png: PNG; effects: { layer
     document.getElementById("hud")?.style.setProperty("display", "none");
     for (const el of document.querySelectorAll<HTMLElement>(".maplibregl-control-container")) el.style.setProperty("display", "none");
     await s.idle();
-    return s.effects().map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, tiles: e.handle?.stats?.tilesDrawn ?? 0 }));
+    // the looks page's probe has scene(), the effects page's scenes()
+    const sc = s.scene ? s.scene() : s.scenes?.()[0];
+    const order: string[] = s.map.getLayersOrder ? s.map.getLayersOrder() : s.map.style._order;
+    return {
+      effects: s.effects().map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, tiles: e.handle?.stats?.tilesDrawn ?? 0 })),
+      scene: sc ? { active: !!sc.active, reason: sc.reason, passes: sc.screen.length, layers: order.filter((id) => id.startsWith("::fx-screen")).length } : null,
+    };
   }, c.probe);
-  for (const e of effects) expect(e.tiles, `${e.type} on ${e.layerId} drew no tile`).toBeGreaterThan(0);
+  for (const e of effects.effects) expect(e.tiles, `${e.type} on ${e.layerId} drew no tile`).toBeGreaterThan(0);
   const png = PNG.sync.read(await page.locator("canvas.maplibregl-canvas").first().screenshot());
-  return { png, effects: effects.map(({ layerId, type, active }: any) => ({ layerId, type, active })) };
+  return { png, effects: effects.effects.map(({ layerId, type, active }: any) => ({ layerId, type, active })), scene: effects.scene };
 }
 
 /** The first pixels two frames disagree on, for the failure message; both frames are attached. */
@@ -145,6 +193,27 @@ async function explain(a: PNG, b: PNG, what: string): Promise<string> {
 
 test.describe("the looks and the built-in effects draw as before the effects contract (maplibre-gl 5+)", () => {
   test.skip(VENDOR_MAJOR < 5, `every effect declares absence below maplibre-gl 5 (vendor is ${VENDOR_MAJOR}): both runs draw the static map`);
+
+  // the fixture is the recorded base build, and not the working tree's: a
+  // self-comparison would pass every case below
+  test.beforeAll(() => {
+    const recorded = manifest();
+    expect(vendored().sort(), "the fixture's files are the ones SHA256SUMS records").toEqual([...recorded.keys()].sort());
+    for (const [file, hash] of recorded) expect(sha256(readFileSync(join(BASE_DIR, file))), `${file}: its recorded sha-256`).toBe(hash);
+    const comparable = [...recorded.keys()].filter((f) => /^(register|index)\.browser\.js$|^backends\//.test(f));
+    expect(comparable.length, "entries and backends to compare").toBeGreaterThan(0);
+    const differ = comparable.filter((f) => {
+      const now = join(DIST_DIR, f);
+      return !existsSync(now) || withoutSourceMap(readFileSync(now, "utf8")) !== withoutSourceMap(readFileSync(join(BASE_DIR, f), "utf8"));
+    });
+    console.log(`[looks-unchanged] the base build differs from packages/effects/dist in ${differ.length} of ${comparable.length} entries and backends: ${differ.join(", ")}`);
+    expect(differ.length, "at least one vendored entry or backend differs from the working tree's build (else the runs compare a build with itself)").toBeGreaterThan(0);
+  });
+
+  test("the looks with screen passes are the ones the spec expects to draw them", () => {
+    const screened = CASES.filter((c) => c.screen).map((c) => c.query);
+    for (const look of ["night", "night-kodachrome", "ink", "isometric"]) expect(screened).toContain(`look=${look}`);
+  });
 
   for (const c of CASES) {
     test(`${c.name}: the base build and the working tree draw the same pixels`, async ({ page }) => {
@@ -170,6 +239,16 @@ test.describe("the looks and the built-in effects draw as before the effects con
       expect(base.effects.length, "effects attached").toBeGreaterThan(0);
       expect(base.effects.every((e) => e.active), JSON.stringify(base.effects)).toBe(true);
       expect(now.effects).toEqual(base.effects);
+      // a look with screen passes draws them in both runs (not two pass-less frames)
+      if (c.screen) {
+        for (const [run, drawn] of [["base", base], ["working tree", now]] as const) {
+          expect(drawn.scene, `${run}: the scene is attached`).not.toBeNull();
+          expect(drawn.scene!.active, `${run}: the scene is active (${drawn.scene!.reason})`).toBe(true);
+          expect(drawn.scene!.passes, `${run}: its screen passes are placed`).toBeGreaterThan(0);
+          expect(drawn.scene!.layers, `${run}: each pass is a layer in the style`).toBe(drawn.scene!.passes);
+        }
+        expect(now.scene!.passes, "both runs place the same passes").toBe(base.scene!.passes);
+      }
 
       const n = differingPixels(base.png, now.png);
       console.log(`[looks-unchanged] ${c.name}: ${n} px differ (tolerance ${TOLERANCE}) on ${ORIGIN}`);

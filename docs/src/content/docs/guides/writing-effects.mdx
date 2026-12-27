@@ -18,8 +18,9 @@ existing effect on a layer, see [Effects](/guides/effects/).
 <Aside type="caution" title="Experimental">
 `@maplibre-yaml/effects` is experimental: the contract may change in a minor
 release. Pin the package version if you depend on it. Parts of the contract
-that aren't built yet say **pending** where they appear, with the issue that
-builds them; the [support matrix](#support-matrix) lists them all.
+that aren't built yet say **pending** where they appear; the
+[support matrix](#support-matrix) lists every pending kind and projection,
+with the issue that builds it.
 </Aside>
 
 Every example here has a demo page, which is also a browser test
@@ -32,7 +33,9 @@ pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/effects 
 pnpm verify:serve
 ```
 
-Then each example's demo link opens on `http://localhost:4174`.
+Then open an example's demo, the path shown under it, on
+`http://localhost:4174`. Each demo also links the document it draws, on
+GitHub.
 
 ## Write an effect once
 
@@ -145,7 +148,7 @@ stripes 12 m apart, the block's walls in teal stripes, all of it printed in
 the palette's four inks. Without the effects package, the three layers draw
 as written: a green park, a white path, a grey block.
 
-Demo: [`doc=contract`](http://localhost:4174/examples/verification/effects/index.html?doc=contract)
+Demo: `/examples/verification/effects/index.html?doc=contract`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
 The demo draws this document over a local basemap, which the `ground` layer
 covers as it covers this one.
@@ -263,7 +266,7 @@ The path shows amber dashes and blue gaps, each darkening toward its end.
 The park is solid amber at full strength: `i.along` reads 0 there, the very
 start of a dash. The console shows no warning.
 
-Demo: [`doc=neutral`](http://localhost:4174/examples/verification/effects/index.html?doc=neutral)
+Demo: `/examples/verification/effects/index.html?doc=neutral`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/neutral.yaml)).
 
 To give a kind its own look, test an input whose neutral value tells the
@@ -290,7 +293,7 @@ another renderer unchanged:
   ([helpers](/guides/effects/#helpers)) and your own functions.
 
 The subset is documented, not yet checked: registration doesn't reject an
-effect outside it (pending: ml-3mwb.7.19).
+effect outside it yet.
 
 ## Parameters, uniforms and textures
 
@@ -313,7 +316,8 @@ The same model holds on every kind:
 The built-in `tonal-hatch` samples a texture, its tonal atlas, and like the
 other built-ins it names no backend, so it draws on fills and lines as well
 as buildings. Demo:
-[`doc=write-once&effect={"type":"tonal-hatch"}`](http://localhost:4174/examples/verification/effects/index.html?doc=write-once&effect=%7B%22type%22%3A%22tonal-hatch%22%7D).
+`/examples/verification/effects/index.html?doc=write-once&effect={"type":"tonal-hatch"}`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/write-once.yaml)).
 Every field of the definition is in [the contract table](/guides/effects/#the-contract).
 
 ## Animation
@@ -344,7 +348,10 @@ A missing input is never a reason to refuse: it reads its neutral value. A
 cell of the [support matrix](#support-matrix) that is still pending behaves
 like the runtime floor, with the static layer and one warning naming what is
 missing, such as `effects on circle layers are not available yet` or
-`terrain needs maplibre-gl 6.23 or later`.
+`terrain needs maplibre-gl 6.23 or later`. An effect attached to a layer
+type the contract doesn't cover, such as `background` or a MapLibre custom
+layer, shows its static layer the same way, with `effects do not apply to
+custom layers`.
 
 On export, `mlym emit` ships the static layer and reports the effect as
 `lossy` ([export classes](/guides/export-classes/)). A definition's
@@ -365,8 +372,8 @@ kind casts and receives them, including on the others. Today extrusions
 cast onto the ground; one shadow pass shared by extrusions, glTF models and
 3D Tiles, with shadows falling on other objects, is pending (ml-3mwb.7.18),
 and so are models (ml-3mwb.7.16) and 3D Tiles (ml-3mwb.7.17) themselves.
-Their demo is the [`doc=contract`](http://localhost:4174/examples/verification/effects/index.html?doc=contract)
-page, which they join when they are built.
+Their demo is `/examples/verification/effects/index.html?doc=contract`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)), which they join when they are built.
 
 ## Projections and terrain
 
@@ -374,18 +381,20 @@ Every kind draws on Mercator, on the globe and over 3D terrain with the
 same inputs and no notice of its own. Each needs a maplibre-gl that can
 draw custom layers there:
 
-- **Globe: maplibre-gl 5.24 or later.** Pending for every kind (ml-chh.20).
+- **Globe: maplibre-gl 5.24 or later.**
 - **Terrain: maplibre-gl 6.23 or later**, whose custom-layer draping and
-  terrain sampling MapLibre marks experimental. Pending for fills and lines
-  (ml-3mwb.7.8) and for extrusions, ground shadows and screen passes
-  (ml-3mwb.7.9).
+  terrain sampling MapLibre marks experimental.
+
+Both are pending for every kind. The [support matrix](#support-matrix)
+names the issue that builds each cell.
 
 Below a projection's floor, every effect shows its static layer with one
 warning naming the floor, such as `terrain needs maplibre-gl 6.23 or later`,
 the same rule as maplibre-gl 4 on Mercator. Until a cell is built, the
 globe or terrain shows the static layers with one warning each. Demos:
-[`doc=contract&projection=globe`](http://localhost:4174/examples/verification/effects/index.html?doc=contract&projection=globe)
-and [`doc=contract&terrain=1`](http://localhost:4174/examples/verification/effects/index.html?doc=contract&terrain=1).
+`/examples/verification/effects/index.html?doc=contract&projection=globe` and
+`/examples/verification/effects/index.html?doc=contract&terrain=1`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
 
 ## The whole frame
 
@@ -418,7 +427,7 @@ one registration path, is pending (ml-3mwb.7.10). Layer effects under a
 
 Each kind on each projection is built or pending. A pending cell names the
 issue that builds it, the same one its browser test reports when it skips,
-and links the demo it will use, which shows the static layers until then.
+and shows the demo it will use, which draws the static layers until then.
 The table is generated from the matrix the browser tests run
 (`packages/effects/src/contract-matrix.json`), so it can't claim a cell the
 tests don't.

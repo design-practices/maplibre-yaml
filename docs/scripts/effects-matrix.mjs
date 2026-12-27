@@ -19,7 +19,8 @@
  *   inputs.md     one row per input: type, units, frame, what it is
  *   neutrals.md   per kind: the neutral value of each input it doesn't supply
  *   kinds.md      per input, per kind: what it reads there (collapsed)
- *   matrix.md     kind × projection: built or pending (with its bead), floor, demo
+ *   matrix.md     kind × projection: built or pending (with its bead), floor,
+ *                 demo (its path in code, its document on GitHub)
  *
  * The render functions are pure, so docs/test/effects-matrix.test.mjs renders
  * the same tables and checks them against the data, field for field.
@@ -37,8 +38,8 @@ export const REPO_ROOT = join(DOCS_ROOT, "..");
 export const MATRIX_PATH = join(REPO_ROOT, "packages", "effects", "src", "contract-matrix.json");
 export const OUT_DIR = join(DOCS_ROOT, "src", "generated", "effects");
 
-/** Where `pnpm verify:serve` serves the demo pages (e2e/server.mjs's default port). */
-export const DEMO_ORIGIN = "http://localhost:4174";
+/** Where a demo's document is published: the repository on GitHub, at main. */
+export const SOURCE_BASE = "https://github.com/design-practices/maplibre-yaml/blob/main";
 
 export const PROJECTIONS = [
   { id: "mercator", label: "Mercator" },
@@ -51,16 +52,25 @@ export function readMatrix() {
   return JSON.parse(readFileSync(MATRIX_PATH, "utf8"));
 }
 
-/** A demo's address on the verification server, each query value percent-encoded. */
-export function demoUrl(demo) {
-  const query = demo.query
-    .split("&")
-    .map((pair) => {
-      const at = pair.indexOf("=");
-      return at < 0 ? encodeURIComponent(pair) : `${pair.slice(0, at)}=${encodeURIComponent(pair.slice(at + 1))}`;
-    })
-    .join("&");
-  return `${DEMO_ORIGIN}${demo.page}?${query}`;
+/**
+ * A demo's path and query on the verification server (`pnpm verify:serve`,
+ * http://localhost:4174 by default), as the reader types it: shown in code,
+ * never linked, since the published docs can't reach a reader's localhost.
+ */
+export function demoPath(demo) {
+  return `${demo.page}?${demo.query}`;
+}
+
+/** The demo's document (its `doc=`) on GitHub. */
+export function demoSource(demo) {
+  const doc = new URLSearchParams(demo.query).get("doc");
+  if (!doc) throw new Error(`demo ${demoPath(demo)} names no doc=`);
+  return `${SOURCE_BASE}${demo.page.slice(0, demo.page.lastIndexOf("/"))}/${doc}.yaml`;
+}
+
+/** A demo as the guide shows it: its path and query in code, then its document's source. */
+export function demoText(demo) {
+  return `\`${demoPath(demo)}\` ([source](${demoSource(demo)}))`;
 }
 
 /** Text for one table cell: pipes escaped, newlines folded. */
@@ -118,7 +128,7 @@ export function renderInputKinds(inputs, kinds) {
 export function matrixCellText(c) {
   const parts = [c.status === "built" ? `built, maplibre-gl ${minor(c.floor)}+` : `pending: ${c.bead}, maplibre-gl ${minor(c.floor)}+`];
   if (c.note) parts.push(cell(c.note));
-  if (c.demo) parts.push(`[demo](${demoUrl(c.demo)})`);
+  if (c.demo) parts.push(`demo ${demoText(c.demo)}`);
   return parts.join("; ");
 }
 

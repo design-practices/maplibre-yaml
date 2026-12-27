@@ -213,6 +213,18 @@ test("llms.txt says the page's Protomaps key wins and `mlym emit` withholds the 
   }
 });
 
+test("agents can find the Writing effects guide: llms.txt's capabilities and the AI-agents guide's resources link it (ml-3mwb.7)", () => {
+  const can = section(llms, "What it can do");
+  for (const needle of ["https://docs.maplibre-yaml.org/guides/effects/", "https://docs.maplibre-yaml.org/guides/writing-effects/", "registerEffect()", "`effect:`"]) {
+    assert.ok(can.includes(needle), `llms.txt's "What it can do" says ${needle}`);
+  }
+  const guide = readFileSync(join(DOCS, "src", "content", "docs", "guides", "ai-agents.mdx"), "utf8");
+  const start = guide.indexOf("## Resources to load");
+  const resources = guide.slice(start, guide.indexOf("\n## ", start + 1));
+  assert.match(resources, /^\| Writing effects[^|]*\| `https:\/\/docs\.maplibre-yaml\.org\/guides\/writing-effects\/` \|$/m, "a row of the resources table");
+  assert.ok(existsSync(join(DOCS, "src", "content", "docs", "guides", "writing-effects.mdx")), "the page exists");
+});
+
 test("the AI-agents guide lists the page's policy among the mistakes (ml-768)", () => {
   const guide = readFileSync(join(DOCS, "src", "content", "docs", "guides", "ai-agents.mdx"), "utf8");
   const item = guide.slice(guide.indexOf("### 6. The page decides"));
