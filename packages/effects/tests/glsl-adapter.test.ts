@@ -4,7 +4,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { resolveUniform, buildFragmentShader, parseHexColor, FRAGMENT_PRELUDE, tonalHatch, blueprint } from "../src/index";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder } from "../src/backends/shared/adapter";
+import { probeTiles, probeMainMatrix, layerOrder } from "../src/backends/shared/adapter";
+import { isMercator, hasTerrain } from "../src/backends/shared/guard";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

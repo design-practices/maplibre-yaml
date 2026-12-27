@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/effects": patch
+---
+
+Effects that can't run now say why in one consistent wording, decided before the first frame. Extrusion, fill, line and screen effects ask one shared check when they attach: below maplibre-gl 5 or without WebGL2 every kind gives the same reason (`maplibre-gl 5 or later is required (running 4.7.1)`, `the map is not rendering with WebGL2`); on globe the reason names what is missing (`effects on fills are not available on globe yet`); with 3D terrain it is `terrain needs maplibre-gl 6.23 or later` below 6.23 and `terrain is not available for fills yet` from 6.23. A layer effect on maplibre-gl 4 now declares absence when it attaches instead of at its first frame, and screen passes on a globe map warn without fetching the screen backend. The warnings keep their shape (`… is not drawn (…); the static layer renders instead`, `screen pass not drawn (…)`), and switching to globe or terrain while an effect draws still suspends it until the map switches back.

@@ -289,12 +289,8 @@ class FillEffect {
     // MapLibre's promoteId: one property name, or one per source layer
     const promote = source.promoteId;
     this.promoteId = typeof promote === "string" ? promote : promote?.[layer.sourceLayer ?? ""];
-    if (!D.isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
-    if (D.hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
-    const canvas = map.getCanvas();
-    if (!(canvas.getContext("webgl2") instanceof WebGL2RenderingContext)) {
-      return "the map is not rendering with WebGL2";
-    }
+    const unsupported = D.effectsUnsupported(map, "fill");
+    if (unsupported) return unsupported;
     const probe = D.probeTiles(map, this.sourceId);
     if (!probe.ok) return probe.reason;
     this.tiles = probe.value;
@@ -378,7 +374,7 @@ class FillEffect {
   }
 
   private onEnvironmentChange(): void {
-    const unsupported = !D.isMercator(this.map) || D.hasTerrain(this.map);
+    const unsupported = D.effectsUnsupported(this.map, "fill") !== undefined;
     if (unsupported && this.status === "active") {
       this.status = "suspended";
       this.slot.uninstall();
@@ -511,9 +507,7 @@ class FillEffect {
     const map = this.map;
     const main = D.probeMainMatrix(args);
     if (!main) {
-      setTimeout(() =>
-        this.absent("the custom-layer render arguments carry no defaultProjectionData (maplibre-gl 5 required)")
-      );
+      setTimeout(() => this.absent(D.runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return;
     }
     const zoom = map.getZoom();

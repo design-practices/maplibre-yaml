@@ -18,7 +18,9 @@
  * - the published declarations: total raw bytes of `dist/**\/*.d.ts`;
  * - and that no entry or backend closure reaches the contract's docs part
  *   (`dist/contract-inputs-doc.js`, its own subpath: prose a page never
- *   needs).
+ *   needs);
+ * - and that no shipped `.js` carries a bead id (`ml-…`) or the contract
+ *   matrix's demo pages and notes (the guard reads only status and floor).
  *
  * Each budget is the recorded size plus the larger of `allowance.pct`
  * percent and `allowance.minBytes`. Raising one means editing a recorded
@@ -255,6 +257,29 @@ describe.skipIf(!built || !budgets)("size budgets (size-budgets.json, D5)", () =
         const hit = glsl.find((l) => code.includes(l));
         if (hit) leaks.push(`${label}: ${file} carries ${JSON.stringify(hit)}`);
       }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it("no bundle carries a bead id, or the matrix's demo pages and notes (ml-3mwb.7 U6, KTD3)", () => {
+    // The shared guard reads only status and floor from contract-matrix.json
+    // (contract-matrix-runtime.ts); its beads, demos and notes stay out of
+    // every shipped file, so no console warning can name a bead either.
+    const matrix = JSON.parse(readFileSync(join(PKG_ROOT, "src", "contract-matrix.json"), "utf8")) as {
+      cells: Array<{ demo?: { page: string; query: string }; note?: string }>;
+    };
+    const fromMatrix = [
+      ...new Set(matrix.cells.flatMap((c) => [c.demo?.page, c.demo?.query, c.note].filter((s): s is string => !!s))),
+    ];
+    expect(fromMatrix.length).toBeGreaterThan(3);
+    const leaks: string[] = [];
+    for (const file of walk(DIST).filter((f) => f.endsWith(".js"))) {
+      const code = readFileSync(file, "utf8");
+      const name = relative(DIST, file);
+      const bead = code.match(/\bml-[a-z0-9]{3,}(?:\.\d+)*/);
+      if (bead) leaks.push(`${name} carries the bead id ${bead[0]}`);
+      const hit = fromMatrix.find((s) => code.includes(s));
+      if (hit) leaks.push(`${name} carries the matrix's ${JSON.stringify(hit)}`);
     }
     expect(leaks).toEqual([]);
   });
