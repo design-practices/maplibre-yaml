@@ -87,6 +87,24 @@ export function runtimeFloor(running?: string): string {
 }
 
 /**
+ * Why an effect on a layer type no backend draws yet (circle, symbol,
+ * heatmap, raster, hillshade: pending cells of the matrix) is not drawn.
+ * Names the kind, as every reason here does, never a bead.
+ * @internal
+ */
+export function kindUnbuilt(layerType: string): string {
+  return `effects on ${layerType} layers are not available yet`;
+}
+
+/**
+ * The one warning a layer effect gives when it is not drawn: the wording
+ * of every backend's absence. @internal
+ */
+export function notDrawnWarning(type: string, layerId: string, reason: string): string {
+  return `[effects] ${type} on "${layerId}" is not drawn (${reason}); the static layer renders instead — its declared fallback.`;
+}
+
+/**
  * Why effects of this kind can't run on this map now, or undefined when
  * they can.
  * @internal

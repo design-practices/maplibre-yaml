@@ -13,6 +13,7 @@
 
 import type { Backend, BackendContext, BackendHandle } from "../../contract";
 import { warnOnce } from "../../log";
+import { notDrawnWarning } from "../shared/guard";
 
 type Impl = typeof import("./impl");
 
@@ -46,10 +47,7 @@ export const lines: Backend = {
       },
       (err: unknown) => {
         failed = `the line backend could not load (${err instanceof Error ? err.message : String(err)})`;
-        warnOnce(
-          `[effects] ${ctx.definition.type} on "${ctx.layerId}" is not drawn (${failed}); ` +
-            "the static layer renders instead — its declared fallback."
-        );
+        warnOnce(notDrawnWarning(ctx.definition.type, ctx.layerId, failed));
       }
     );
     const hook = (name: string, empty: unknown) => () => inner?.debug?.[name]?.() ?? empty;

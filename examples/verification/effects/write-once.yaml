@@ -1,0 +1,96 @@
+# Write once (ml-3mwb.7 U5, AE1): one effect on a fill, a line, an
+# extrusion and a circle, side by side, so one registered definition is
+# drawn by three backends on one page and the circle shows the kind no
+# backend draws yet.
+#
+# Hermetic GeoJSON over the local background style, in three columns at
+# zoom 16.2: the park (fill) on the left, the zigzag (line) in the middle,
+# the block (fill-extrusion, 40 m) on the right, and a dot (circle) above
+# the zigzag. Every layer names the same effect. The demo page registers
+# `wo-probe` without `backend:` (doc=write-once); `effect=` swaps in any
+# other registered type, such as a built-in or a look's effect registered
+# again without its backend (e2e/effects-contract.spec.ts). The static
+# layers are the fallback: without the effects package, on maplibre-gl 4,
+# or on the circle, they render as written here.
+type: map
+id: write-once
+config:
+  center: [-74.0039, 40.7056]
+  zoom: 16.2
+  pitch: 40
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+images:
+  # tonal-hatch's atlas (doc=write-once&effect={"type":"tonal-hatch"})
+  hatch-atlas: { url: "./crosshatch/hatch-atlas.png" }
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00670, 40.70674], [-74.00520, 40.70674], [-74.00520, 40.70446], [-74.00670, 40.70446], [-74.00670, 40.70674]]]
+  zigzag:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-74.00433, 40.70682], [-74.00347, 40.70601], [-74.00433, 40.70519], [-74.00347, 40.70438]]
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00260, 40.70633], [-74.00110, 40.70633], [-74.00110, 40.70487], [-74.00260, 40.70487], [-74.00260, 40.70633]]]
+  dot:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Point
+        coordinates: [-74.0039, 40.70739]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: wo-probe
+  - id: zigzag
+    type: line
+    source: zigzag
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ffffff"
+      line-width: 26
+    effect:
+      type: wo-probe
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#9a9a9a"
+      fill-extrusion-height: 40
+    effect:
+      type: wo-probe
+  - id: dot
+    type: circle
+    source: dot
+    paint:
+      circle-color: "#ffd400"
+      circle-radius: 16
+    effect:
+      type: wo-probe

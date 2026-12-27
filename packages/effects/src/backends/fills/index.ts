@@ -16,6 +16,7 @@
 
 import type { Backend, BackendContext, BackendHandle } from "../../contract";
 import { warnOnce } from "../../log";
+import { notDrawnWarning } from "../shared/guard";
 
 type Impl = typeof import("./impl");
 
@@ -43,10 +44,7 @@ class LazyHandle {
       },
       (err: unknown) => {
         this.failed = `the fills backend could not load (${err instanceof Error ? err.message : String(err)})`;
-        warnOnce(
-          `[effects] ${ctx.definition.type} on "${ctx.layerId}" is not drawn (${this.failed}); ` +
-            "the static layer renders instead — its declared fallback."
-        );
+        warnOnce(notDrawnWarning(ctx.definition.type, ctx.layerId, this.failed));
       }
     );
   }

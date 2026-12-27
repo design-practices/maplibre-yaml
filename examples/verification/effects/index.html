@@ -9,7 +9,10 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once
+                                       write-once: one effect, registered without backend:, on a fill, a line,
+                                       an extrusion and a circle (ml-3mwb.7 U5); effect={"type":"wo-datastream"}
+                                       and the other wo-* types are the looks' effects registered again unpinned
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
@@ -53,7 +56,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -300,6 +303,40 @@ vec4 effect_color(EffectInput i) {
         fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(0.5 + 0.5 * sin(i.time * 4.0)), 1.0); }`,
         fallback: (_p, layer) => layer,
       });
+
+      // --- write once (ml-3mwb.7 U5, AE1): definitions WITHOUT backend:,
+      // so the layer's type picks the backend. Only for doc=write-once: the
+      // looks-unchanged spec opens this page with the effects package as
+      // built before U5, which requires a backend.
+      if (docName === "write-once") {
+        // wo-probe: magenta shaded by i.diffuse, a colour no static layer here has
+        fx.registerEffect({
+          type: "wo-probe",
+          params: fx.z.object({}).strict(),
+          fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(1.0, 0.0, 1.0) * (0.55 + 0.45 * i.diffuse), 1.0); }`,
+          fallback: (_p, layer) => layer,
+        });
+        // One effect from each look, as the look registers it (its fragment,
+        // params and fallback, unchanged) but without its backend, under the
+        // type wo-<type>. The looks' files are not edited: their register()
+        // runs against a registerEffect that only collects.
+        const LOOK_EFFECTS = {
+          gridrunner: "datastream", // drawn by the look on lines
+          ink: "ink-ruling", // on fills
+          isometric: "iso-block", // on extrusions
+          night: "night-windows", // on extrusions
+          watercolour: "watercolour-wash", // on fills
+        };
+        for (const [look, type] of Object.entries(LOOK_EFFECTS)) {
+          const collected = [];
+          const mod = await import(`/docs/public/looks/${look}/effect.js`);
+          mod.register({ registerEffect: (d) => collected.push(d), backends: fx.backends, z: fx.z });
+          const definition = collected.find((d) => d.type === type);
+          if (!definition) throw new Error(`the ${look} look registers no "${type}"`);
+          const { backend: _pinned, ...unpinned } = definition;
+          fx.registerEffect({ ...unpinned, type: `wo-${type}` });
+        }
+      }
     }
 
     const { YAMLParser } = await import("/packages/core/dist/index.browser.js");

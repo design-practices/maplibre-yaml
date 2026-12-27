@@ -355,10 +355,7 @@ class LineEffect {
   absent(reason: string): void {
     if (this.status === "absent" || this.status === "detached") return;
     this.reason = reason;
-    D.warnOnce(
-      `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
-        "the static layer renders instead — its declared fallback."
-    );
+    D.warnOnce(D.notDrawnWarning(this.def.type, this.layerId, reason));
     this.status = "absent";
     this.teardown();
   }

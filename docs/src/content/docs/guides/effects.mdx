@@ -367,11 +367,11 @@ Effects are registered by page JavaScript. Here is `blueprint` itself — the
 built-in uses exactly this public API:
 
 ```ts
-import { registerEffect, backends, z } from "@maplibre-yaml/effects";
+import { registerEffect, z } from "@maplibre-yaml/effects";
 
 registerEffect({
   type: "blueprint",                 // what documents write: effect: { type: blueprint }
-  backend: backends.extrusions,      // documents never name a backend
+  // no backend: the layer's type picks it (fill-extrusion, fill or line)
   params: z.object({                 // flat params, validated at parse time
     line: z.string().regex(/^#[0-9a-f]{6}$/i).default("#cfeeff"),
     ground: z.string().regex(/^#[0-9a-f]{6}$/i).default("#1a56b0"),
@@ -420,7 +420,7 @@ time before they load; `registerEffect()` hooks the package into
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | Kebab-case name documents use. Registering a name twice throws. |
-| `backend` | yes | `backends.extrusions` (`fill-extrusion` layers), `backends.fills` (`fill` layers, see [The `fills` backend](#fills)) or `backends.lines` (`line` layers, see [The `lines` backend](#lines)). |
+| `backend` | no (deprecated) | Leave it out: one definition then applies to `fill-extrusion`, `fill` and `line` layers, and each layer's type picks the backend that draws it (`backends.extrusions`, `backends.fills`, see [The `fills` backend](#fills), or `backends.lines`, see [The `lines` backend](#lines)). On another layer type (circle, symbol, heatmap, raster, hillshade) the effect is not drawn yet: the static layer renders, with one warning. A definition that names a backend is pinned to that backend's layer type, as before; a document applying it to another type parses with one warning and renders the static layer. |
 | `params` | yes | A zod schema for the flat params. Give every optional param a `.default()`. |
 | `fragment` | yes | GLSL ES 3.00 defining `vec4 effect_color(EffectInput i)` (plus your helpers). Return premultiplied RGBA. Compile errors report lines in *your* string. |
 | `fallback` | yes | `(params, layer) => layer \| null` — the export lowering. Registration throws without it. |

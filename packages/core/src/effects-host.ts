@@ -33,6 +33,13 @@ export interface EffectBlock {
 export interface EffectIssue {
   path: (string | number)[];
   message: string;
+  /**
+   * `"warning"`: the document is valid and loads, but the effect is not
+   * drawn on this layer (an effect pinned to a backend that does not draw
+   * the layer's type). Reported as a parse warning, never an error. Absent:
+   * an error. Optional, so apiVersion 1 holds: an older host never sets it.
+   */
+  severity?: "warning";
 }
 
 /** A layer carrying an effect, as handed to {@link EffectsHost.attach}. */
@@ -99,8 +106,15 @@ export interface EffectsHost {
   readonly apiVersion: 1;
   /** Registered effect types, for messages. */
   types(): string[];
-  /** Validate a block's type and params. An empty array means valid. */
-  validate(effect: EffectBlock): EffectIssue[];
+  /**
+   * Validate a block's type and params. An empty array means valid; issues
+   * of severity `"warning"` leave it valid.
+   *
+   * `layerType` is the type of the layer the block sits on. Core passes it
+   * from the layer-level check (v1 and v2 layer schemas). Additive and
+   * optional, so apiVersion 1 holds: an older host ignores it.
+   */
+  validate(effect: EffectBlock, layerType?: string): EffectIssue[];
   /**
    * Attach effects to a live map whose style already contains the static
    * layers. Must never throw for an unsupported environment: it declares

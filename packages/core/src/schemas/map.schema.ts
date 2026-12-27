@@ -21,7 +21,7 @@ import {
   ColorOrExpressionSchema,
   ExpressionSchema,
 } from "./base.schema";
-import { LayerOrReferenceSchema, PopupContentSchema } from "./layer.schema";
+import { LayerOrReferenceSchema, PopupContentSchema, checkLayersEffects } from "./layer.schema";
 import { LayerSourceSchema } from "./source.schema";
 import { markOpenSchema } from "../parser/validation-utils";
 import { MapStyleSchema } from "./basemap.schema";
@@ -1196,7 +1196,8 @@ export const MapBlockSchema: z.ZodObject<any> = z
       .record(z.string(), LayerSourceSchema)
       .optional()
       .describe("Map sources"),
-    layers: z.array(LayerOrReferenceSchema).default([]).describe("Map layers"),
+    // each layer's effect, validated with its layer type (ml-3mwb.7 U5)
+    layers: z.array(LayerOrReferenceSchema).superRefine(checkLayersEffects(1)).default([]).describe("Map layers"),
     controls: ControlsConfigSchema.optional().describe("Map controls"),
     legend: z
       .union([LegendConfigSchema, z.literal(false)])

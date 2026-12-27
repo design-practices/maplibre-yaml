@@ -29,10 +29,13 @@ describe("the backends.extrusions stub", () => {
     vi.restoreAllMocks();
   });
 
-  it("is the backend the built-ins name, and synchronous to attach", async () => {
+  it("is the backend a fill-extrusion layer picks (the built-ins name none), and synchronous to attach", async () => {
     const { tonalHatch, blueprint } = await import("../src/builtins");
-    expect(tonalHatch.backend).toBe(extrusions);
-    expect(blueprint.backend).toBe(extrusions);
+    const { backendFor } = await import("../src/backends");
+    // write once (ml-3mwb.7 U5): the built-ins are unpinned; the layer type picks this stub
+    expect(tonalHatch.backend).toBeUndefined();
+    expect(blueprint.backend).toBeUndefined();
+    expect(backendFor("fill-extrusion")).toBe(extrusions);
     expect(extrusions.name).toBe("extrusions");
     expect(extrusions.layerTypes).toEqual(["fill-extrusion"]);
   });

@@ -1,10 +1,12 @@
 /**
- * @file The rendering backends effects can choose
+ * @file The rendering backends that draw effects
  * @module @maplibre-yaml/effects
  *
  * @description
- * A document never names a backend (R17): it is a property of the
- * registered effect. `extrusions` draws on `fill-extrusion` layers;
+ * A document never names a backend (R17), and since ml-3mwb.7 U5 an effect
+ * need not either: the layer's type picks it ({@link backendFor}). A
+ * definition that names one (deprecated) is pinned to it. `extrusions`
+ * draws on `fill-extrusion` layers;
  * `screen` (ml-3mwb U8) runs full-frame passes over the drawn map, its GL
  * code a lazy chunk (`backends/screen.js`); `fills` and `lines` are small
  * synchronous stubs whose implementations are the lazy entries
@@ -14,6 +16,7 @@
  * @experimental
  */
 
+import type { Backend } from "../contract";
 import { extrusions } from "./extrusions/backend";
 import { screen } from "./screen/index";
 import { fills } from "./fills";
@@ -32,3 +35,17 @@ export const backends = {
 } as const;
 
 export { extrusions, screen, fills, lines };
+
+/**
+ * The layer backends, which an effect without `backend:` attaches through:
+ * at attach, the one whose `layerTypes` include the layer's type (ml-3mwb.7
+ * U5, KTD4). A layer type none of them lists (circle, symbol, heatmap,
+ * raster, hillshade) has no backend yet: its effect shows the static layer.
+ * @internal
+ */
+export const LAYER_BACKENDS: readonly Backend[] = [extrusions, fills, lines];
+
+/** The layer backend that draws `layerType`, if one does. @internal */
+export function backendFor(layerType: string | undefined): Backend | undefined {
+  return layerType === undefined ? undefined : LAYER_BACKENDS.find((b) => b.layerTypes.includes(layerType));
+}

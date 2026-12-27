@@ -7,12 +7,14 @@
  * lines sit a fixed number of METRES apart (so they never stretch with the
  * face), faint diffuse shading, and glowing edges. Roofs grid in world
  * (x, y); walls grid in (along the wall, height), the wall's direction
- * taken from the face normal. Draws the layer's true heights.
+ * taken from the face normal. Draws the layer's true heights. It names no
+ * backend, so it applies to fill-extrusion, fill and line layers
+ * (ml-3mwb.7 U5): fills and lines are upward-facing surfaces (`i.isRoof`),
+ * gridded in world (x, y) like roofs.
  */
 
 import { z } from "zod/v3";
 import type { EffectDefinition } from "../contract";
-import { extrusions } from "../backends/extrusions/backend";
 
 const hex = z
   .string()
@@ -38,7 +40,6 @@ export type BlueprintParams = z.infer<typeof BlueprintParams>;
 export const blueprint: EffectDefinition<BlueprintParams> = {
   type: "blueprint",
   description: "A metre-scaled drafting grid on every face, with glowing edges.",
-  backend: extrusions,
   params: BlueprintParams,
   uniforms: (p) => ({ u_line: p.line, u_ground: p.ground, u_grid: p.grid, u_gain: p.gain }),
   fallback: (_p, layer) => layer,

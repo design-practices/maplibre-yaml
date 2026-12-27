@@ -15,7 +15,7 @@
 import { z } from "zod/v3";
 import { LngLatSchema, LngLatBoundsLikeSchema, ExpressionSchema } from "./base.schema";
 import { MapConfigSchema, MapBlockSchema, LegendConfigSchema, ControlPositionSchema } from "./map.schema";
-import { LayerOrReferenceSchema } from "./layer.schema";
+import { LayerOrReferenceSchema, checkLayersEffects } from "./layer.schema";
 import { STORY_MAP_KEYS } from "../scrollytelling/keys";
 
 export { STORY_MAP_KEYS };
@@ -579,6 +579,8 @@ export const ScrollytellingBlockSchema: z.ZodObject<any> = z
     // Layers (persistent across all chapters)
     layers: z
       .array(LayerOrReferenceSchema)
+      // each layer's effect, validated with its layer type (ml-3mwb.7 U5)
+      .superRefine(checkLayersEffects(1))
       .default([])
       .describe("Persistent layers (visible throughout story)"),
 

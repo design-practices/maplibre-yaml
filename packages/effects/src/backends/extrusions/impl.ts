@@ -68,7 +68,7 @@ import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix, type TileView, type TileCoord } from "./adapter";
-import { effectsUnsupported, runtimeFloor } from "../shared/guard";
+import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer, type Status } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
@@ -469,8 +469,7 @@ class ExtrusionEffect implements ShadowCaster {
     warnOnce(
       this.shadowOnly
         ? `[effects] "${this.layerId}" casts no ground shadow (${reason}).`
-        : `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
-            "the static layer renders instead — its declared fallback."
+        : notDrawnWarning(this.def.type, this.layerId, reason)
     );
     this.status = "absent";
     removeCaster(this.map, this, reason);

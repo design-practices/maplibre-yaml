@@ -10,7 +10,9 @@
  * densities, with a noisy paper margin and inked wall outlines.
  *
  * Written against the same public `registerEffect()` API as any third-party
- * effect: nothing here is privileged.
+ * effect: nothing here is privileged. It names no backend, so it applies to
+ * fill-extrusion, fill and line layers (ml-3mwb.7 U5): fills and lines are
+ * upward-facing surfaces (`i.isRoof`), so they take the roofs' tone.
  *
  * The atlas is a document image (`images:`), not a bundled asset — the
  * crosshatch classic ships Tangram's `hatch.png` (blocks/filter/imgs).
@@ -18,7 +20,6 @@
 
 import { z } from "zod/v3";
 import type { EffectDefinition } from "../contract";
-import { extrusions } from "../backends/extrusions/backend";
 
 const hex = z
   .string()
@@ -56,7 +57,6 @@ export const tangramExaggeration = (zoom: number): number => Math.max(1, 0.5 + (
 export const tonalHatch: EffectDefinition<TonalHatchParams> = {
   type: "tonal-hatch",
   description: "Tangram's crosshatch: pen-stroke density follows light per face.",
-  backend: extrusions,
   params: TonalHatchParams,
   textures: (p) => ({ u_atlas: p.atlas }),
   uniforms: (p) => ({ u_ink: p.ink, u_paper: p.paper, u_gain: p.gain, u_outline: p.outline }),
