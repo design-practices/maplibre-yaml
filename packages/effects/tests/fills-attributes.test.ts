@@ -13,7 +13,7 @@ import { buildLineFragmentShader } from "../src/backends/lines/shader";
 import { attributeLayout } from "../src/backends/shared/feature-table";
 import { idHash, propertyHash } from "../src/backends/shared/feature-hash";
 import { cameraMetres, worldAnchor } from "../src/backends/shared/pipeline";
-import { buildFragmentShader, fragmentPrelude, tableFetch, tableTexels, uniformDeclaration } from "../src/glsl";
+import { assembleFragment, buildFragmentShader, tableFetch, tableTexels } from "../src/glsl";
 import { makeTile } from "./helpers";
 
 const rect = (x0: number, y0: number, w: number, h: number): Array<[number, number]> => [
@@ -251,7 +251,7 @@ describe("i.camera on fills and lines (shared/pipeline.ts cameraMetres)", () => 
   it("the fill and line fragments read i.camera from u_fx_camera, not a zero", () => {
     const frag = "vec4 effect_color(EffectInput i) { return vec4(vec3(length(i.world - i.camera) / 3000.0), 1.0); }";
     expect(buildFragmentShader(frag, [], [])).toContain("i.camera = u_fx_camera;");
-    const line = buildLineFragmentShader(frag, [], [], null, 1, fragmentPrelude, uniformDeclaration);
+    const line = buildLineFragmentShader(frag, [], [], null, 1, assembleFragment);
     expect(line).toContain("uniform vec3 u_fx_camera;");
     expect(line).toContain("i.camera = u_fx_camera;");
     expect(line).not.toContain("i.camera = vec3(0.0)");

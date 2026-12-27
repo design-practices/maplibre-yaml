@@ -7,7 +7,7 @@
  * backends, as one object `attachLine(ctx, deps = lineDeps)` reads — so a
  * test can hand the implementation its own (fills/deps.ts is the model).
  */
-import { fragmentPrelude, uniformDeclaration, resolveUniform, checkUniformName } from "../../glsl";
+import { assembleFragment, resolveUniform, checkUniformName } from "../../glsl";
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
@@ -24,8 +24,7 @@ import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 
 /** A plain object, not a module namespace (see fills/deps.ts). */
 export const lineDeps = {
-  fragmentPrelude,
-  uniformDeclaration,
+  assembleFragment,
   resolveUniform,
   checkUniformName,
   warnOnce,

@@ -24,13 +24,13 @@ import {
 } from "../src/contract-inputs";
 import { CONTRACT_KINDS, EFFECT_INPUT_DOCS } from "../src/contract-inputs-doc";
 import {
+  assembleFragment,
   buildFragmentShader,
   buildVertexShader,
   fragmentPrelude,
   FRAGMENT_PRELUDE,
   resolveUniform,
   tableFetch,
-  uniformDeclaration,
 } from "../src/glsl";
 import { FILL_VERTEX_SHADER, fillVertexShader } from "../src/backends/fills/impl";
 import { buildLineFragmentShader } from "../src/backends/lines/shader";
@@ -165,8 +165,7 @@ const LINE_FS = buildLineFragmentShader(
   [],
   null,
   1,
-  fragmentPrelude,
-  uniformDeclaration
+  assembleFragment
 );
 
 type Today = Partial<Record<ScalarInputName, { value: string; evidence: [src: string, line: string][] }>>;
@@ -322,11 +321,22 @@ describe("emitting the struct from data changed no shader (captured at ce231954,
     vs3: () => buildVertexShader(LAYOUT.texels),
     fillVs0: () => fillVertexShader(),
     fillVs3: () => fillVertexShader(tableFetch(LAYOUT.texels, 1)),
-    linePlain: () => buildLineFragmentShader(plain, [], [], null, 1, fragmentPrelude, uniformDeclaration),
-    lineScreen: () => buildLineFragmentShader(screen, u, ["u_atlas"], null, 1, fragmentPrelude, uniformDeclaration),
-    lineAttrs: () => buildLineFragmentShader(attrs, u, [], LAYOUT, LAYOUT.texels, fragmentPrelude, uniformDeclaration),
+    linePlain: () => buildLineFragmentShader(plain, [], [], null, 1, assembleFragment),
+    lineScreen: () => buildLineFragmentShader(screen, u, ["u_atlas"], null, 1, assembleFragment),
+    lineAttrs: () => buildLineFragmentShader(attrs, u, [], LAYOUT, LAYOUT.texels, assembleFragment),
   };
-  /** sha-256 (first 16 hex) of each case's output at the base commit. */
+  /**
+   * sha-256 (first 16 hex) of each case's output at the base commit: the
+   * extrusion and fill shaders are still byte-identical after U4's shared
+   * assembly. The line shaders were re-captured at ml-3mwb.7 U4, which
+   * moved lines onto that assembly with exactly two text changes and no
+   * value change: the comment above `i.across` moved out of the GLSL into
+   * the line descriptor's TypeScript, and the coverage scale became the
+   * descriptor's epilogue (`fx_fragColor = effect_color(i) * alpha;` is now
+   * `fx_fragColor = effect_color(i);` then `fx_fragColor *= alpha;`, the
+   * same product). e2e/effects-looks-unchanged.spec.ts shows the lines
+   * draw the same pixels as before.
+   */
   const BASELINE: Record<string, string> = {
     prelude: "a53bf545912acf55",
     preludeAttrs: "f832e90dadc96f8d",
@@ -339,12 +349,12 @@ describe("emitting the struct from data changed no shader (captured at ce231954,
     vs3: "52d661d71631f9ca",
     fillVs0: "0bfd9af2180e05eb",
     fillVs3: "e91b17fae68a75af",
-    linePlain: "eeb3919445ac4e3f",
-    lineScreen: "0de0052b09f530bf",
-    lineAttrs: "18f4864c97e393df",
+    linePlain: "8a31c3e4f8ba1fd3",
+    lineScreen: "9b999e8ece4f251b",
+    lineAttrs: "de6053ba0c9aad76",
   };
 
-  it("every extrusion, fill and line shader is byte-identical to the baseline", () => {
+  it("every extrusion, fill and line shader is byte-identical to the baseline (lines: as re-captured at U4)", () => {
     const now = Object.fromEntries(
       Object.entries(cases).map(([k, f]) => [k, createHash("sha256").update(f()).digest("hex").slice(0, 16)])
     );

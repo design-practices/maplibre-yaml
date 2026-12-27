@@ -1,0 +1,5 @@
+---
+"@maplibre-yaml/effects": minor
+---
+
+One effect contract across extrusions, fills and lines. Every effect's `EffectInput` (`i.*`) is now built by one shared assembly for all three kinds: each kind supplies the inputs it can (a wall's `uv` and `faceSize`, a roof's `edge`, a line's `along`, `across` and `width`), and every input a kind cannot supply reads that kind's documented neutral value instead of a value each backend hard-coded on its own. The neutral values are the ones each kind already read, so no effect draws differently: `edge` reads 0 on walls and 1024 on fills and lines, `diffuse` 0.9196919 and `normal` (0, 0, 1) on fills and lines, `uv` (0.5, 0.5) and `faceSize` (0, 0) on roofs and fills, `height` 0 on fills and lines, `isRoof` true on roofs, fills and lines, `along`, `across` and `width` 0 off lines, `feature` 0 without a feature table, and `screen` (0, 0) when the effect never reads it. An effect that reads an input its kind lacks still compiles and draws, reading that input's neutral value (a fill effect reading `i.along` reads 0). The five gallery looks and the tonal-hatch and blueprint built-ins render pixel for pixel as before.

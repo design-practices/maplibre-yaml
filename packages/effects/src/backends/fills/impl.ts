@@ -68,7 +68,9 @@ let D: FillDeps;
  * for an effect that reads the feature table, `a_fidx` (location 1) with
  * the table fetch (`fetch`, glsl.ts `tableFetch`). It writes the same
  * varyings as the extrusions stage, so every effect's fragment is assembled
- * by the same `buildFragmentShader` — a fill is a roof at height 0.
+ * by the same `buildFragmentShader` (glsl.ts `SURFACE_FRAGMENT`, the shared
+ * `i.*` assembly) — a fill is a roof at height 0, and each constant below
+ * is the fill's neutral value of its input (contract-inputs.ts).
  */
 export function fillVertexShader(fetch = { inputs: "", outputs: "", body: "" }): string {
   return `#version 300 es

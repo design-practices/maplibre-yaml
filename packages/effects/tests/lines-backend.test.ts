@@ -13,7 +13,8 @@ import { backends } from "../src/backends";
 import type { EffectDefinition } from "../src/contract";
 import { fakeMap, stubBrowser } from "./fake-map";
 import { buildLineFragmentShader, lineVertexShader } from "../src/backends/lines/shader";
-import { fragmentPrelude, uniformDeclaration, buildFragmentShader } from "../src/glsl";
+import { assembleFragment, fragmentPrelude, buildFragmentShader } from "../src/glsl";
+import { attributeLayout } from "../src/backends/shared/feature-table";
 
 const def = {
   type: "stream",
@@ -145,15 +146,30 @@ describe("line shaders", () => {
   });
 
   it("the line fragment fills them from the stroke, scales by coverage, and clips to the tile square", () => {
-    const fs = buildLineFragmentShader(def.fragment, [], [], null, 1, fragmentPrelude, uniformDeclaration);
+    const fs = buildLineFragmentShader(def.fragment, [], [], null, 1, assembleFragment);
     expect(fs).toContain("i.along = (fx_v_line.w + clamp(t, 0.0, len)) * u_fx_mpu;");
     expect(fs).toContain("i.across = hw > 0.0 ? clamp(-sign(s) * dist / hw, -1.0, 1.0) : 0.0;");
-    expect(fs).toContain("fx_fragColor = effect_color(i) * alpha;");
+    expect(fs).toContain("fx_fragColor = effect_color(i);\n  fx_fragColor *= alpha;\n  if (!keep) discard;\n}");
     expect(fs).toContain("Q.x < u_fx_extent");
     // the author's code last, under #line 1
     expect(fs.trimEnd().endsWith(def.fragment)).toBe(true);
     const vs = lineVertexShader(2);
     expect(vs).toContain("layout(location = 7) in vec4 a_t1;");
     expect(vs).toContain("gl_VertexID");
+  });
+
+  it("the line vertex stage writes every varying the shared assembly's line fragment reads (ml-3mwb.7 U4)", () => {
+    const declared = (src: string, q: "in" | "out") =>
+      [...src.matchAll(new RegExp(`^(flat )?${q} (\\w+) (fx_v_\\w+);`, "gm"))].map((m) => `${m[1] ?? ""}${m[2]} ${m[3]}`).sort();
+    const layout = attributeLayout({ floors: { type: "number" }, tint: { type: "color" } });
+    for (const texels of [1, layout.texels]) {
+      const fs = buildLineFragmentShader(def.fragment, [], [], texels > 1 ? layout : null, texels, assembleFragment);
+      const vs = lineVertexShader(texels);
+      const reads = declared(fs, "in");
+      expect(reads.length, `${texels} texels`).toBe(6 + texels);
+      expect(declared(vs, "out")).toEqual(expect.arrayContaining(reads));
+      const main = vs.slice(vs.indexOf("void main()"));
+      for (const r of reads) expect(main, r).toMatch(new RegExp(`^\\s*${r.split(" ").pop()} = `, "m"));
+    }
   });
 });

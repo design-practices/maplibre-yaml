@@ -89,9 +89,11 @@ export type EffectInputName = ScalarInputName | (typeof CONTRACT_STRUCT_INPUTS)[
 export type Neutral = string | readonly [wall: string, roof: string, fill: string, line: string];
 
 /**
- * Every scalar input's neutral value. Where a kind supplies one as a
- * constant today (`glsl.ts` main() with the extrusions and fills vertex
- * stages, `backends/lines/shader.ts`), this is that constant:
+ * Every scalar input's neutral value: what the shared assembly (`glsl.ts`
+ * `assembleFragment`, ml-3mwb.7 U4) writes for every input a kind's
+ * descriptor omits. Where a kind supplied one as a constant before that
+ * assembly (`glsl.ts` main() with the extrusions and fills vertex stages,
+ * `backends/lines/shader.ts`), this is that constant:
  *
  * - `uv` (0.5, 0.5) on roofs and fills; `faceSize` (0, 0) on roofs (the
  *   vertex stage writes (0, a_fh), and the packer writes a_fh 0 on a roof,

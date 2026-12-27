@@ -24,7 +24,7 @@
  * coverage and only then are the fragments outside the stroke discarded.
  */
 
-import type { ResolvedUniform } from "../../glsl";
+import type { assembleFragment, FragmentKind, ResolvedUniform } from "../../glsl";
 import type { AttributeLayout } from "../shared/feature-table";
 
 /** The line vertex stage; `texels` per-feature vec4s per instance (≥ 1). */
@@ -84,56 +84,31 @@ ${copy}
 }
 
 /**
- * Assemble a line effect's fragment shader: the shared `EffectInput`
- * prelude (`fragmentPrelude`, passed in so this lazy chunk adds no copy of
- * it), the effect's uniforms and samplers, and the line `main()`.
+ * The line kind's part of the shared fragment assembly (glsl.ts
+ * `assembleFragment`, KTD2): it stays in this lazy chunk and is handed to
+ * the assembler, so no line code reaches the main entries. The preamble
+ * decides coverage; `i.uv` and `i.faceSize` are the stroke as a face
+ * (along the segment, across the stroke) and `along`, `across` and `width`
+ * the line's own inputs; every other input reads its line neutral value
+ * (contract-inputs.ts: `normal` up, `diffuse` the fixed lights on an
+ * upward face, `height` 0, `isRoof` true, `edge` 1024).
  */
-export function buildLineFragmentShader(
-  fragment: string,
-  uniforms: ResolvedUniform[],
-  samplers: string[],
-  layout: AttributeLayout | null,
-  texels: number,
-  prelude: (layout?: AttributeLayout | null) => string,
-  declare: (u: ResolvedUniform) => string
-): string {
-  const flats = Array.from({ length: texels }, (_, k) => `flat in vec4 fx_v_t${k};`).join("\n");
-  const comp = "xyzw";
-  const attrs = (layout?.slots ?? [])
-    .map((a) => {
-      const texel = `fx_v_t${1 + (a.channel >> 2)}`;
-      const value = a.size === 4 ? texel : `${texel}.${comp[a.channel & 3]}`;
-      return `  i.attr.${a.name} = ${value};\n  i.has.${a.name} = (fx_presence & ${1 << a.bit}) != 0;`;
-    })
-    .join("\n");
-  const decls = [...uniforms.map(declare), ...samplers.map((s) => `uniform sampler2D ${s};`)].join("\n");
-  const usesScreen = /\.screen\b/.test(fragment);
-  return `#version 300 es
-precision highp float;
-precision highp int;
-in vec2 fx_v_pos;
+export const LINE_FRAGMENT: FragmentKind = {
+  kinds: ["line"],
+  varyings: `in vec2 fx_v_pos;
 in vec3 fx_v_world;
 flat in vec4 fx_v_seg;
 flat in vec4 fx_v_join;
 flat in uvec2 fx_v_kind;
-flat in vec4 fx_v_line;
-${flats}
-uniform float u_fx_time;
-uniform vec3 u_fx_sun;
-uniform vec3 u_fx_camera;
-uniform float u_fx_block;
-uniform float u_fx_mpu;
+flat in vec4 fx_v_line;`,
+  uniforms: `uniform float u_fx_mpu;
 uniform float u_fx_tpp;
 uniform float u_fx_dpr;
 uniform float u_fx_extent;
 uniform mat4 u_fx_matrix;
 uniform vec2 u_fx_viewport;
-${decls}
-${prelude(layout)}
-out vec4 fx_fragColor;
-vec4 effect_color(EffectInput i);
-void main() {
-  vec2 Q = fx_v_pos;
+`,
+  preamble: `  vec2 Q = fx_v_pos;
   vec2 A = fx_v_seg.xy, B = fx_v_seg.zw;
   vec2 d = B - A;
   float len = length(d);
@@ -177,30 +152,36 @@ void main() {
   float alpha = clamp((outset - dist) / tpp / blur2, 0.0, 1.0);
   keep = keep && alpha > 0.0;
 
-  EffectInput i;
-  i.uv = vec2(len > 0.0 ? clamp(t / len, 0.0, 1.0) : 0.0, hw > 0.0 ? clamp(0.5 + 0.5 * s / hw, 0.0, 1.0) : 0.5);
-  i.faceSize = vec2(len * u_fx_mpu, 2.0 * hw * u_fx_mpu);
-  i.normal = vec3(0.0, 0.0, 1.0);
-  i.diffuse = 0.9196919;
-  i.height = 0.0;
-  i.isRoof = true;
-  i.screen = ${usesScreen ? "gl_FragCoord.xy" : "vec2(0.0)"};
-  i.time = u_fx_time;
-  i.world = fx_v_world;
-  i.sun = u_fx_sun;
-  i.lit = max(u_fx_sun.z, 0.0);
-  i.feature = fx_v_t0.x;
-  i.camera = u_fx_camera;
-  i.edge = 1024.0;
-  i.along = (fx_v_line.w + clamp(t, 0.0, len)) * u_fx_mpu;
-  // tile y points south: the left of the direction of travel is -n in the world
-  i.across = hw > 0.0 ? clamp(-sign(s) * dist / hw, -1.0, 1.0) : 0.0;
-  i.width = 2.0 * hw / tpp;
-  i.block = max(u_fx_block, 1.0);
-${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i) * alpha;
+`,
+  inputs: {
+    uv: "vec2(len > 0.0 ? clamp(t / len, 0.0, 1.0) : 0.0, hw > 0.0 ? clamp(0.5 + 0.5 * s / hw, 0.0, 1.0) : 0.5)",
+    faceSize: "vec2(len * u_fx_mpu, 2.0 * hw * u_fx_mpu)",
+    world: "fx_v_world",
+    lit: "max(u_fx_sun.z, 0.0)",
+    along: "(fx_v_line.w + clamp(t, 0.0, len)) * u_fx_mpu",
+    // tile y points south: the left of the direction of travel is -n in the world
+    across: "hw > 0.0 ? clamp(-sign(s) * dist / hw, -1.0, 1.0) : 0.0",
+    width: "2.0 * hw / tpp",
+  },
+  // the effect's premultiplied colour, scaled by the coverage; only then
+  // are the fragments outside the stroke dropped (its derivatives stay defined)
+  epilogue: `  fx_fragColor *= alpha;
   if (!keep) discard;
-}
-#line 1
-${fragment}
-`;
+`,
+};
+
+/**
+ * Assemble a line effect's fragment shader: the shared assembly
+ * (`assembleFragment`, passed in so this lazy chunk adds no copy of it or
+ * of the `EffectInput` prelude) over {@link LINE_FRAGMENT}.
+ */
+export function buildLineFragmentShader(
+  fragment: string,
+  uniforms: ResolvedUniform[],
+  samplers: string[],
+  layout: AttributeLayout | null,
+  texels: number,
+  assemble: typeof assembleFragment
+): string {
+  return assemble(LINE_FRAGMENT, fragment, uniforms, samplers, layout, texels);
 }

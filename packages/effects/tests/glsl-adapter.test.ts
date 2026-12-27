@@ -5,6 +5,13 @@
 import { describe, it, expect } from "vitest";
 import { resolveUniform, buildFragmentShader, parseHexColor, FRAGMENT_PRELUDE, tonalHatch, blueprint } from "../src/index";
 import { probeTiles, probeMainMatrix, isMercator, hasTerrain, layerOrder } from "../src/backends/shared/adapter";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assembleFragment, SURFACE_FRAGMENT, type FragmentKind } from "../src/glsl";
+import { buildLineFragmentShader, LINE_FRAGMENT } from "../src/backends/lines/shader";
+import { CONTRACT_INPUTS, neutralFor, type ScalarInputName } from "../src/contract-inputs";
+import { attributeLayout } from "../src/backends/shared/feature-table";
 
 describe("uniform inference", () => {
   it("maps values to GLSL types", () => {
@@ -133,5 +140,108 @@ describe("MapLibre internals adapter (feature check)", () => {
   it("reads the layer order (with a getStyle fallback)", () => {
     expect(layerOrder({ getLayersOrder: () => ["a", "b"] } as never)).toEqual(["a", "b"]);
     expect(layerOrder({ getStyle: () => ({ layers: [{ id: "x" }] }) } as never)).toEqual(["x"]);
+  });
+});
+
+/**
+ * One `i.*` assembly for every kind (ml-3mwb.7 U4, KTD2): extrusions and
+ * fills (the surface assembly) and lines each hand a descriptor to
+ * `assembleFragment`, which assigns every input exactly once — the frame's
+ * inputs, the kind's expressions, and the kind's neutral value
+ * (contract-inputs.ts) for every input the kind omits.
+ */
+describe("one i.* assembly for every kind (ml-3mwb.7 U4)", () => {
+  const LAYOUT = attributeLayout({ floors: { type: "number" }, tint: { type: "color" } });
+  const PLAIN = "vec4 effect_color(EffectInput i) { return vec4(i.uv, i.edge, 1.0); }";
+  const SCREEN = "vec4 effect_color(EffectInput i) { return vec4(i.screen, i.feature, 1.0); }";
+  const ATTRS = "vec4 effect_color(EffectInput i) { return i.has.tint ? i.attr.tint : vec4(i.attr.floors); }";
+
+  interface Variant {
+    label: string;
+    kind: FragmentKind;
+    fs: string;
+    /** The source reads `.screen`; the shader has a feature table; the layout declares attributes. */
+    screen: boolean;
+    table: boolean;
+    layout: boolean;
+  }
+  const line = (src: string, layout: typeof LAYOUT | null) =>
+    buildLineFragmentShader(src, [], [], layout, layout?.texels ?? 1, assembleFragment);
+  const variants: Variant[] = [
+    { label: "surface", kind: SURFACE_FRAGMENT, fs: buildFragmentShader(PLAIN, [], []), screen: false, table: false, layout: false },
+    { label: "surface, screen and feature", kind: SURFACE_FRAGMENT, fs: buildFragmentShader(SCREEN, [], []), screen: true, table: true, layout: false },
+    { label: "surface, attributes", kind: SURFACE_FRAGMENT, fs: buildFragmentShader(ATTRS, [], [], LAYOUT), screen: false, table: true, layout: true },
+    { label: "line", kind: LINE_FRAGMENT, fs: line(PLAIN, null), screen: false, table: true, layout: false },
+    { label: "line, screen", kind: LINE_FRAGMENT, fs: line(SCREEN, null), screen: true, table: true, layout: false },
+    { label: "line, attributes", kind: LINE_FRAGMENT, fs: line(ATTRS, LAYOUT), screen: false, table: true, layout: true },
+  ];
+
+  /** `[input, expression]` of every `i.<input> = <expression>;` in main(), in order. */
+  const assignments = (fs: string) => {
+    const main = fs.slice(fs.indexOf("void main() {"), fs.indexOf("#line 1"));
+    return [...main.matchAll(/^ {2}i\.([\w.]+) = (.+);$/gm)].map((m) => [m[1]!, m[2]!] as const);
+  };
+
+  /** What the frame supplies on every kind (glsl.ts assembleFragment). */
+  const frame = (v: Variant): Record<string, string> => ({
+    ...(v.screen ? { screen: "gl_FragCoord.xy" } : {}),
+    time: "u_fx_time",
+    sun: "u_fx_sun",
+    ...(v.table ? { feature: "fx_v_t0.x" } : {}),
+    camera: "u_fx_camera",
+    block: "max(u_fx_block, 1.0)",
+  });
+
+  it("every i.* field is assigned exactly once per kind, in struct order, and nothing else is", () => {
+    for (const v of variants) {
+      const names = assignments(v.fs).map(([n]) => n);
+      const members = v.layout ? LAYOUT.slots.flatMap((a) => [`attr.${a.name}`, `has.${a.name}`]) : [];
+      expect(names, v.label).toEqual([...CONTRACT_INPUTS.map(([, n]) => n), ...members]);
+    }
+  });
+
+  it("each input reads the frame's value, the kind's expression, or the kind's neutral value", () => {
+    for (const v of variants) {
+      const supplied: Record<string, string | undefined> = { ...frame(v), ...v.kind.inputs };
+      for (const [name, expr] of assignments(v.fs)) {
+        if (name.includes(".")) continue; // attr / has members: the feature table's channels
+        const want = supplied[name] ?? neutralFor(name as ScalarInputName, v.kind.kinds[0]!);
+        expect(expr, `${v.label}: i.${name}`).toBe(want);
+      }
+    }
+  });
+
+  it("the kinds an assembly draws agree on the neutral value of every input it omits", () => {
+    expect(SURFACE_FRAGMENT.kinds).toEqual(["wall", "roof", "fill"]);
+    expect(LINE_FRAGMENT.kinds).toEqual(["line"]);
+    for (const kind of [SURFACE_FRAGMENT, LINE_FRAGMENT]) {
+      for (const [, name] of CONTRACT_INPUTS) {
+        if (kind.inputs[name] !== undefined) continue;
+        const values = kind.kinds.map((k) => neutralFor(name, k));
+        expect(new Set(values).size, `${kind.kinds.join("/")}: ${name} reads ${values.join(" / ")}`).toBe(1);
+      }
+    }
+  });
+
+  it("a line supplies only its stroke; normal, diffuse, height, isRoof and edge read its neutral values", () => {
+    expect(Object.keys(LINE_FRAGMENT.inputs).sort()).toEqual(["across", "along", "faceSize", "lit", "uv", "width", "world"]);
+    const fs = line(PLAIN, null);
+    for (const name of ["normal", "diffuse", "height", "isRoof", "edge"] as const) {
+      expect(fs, name).toContain(`  i.${name} = ${neutralFor(name, "line")};\n`);
+    }
+  });
+
+  it("no backend writes i.* outside the shared assembly", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "../src");
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
+    const writers = files(root)
+      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => {
+        const src = readFileSync(f, "utf8");
+        return /^\s*i\.\w+(?:\.\w+)? = /m.test(src) || /\bEffectInput i;/.test(src);
+      })
+      .map((f) => f.slice(root.length + 1));
+    expect(writers).toEqual(["glsl.ts"]);
   });
 });

@@ -426,8 +426,7 @@ class LineEffect {
       this.textures.map((t) => t.name),
       this.layout,
       this.texels,
-      D.fragmentPrelude,
-      D.uniformDeclaration
+      D.assembleFragment
     );
     this.program = D.link(gl, lineVertexShader(this.texels), fs, `effect "${this.def.type}"`);
     this.loc = {};
