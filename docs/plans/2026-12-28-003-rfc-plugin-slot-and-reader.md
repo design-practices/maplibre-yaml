@@ -1,0 +1,180 @@
+---
+title: "RFC: one plugin slot and a reader interface (ADR-002 prerequisite)"
+type: rfc
+date: 2026-12-28
+status: draft for maintainer review (bead ml-0vdf.3)
+companions: 2026-12-28-001-adr-002-package-split-and-naming.md, 2026-12-28-002-package-map-and-upstream.md
+measured_on: main at fce47ca6
+---
+
+# RFC: one plugin slot and a reader interface
+
+ADR-002 splits `core` into a document package and a runtime, and makes formats and effects standalone plugins that import nothing from this repo. Two contracts have to exist for that to hold: a way for plugins to register, and a way for the document package to read remote bytes without owning any network code. This RFC designs both on paper, against the code as it is today, so the design can be argued before 0.12 ships and built after. Nothing here moves a file.
+
+## 1. What exists today: three seams and a registry
+
+### 1a. The effects host (`core/src/effects-host.ts`, `effects/src/host.ts`)
+
+A realm-global slot, `globalThis[Symbol.for("@maplibre-yaml/effects-host")]`, holding one `EffectsHost` with `apiVersion: 1` and the methods `types()`, `validate(effect, layerType)`, `attach(map, layers, options)`, `lower(effect, layer)`, and the optional, additive `validateScene(scene)` and `attachScene(map, scene)`. Core reads it in six places: the layer and map schemas, `parser/effect-checks.ts`, `parser/validation-utils.ts`, `emitter/lower-effects.ts`, and `<ml-map>`, which also subscribes with `onEffectsHost` so a host that loads after the map still attaches. The effects package installs it from `effects/register`. The slot is on `globalThis` because core ships several bundles and a page can load two; a module variable would exist twice.
+
+What works: zero bytes without effects, late registration, fallback by construction, optional additive methods. What is ad hoc: the version is a literal `1` nobody checks (no `apiVersion` read exists in core), the `EffectsHost` type is declared twice and kept in step by hand, and the slot knows only one kind of plugin.
+
+### 1b. Extension slots and the decoder seam (`extension-slots.ts`, `formats/decoders.ts`, `formats/host-link.ts`)
+
+Two mechanisms for core's own lazy code, both internal:
+
+- **Extension slots** hold core modules that only some documents need (`classify`, `source-checks`, `extras`, `messages`, `sun`). The synchronous parse throws `ExtensionPending` naming the empty slots a document needs; `parseDocumentText` loads them through `getDecoder` and retries, up to three times.
+- **The decoder seam** is a table of lazy imports in two groups: third-party reader chunks (`pmtiles`, `flatgeobuf`, `geoparquet`, `cog`, `grid`, `flow`, `proj`, `stac`) and core-code chunks (`story`, `classify`, `extras`, `messages`, `sun`, `update`, `toml`, `convert`, `live`). Reader chunks register their failure wording on load. In the CDN build, core-code chunks reach the entry's module instances through the **host link**, a second realm-global registry keyed by the exact core version, so a chunk from another version fails with a "copy the whole dist/" notice.
+
+These are not plugins. They are how one package loads its own code late. The split keeps them as internal mechanisms of whichever package owns each module.
+
+### 1c. The reader host interfaces (`renderer/cloud-host.ts`, `grid-host.ts`, `stac-host.ts`)
+
+Each reader chunk declares what it needs from its host, and the renderer implements it: `CloudHost` (format errors, decoder access, size limits from the document's load mode, `openWhole`, a small `http` object with `fetchTail`, `fetchWhole`, range-reply checks, console wording, property-name recording), `CogHost` (header read sharing), `PmtilesHost` (range checks, MLT docs link), `GridLoadHost` (whole fetch with a byte cap, URL resolution and safety), `StacHost` (`fetchJson` with a byte cap, URL resolution, limits). The renderer builds `cloudHost` and `gridHost` as module constants; `resolveStacSources` builds a `StacHost` from its options; the CLI passes its own `fetchJson` and its own range reader into `resolveStacSources` and `readCogHeader`.
+
+This is already the shape of a reader interface, inverted: the reader declares, the host supplies. The CLI proves the pattern works in Node. What is ad hoc: the interfaces live in the renderer, so the formats code imports runtime types; limits and wording are mixed into the same objects as transport; and the parse-time checks that need bytes (`source-checks`, `stac-checks`, `cog-checks`, `format-checks`) each find their reader differently.
+
+### 1d. The `x-*` extension registry (`extensions/registry.ts`)
+
+A host registers a namespace with a zod schema; blocks in that namespace are validated before any consumer sees them and dropped otherwise. This is document-level extensibility for hosts such as map-party. It is not a code plugin and this RFC leaves it alone, with one note in §6.
+
+## 2. Goals and non-goals
+
+Goals: one registration mechanism for every plugin kind; an integer protocol version that is actually checked; the document package declares every contract and imports no network or GL code; plugins import nothing from this repo; the CLI and the runtime supply the same reader shape; editors get JSON Schema for plugin params; late registration keeps working; a page with two bundles keeps working.
+
+Non-goals: changing what effects do; changing how core's own lazy chunks load; redesigning `x-*` namespaces; supporting more than one registered plugin per kind at once.
+
+## 3. The plugin slot
+
+### 3a. Shape
+
+One realm-global registry, `globalThis[Symbol.for(SLOT_KEY)]`, owned by the document package:
+
+```ts
+interface PluginSlot {
+  readonly protocol: 1;                      // the slot's own protocol
+  readonly kinds: Map<PluginKind, Registered>;
+  readonly listeners: Map<PluginKind, Set<(p: Registered) => void>>;
+}
+
+type PluginKind = "effects" | "reader" | (string & {});   // "models" later
+
+interface Registered<I = unknown> {
+  kind: PluginKind;
+  protocol: number;              // integer, per kind
+  name: string;                  // package name, for messages
+  version: string;               // package version, for messages
+  impl: I;
+  paramSchemas?: Record<string, ZodType>;        // by type name, for parse-time validation
+  jsonSchema?: Record<string, JsonSchema>;       // by type name, for editors (§5)
+}
+
+function registerPlugin(entry: Registered): void;
+function plugin<K>(kind: K): Registered<ImplOf<K>> | undefined;
+function onPlugin<K>(kind: K, listener: (p: Registered<ImplOf<K>>) => void): () => void;
+```
+
+`SLOT_KEY` is `"@maplibre-yaml/plugins"` while the packages carry their current names and becomes the new brand's key at the rename. The transition is a one-line constant, and the old effects key is read as a fallback for one minor so an older effects package still attaches.
+
+### 3b. Protocol rules
+
+- Each kind has an integer protocol. The document package declares the current one per kind (`EFFECTS_PROTOCOL = 1`, `READER_PROTOCOL = 1`) and the range it accepts.
+- Registration with a protocol outside the accepted range is refused with one console error naming both packages and both numbers. Validation then proceeds as if no plugin were present, which is today's fallback path, so a mismatch degrades to "static layer, one warning" and never to a broken map.
+- Additive methods stay optional on the interface, as `attachScene` is today. A new required method is a new protocol number.
+- The slot's own `protocol` guards the registry object itself: a newer document package finding an older slot object on the page upgrades it in place; an older package finding a newer one uses only the fields it knows.
+
+### 3c. The `effects` kind
+
+`impl` is today's `EffectsHost` unchanged: `types`, `validate`, `attach`, `lower`, `validateScene?`, `attachScene?`. `paramSchemas` is new and optional: the effect registry already holds a zod schema per effect type, so the effects package can hand them over, and the document package can validate `effect:` params in its own diagnostics path instead of calling `validate()` across the boundary. Both routes stay valid under protocol 1; `paramSchemas` is preferred when present.
+
+The six core call sites become `plugin("effects")?.impl` and `<ml-map>`'s wait becomes `onPlugin("effects", …)`. The effects package's `host.ts` keeps `createEffectsHost` and replaces `installEffectsHost` with a `registerPlugin` call. The duplicate `EffectsHost` type moves to one place: the document package publishes it, and the effects package copies it under a test that diffs the two declarations, since the plugin may not import the framework.
+
+### 3d. The `reader` kind
+
+`impl` is a factory, not a reader: `createReader(transport: Transport, options: ReaderOptions): Reader`. The formats plugin registers it. The runtime and the CLI call it with their own transport (§4). The document package never calls it; it only receives the resulting `Reader`.
+
+## 4. The reader interface
+
+### 4a. Two layers, by who knows what
+
+The network belongs to the host, because the host owns origin policy, timeouts, CORS, caching and console wording. Format knowledge belongs to the plugin. So:
+
+```ts
+// Declared by the document package. Implemented by the runtime (fetch + capabilities policy) and the CLI (Node fetch + file: URLs).
+interface Transport {
+  fetchRange(url: string, start: number, end?: number, signal?: AbortSignal): Promise<RangeReply>;
+  fetchTail(url: string, bytes: number, signal?: AbortSignal): Promise<RangeReply>;
+  fetchWhole(url: string, options: { maxBytes: number; signal?: AbortSignal }): Promise<ArrayBuffer>;
+  fetchJson(url: string, options: { maxBytes: number; signal?: AbortSignal }): Promise<unknown>;
+  absoluteUrl(href: string, base?: string): string;
+  allowsUrl(url: string): Error | undefined;      // the capabilities policy, today renderer.refuseUrl
+}
+
+// Declared by the document package. Implemented by the formats plugin on top of a Transport.
+interface Reader {
+  probe(url: string, hint?: { format?: CloudFormat; type?: string }): Promise<Probe>;
+  readFeatures(url: string, options: ReadOptions): Promise<FeatureCollection>;
+  resolveStac(ref: StacRef, options: StacOptions): Promise<StacResolution>;
+  decodeGrid(url: string, options: GridOptions): Promise<GridField>;
+}
+
+interface Probe {
+  format: CloudFormat;
+  header: PmtilesHeader | CogHeader | ParquetFooter | FgbHeader;
+  crs?: string;
+  columns?: string[];
+  size?: number;
+  encoding?: "mvt" | "mlt";
+}
+```
+
+`ReadOptions` carries what today's `CloudHost` reads from the document on the reader's behalf: `columns` (from `columns.ts`), `limits` (from `sizeLimits` and `loadModeOf`), `byView` bounds, and the callbacks of `FlatGeobufCallbacks`. The reader receives options; it never sees a document.
+
+### 4b. Failures cross as codes
+
+The plugin throws `FormatFailure { code, detail?, cause? }` with the codes that `describeFailure` already distinguishes (range-unreadable, body-too-large, whole-file-too-large, chunk, foreign-chunk, not-cloud-optimized, unsupported-crs, and so on). The document package owns the wording (`wording/*`, `student-messages`, `i18n`) and maps codes to messages. The reader chunk's habit of registering wording on load (`registerFailureWording`) ends; the plugin ships no words.
+
+### 4c. What validation does without a reader
+
+Validation becomes two phases, which is already how the CLI behaves:
+
+1. **Offline**, synchronous: schema, sugar expansion, `classify:` compilation, reserved prefixes, effect params through `paramSchemas`, format detection from scheme and extension, column selection, Protomaps shorthand. Always runs.
+2. **Checked**, asynchronous, given a `Reader`: PMTiles header (MLT encoding, int64 floor), COG header (bands, CRS, tiling), GeoParquet columns against the selection, STAC resolution, grid geometry. Runs when a reader is supplied. Without one, each check emits a single `info` diagnostic, "not checked: no reader", once per document, so an editor integration that cannot fetch is honest rather than silent.
+
+The runtime and the CLI always supply a reader. `mlym validate` keeps `--resolve` for the STAC walk because it is the one check that can be slow.
+
+### 4d. Who builds what
+
+| Piece | Today | After |
+|---|---|---|
+| `renderer/cloud-sources.ts` `cloudHost` | one object with transport, limits, wording, decoder access | a `Transport` built from the capabilities policy, plus runtime callbacks passed in `ReadOptions` |
+| `renderer/grid-sources.ts` `gridHost` | same pattern | same `Transport`; grid limits in `GridOptions` |
+| `data/resolve-stac.ts` | builds a `StacHost` from `options.fetchJson` | calls `reader.resolveStac` |
+| `cli/lib/cog-refs.ts`, `cli/lib/stac.ts`, `cli/lib/data-loader.ts` | three private fetch wrappers | one Node `Transport`, one `Reader` |
+| `parser/{source,stac,cog,format}-checks.ts` | find bytes through `getDecoder` and the host objects | take a `Reader` argument in the checked phase |
+
+## 5. JSON Schema for plugin params
+
+The document package generates `schemas/json/*` from zod today. With `jsonSchema` on the registration, the `schema` command and the published schemas merge the fragments of the plugins installed in that environment: `effect.type` becomes an enum of registered types and each type's params a `oneOf` branch. Without plugins, `effect` stays an open object with a `type` string, as today. The effects package produces its fragments from the same zod schemas with the generator the document package already uses, so the two cannot drift. Fragments are data; no plugin imports the generator.
+
+## 6. What this does not touch, and why
+
+- **Core's own lazy chunks** keep `extension-slots.ts` and the decoder table, split by owner: `classify`, `source-checks`, `sun`, `toml`, `convert` with the document package; `story`, `extras`, `messages`, `update`, `live`, `flow`, and the reader chunks with the runtime. The host link stays a CDN-build mechanism of the runtime.
+- **The `x-*` registry** stays as it is. A later protocol could let a plugin register namespaces through the slot, which would let the effects plugin own `x-effects` keys without core knowing them; that is a separate RFC.
+- **`capabilities.ts`** stays in the document package as policy; the runtime's `Transport.allowsUrl` is where policy meets the network.
+
+## 7. Migration inside `core`, before any package exists
+
+1. Add `plugins.ts` with the slot, the `effects` kind wrapping today's `EffectsHost`, and the fallback read of the old effects key. Switch the six call sites. The effects package registers through both keys for one minor. Tests: two bundles on one page share the slot; a wrong protocol is refused and the fallback path runs; a host registered after `<ml-map>` still attaches.
+2. Add `Transport`, `Reader`, `Probe`, `FormatFailure` types and codes under the document side. Build the runtime `Transport` from the capabilities policy and the Node `Transport` in the CLI. Make `cloudHost`, `gridHost` and `resolveStacSources` consume them. Tests: the CLI and the browser produce the same diagnostics for the same PMTiles, COG and GeoParquet fixtures.
+3. Give the parse-time checks a `Reader` parameter and the "not checked: no reader" diagnostic. Move wording registration out of the reader chunks.
+4. Register the `reader` kind from the formats code and delete the three `*-host.ts` interfaces in the renderer.
+5. Only now do the boundary lint rules for formats pass in error mode.
+
+## 8. Open questions for the maintainer
+
+1. Is one registered plugin per kind enough, or should `effects` allow several registries on one page (two effect packages)? The current single host says one; the slot could hold a list later without a protocol bump if `impl` arrays are allowed from the start.
+2. Should the reader's `Probe` be the public API that `mlym prepare` and the Python tooling would also use? If so it deserves its own stability promise.
+3. Does a plugin declare the document version range it understands (`version: 2` today)? Cheap to add to `Registered` now, awkward to add later.
+4. Should the offline phase refuse to emit when a check could not run, or emit with the `info` diagnostic? The ADR's escape-hatch rule argues for emitting.
+5. The slot key during the transition: `"@maplibre-yaml/plugins"` with the old effects key as fallback, or jump straight to the new brand's key once the name is settled.
