@@ -327,26 +327,26 @@ float ink_tone(vec2 uv) {
   return clamp((fx_luma(c) - li) / max(lp - li, 1e-3), 0.0, 1.0);
 }
 
-vec4 screen_color(ScreenInput s) {
-  float t = ink_tone(s.uv);
+vec4 effect_color(EffectInput i) {
+  float t = ink_tone(i.frameUv);
   // push the tones apart: a drawing is ink or paper, little in between
   float hard = smoothstep(0.15, 0.85, t);
   t = mix(t, hard, u_contrast);
   // a little ink bleeds into the fibres round a line
-  vec2 r = s.texel;
-  float around = min(min(ink_tone(s.uv + vec2(r.x, 0.0)), ink_tone(s.uv - vec2(r.x, 0.0))),
-                     min(ink_tone(s.uv + vec2(0.0, r.y)), ink_tone(s.uv - vec2(0.0, r.y))));
+  vec2 r = 1.0 / i.frameSize;
+  float around = min(min(ink_tone(i.frameUv + vec2(r.x, 0.0)), ink_tone(i.frameUv - vec2(r.x, 0.0))),
+                     min(ink_tone(i.frameUv + vec2(0.0, r.y)), ink_tone(i.frameUv - vec2(0.0, r.y))));
   t = min(t, mix(1.0, around, u_bleed * 0.6));
   // the paper's tooth: the pen skips where the grain stands up
-  vec2 g = s.pixel / u_grain;
+  vec2 g = i.screen / u_grain;
   float tooth = 0.6 * ink_noise(g) + 0.4 * ink_noise(vec2(g.x * 0.4, g.y * 2.6) + 11.0);
   float inked = 1.0 - t;
   t += inked * u_skip * smoothstep(0.55, 0.9, tooth);
   // the paper's mottle: its tone drifts a little (toward the ink: still on the ink-paper line)
-  float m = ink_noise(s.pixel / 160.0) * 0.6 + ink_noise(s.pixel / 37.0) * 0.4;
+  float m = ink_noise(i.screen / 160.0) * 0.6 + ink_noise(i.screen / 37.0) * 0.4;
   t *= 1.0 - u_mottle * m;
   vec3 c = mix(u_ink, u_paper, clamp(t, 0.0, 1.0));
-  return vec4(c * s.color.a, s.color.a);
+  return vec4(c * i.color.a, i.color.a);
 }
 `,
   });

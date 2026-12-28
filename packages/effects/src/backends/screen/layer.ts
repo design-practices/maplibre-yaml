@@ -39,7 +39,7 @@
  * **At most DPR 2** (ml-06fe). On a screen past DPR 2 (a phone at DPR 3)
  * the targets are drawn at DPR 2 (`offscreenScale`): the frame is copied
  * down with one filtered `blitFramebuffer` instead of the exact copy, every
- * pass runs at that internal size (`s.size`, `s.texel` and `s.pixel` are on
+ * pass runs at that internal size (`i.frameSize` and `i.screen` are on
  * its grid), and the last pass samples it up into the full-size frame —
  * the targets take 4/9 of the memory at DPR 3. A multisampled (`antialias:
  * true`) drawing buffer cannot be blitted to another size, so it keeps
@@ -721,7 +721,7 @@ export class ScreenLayer {
         gl.activeTexture(gl.TEXTURE0);
       }
       // The frame's size is the internal one; the last pass draws the full
-      // frame, its gl_FragCoord mapped onto the internal grid (s.pixel).
+      // frame, its gl_FragCoord mapped onto the internal grid (i.screen).
       gl.uniform2f(uniform(gl, program, "u_fx_size"), tw, th);
       gl.uniform2f(uniform(gl, program, "u_fx_pixel_scale"), last ? tw / w : 1, last ? th / h : 1);
       gl.uniform1f(uniform(gl, program, "u_fx_time"), time);

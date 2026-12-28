@@ -20,6 +20,11 @@
       projection=globe, terrain=1       the globe projection / 3D terrain over the synthetic /relief DEM (the
                                        matrix's pending globe and terrain cells: effects declare absence)
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
+      legacy=1                          (doc=screen) also register legacy-probe, a pass written as the deprecated
+                                       screen_color(ScreenInput s) (one deprecation warning), beside
+                                       frame-probe, the same pass as effect_color(EffectInput i): try
+                                       doc=screen&legacy=1&screen=legacy-probe vs screen=frame-probe
+                                       (identical pixels; e2e/effects-screen.spec.ts, ml-3mwb.7.10)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
       webgl=1                           force a WebGL1 context (maplibre-gl 5's contextType: the AE4 path)
@@ -103,16 +108,44 @@
         fallback: (_p, layer) => layer,
       });
       // screen.yaml probes: three exact passes whose result the spec computes on the CPU.
-      for (const [type, body] of [
-        ["identity", "return s.color;"],
-        ["invert", "return vec4(s.color.a - s.color.rgb, s.color.a);"],
-        ["half", "return vec4(s.color.rgb * 0.5, s.color.a);"],
+      // Only on doc=screen: e2e/effects-looks-unchanged.spec.ts loads the other
+      // documents with an effects build from before passes read EffectInput.
+      if (docName === "screen") for (const [type, body] of [
+        ["identity", "return i.color;"],
+        ["invert", "return vec4(i.color.a - i.color.rgb, i.color.a);"],
+        ["half", "return vec4(i.color.rgb * 0.5, i.color.a);"],
       ]) {
         fx.registerEffect({
           type,
           backend: fx.backends.screen,
           params: fx.z.object({}).strict(),
-          fragment: `vec4 screen_color(ScreenInput s) { ${body} }`,
+          fragment: `vec4 effect_color(EffectInput i) { ${body} }`,
+        });
+      }
+      // legacy=1 (ml-3mwb.7.10): one pass written both ways, reading every
+      // frame input — frame-probe against the contract's EffectInput,
+      // legacy-probe against the deprecated ScreenInput, which still
+      // registers (behind the bridge) with one deprecation warning. Both
+      // draw the same pixels, on the pixel grid and under a pixelate pass.
+      if (docName === "screen") fx.registerEffect({
+        type: "frame-probe",
+        backend: fx.backends.screen,
+        params: fx.z.object({}).strict(),
+        fragment: `vec4 effect_color(EffectInput i) {
+  vec2 texel = 1.0 / i.frameSize;
+  float wave = fract(i.screen.x * texel.x * 7.0 + i.screen.y * 0.01 + i.frameSize.y * 0.001 + i.time);
+  return vec4(mix(i.color.rgb, vec3(i.frameUv, wave) * i.color.a, 0.5), i.color.a);
+}`,
+      });
+      if (docName === "screen" && q.get("legacy") === "1") {
+        fx.registerEffect({
+          type: "legacy-probe",
+          backend: fx.backends.screen,
+          params: fx.z.object({}).strict(),
+          fragment: `vec4 screen_color(ScreenInput s) {
+  float wave = fract(s.pixel.x * s.texel.x * 7.0 + s.pixel.y * 0.01 + s.size.y * 0.001 + s.time);
+  return vec4(mix(s.color.rgb, vec3(s.uv, wave) * s.color.a, 0.5), s.color.a);
+}`,
         });
       }
       // screen.yaml (ml-5ya9): i.block, the scene's pixelate block in

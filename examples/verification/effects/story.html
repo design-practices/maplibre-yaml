@@ -30,7 +30,7 @@
       type: "invert",
       backend: fx.backends.screen,
       params: fx.z.object({}).strict(),
-      fragment: "vec4 screen_color(ScreenInput s) { return vec4(s.color.a - s.color.rgb, s.color.a); }",
+      fragment: "vec4 effect_color(EffectInput i) { return vec4(i.color.a - i.color.rgb, i.color.a); }",
     });
     await import("/packages/core/register.js");
 
