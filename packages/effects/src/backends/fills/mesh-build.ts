@@ -24,7 +24,12 @@
  *   `i.feature` is the source's `promoteId` value hashed, else a hash of
  *   the feature's properties (shared/feature-hash.ts `propertyHash`): the
  *   same in every tile a polygon is split across, from the first tile that
- *   loads — no seam registry, nothing to patch.
+ *   loads — no seam registry, nothing to patch;
+ * - with `granularity` (a tile drawn on the globe, ml-chh.20 U2), each
+ *   triangle is subdivided on MapLibre's grid (shared/subdivide.ts) after
+ *   the feature's row is written, so the table and every `fidx` value are
+ *   the Mercator mesh's; only positions and indices grow. Without it the
+ *   mesh is built exactly as before.
  */
 
 import { VectorTile, classifyRings } from "@mapbox/vector-tile";
@@ -37,6 +42,7 @@ import { posScaleFor } from "../extrusions/vertex-format";
 import { tableFloats } from "../shared/feature-table";
 import { propertyHash } from "../shared/feature-hash";
 import { compileBindings, evaluateRow, writeRow, type CompiledBindings } from "../shared/feature-rows";
+import { subdivideTriangle, type SubVertex } from "../shared/subdivide";
 
 /** Bytes per fill vertex: `a_pos`, uint16 × 2. */
 export const FILL_VERTEX_BYTES = 4;
@@ -66,6 +72,12 @@ export interface FillBuildInput {
    * effect's shaders read no `i.feature`/`i.attr`/`i.has`).
    */
   table?: boolean;
+  /**
+   * MapLibre's fill granularity for this tile on the globe (ml-chh.20 U2):
+   * each triangle is cut on a `granularity × granularity` grid
+   * (shared/subdivide.ts). 0 or absent: none — the Mercator mesh.
+   */
+  granularity?: number;
 }
 
 export interface FillMeshData {
@@ -122,6 +134,7 @@ export function buildFillMesh(input: FillBuildInput): FillMeshData | null {
   const E = layer.extent;
   const posScale = posScaleFor(E);
   const tile = { z: input.z, x: input.x, y: input.y };
+  const g = input.granularity ?? 0;
   const b = input.table
     ? cached(bound, [input.attributes ?? null, input.bindings ?? null, input.rootKey ?? null], () =>
         compileBindings(input.attributes, input.bindings, input.rootKey ?? "layer")
@@ -166,6 +179,25 @@ export function buildFillMesh(input: FillBuildInput): FillMeshData | null {
         const r = new Float32Array(4 * b.texels);
         writeRow(r, 0, hash, p, evaluateRow(b.attributes, input.zoom, ev, tile));
         for (const v of r) rows.push(v);
+      }
+      if (g) {
+        // on the globe: each triangle cut on the grid, vertices shared within the polygon
+        const out: SubVertex[] = [];
+        const v = (k: number): SubVertex => [flat[k * 2]!, flat[k * 2 + 1]!];
+        for (let t = 0; t < tris.length; t += 3) subdivideTriangle(v(tris[t]!), v(tris[t + 1]!), v(tris[t + 2]!), E / g, out);
+        const ids = new Map<number, number>();
+        for (const p of out) {
+          const px = Math.round(p[0]! * posScale), py = Math.round(p[1]! * posScale);
+          let id = ids.get(px * 65536 + py);
+          if (id === undefined) {
+            ids.set(px * 65536 + py, (id = pos.length / 2));
+            pos.push(px, py);
+            if (b) fidx.push(row);
+          }
+          idx.push(id);
+        }
+        polygons++;
+        continue;
       }
       const first = pos.length / 2;
       for (let i = 0; i < flat.length; i += 2) {
