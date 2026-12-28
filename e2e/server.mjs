@@ -34,7 +34,8 @@
  *  - `/dem-hills/{z}/{x}/{y}.png`  synthesised rolling terrain (0-3500 m),
  *                                  so the color-relief twin shows its ramp
  *  - `/_astro/*`, `/classics/*`, `/examples/classics/`, `/looks/*`,
- *    `/examples/effects-gallery/`, `/fonts/*`  the built docs site (docs/dist): the
+ *    `/examples/effects-gallery/`, `/effects-examples/*`,
+ *    `/examples/effects-in-practice/`, `/fonts/*`  the built docs site (docs/dist): the
  *                                  classics launch page, mounted where the
  *                                  site serves it; likewise `/playground/`
  *                                  with the `/configs/`, `/schema/` and
@@ -869,6 +870,9 @@ const server = createServer(async (req, res) => {
       // and effect.js files it loads.
       path.startsWith("/looks/") ||
       path.startsWith("/examples/effects-gallery/") ||
+      // Effects in practice (ml-z0h7): its page and its documents and effect.
+      path.startsWith("/effects-examples/") ||
+      path.startsWith("/examples/effects-in-practice/") ||
       path.startsWith("/examples/gallery/fly-to-a-location-based-on-scroll-position/") ||
       // The 0.12 docs examples (ml-z0h7), driven as built pages by
       // e2e/docs-core-examples.spec.ts: the large GeoJSON, embedder-trust

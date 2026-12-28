@@ -1,0 +1,160 @@
+---
+title: Effects in practice
+description: "Four live maps of the effects contract on real OpenStreetMap data: per-feature fills, one effect on three layer types, the globe's declared absence, and texture URLs under allowedOrigins."
+tableOfContents: true
+---
+
+import ClassicViewer from '../../../components/ClassicViewer.astro';
+import { Code } from '@astrojs/starlight/components';
+import featureTint from '../../../../public/effects-examples/feature-tint.yaml?raw';
+import featureTintJs from '../../../../public/effects-examples/feature-tint.js?raw';
+import oneEffect from '../../../../public/effects-examples/one-effect.yaml?raw';
+import onGlobe from '../../../../public/effects-examples/on-globe.yaml?raw';
+import textureRefused from '../../../../public/effects-examples/texture-refused.yaml?raw';
+
+These maps show how the experimental [effects package](/guides/effects/)
+behaves on real data: OpenStreetMap through OpenFreeMap's OpenMapTiles
+tiles, around Lower Manhattan and New York Harbor. Each map is a
+maplibre-yaml document running live in `<ml-map>`. The badge above each map
+says whether its effects are drawing. Where they aren't, the notice under
+the map gives the reason, and the map shows its static fallback, which is
+the document's own layers as plain MapLibre draws them.
+
+A map loads as it scrolls into view and is released when it scrolls away.
+
+## Per-feature fills
+
+One fill effect, `feature-tint`, draws three fill layers of Lower
+Manhattan and the harbour: the water, the protected areas of OpenMapTiles'
+`park` layer, and the building footprints. The page registers it from
+[`feature-tint.js`](/effects-examples/feature-tint.js). The effect reads
+three inputs:
+
+- **`i.feature`** gives each polygon its own tint. On a fill it hashes the
+  feature's properties, which the tile generator copies into every tile the
+  polygon touches. The East River and the Hudson carry their own
+  OpenStreetMap `id`, so each is its own tint, and the East River keeps
+  one tint where tile edges cut it. Polygons whose properties are all
+  equal share a tint: the bay's pieces carry only `class: ocean`.
+- **`i.camera`** is the real camera position, in the same metre frame as
+  `i.world`. The far side of the harbour fades into haze by its distance
+  to the eye, `length(i.world - i.camera)`.
+- **`i.attr.pale`** is one attribute that each layer binds from its own
+  data. On the buildings,
+  `pale: [min, 0.8, [/, [coalesce, [get, render_height], 0], 150]]` pales
+  the taller towers toward the paper. On the parks,
+  `pale: [match, [get, class], [historic, historic_district], 0.5, 0]`
+  pales the historic districts. The water binds nothing, so there
+  `i.has.pale` is false and the tints draw at full strength. The shader
+  never names a tile field.
+
+<ClassicViewer name="feature-tint" effect="feature-tint" dir="effects-examples" exported={false} register="/effects-examples/feature-tint.js" />
+
+What to look for: the badge reads `effect on: feature-tint, feature-tint,
+feature-tint`. Each footprint has its own tint, and the downtown towers are
+paler than the low buildings around them. The East River is a different
+blue from the bay, with no step where a tile edge crosses it. The far
+water is hazier than the near water. See
+[per-feature attributes](/guides/effects/#attributes),
+[`i.feature`](/guides/effects/#feature) and
+[`i.camera`](/guides/effects/#camera).
+
+<details>
+<summary><code>feature-tint.yaml</code> and <code>feature-tint.js</code></summary>
+
+<Code code={featureTint} lang="yaml" title="feature-tint.yaml" />
+
+<Code code={featureTintJs} lang="js" title="feature-tint.js" />
+
+</details>
+
+## One effect, three layer types
+
+An effect registered without `backend:` applies to `fill`, `line` and
+`fill-extrusion` layers alike, and the built-ins are written that way. Here
+the built-in `blueprint` effect draws three layers of one map: the water (a
+fill), the roads (a line) and the buildings (an extrusion). A fill and a
+line read as upward-facing surfaces, so they get the roofs' grid in world
+metres. The buildings' walls get the wall grid and the glowing edges. Each
+layer sets its own grid spacing and colours.
+
+<ClassicViewer name="one-effect" effect="blueprint" dir="effects-examples" exported={false} />
+
+What to look for: the badge reads `effect on: blueprint, blueprint,
+blueprint`, one entry per layer. The water carries a grid 20 m apart, the
+wide roads carry a fine grid, and the buildings are gridded with glowing
+wall edges. See [Write an effect once](/guides/writing-effects/#write-an-effect-once).
+
+<details>
+<summary><code>one-effect.yaml</code></summary>
+
+<Code code={oneEffect} lang="yaml" title="one-effect.yaml" />
+
+</details>
+
+## On the globe
+
+No effect draws on the globe yet. Every kind (extrusions, fills, lines and
+screen passes) is pending under `projection: globe`, and bead `ml-chh.20`
+builds globe-capable backends. The [support matrix](/guides/writing-effects/#support-matrix)
+shows each kind's state on each projection.
+
+Until then, an effect on a globe map **declares absence** when it attaches,
+before its first frame. It logs one console warning that names the globe,
+and the layer renders its static paint. The two maps below are the same
+document except for `projection:`. On Mercator, `blueprint` draws the
+buildings. On the globe, the badge turns to `static fallback`, the notice
+gives the reason, and the buildings are flat-shaded blue blocks.
+
+<ClassicViewer name="on-mercator" effect="blueprint" dir="effects-examples" exported={false} height="380px" />
+
+<ClassicViewer name="on-globe" effect="blueprint" dir="effects-examples" exported={false} height="380px" />
+
+What to look for: the console of the globe map has exactly one warning
+`[effects] blueprint on "buildings" is not drawn (… globe …); the static
+layer renders instead`, and none from the Mercator map. See
+[Projections and terrain](/guides/writing-effects/#projections-and-terrain).
+
+<details>
+<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-mercator.yaml"><code>on-mercator.yaml</code></a> differs only in <code>projection:</code>)</summary>
+
+<Code code={onGlobe} lang="yaml" title="on-globe.yaml" />
+
+</details>
+
+## Texture origins
+
+An effect's texture can be a URL instead of the name of an `images:`
+entry, as the `atlas:` of the built-in `tonal-hatch` effect is here. That
+URL goes through the page's `allowedOrigins`, like every other URL in the
+document. Both maps below set `allowed-origins="https://tiles.openfreemap.org"`
+on `<ml-map>`. The page's own origin is always allowed.
+
+- **Refused:** the atlas is on `https://refused.example`, which the page
+  doesn't list. It is never requested. The effect declares absence with one
+  warning naming the origin, and the buildings draw their static
+  paper-toned walls.
+- **Allowed:** the same document with the atlas on this site's own origin.
+  It is requested, and the buildings are tonal-hatched.
+
+<ClassicViewer name="texture-refused" effect="tonal-hatch" dir="effects-examples" exported={false} height="380px" allowedOrigins="https://tiles.openfreemap.org" />
+
+<ClassicViewer name="texture-allowed" effect="tonal-hatch" dir="effects-examples" exported={false} height="380px" allowedOrigins="https://tiles.openfreemap.org" />
+
+What to look for: the refused map's badge reads `static fallback`, and
+its notice and the console carry ``texture "u_atlas": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins``.
+The Network panel shows no request to `refused.example`, and it shows
+`hatch-atlas.png` requested for the allowed map. A downloaded copy opened
+on a page without `allowed-origins` has no limit, so that page would try to
+fetch the refused URL.
+
+<details>
+<summary><code>texture-refused.yaml</code> (<a href="/effects-examples/texture-allowed.yaml"><code>texture-allowed.yaml</code></a> differs only in the atlas URL)</summary>
+
+<Code code={textureRefused} lang="yaml" title="texture-refused.yaml" />
+
+</details>
+
+<small>Map data © OpenStreetMap contributors (ODbL), © OpenMapTiles, via
+OpenFreeMap. The tonal hatch atlas is Tangram's hatch.png from
+tangrams/blocks (© Mapzen, MIT).</small>
