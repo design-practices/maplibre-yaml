@@ -1,0 +1,84 @@
+# The effects contract on the sphere (ml-chh.20 U1): the matrix's demo for
+# every globe cell — doc=contract's three columns and palette pass, at a
+# zoom where MapLibre draws the globe as a sphere.
+#
+# A globe map renders flat (MapLibre's `mercator` projection variant) from
+# about zoom 12 up, where an effect draws as on a Mercator map (doc=contract
+# with projection=globe, at 16.2, shows that). Here, at zoom 4 with no pitch,
+# the sphere fills the frame: the frame kind (the palette pass) draws; the
+# fill, line and extrusion kinds, whose globe cells are pending, each
+# suspend with one warning and their static layers render.
+#
+# Hermetic GeoJSON over the local background style, in contract.yaml's
+# three columns: a ~6° park (fill) on the left, a ~10° zigzag (line) in the
+# middle, a ~1°-wide block 300 km tall (fill-extrusion) on the right. The
+# demo page registers `contract-shade` for this document as for doc=contract.
+type: map
+id: globe
+config:
+  center: [-74, 40]
+  zoom: 4
+  pitch: 0
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+projection:
+  type: globe
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-88, 43], [-82, 43], [-82, 37], [-88, 37], [-88, 43]]]
+  zigzag:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-76, 45], [-72, 41.7], [-76, 38.3], [-72, 35]]
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-63, 40.5], [-62, 40.5], [-62, 39.5], [-63, 39.5], [-63, 40.5]]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: contract-shade
+  - id: zigzag
+    type: line
+    source: zigzag
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ffffff"
+      line-width: 10
+    effect:
+      type: contract-shade
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#9a9a9a"
+      fill-extrusion-height: 300000
+    effect:
+      type: contract-shade
+screen:
+  - type: palette
+    colors: ["#231f3a", "#e0457b", "#2a9d8f", "#f2e8cf"]
+    dither: 0
