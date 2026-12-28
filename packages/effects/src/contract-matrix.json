@@ -42,6 +42,7 @@
     {"id":"write-once","covers":"AE1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"}},
     {"id":"neutral-values","covers":"AE2","demo":{"page":"/examples/verification/effects/index.html","query":"doc=neutral"}},
     {"id":"built-ins","covers":"R1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&effect={\"type\":\"tonal-hatch\"}"}},
-    {"id":"screen-migration","covers":"R18","demo":{"page":"/examples/verification/effects/index.html","query":"doc=screen&legacy=1&screen=legacy-probe"}}
+    {"id":"screen-migration","covers":"R18","demo":{"page":"/examples/verification/effects/index.html","query":"doc=screen&legacy=1&screen=legacy-probe"}},
+    {"id":"portable-subset","covers":"R5","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&portable=bad"}}
   ]
 }
