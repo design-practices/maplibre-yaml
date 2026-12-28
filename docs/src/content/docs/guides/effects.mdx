@@ -16,9 +16,9 @@ carry GLSL. The layer the effect sits on stays a complete static layer, and
 that layer **is** the effect's fallback:
 
 - without the effects package, the layer renders as authored;
-- where an effect cannot run (globe projection, 3D terrain, no WebGL2,
-  maplibre-gl 4), it declares absence — one console warning — and the layer
-  renders as authored;
+- where an effect cannot run (a globe zoomed out to a sphere, 3D terrain,
+  no WebGL2, maplibre-gl 4), it declares absence — one console warning —
+  and the layer renders as authored;
 - on `mlym emit`, the layer ships as authored, with one `lossy` warning per
   effect ([export classes](/guides/export-classes/)).
 
@@ -940,9 +940,11 @@ Where each kind runs, by projection and maplibre-gl version, is in the
 [support matrix](/guides/writing-effects/#support-matrix), generated from
 the browser tests' own matrix.
 
-- **Mercator only.** Under globe projection (or with 3D terrain on) the
-  effect declares absence and the static layer renders; it comes back when
-  the map returns to mercator.
+- **Flat maps.** On a globe map an effect draws wherever MapLibre renders
+  the map flat, from about zoom 12 up. Where the sphere shows (or with 3D
+  terrain on) the effect declares absence and the static layer renders; it
+  comes back when the map renders flat again. Screen passes draw on the
+  sphere too.
 - **maplibre-gl 5 or 6, WebGL2.** On maplibre-gl 4 every effect declares absence.
 - **Vector tiles (MVT) or GeoJSON sources.** The backend draws from the tile
   bytes MapLibre already loaded — no second fetch, exactly MapLibre's tile

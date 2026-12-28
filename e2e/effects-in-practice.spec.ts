@@ -23,9 +23,11 @@
  *    hazier than the near water;
  *  - one effect, three layer types: `blueprint` is attached and drawing on
  *    a fill, a line and an extrusion of one map, each static layer hidden;
- *  - on the globe: the same document draws on Mercator, and on the globe
- *    declares absence with exactly one warning naming the globe, the static
- *    buildings rendering;
+ *  - on the globe (ml-chh.20): one globe document at two cameras — at street
+ *    zoom, where MapLibre renders the globe flat, `blueprint` draws the
+ *    buildings and the region with no warning; zoomed out to the sphere,
+ *    each effect declares absence with one warning naming the globe, its
+ *    static layer rendering;
  *  - texture origins: a refused atlas is never requested, the buildings draw
  *    static with one warning naming the origin; the allowed atlas is
  *    requested and the buildings hatch.
@@ -379,44 +381,69 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(log.errors).toEqual([]);
   });
 
-  test("on the globe: the effect that draws on Mercator declares absence, with one warning naming the globe", async ({ page }) => {
+  test("on the globe: at street zoom the effects draw as on Mercator; zoomed out to the sphere each declares absence with one warning naming the globe", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const log = await guard(page);
     await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    const variant = (name: string) =>
+      page.evaluate((n) => {
+        const map = (document.querySelector(`section.classic[data-classic="${n}"]`) as Section).__maps!.live;
+        // what MapLibre draws: a custom layer's render arguments name the projection variant
+        return new Promise<string | null>((resolve) => {
+          const id = `variant-probe-${n}`;
+          map.addLayer({ id, type: "custom", renderingMode: "2d", render: (_gl: unknown, args: any) => {
+            resolve(args?.shaderData?.variantName ?? null);
+            setTimeout(() => map.getLayer(id) && map.removeLayer(id));
+          } });
+          map.triggerRepaint();
+        });
+      }, name);
 
-    await show(page, "on-mercator");
-    const mercator = await stateOf(page, "on-mercator");
-    expect(mercator.projection).toBe("mercator");
-    expect(mercator.badge).toBe("on");
-    expect(mercator.attached).toEqual([{ type: "blueprint", layerId: "buildings", active: true }]);
-    expect(mercator.fxLayers).toEqual(["buildings::fx-blueprint"]);
-
+    // street zoom: MapLibre renders the globe flat, and both effects draw
     await show(page, "on-globe");
-    const globe = await stateOf(page, "on-globe");
-    expect(globe.projection).toBe("globe");
-    expect(globe.badge).toBe("static");
-    expect(globe.badgeText).toBe("static fallback: effect not running");
-    expect(globe.attached).toHaveLength(1);
-    expect(globe.attached[0]).toMatchObject({ type: "blueprint", layerId: "buildings", active: false });
-    expect(globe.attached[0]!.reason).toMatch(/globe/);
-    expect(globe.notice).toContain(globe.attached[0]!.reason);
-    // The static layer renders: its own opacity, no effect layer, buildings drawn.
-    expect(globe.opacity).toEqual({ buildings: undefined });
-    expect(globe.fxLayers).toEqual([]);
+    const near = await stateOf(page, "on-globe");
+    expect(near.projection).toBe("globe");
+    expect(await variant("on-globe")).toBe("mercator");
+    expect(near.badge).toBe("on");
+    expect(near.badgeText).toBe("effect on: blueprint, blueprint");
+    expect(near.attached).toEqual([
+      { type: "blueprint", layerId: "region", active: true },
+      { type: "blueprint", layerId: "buildings", active: true },
+    ]);
+    expect(near.opacity).toEqual({ region: 0, buildings: 0 });
+    expect(near.fxLayers).toEqual(["region::fx-blueprint", "buildings::fx-blueprint"]);
+
+    // zoomed out: the sphere, where fills and extrusions are pending
+    await show(page, "on-globe-far");
+    const far = await stateOf(page, "on-globe-far");
+    expect(far.projection).toBe("globe");
+    expect(await variant("on-globe-far")).not.toBe("mercator");
+    expect(far.badge).toBe("static");
+    expect(far.badgeText).toBe("static fallback: effect not running");
+    expect(far.attached).toEqual([
+      { type: "blueprint", layerId: "region", active: false, reason: "effects on fills are not available on globe yet" },
+      { type: "blueprint", layerId: "buildings", active: false, reason: "effects on extrusions are not available on globe yet" },
+    ]);
+    expect(far.notice).toContain("effects on fills are not available on globe yet");
+    // The static layers render, at their own opacity (each effect keeps its
+    // custom layer, drawing nothing, to see the map render flat again).
+    expect(far.opacity).toEqual({ region: undefined, buildings: undefined });
     const drawn = await page.evaluate(
       () =>
-        (document.querySelector('section.classic[data-classic="on-globe"]') as Section).__maps!.live.queryRenderedFeatures(undefined, {
-          layers: ["buildings"],
+        (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live.queryRenderedFeatures(undefined, {
+          layers: ["region"],
         }).length
     );
-    expect(drawn).toBeGreaterThan(50);
+    expect(drawn).toBeGreaterThan(0);
 
-    // One warning for the whole page (the globe map's; the Mercator map,
-    // which may mount first or alongside it, warns nothing).
+    // One warning per effect of the zoomed-out map (which may mount first or
+    // alongside the street-zoom one), each naming the globe; the street-zoom
+    // map's effects are active above, so they warned nothing.
     const fx = log.warnings.filter((w) => w.includes("[effects]"));
-    expect(fx).toHaveLength(1);
-    expect(fx[0]).toContain('[effects] blueprint on "buildings" is not drawn (');
-    expect(fx[0]).toMatch(/is not drawn \([^)]*globe[^)]*\); the static layer renders instead/);
+    expect(fx).toEqual([
+      '[effects] blueprint on "region" is not drawn (effects on fills are not available on globe yet); the static layer renders instead — its declared fallback.',
+      '[effects] blueprint on "buildings" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead — its declared fallback.',
+    ]);
     expect(log.errors).toEqual([]);
   });
 
