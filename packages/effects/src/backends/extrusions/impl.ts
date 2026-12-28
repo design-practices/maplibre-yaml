@@ -46,19 +46,30 @@
  *   not off screen, not under reduced motion (animation.ts, R19).
  * - **Robustness:** after a WebGL context loss the effect re-acquires the
  *   rebuilt style's tiles and re-adds its layer (static-layer.ts);
- *   globe projection, 3D terrain, a missing internal, a worker that cannot
- *   load, a shader that does not compile, or a texture that never arrives
- *   (or whose URL the host's `refuseUrl` refuses, never requested) each
- *   declare absence — one warning, static layer visible.
+ *   3D terrain, a missing internal, a worker that cannot load, a shader
+ *   that does not compile, or a texture that never arrives (or whose URL
+ *   the host's `refuseUrl` refuses, never requested) each declare absence
+ *   — one warning, static layer visible.
+ * - **On a globe map** (ml-chh.20, the street-zoom rule): the backend
+ *   decides by the projection variant MapLibre draws each frame
+ *   (`args.shaderData`), not the projection type. On the `mercator`
+ *   variant — a globe map from about z12 up — it draws and casts with the
+ *   same programs as on a Mercator map. On the sphere, while the wall and
+ *   roof globe cells are pending, it suspends one task after the frame that
+ *   saw it (`onVariant`): the static layer shows, one warning in the guard's
+ *   wording, no ground shadow, the custom layer stays to see the variant
+ *   return; the next flat frame hides the static layer and draws again. A
+ *   shadow-only caster only stops and resumes casting, silently (ground
+ *   shadows on the sphere are deferred, D3). The depth prepass's stages
+ *   are depth-stage.ts.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
 import type { Backend, BackendContext, BackendHandle, EffectDefinition, TextureSource } from "../../contract";
+import { DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER } from "./depth-stage";
 import {
   buildVertexShader,
   tableTexels,
-  DEPTH_VERTEX_SHADER,
-  DEPTH_FRAGMENT_SHADER,
   buildFragmentShader,
   resolveUniform,
   checkUniformName,
@@ -70,6 +81,7 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix, type TileView, type TileCoord } from "./adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer, type Status } from "../shared/static-layer";
+import { VariantGate } from "../shared/projection";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
 import { VERTEX_BYTES, VB } from "./vertex-format";
@@ -191,6 +203,7 @@ class ExtrusionEffect implements ShadowCaster {
   private textures: Texture[] = [];
   private pool: MeshWorkerPool | null = null;
   private readonly slot: StaticLayer;
+  private readonly variant = new VariantGate("extrusion", (reason) => this.onVariant(reason));
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   /** The animation policy, for an `animated` effect only (R19). */
   private gate: AnimationGate | null = null;
@@ -452,6 +465,8 @@ class ExtrusionEffect implements ShadowCaster {
    * caster; a shadow-only caster has no custom layer and only registers.
    */
   private install(): void {
+    this.variant.reset();
+    if (!this.shadowOnly) this.reason = undefined;
     if (this.shadowOnly) this.stats.placementOk = 1;
     else this.slot.install();
     addCaster(this.map, this);
@@ -474,6 +489,18 @@ class ExtrusionEffect implements ShadowCaster {
     this.status = "absent";
     removeCaster(this.map, this, reason);
     this.teardown();
+  }
+
+  private onVariant(reason: string | undefined): void {
+    if (this.status !== "active") return;
+    if (!this.shadowOnly) {
+      this.reason = reason;
+      if (reason) {
+        warnOnce(notDrawnWarning(this.def.type, this.layerId, reason));
+        this.slot.show();
+      } else this.slot.hide();
+    }
+    this.map.triggerRepaint();
   }
 
   private onEnvironmentChange(): void {
@@ -659,6 +686,12 @@ class ExtrusionEffect implements ShadowCaster {
    * (`map.redraw()` after a `jumpTo`) is prepared afresh.
    */
   prepareFrame(gl: WebGL2RenderingContext, args: unknown): PreparedFrame | null {
+    // the street-zoom rule first: a frame on the sphere draws and casts nothing, cached or not
+    if (!this.variant.draws(args)) {
+      this.stats.tilesDrawn = 0;
+      this.lastDrawn = [];
+      return null;
+    }
     const main = probeMainMatrix(args);
     const zoom = this.map.getZoom();
     const key = this.preparedKey;
@@ -1022,7 +1055,7 @@ class ExtrusionEffect implements ShadowCaster {
   readyPromise(): Promise<void> {
     return new Promise<void>((resolve) => {
       const poll = () => {
-        if (this.status === "absent" || this.status === "detached" || this.status === "suspended") return resolve();
+        if (this.status === "absent" || this.status === "detached" || this.status === "suspended" || this.variant.reason) return resolve();
         const map = this.map;
         const zoom = map.getZoom();
         const idleOk =
@@ -1074,7 +1107,7 @@ export const extrusions: Backend = {
     fx.start();
     return {
       get active() {
-        return fx.status === "active" || fx.status === "pending";
+        return (fx.status === "active" && !fx.reason) || fx.status === "pending";
       },
       get reason() {
         return fx.reason;

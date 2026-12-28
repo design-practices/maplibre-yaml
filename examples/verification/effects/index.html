@@ -9,7 +9,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral | globe
                                        write-once: one effect, registered without backend:, on a fill, a line,
                                        an extrusion and a circle (ml-3mwb.7 U5); effect={"type":"wo-datastream"}
                                        and the other wo-* types are the looks' effects registered again unpinned
@@ -17,12 +17,16 @@
                                        contract-shade, registered without backend:, on a fill, a line and an
                                        extrusion, under a palette screen pass; the matrix's demo for every built cell
                                        neutral: dash-along, which reads i.along, on a fill (along reads 0) and a line (AE2)
+                                       globe: doc=contract's columns and pass on the sphere (projection: globe, z4): the
+                                       matrix's demo for every globe cell (ml-chh.20); __fx.variant() is the projection
+                                       variant MapLibre drew last ("mercator" once a globe map renders flat, ~z12 up)
       portable=bad                      (any doc; try doc=contract) every effect layer drawn by portable-bad, an effect
                                        outside the portable GLSL subset (#extension, precision mediump, gl_FragCoord):
                                        it draws, and the console names each construct once with its line
                                        (e2e/effects-contract.spec.ts, "portable")
       projection=globe, terrain=1       the globe projection / 3D terrain over the synthetic /relief DEM (the
-                                       matrix's pending globe and terrain cells: effects declare absence)
+                                       matrix's pending terrain cells: effects declare absence; on doc=contract at
+                                       z16 a globe map renders flat and every built kind draws — doc=globe is the sphere)
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       legacy=1                          (doc=screen) also register legacy-probe, a pass written as the deprecated
                                        screen_color(ScreenInput s) (one deprecation warning), beside
@@ -71,7 +75,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral", "globe"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -387,7 +391,7 @@ vec4 effect_color(EffectInput i) {
       // apart in the world frame every kind shares (i.world), pink on
       // upward-facing surfaces (fills, lines and roofs read i.isRoof true),
       // teal on walls.
-      if (docName === "contract") {
+      if (docName === "contract" || docName === "globe") {
         fx.registerEffect({
           type: "contract-shade",
           params: fx.z.object({
@@ -501,8 +505,9 @@ vec4 effect_color(EffectInput i) {
       doc.screen = q.get("screen").split(",").filter(Boolean).map((type) => ({ type, ...(before ? { before } : {}) }));
     }
     // projection=globe / terrain=1: the matrix's globe and terrain cells
-    // (pending: each effect and screen pass declares absence, the static
-    // layers render). The DEM is the e2e server's synthetic relief.
+    // (terrain pending: each effect and screen pass declares absence, the
+    // static layers render; on the globe, see doc=globe). The DEM is the e2e
+    // server's synthetic relief.
     if (q.get("projection") === "globe") doc.projection = { type: "globe" };
     if (q.get("terrain") === "1") {
       doc.sources = {
@@ -523,6 +528,14 @@ vec4 effect_color(EffectInput i) {
     el.config = doc;
     document.body.appendChild(el);
     const map = await el.mapReady();
+
+    // On a globe map: a custom layer that draws nothing and records the
+    // projection variant MapLibre draws (args.shaderData.variantName) — the
+    // globe cells' probes assert they ran where the sphere shows (ml-chh.20).
+    let variant = null;
+    if (doc.projection?.type === "globe") {
+      map.addLayer({ id: "variant-probe", type: "custom", renderingMode: "2d", render(_gl, args) { variant = args?.shaderData?.variantName ?? null; } });
+    }
 
     // Diagnostic A/Bs, re-attaching the effects with one fix switched off:
     //   seams=0    walls cut at tile edges are not stitched (the U12 spike)
@@ -751,6 +764,8 @@ vec4 effect_color(EffectInput i) {
     window.__fx = {
       map, el, doc, docName, fxOn, tiles, counters, sampleFps, idle, tour,
       scenes, setScreen, noop,
+      /** The projection variant MapLibre drew last, on a globe map (null otherwise). */
+      variant: () => variant,
       /** The effects package (null with fx=0), for specs that attach by hand. */
       fx,
       /** The attached screen placements (first scene). */

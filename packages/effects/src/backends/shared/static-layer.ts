@@ -26,6 +26,11 @@
  *   re-hides the static layer WITHOUT re-reading the serialized 0 as its
  *   own opacity, and re-installs the custom layer when the effect is active
  *   (a suspended one installs on resume).
+ * - **The projection variant** (ml-chh.20): `hide()` and `show()` are the
+ *   backend's too — on the sphere of a globe map, where a kind's globe cell
+ *   is pending, the backend keeps its custom layer (to see the variant
+ *   return) and shows the static layer; back on the flat variant it hides
+ *   it again (shared/projection.ts `VariantGate`).
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -84,14 +89,14 @@ export class StaticLayer {
     this.show();
   }
 
-  private hide(): void {
+  hide(): void {
     if (this.hidden || !this.map.getLayer(this.layerId)) return;
     this.saved = this.map.getPaintProperty(this.layerId, this.opacity);
     this.map.setPaintProperty(this.layerId, this.opacity, 0);
     this.hidden = true;
   }
 
-  private show(): void {
+  show(): void {
     if (!this.hidden) return;
     this.hidden = false;
     try {

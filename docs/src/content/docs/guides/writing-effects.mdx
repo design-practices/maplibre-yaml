@@ -418,14 +418,25 @@ draw custom layers there:
 - **Terrain: maplibre-gl 6.23 or later**, whose custom-layer draping and
   terrain sampling MapLibre marks experimental.
 
-Both are pending for every kind. The [support matrix](#support-matrix)
+On a globe map, an effect decides by what MapLibre draws, not by the
+document's `projection:`. MapLibre draws a globe map flat from about zoom 12
+up (its `mercator` projection variant), and at those zooms every kind draws
+exactly as it does on Mercator. Where the sphere shows, the whole frame's
+screen passes draw. Fills, lines and extrusions are pending there
+(ml-chh.20): on the first frame that draws the sphere, each one shows its
+static layer with one warning, and it draws again once the map renders flat.
+Terrain is pending for every kind. The [support matrix](#support-matrix)
 names the issue that builds each cell.
 
 Below a projection's floor, every effect shows its static layer with one
 warning naming the floor, such as `terrain needs maplibre-gl 6.23 or later`,
-the same rule as maplibre-gl 4 on Mercator. Until a cell is built, the
-globe or terrain shows the static layers with one warning each. Demos:
-`/examples/verification/effects/index.html?doc=contract&projection=globe` and
+the same rule as maplibre-gl 4 on Mercator. Until a cell is built, terrain
+and the sphere show that kind's static layers with one warning each. Demos:
+`/examples/verification/effects/index.html?doc=contract&projection=globe&screen=`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)), a globe map at street zoom where every
+kind draws;
+`/examples/verification/effects/index.html?doc=globe`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe.yaml)), the sphere at zoom 4; and
 `/examples/verification/effects/index.html?doc=contract&terrain=1`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
 
@@ -524,6 +535,13 @@ and shows the demo it will use, which draws the static layers until then.
 The table is generated from the matrix the browser tests run
 (`packages/effects/src/contract-matrix.json`), so it can't claim a cell the
 tests don't.
+
+A globe cell is about the sphere. MapLibre draws a globe map flat from about
+zoom 12 up, and at those zooms every kind draws as it does on Mercator. So
+a pending globe cell for walls, roofs, fills or lines still draws at the
+zooms MapLibre renders flat. Only where the sphere shows does it draw its
+static layer with one warning. Each globe cell's demo is the sphere at zoom
+4 (`doc=globe`).
 
 <SupportMatrix />
 

@@ -1,6 +1,6 @@
 ---
 title: Effects in practice
-description: "Four live maps of the effects contract on real OpenStreetMap data: per-feature fills, one effect on three layer types, the globe's declared absence, and texture URLs under allowedOrigins."
+description: "Live maps of the effects contract on real OpenStreetMap data: per-feature fills, one effect on three layer types, effects on a globe map at street zoom and where the sphere shows, and texture URLs under allowedOrigins."
 tableOfContents: true
 ---
 
@@ -94,29 +94,38 @@ wall edges. See [Write an effect once](/guides/writing-effects/#write-an-effect-
 
 ## On the globe
 
-No effect draws on the globe yet. Every kind (extrusions, fills, lines and
-screen passes) is pending under `projection: globe`, and bead `ml-chh.20`
-builds globe-capable backends. The [support matrix](/guides/writing-effects/#support-matrix)
+An effect on a globe map draws wherever MapLibre renders the map flat.
+With `projection: globe`, MapLibre draws the globe as a sphere when zoomed
+out and as a flat map from about zoom 12 up. Effects decide by what
+MapLibre is drawing, not by the document's `projection:`. At street zoom a
+globe map draws its effects exactly as a Mercator map does.
+
+Where the sphere shows, effects on fills, lines and extrusions are still
+pending (bead `ml-chh.20` builds them). Each one **declares absence** on the
+first frame that draws the sphere. It logs one console warning that names
+the globe, and its layer renders its static paint. Zoom back in and the
+effect draws again, with no second warning. Screen passes draw on the
+sphere too. The [support matrix](/guides/writing-effects/#support-matrix)
 shows each kind's state on each projection.
 
-Until then, an effect on a globe map **declares absence** when it attaches,
-before its first frame. It logs one console warning that names the globe,
-and the layer renders its static paint. The two maps below are the same
-document except for `projection:`. On Mercator, `blueprint` draws the
-buildings. On the globe, the badge turns to `static fallback`, the notice
-gives the reason, and the buildings are flat-shaded blue blocks.
-
-<ClassicViewer name="on-mercator" effect="blueprint" dir="effects-examples" exported={false} height="380px" />
+The two maps below are the same globe document, with only the camera
+changed. At zoom 15.6, `blueprint` draws the buildings and the land under
+them. At zoom 2 the sphere shows: the badge turns to `static fallback`, the
+notice gives the reason, and the `region` box is flat light blue.
 
 <ClassicViewer name="on-globe" effect="blueprint" dir="effects-examples" exported={false} height="380px" />
 
-What to look for: the console of the globe map has exactly one warning
-`[effects] blueprint on "buildings" is not drawn (… globe …); the static
-layer renders instead`, and none from the Mercator map. See
+<ClassicViewer name="on-globe-far" effect="blueprint" dir="effects-examples" exported={false} height="380px" />
+
+What to look for: the street-zoom map logs no `[effects]` warning. The
+zoomed-out map logs one warning per effect, such as `[effects] blueprint on
+"region" is not drawn (effects on fills are not available on globe yet);
+the static layer renders instead`. Zoom either map across zoom 12 to watch
+the effects suspend and resume. See
 [Projections and terrain](/guides/writing-effects/#projections-and-terrain).
 
 <details>
-<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-mercator.yaml"><code>on-mercator.yaml</code></a> differs only in <code>projection:</code>)</summary>
+<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-globe-far.yaml"><code>on-globe-far.yaml</code></a> differs only in its camera)</summary>
 
 <Code code={onGlobe} lang="yaml" title="on-globe.yaml" />
 

@@ -20,11 +20,16 @@
  *
  * Each built kind's pixel probe is below (PROBES): a colour its demo's
  * effect draws and its static fallback never does, in the part of the frame
- * where its demo draws that kind. Every built cell's demo is the guide's
- * first example, doc=contract (examples/verification/effects/contract.yaml):
+ * where its demo draws that kind. Every built Mercator cell's demo is the
+ * guide's first example, doc=contract (examples/verification/effects/contract.yaml):
  * the fill, the line and the extrusion side by side (`screen=`: without the
- * document's pass), and the frame kind with its palette pass. A kind built
- * later adds its probe here and its demo to the matrix.
+ * document's pass), and the frame kind with its palette pass. Every globe
+ * cell's demo is doc=globe (globe.yaml): the same columns and pass at z4,
+ * where MapLibre draws the sphere — a built globe cell's test also asserts
+ * the projection variant MapLibre drew is not `mercator` (ml-chh.20: a
+ * globe map renders flat from about z12 up, where a probe would prove
+ * nothing about the sphere). A kind built later adds its probe here and
+ * its demo to the matrix.
  *
  * After the matrix, "write once" (ml-3mwb.7 U5, AE1 for the built kinds):
  * one definition without `backend:` drawn on a fill, a line and an
@@ -37,10 +42,15 @@
  * them), AE2 on doc=neutral (a fill reads i.along at its neutral value, 0),
  * and every demo the matrix names, its pending cells' included, loading
  * without a console error. AE3 (globe and terrain) and AE6 (shadows between
- * kinds) are pending cells above: they skip with their beads. Last, the
+ * kinds) are pending cells above: they skip with their beads. Then the
  * pending globe and terrain cells' demos declare absence, in a test of their
- * own: every effect and pass inactive with the guard's reason, no `::fx`
- * layer, one warning each.
+ * own: every layer effect inactive with the guard's reason and its static
+ * layer shown, one warning each, and the screen passes drawn where the
+ * frame's cell is built (globe) or absent where it is not (terrain). Last,
+ * the street-zoom rule (ml-chh.20): on a globe map at z16 — MapLibre's
+ * `mercator` variant — every built kind draws; zoomed out to the sphere
+ * they suspend with one warning each and their static layers show; zoomed
+ * back in they draw again.
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { PNG } from "pngjs";
@@ -129,6 +139,12 @@ async function draws(page: Page, cell: Cell, probe: Probe) {
       expect(fx.active, `${fx.type} on ${fx.layerId}: ${fx.reason}`).toBe(true);
       expect(state.order, `${fx.type}'s custom layer is in the style`).toContain(fx.customLayerId);
     }
+  }
+  if (cell.projection === "globe") {
+    // the probe runs where the sphere shows, not on a globe map drawn flat
+    const variant = await page.evaluate(() => (window as any).__fx.variant());
+    expect(variant, "MapLibre draws the sphere").toBeTruthy();
+    expect(variant, "MapLibre draws the sphere").not.toBe("mercator");
   }
   const live = await shot(page);
   await open(page, cell.demo!, "fx=0");
@@ -487,14 +503,19 @@ test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
 // ------------------------------------------- pending globe and terrain demos
 
 /**
- * The demos the pending globe and terrain cells will use (doc=contract and
- * doc=write-once with `projection=globe` or `terrain=1`) declare absence
- * today: every layer effect and screen pass is attached but inactive, with
- * the shared guard's wording (a pending cell names the capability it lacks,
- * a projection below its floor names the floor, maplibre-gl 4 the shared
- * floor, the circle its kind), no `::fx` layer is in the style, and each
- * effect and scene warns exactly once. Separate from the matrix's cells, so
- * those stay pure skips and the skip count stays the pending count (AE5).
+ * The demos the pending globe and terrain cells use declare absence today.
+ * Terrain (doc=contract&terrain=1): decided at attach — every layer effect
+ * and screen pass attached but inactive, with the shared guard's wording (a
+ * pending cell names the capability it lacks, a projection below its floor
+ * names the floor, maplibre-gl 4 the shared floor), no `::fx` layer. Globe
+ * (doc=globe, doc=write-once at z4): decided per frame by the projection
+ * variant (ml-chh.20) — MapLibre draws the sphere, so each layer effect is
+ * suspended with the guard's globe wording and keeps its custom layer
+ * (drawing nothing) to see the variant return, while the screen passes,
+ * whose globe cell is built, draw. Either way each effect's static layer
+ * shows and each effect and absent scene warns exactly once. Separate from
+ * the matrix's cells, so those stay pure skips and the skip count stays the
+ * pending count (AE5).
  */
 const GUARD_REASON = new RegExp(
   "^(" +
@@ -508,46 +529,162 @@ const GUARD_REASON = new RegExp(
     ")$"
 );
 const SCREEN_WARNING = /^\[effects\] screen pass not drawn \(/;
+const OPACITY: Record<string, string> = { fill: "fill-opacity", line: "line-opacity", "fill-extrusion": "fill-extrusion-opacity" };
 
 test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", () => {
-  const pending = new Map<string, { page: string; query: string }>();
+  const pending = new Map<string, { demo: { page: string; query: string }; projection: string }>();
   for (const c of MATRIX) {
-    if (c.status === "pending" && c.projection !== "mercator" && c.demo) pending.set(`${c.demo.page}?${c.demo.query}`, c.demo);
+    if (c.status === "pending" && c.projection !== "mercator" && c.demo) pending.set(`${c.demo.page}?${c.demo.query}`, { demo: c.demo, projection: c.projection });
   }
   test("the pending globe and terrain cells name demos", () => {
     expect(pending.size, "a globe and a terrain demo at least").toBeGreaterThanOrEqual(2);
   });
-  for (const [url, demo] of pending) {
-    test(`${url}: every effect and screen pass is inactive with the guard's reason, no ::fx layer, one warning each`, async ({ page }) => {
+  for (const [url, { demo, projection }] of pending) {
+    const frameBuilt = MATRIX.some((c) => c.kind === "frame" && c.projection === projection && c.status === "built" && atLeast(VENDOR_VERSION, c.floor));
+    test(`${url}: every layer effect is inactive with the guard's reason and its static layer shown, the screen passes ${frameBuilt ? "drawn" : "absent"}, one warning each`, async ({ page }) => {
       const { errors, warnings } = await guard(page);
       await open(page, demo);
       await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
       const state = await fxState(page);
       const reasons = [...new Set([...state.effects, ...state.scenes].map((x) => x.reason))];
-      console.log(`[contract] ${url} on ${VENDOR_VERSION}: ${state.effects.length} effects, ${state.scenes.length} scenes absent: ${reasons.join("; ")}`);
+      console.log(`[contract] ${url} on ${VENDOR_VERSION}: ${state.effects.length} effects, ${state.scenes.length} scenes: ${reasons.join("; ")}`);
       expect(state.effects.length + state.scenes.length, "the demo attaches something to declare absent").toBeGreaterThan(0);
       for (const fx of state.effects) {
         expect(fx.active, `${fx.type} on ${fx.layerId} is not drawn`).toBe(false);
         expect(fx.reason, `${fx.type} on ${fx.layerId}`).toMatch(GUARD_REASON);
       }
-      for (const scene of state.scenes) {
-        expect(scene.active, "the screen passes are not drawn").toBe(false);
-        expect(scene.reason).toMatch(GUARD_REASON);
+      // each static layer as the document wrote it: not hidden behind an effect that draws nothing
+      const opacities = await page.evaluate(
+        ([ids, names]) => {
+          const map = (window as any).__fx.map;
+          return ids.map((id) => {
+            const type = map.getLayer(id)?.type as string;
+            return names[type] ? map.getPaintProperty(id, names[type]) : undefined;
+          });
+        },
+        [state.effects.map((e) => e.layerId), OPACITY] as const
+      );
+      for (const [k, fx] of state.effects.entries()) expect(opacities[k], `${fx.layerId}'s static layer shows`).not.toBe(0);
+      const ownLayers = new Set(state.effects.map((e) => e.customLayerId).filter(Boolean));
+      if (frameBuilt) {
+        for (const scene of state.scenes) expect(scene.active, `the screen passes draw on ${projection}: ${scene.reason}`).toBe(true);
+        if (state.scenes.length) expect(state.screen, "the passes are placed").toBeGreaterThan(0);
+        expect(warnings.filter((w) => SCREEN_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+      } else {
+        for (const scene of state.scenes) {
+          expect(scene.active, "the screen passes are not drawn").toBe(false);
+          expect(scene.reason).toMatch(GUARD_REASON);
+        }
+        expect(state.screen, "no screen pass is placed").toBe(0);
+        expect(warnings.filter((w) => SCREEN_WARNING.test(w)), warnings.join("\n")).toHaveLength(state.scenes.length);
       }
-      expect(state.screen, "no screen pass is placed").toBe(0);
-      expect(state.fxLayers, "no effect layer is in the style").toEqual([]);
-      // one "not drawn" warning per effect, naming its layer and reason; one per scene
+      if (projection === "globe") {
+        const variant = await page.evaluate(() => (window as any).__fx.variant());
+        expect(variant, "MapLibre draws the sphere").not.toBe("mercator");
+        // a layer effect suspended by the variant keeps its custom layer (drawing nothing): no other ::fx layer
+        expect(state.fxLayers.filter((id) => !ownLayers.has(id) && !id.startsWith("::fx-screen")), state.order.join(", ")).toEqual([]);
+      } else {
+        expect(state.fxLayers, "no effect layer is in the style").toEqual([]);
+      }
+      // one "not drawn" warning per effect, naming its layer and reason
       const layerWarnings = warnings.filter((w) => LAYER_WARNING.test(w));
       expect(layerWarnings, warnings.join("\n")).toHaveLength(state.effects.length);
       for (const fx of state.effects) {
         const mine = layerWarnings.filter((w) => w.includes(` on "${fx.layerId}" is not drawn (${fx.reason})`));
         expect(mine, `${fx.layerId}: one warning, with its reason`).toHaveLength(1);
       }
-      expect(warnings.filter((w) => SCREEN_WARNING.test(w)), warnings.join("\n")).toHaveLength(state.scenes.length);
       expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
+});
+
+// ------------------------------------------------ the street-zoom rule
+
+/**
+ * The street-zoom rule (ml-chh.20, plan Finding 1): an effect decides by
+ * the projection variant MapLibre draws, not the projection type. A globe
+ * map draws the `mercator` variant from about z12 up, so the guide's first
+ * example with `projection=globe` at z16.2 draws every built kind as on
+ * Mercator (the same probes as the Mercator cells). Zoomed out to z4 the
+ * sphere shows: the fill, line and extrusion effects, whose globe cells are
+ * pending, suspend with one warning each in the guard's globe wording and
+ * their static layers show. Zoomed back in, they draw again — no second
+ * warning.
+ */
+/** The matrix's example for R7 at street zoom: doc=contract&projection=globe&screen=. */
+const STREET = EXAMPLES.find((e) => e.id === "globe-street-zoom")!.demo;
+const STREET_KINDS = [
+  { layerId: "park", label: "fills", probes: ["fill"] },
+  { layerId: "zigzag", label: "lines", probes: ["line"] },
+  { layerId: "block", label: "extrusions", probes: ["wall", "roof"] },
+] as const;
+
+test.describe("the street-zoom rule: a globe map draws where MapLibre renders flat (ml-chh.20)", () => {
+  test("doc=contract&projection=globe: every built kind draws at z16.2; at z4 each suspends with one warning and its static layer; back at z16.2 each draws again", async ({ page }) => {
+    const GLOBE_FLOOR = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
+    test.skip(!atLeast(VENDOR_VERSION, GLOBE_FLOOR), `a globe map needs maplibre-gl ${GLOBE_FLOOR} (running ${VENDOR_VERSION})`);
+    const { errors, warnings } = await guard(page);
+    await open(page, STREET);
+    const variant = () => page.evaluate(() => (window as any).__fx.variant());
+    const zoomTo = (zoom: number) =>
+      page.evaluate(async (z) => {
+        const s = (window as any).__fx;
+        s.map.jumpTo({ zoom: z });
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 300)); // the variant's change applies one task after the frame that saw it
+        await s.idle();
+        await s.whenEffectsReady();
+        await s.idle();
+      }, zoom);
+    const drawsEveryKind = async (when: string) => {
+      expect(await variant(), `${when}: MapLibre draws the globe flat`).toBe("mercator");
+      const state = await fxState(page);
+      for (const { layerId } of STREET_KINDS) {
+        const fx = state.effects.find((e) => e.layerId === layerId)!;
+        expect(fx.active, `${when}: ${layerId}: ${fx.reason}`).toBe(true);
+        expect(fx.reason).toBeUndefined();
+        expect(state.order, `${layerId}'s custom layer`).toContain(fx.customLayerId);
+      }
+      const live = await shot(page);
+      for (const { probes } of STREET_KINDS) {
+        for (const kind of probes) {
+          const probe = PROBES[kind]!;
+          const ink = share(live, probe.ink, probe.region);
+          console.log(`[street-zoom] ${when} on ${VENDOR_VERSION}: ${kind} ink ${fmt(ink)}`);
+          expect(ink, `${when}: the ${kind} effect draws`).toBeGreaterThanOrEqual(probe.min);
+        }
+      }
+    };
+
+    await drawsEveryKind("z16.2");
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+
+    await zoomTo(4);
+    expect(await variant(), "z4: MapLibre draws the sphere").not.toBe("mercator");
+    const state = await fxState(page);
+    const opacities = await page.evaluate(() => {
+      const map = (window as any).__fx.map;
+      return [map.getPaintProperty("park", "fill-opacity"), map.getPaintProperty("zigzag", "line-opacity"), map.getPaintProperty("block", "fill-extrusion-opacity")];
+    });
+    for (const [k, { layerId, label }] of STREET_KINDS.entries()) {
+      const fx = state.effects.find((e) => e.layerId === layerId)!;
+      expect(fx.active, `z4: ${layerId} is suspended`).toBe(false);
+      expect(fx.reason).toBe(`effects on ${label} are not available on globe yet`);
+      expect(opacities[k], `z4: ${layerId}'s static layer shows`).not.toBe(0);
+    }
+    const suspended = warnings.filter((w) => LAYER_WARNING.test(w));
+    expect(suspended, warnings.join("\n")).toHaveLength(STREET_KINDS.length);
+    for (const { layerId, label } of STREET_KINDS) {
+      expect(suspended.filter((w) => w.includes(`on "${layerId}" is not drawn (effects on ${label} are not available on globe yet)`)), layerId).toHaveLength(1);
+    }
+
+    await zoomTo(16.2);
+    await drawsEveryKind("back at z16.2");
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), "no second warning").toHaveLength(STREET_KINDS.length);
+    expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
 });
 
 // ------------------------------------------------ the portable GLSL subset

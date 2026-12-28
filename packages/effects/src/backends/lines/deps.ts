@@ -14,6 +14,7 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix } from "../shared/adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
+import { VariantGate } from "../shared/projection";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
@@ -37,6 +38,7 @@ export const lineDeps = {
   runtimeFloor,
   notDrawnWarning,
   StaticLayer,
+  VariantGate,
   acquirePool,
   releasePool,
   WorkerUnavailableError,

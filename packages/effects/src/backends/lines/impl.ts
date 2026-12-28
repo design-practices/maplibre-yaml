@@ -40,11 +40,20 @@
  * as MapLibre's translucent lines do.
  *
  * Absence, one warning each, static layer visible: maplibre-gl below 5, no
- * WebGL2, globe, 3D terrain, a missing internal, a worker that cannot load,
+ * WebGL2, 3D terrain, a missing internal, a worker that cannot load,
  * a shader that does not compile, a texture that never arrives (or whose
  * URL `refuseUrl` refuses), and a static layer the backend does not draw
  * exactly: `line-dasharray`, `line-pattern`, `line-gradient`,
  * `line-gap-width`, `line-offset` or `line-translate`.
+ *
+ * On a globe map (ml-chh.20, the street-zoom rule): the backend decides by
+ * the projection variant MapLibre draws each frame (`args.shaderData`), not
+ * the projection type. On the `mercator` variant — a globe map from about
+ * z12 up — it draws with the same program as on a Mercator map. On the
+ * sphere, while this kind's globe cell is pending, it suspends one task
+ * after the frame that saw it (`onVariant`): the static layer shows, one
+ * warning in the guard's wording, the custom layer stays to see the variant
+ * return, and the next flat frame hides the static layer and draws again.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -53,6 +62,7 @@ import type { ResolvedUniform } from "../../glsl";
 import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
+import type { VariantGate } from "../shared/projection";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
 import type { AttributeLayout } from "../shared/feature-table";
@@ -148,6 +158,7 @@ class LineEffect {
   private textures: Texture[] = [];
   private pool: MeshWorkerPool<LineBuildInput, LineMeshData> | null = null;
   private readonly slot: StaticLayer;
+  private readonly variant: VariantGate = new D.VariantGate("line", (reason) => this.onVariant(reason));
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   private camera: [number, number, number] = [0, 0, 0];
   /** The map's CSS height, read on attach and on each resize (not every frame). */
@@ -338,13 +349,34 @@ class LineEffect {
     }
     this.on("webglcontextlost", () => this.onContextLost());
     this.on("webglcontextrestored", () =>
-      this.slot.restored(() => this.status, () => this.reprobe(), (reason) => this.absent(reason))
+      this.slot.restored(
+        () => this.status,
+        () => this.reprobe(),
+        (reason) => this.absent(reason),
+        () => this.install()
+      )
     );
     this.on("styledata", () => this.onStyleData());
     this.on("projectiontransition", () => this.onEnvironmentChange());
     this.on("terrain", () => this.onEnvironmentChange());
     this.status = "active";
+    this.install();
+  }
+
+  private install(): void {
+    this.variant.reset();
+    this.reason = undefined;
     this.slot.install();
+  }
+
+  private onVariant(reason: string | undefined): void {
+    if (this.status !== "active") return;
+    this.reason = reason;
+    if (reason) {
+      D.warnOnce(D.notDrawnWarning(this.def.type, this.layerId, reason));
+      this.slot.show();
+    } else this.slot.hide();
+    this.map.triggerRepaint();
   }
 
   private on(event: string, fn: (...args: unknown[]) => void): void {
@@ -367,7 +399,7 @@ class LineEffect {
       this.slot.uninstall();
     } else if (!unsupported && this.status === "suspended") {
       this.status = "active";
-      this.slot.install();
+      this.install();
     }
   }
 
@@ -535,6 +567,7 @@ class LineEffect {
       setTimeout(() => this.absent(D.runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return;
     }
+    if (!this.variant.draws(args)) return;
     const zoom = map.getZoom();
     if (zoom < this.minzoom || zoom >= this.maxzoom) return;
     this.gl = gl;
@@ -740,7 +773,7 @@ class LineEffect {
   readyPromise(): Promise<void> {
     return new Promise<void>((resolve) => {
       const poll = () => {
-        if (this.status === "absent" || this.status === "detached" || this.status === "suspended") return resolve();
+        if (this.status === "absent" || this.status === "detached" || this.status === "suspended" || this.variant.reason) return resolve();
         const map = this.map;
         const zoom = map.getZoom();
         const idleOk =
@@ -788,7 +821,7 @@ export function attachLine<P>(ctx: BackendContext<P>, deps: LineDeps = lineDeps)
   fx.start();
   return {
     get active() {
-      return fx.status === "active" || fx.status === "pending";
+      return (fx.status === "active" && !fx.reason) || fx.status === "pending";
     },
     get reason() {
       return fx.reason;

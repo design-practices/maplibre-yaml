@@ -39,10 +39,19 @@
  * alpha fill never draws the tile buffer twice.
  *
  * Absence, one warning each, static layer visible: maplibre-gl below 5 (no
- * custom-layer projection data), no WebGL2, globe, 3D terrain, a missing
+ * custom-layer projection data), no WebGL2, 3D terrain, a missing
  * internal, a worker that cannot load, a shader that does not compile, a
  * texture that never arrives (or whose URL the host's `refuseUrl` refuses,
  * never requested).
+ *
+ * On a globe map (ml-chh.20, the street-zoom rule): the backend decides by
+ * the projection variant MapLibre draws each frame (`args.shaderData`), not
+ * the projection type. On the `mercator` variant — a globe map from about
+ * z12 up — it draws with the same program as on a Mercator map. On the
+ * sphere, while this kind's globe cell is pending, it suspends one task
+ * after the frame that saw it (`onVariant`): the static layer shows, one
+ * warning in the guard's wording, the custom layer stays to see the variant
+ * return, and the next flat frame hides the static layer and draws again.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -52,6 +61,7 @@ import type { AttributeLayout, FeatureTable } from "../shared/feature-table";
 import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
+import type { VariantGate } from "../shared/projection";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
 import { fillDeps, type FillDeps } from "./deps";
@@ -89,6 +99,9 @@ out vec3 fx_v_world;
 out float fx_v_roof;
 out vec3 fx_v_edge;
 ${fetch.outputs}
+#ifndef FX_PROJECT
+#define FX_PROJECT(p, z) u_fx_matrix * vec4(p, z, 1.0)
+#endif
 void main() {
   vec2 pos = a_pos * u_fx_unit;
   fx_v_uv = vec2(0.5);
@@ -101,7 +114,7 @@ void main() {
   // extrusions stage's "not an edge" sentinel (vertex-format.ts EDGE_RANGE)
   fx_v_edge = vec3(1024.0);
   fx_v_world = vec3(u_fx_origin + vec2(pos.x, -pos.y) * u_fx_mpu, 0.0);
-${fetch.body}  gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
+${fetch.body}  gl_Position = FX_PROJECT(pos, 0.0);
 }`;
 }
 
@@ -192,6 +205,7 @@ class FillEffect {
   private textures: Texture[] = [];
   private pool: MeshWorkerPool<FillBuildInput, FillMeshData> | null = null;
   private readonly slot: StaticLayer;
+  private readonly variant: VariantGate = new D.VariantGate("fill", (reason) => this.onVariant(reason));
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   private gate: AnimationGate | null = null;
   private readonly sun = new D.SunTracker();
@@ -348,13 +362,34 @@ class FillEffect {
     }
     this.on("webglcontextlost", () => this.onContextLost());
     this.on("webglcontextrestored", () =>
-      this.slot.restored(() => this.status, () => this.reprobe(), (reason) => this.absent(reason))
+      this.slot.restored(
+        () => this.status,
+        () => this.reprobe(),
+        (reason) => this.absent(reason),
+        () => this.install()
+      )
     );
     this.on("styledata", () => this.onStyleData());
     this.on("projectiontransition", () => this.onEnvironmentChange());
     this.on("terrain", () => this.onEnvironmentChange());
     this.status = "active";
+    this.install();
+  }
+
+  private install(): void {
+    this.variant.reset();
+    this.reason = undefined;
     this.slot.install();
+  }
+
+  private onVariant(reason: string | undefined): void {
+    if (this.status !== "active") return;
+    this.reason = reason;
+    if (reason) {
+      D.warnOnce(D.notDrawnWarning(this.def.type, this.layerId, reason));
+      this.slot.show();
+    } else this.slot.hide();
+    this.map.triggerRepaint();
   }
 
   private on(event: string, fn: (...args: unknown[]) => void): void {
@@ -377,7 +412,7 @@ class FillEffect {
       this.slot.uninstall();
     } else if (!unsupported && this.status === "suspended") {
       this.status = "active";
-      this.slot.install();
+      this.install();
     }
   }
 
@@ -507,6 +542,7 @@ class FillEffect {
       setTimeout(() => this.absent(D.runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return;
     }
+    if (!this.variant.draws(args)) return;
     const zoom = map.getZoom();
     if (zoom < this.minzoom || zoom >= this.maxzoom) return;
     this.gl = gl;
@@ -711,7 +747,7 @@ class FillEffect {
   readyPromise(): Promise<void> {
     return new Promise<void>((resolve) => {
       const poll = () => {
-        if (this.status === "absent" || this.status === "detached" || this.status === "suspended") return resolve();
+        if (this.status === "absent" || this.status === "detached" || this.status === "suspended" || this.variant.reason) return resolve();
         const map = this.map;
         const zoom = map.getZoom();
         const idleOk =
@@ -759,7 +795,7 @@ export function attachFill<P>(ctx: BackendContext<P>, deps: FillDeps = fillDeps)
   fx.start();
   return {
     get active() {
-      return fx.status === "active" || fx.status === "pending";
+      return (fx.status === "active" && !fx.reason) || fx.status === "pending";
     },
     get reason() {
       return fx.reason;

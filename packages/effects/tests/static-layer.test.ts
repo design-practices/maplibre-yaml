@@ -115,18 +115,18 @@ describe.each(BACKENDS)("$name backend: the static layer's lifecycle", (b) => {
     expect(map.getLayersOrder()).toEqual(["static", "labels"]);
   });
 
-  it("a suspended (globe) effect re-acquires the tiles on restore, so a later resume draws from the rebuilt manager", async () => {
+  it("a suspended (terrain) effect re-acquires the tiles on restore, so a later resume draws from the rebuilt manager", async () => {
     const { map, fxId, render } = await attached();
-    let globe = true;
-    map.getProjection = () => ({ type: globe ? "globe" : "mercator" });
-    map.fire("projectiontransition");
+    let terrain = true;
+    map.getTerrain = (() => (terrain ? { source: "dem" } : null)) as never;
+    map.fire("terrain");
     expect(map.getLayersOrder()).toEqual(["static", "labels"]);
 
     map.loseContext()();
     expect(map.getLayersOrder()).toEqual(["static", "labels"]); // still suspended: nothing installed
 
-    globe = false;
-    map.fire("projectiontransition");
+    terrain = false;
+    map.fire("terrain");
     expect(map.getLayersOrder()).toEqual(["static", fxId, "labels"]);
     const after = map.style.tileManagers["bld"]!;
     render();

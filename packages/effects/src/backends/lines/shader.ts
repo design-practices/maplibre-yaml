@@ -59,6 +59,9 @@ ${outs}
 float fx_end_ext(uint k, float ext) {
   return k == 0u ? 0.0 : (k == 3u ? ext * max(u_fx_miter, 1.0) : ext);
 }
+#ifndef FX_PROJECT
+#define FX_PROJECT(p, z) u_fx_matrix * vec4(p, z, 1.0)
+#endif
 void main() {
   vec2 A = a_seg.xy, B = a_seg.zw;
   vec2 d = B - A;
@@ -79,7 +82,7 @@ void main() {
   fx_v_kind = a_kind;
   fx_v_line = vec4(hw * u_fx_tpp, ext, blur, a_al + a_off);
 ${copy}
-  gl_Position = u_fx_matrix * vec4(pos, 0.0, 1.0);
+  gl_Position = FX_PROJECT(pos, 0.0);
 }`;
 }
 
