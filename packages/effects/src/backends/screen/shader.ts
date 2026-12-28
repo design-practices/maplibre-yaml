@@ -3,19 +3,20 @@
  * @module @maplibre-yaml/effects/backends/screen
  *
  * @description
- * A screen effect supplies only `vec4 screen_color(ScreenInput s)`. This
- * module wraps it: a full-screen-triangle vertex stage with no attributes
- * (`gl_VertexID`), the `ScreenInput` struct, the `fx_*` helpers, the
- * uniform declarations inferred from `uniforms()`, and `main()`. The
- * effect's source goes last under `#line 1`, so a compile error's line
- * number points into the author's string. The glow pipeline's own two
- * programs (bright pass, separable blur) live here too.
+ * A screen effect supplies only `vec4 effect_color(EffectInput i)`, the
+ * contract's struct. This module wraps it: a full-screen-triangle vertex
+ * stage with no attributes (`gl_VertexID`), and the whole frame's
+ * descriptor for the shared fragment assembly (glsl.ts), which declares the
+ * struct, the `fx_*` helpers, the uniforms inferred from `uniforms()` and
+ * `main()`, with the effect's source last under `#line 1`. The glow
+ * pipeline's own two programs (bright pass, separable blur) live here too.
  *
  * Pure strings: unit-tested without a GL context, shipped in the lazy
  * `backends/screen.js` chunk.
  */
 
-import { uniformDeclaration, type ResolvedUniform } from "../../glsl";
+import { assembleFragment, type FragmentKind, type ResolvedUniform } from "../../glsl";
+import { neutralFor } from "../../contract-inputs";
 
 /** One triangle covering the viewport; `fx_v_uv` 0..1, y up. */
 export const SCREEN_VERTEX_SHADER = `#version 300 es
@@ -27,22 +28,12 @@ void main() {
 }`;
 
 /**
- * The `ScreenInput` struct and the screen `fx_*` helpers.
+ * The whole frame's own `fx_*` helpers, after the contract's: the frame at
+ * any uv, luminance and ordered dither.
  *
  * @experimental
  */
-export const SCREEN_PRELUDE = `struct ScreenInput {
-  vec4 color;
-  vec2 uv;
-  vec2 pixel;
-  vec2 texel;
-  vec2 size;
-  float time;
-};
-
-vec4 fx_frame(vec2 uv) { return texture(u_fx_frame, uv); }
-
-float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+export const SCREEN_PRELUDE = `vec4 fx_frame(vec2 uv) { return texture(u_fx_frame, uv); }
 
 float fx_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -82,54 +73,66 @@ export function bayer(x: number, y: number, n: 2 | 4 | 8): number {
 }
 
 /**
- * Assemble one screen effect's fragment shader. `s.size` is the frame's
- * size and `s.pixel` a position on its grid: past DPR 2 the frame runs at
- * an internal size smaller than the drawing buffer (layer.ts), and the last
- * pass, drawing the full-size frame, maps `gl_FragCoord` onto that grid
- * with `u_fx_pixel_scale` (1 everywhere else).
+ * The whole frame as a kind of the shared assembly (glsl.ts
+ * `assembleFragment`, KTD2): its varying and uniforms, the frame read
+ * before `i` is built, and the frame's inputs. Every layer input reads its
+ * frame neutral value (contract-inputs.ts), and so do `sun`, `lit` and
+ * `camera`: this layer uploads no light or camera.
+ *
+ * `i.frameSize` is the frame's size and `i.screen` a position on its grid:
+ * past DPR 2 the frame runs at an internal size smaller than the drawing
+ * buffer (layer.ts), and the last pass, drawing the full-size frame, maps
+ * `gl_FragCoord` onto that grid with `u_fx_pixel_scale` (1 everywhere else).
  *
  * On a block grid (`u_fx_block` > 1: this pass, or one before it in the
- * placement, declared `block` — ml-5ya9) the pass runs once per block:
- * `s.color` is the frame pixel at the block's centre, fetched exactly,
- * `s.uv` that pixel's uv, and `s.pixel`, `s.size` and `s.texel` count
- * blocks, so a dither or a grain written per pixel follows the blocks.
+ * placement, declared `block`) the pass runs once per block: `i.color` is
+ * the frame pixel at the block's centre, fetched exactly, `i.frameUv` that
+ * pixel's uv, and `i.screen` and `i.frameSize` count blocks, so a dither or
+ * a grain written per pixel follows the blocks.
+ *
+ * @internal
  */
-export function buildScreenShader(fragment: string, uniforms: ResolvedUniform[], glow: boolean): string {
-  return `#version 300 es
-precision highp float;
-precision highp int;
-in vec2 fx_v_uv;
-uniform sampler2D u_fx_frame;
-${glow ? "uniform sampler2D u_fx_glow;\n" : ""}uniform vec2 u_fx_size;
-uniform vec2 u_fx_pixel_scale;
-uniform float u_fx_time;
-uniform float u_fx_block;
-${uniforms.map(uniformDeclaration).join("\n")}
-${SCREEN_PRELUDE}
-${glow ? "vec3 fx_glow(vec2 uv) { return texture(u_fx_glow, uv).rgb; }\n" : ""}out vec4 fx_fragColor;
-vec4 screen_color(ScreenInput s);
-void main() {
-  ScreenInput s;
-  vec2 fx_p = gl_FragCoord.xy * u_fx_pixel_scale;
+export const FRAME_FRAGMENT: FragmentKind = {
+  kinds: ["frame"],
+  varyings: "in vec2 fx_v_uv;",
+  uniforms: "uniform sampler2D u_fx_frame;\nuniform vec2 u_fx_size;\nuniform vec2 u_fx_pixel_scale;\n",
+  preamble: `  vec2 fx_p = gl_FragCoord.xy * u_fx_pixel_scale;
+  vec2 fx_uv;
+  vec4 fx_c;
   if (u_fx_block > 1.0) {
     // On a block grid: the frame pixel at the block's centre (floor(block / 2)
     // pixels into it), fetched exactly, and its uv.
     vec2 fx_at = min(floor(floor(fx_p) / u_fx_block) * u_fx_block + floor(u_fx_block * 0.5), u_fx_size - 1.0);
-    s.uv = (fx_at + 0.5) / u_fx_size;
-    s.color = texelFetch(u_fx_frame, ivec2(fx_at), 0);
+    fx_uv = (fx_at + 0.5) / u_fx_size;
+    fx_c = texelFetch(u_fx_frame, ivec2(fx_at), 0);
   } else {
-    s.uv = fx_v_uv;
-    s.color = texture(u_fx_frame, fx_v_uv);
+    fx_uv = fx_v_uv;
+    fx_c = texture(u_fx_frame, fx_v_uv);
   }
-  s.pixel = fx_p / max(u_fx_block, 1.0);
-  s.size = u_fx_size / max(u_fx_block, 1.0);
-  s.texel = 1.0 / s.size;
-  s.time = u_fx_time;
-  fx_fragColor = screen_color(s);
-}
-#line 1
-${fragment}
-`;
+`,
+  inputs: {
+    screen: "fx_p / max(u_fx_block, 1.0)",
+    sun: neutralFor("sun", "frame"),
+    camera: neutralFor("camera", "frame"),
+    color: "fx_c",
+    frameUv: "fx_uv",
+    frameSize: "u_fx_size / max(u_fx_block, 1.0)",
+  },
+};
+
+/**
+ * Assemble one screen effect's fragment shader: the shared assembly over
+ * {@link FRAME_FRAGMENT}, with the frame's helpers ({@link SCREEN_PRELUDE},
+ * and `fx_glow` with `glow`). A deprecated `screen_color` fragment arrives
+ * here already bridged (registry.ts `LEGACY_SCREEN_BRIDGE`).
+ */
+export function buildScreenShader(fragment: string, uniforms: ResolvedUniform[], glow: boolean): string {
+  const kind: FragmentKind = {
+    ...FRAME_FRAGMENT,
+    uniforms: FRAME_FRAGMENT.uniforms + (glow ? "uniform sampler2D u_fx_glow;\n" : ""),
+    prelude: SCREEN_PRELUDE + (glow ? "vec3 fx_glow(vec2 uv) { return texture(u_fx_glow, uv).rgb; }\n" : ""),
+  };
+  return assembleFragment(kind, fragment, uniforms, [], null, 0);
 }
 
 /**

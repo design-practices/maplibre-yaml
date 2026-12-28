@@ -14,6 +14,7 @@
 
 import type { BlendMode, EffectDefinition, ScreenEffectDefinition } from "./contract";
 import { checkUniformName } from "./glsl";
+import { warnOnce } from "./log";
 import { attributeLayout, MAX_ATTRIBUTE_CHANNELS } from "./backends/shared/feature-table";
 
 const TYPE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -77,6 +78,21 @@ function checkAttributes(type: string, definition: EffectDefinition<unknown>): v
   }
 }
 
+/**
+ * The screen pass's signature before the contract, `screen_color(ScreenInput
+ * s)` (deprecated): a fragment that defines it and no `effect_color` is
+ * registered behind this bridge, an `effect_color` that fills `s` from `i`
+ * exactly as the screen backend used to, so the pass draws as before. The
+ * fragment's own lines restart at 1 after it, for compile errors.
+ *
+ * @internal
+ */
+export const LEGACY_SCREEN_BRIDGE =
+  "struct ScreenInput { vec4 color; vec2 uv; vec2 pixel; vec2 texel; vec2 size; float time; };\n" +
+  "vec4 screen_color(ScreenInput s);\n" +
+  "vec4 effect_color(EffectInput i) { return screen_color(ScreenInput(i.color, i.frameUv, i.screen, 1.0 / i.frameSize, i.frameSize, i.time)); }\n" +
+  "#line 1\n";
+
 /** Whether a definition is a screen effect (`backend: backends.screen`). */
 export function isScreenDefinition(
   definition: EffectDefinition<unknown> | ScreenEffectDefinition<unknown>
@@ -84,10 +100,12 @@ export function isScreenDefinition(
   return (definition?.backend as { kind?: unknown } | undefined)?.kind === "screen";
 }
 
-/** A registry of named effects: layer effects and screen effects share one namespace. @experimental */
+/** A definition of either kind: a layer effect, or a screen pass over the whole frame. */
+type AnyDefinition = EffectDefinition<unknown> | ScreenEffectDefinition<unknown>;
+
+/** A registry of named effects: layer and screen effects, one map, one registration path. @experimental */
 export class EffectRegistry {
-  private readonly definitions = new Map<string, EffectDefinition<unknown>>();
-  private readonly screens = new Map<string, ScreenEffectDefinition<unknown>>();
+  private readonly definitions = new Map<string, AnyDefinition>();
   private readonly listeners = new Set<(type: string) => void>();
 
   /**
@@ -115,7 +133,8 @@ export class EffectRegistry {
 
   /**
    * Register an effect: a layer effect, or a screen effect
-   * (`backend: backends.screen`).
+   * (`backend: backends.screen`). Both define `effect_color(EffectInput i)`
+   * (a screen effect's deprecated `screen_color` warns once).
    *
    * A layer effect needs no `backend`: one definition applies to every
    * layer type a backend draws, and the layer's type picks the backend at
@@ -133,19 +152,16 @@ export class EffectRegistry {
           '(e.g. "tonal-hatch") — it is the name documents write.'
       );
     }
-    if (this.definitions.has(type) || this.screens.has(type)) {
+    if (this.definitions.has(type)) {
       throw new Error(
         `[effects] effect "${type}" is already registered — re-registering would ` +
           "silently change what every document naming it draws."
       );
     }
-    if (isScreenDefinition(definition as EffectDefinition<unknown>)) {
-      this.registerScreen(definition as ScreenEffectDefinition<unknown>);
-      this.registered(type);
-      return;
-    }
+    const frame = isScreenDefinition(definition as AnyDefinition);
     const layer = definition as EffectDefinition<P>;
-    if (typeof layer.fallback !== "function") {
+    // Screen passes have no style.json form (emit drops them), so only a layer effect needs a fallback.
+    if (!frame && typeof layer.fallback !== "function") {
       throw new Error(
         `[effects] effect "${type}" has no fallback(): every effect must say what ` +
           "it exports to (return the layer to keep it, null if it doesn't export)."
@@ -153,7 +169,7 @@ export class EffectRegistry {
     }
     // `backend:` is optional (the layer's type picks one at attach); one
     // that is given must be a backend.
-    if (layer.backend !== undefined && typeof layer.backend?.attach !== "function") {
+    if (!frame && layer.backend !== undefined && typeof layer.backend?.attach !== "function") {
       throw new Error(
         `[effects] effect "${type}": backend must be one of \`backends\` (e.g. backends.extrusions), ` +
           "or omitted so the layer's type picks it."
@@ -162,59 +178,58 @@ export class EffectRegistry {
     if (!layer.params || typeof layer.params.safeParse !== "function") {
       throw new Error(`[effects] effect "${type}" needs a zod \`params\` schema.`);
     }
-    if (typeof layer.fragment !== "string" || !/\beffect_color\s*\(/.test(layer.fragment)) {
+    const fragment = layer.fragment;
+    const legacy = frame && typeof fragment === "string" && /\bscreen_color\s*\(/.test(fragment) && !/\beffect_color\s*\(/.test(fragment);
+    if (typeof fragment !== "string" || (!legacy && !/\beffect_color\s*\(/.test(fragment))) {
       throw new Error(
         `[effects] effect "${type}"'s fragment must define ` +
           "`vec4 effect_color(EffectInput i)`."
       );
     }
-    if (layer.blend !== undefined && !BLEND_MODES.includes(layer.blend)) {
-      throw new Error(
-        `[effects] effect "${type}": blend ${JSON.stringify(layer.blend)} is not one of ${BLEND_MODES.join(", ")}.`
+    if (legacy) {
+      warnOnce(
+        `[effects] screen effect "${type}" defines vec4 screen_color(ScreenInput s), which is deprecated: ` +
+          "it still draws as before; define vec4 effect_color(EffectInput i) instead (s.color is i.color, s.uv i.frameUv, " +
+          "s.pixel i.screen, s.size i.frameSize, s.texel 1.0 / i.frameSize, s.time i.time)."
       );
     }
-    checkAttributes(type, layer as EffectDefinition<unknown>);
-    this.definitions.set(type, layer as EffectDefinition<unknown>);
+    if (!frame) {
+      if (layer.blend !== undefined && !BLEND_MODES.includes(layer.blend)) {
+        throw new Error(
+          `[effects] effect "${type}": blend ${JSON.stringify(layer.blend)} is not one of ${BLEND_MODES.join(", ")}.`
+        );
+      }
+      checkAttributes(type, layer as EffectDefinition<unknown>);
+    }
+    this.definitions.set(type, (legacy ? { ...definition, fragment: LEGACY_SCREEN_BRIDGE + fragment } : definition) as AnyDefinition);
     this.registered(type);
-  }
-
-  private registerScreen(definition: ScreenEffectDefinition<unknown>): void {
-    const type = definition.type;
-    if (!definition.params || typeof definition.params.safeParse !== "function") {
-      throw new Error(`[effects] screen effect "${type}" needs a zod \`params\` schema.`);
-    }
-    if (typeof definition.fragment !== "string" || !/\bscreen_color\s*\(/.test(definition.fragment)) {
-      throw new Error(
-        `[effects] screen effect "${type}"'s fragment must define ` +
-          "`vec4 screen_color(ScreenInput s)`."
-      );
-    }
-    this.screens.set(type, definition);
   }
 
   /** Look up a layer effect; undefined when unregistered (or a screen effect). */
   get(type: string): EffectDefinition<unknown> | undefined {
-    return this.definitions.get(type);
+    const d = this.definitions.get(type);
+    return d && !isScreenDefinition(d) ? d : undefined;
   }
 
   /** Look up a screen effect; undefined when unregistered (or a layer effect). */
   getScreen(type: string): ScreenEffectDefinition<unknown> | undefined {
-    return this.screens.get(type);
+    const d = this.definitions.get(type);
+    return d && isScreenDefinition(d) ? d : undefined;
   }
 
   /** Whether `type` is registered, as a layer or a screen effect. */
   has(type: string): boolean {
-    return this.definitions.has(type) || this.screens.has(type);
+    return this.definitions.has(type);
   }
 
   /** Registered layer-effect types, in registration order. */
   types(): string[] {
-    return [...this.definitions.keys()];
+    return [...this.definitions.keys()].filter((t) => this.get(t));
   }
 
   /** Registered screen-effect types, in registration order. */
   screenTypes(): string[] {
-    return [...this.screens.keys()];
+    return [...this.definitions.keys()].filter((t) => this.getScreen(t));
   }
 }
 

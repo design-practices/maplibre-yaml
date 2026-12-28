@@ -373,6 +373,8 @@ export interface FragmentKind {
   varyings: string;
   /** Its uniforms beyond the frame's (`u_fx_time`, `u_fx_sun`, `u_fx_camera`, `u_fx_block`), each line ending in a newline. */
   uniforms?: string;
+  /** Its helper functions, after the `EffectInput` struct and the `fx_*` helpers, each line ending in a newline. */
+  prelude?: string;
   /** Statements before `i` is built, each line ending in a newline. */
   preamble?: string;
   /** A GLSL expression for each input the kind supplies beyond the frame's. */
@@ -468,7 +470,7 @@ uniform vec3 u_fx_sun;
 uniform vec3 u_fx_camera;
 uniform float u_fx_block;
 ${kind.uniforms ?? ""}${decls}
-${fragmentPrelude(layout)}
+${fragmentPrelude(layout)}${kind.prelude ?? ""}
 out vec4 fx_fragColor;
 vec4 effect_color(EffectInput i);
 void main() {

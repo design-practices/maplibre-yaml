@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assembleFragment, SURFACE_FRAGMENT, type FragmentKind } from "../src/glsl";
 import { buildLineFragmentShader, LINE_FRAGMENT } from "../src/backends/lines/shader";
+import { buildScreenShader, FRAME_FRAGMENT } from "../src/backends/screen/shader";
 import { CONTRACT_INPUTS, neutralFor, type ScalarInputName } from "../src/contract-inputs";
 import { attributeLayout } from "../src/backends/shared/feature-table";
 
@@ -175,6 +176,9 @@ describe("one i.* assembly for every kind (ml-3mwb.7 U4)", () => {
     { label: "line", kind: LINE_FRAGMENT, fs: line(PLAIN, null), screen: false, table: true, layout: false },
     { label: "line, screen", kind: LINE_FRAGMENT, fs: line(SCREEN, null), screen: true, table: true, layout: false },
     { label: "line, attributes", kind: LINE_FRAGMENT, fs: line(ATTRS, LAYOUT), screen: false, table: true, layout: true },
+    // the whole frame (ml-3mwb.7.10): its own screen, no table, no attributes
+    { label: "frame", kind: FRAME_FRAGMENT, fs: buildScreenShader(PLAIN, [], false), screen: false, table: false, layout: false },
+    { label: "frame, screen and feature", kind: FRAME_FRAGMENT, fs: buildScreenShader(SCREEN, [], true), screen: true, table: false, layout: false },
   ];
 
   /** `[input, expression]` of every `i.<input> = <expression>;` in main(), in order. */
@@ -215,12 +219,36 @@ describe("one i.* assembly for every kind (ml-3mwb.7 U4)", () => {
   it("the kinds an assembly draws agree on the neutral value of every input it omits", () => {
     expect(SURFACE_FRAGMENT.kinds).toEqual(["wall", "roof", "fill"]);
     expect(LINE_FRAGMENT.kinds).toEqual(["line"]);
-    for (const kind of [SURFACE_FRAGMENT, LINE_FRAGMENT]) {
+    expect(FRAME_FRAGMENT.kinds).toEqual(["frame"]);
+    for (const kind of [SURFACE_FRAGMENT, LINE_FRAGMENT, FRAME_FRAGMENT]) {
       for (const [, name] of CONTRACT_INPUTS) {
         if (kind.inputs[name] !== undefined) continue;
         const values = kind.kinds.map((k) => neutralFor(name, k));
         expect(new Set(values).size, `${kind.kinds.join("/")}: ${name} reads ${values.join(" / ")}`).toBe(1);
       }
+    }
+  });
+
+  it("every kind, the frame included, reads the same neutral value for every layer input it omits, but the per-kind ones (KTD5)", () => {
+    // isRoof and edge are the only inputs whose neutral differs by kind (walls: false and 0)
+    const perKind = new Set(["isRoof", "edge"]);
+    for (const [, name] of CONTRACT_INPUTS) {
+      if (perKind.has(name)) continue;
+      const omitted = [SURFACE_FRAGMENT, LINE_FRAGMENT, FRAME_FRAGMENT].filter((k) => k.inputs[name] === undefined);
+      const values = new Set(omitted.flatMap((k) => k.kinds.map((kind) => neutralFor(name, kind))));
+      expect(values.size, `${name}: ${[...values].join(" / ")}`).toBeLessThanOrEqual(1);
+    }
+    // the frame reads its flat-kind (fill) value for both
+    for (const name of perKind) expect(neutralFor(name as ScalarInputName, "frame")).toBe(neutralFor(name as ScalarInputName, "fill"));
+  });
+
+  it("the frame supplies its own inputs, screen on its grid, and no light or camera (their neutral values)", () => {
+    expect(Object.keys(FRAME_FRAGMENT.inputs).sort()).toEqual(["camera", "color", "frameSize", "frameUv", "screen", "sun"]);
+    expect(FRAME_FRAGMENT.inputs.sun).toBe(neutralFor("sun", "frame"));
+    expect(FRAME_FRAGMENT.inputs.camera).toBe(neutralFor("camera", "frame"));
+    // a layer kind reads the frame's inputs as neutral
+    for (const kind of [SURFACE_FRAGMENT, LINE_FRAGMENT]) {
+      for (const name of ["color", "frameUv", "frameSize"] as const) expect(kind.inputs[name], name).toBeUndefined();
     }
   });
 

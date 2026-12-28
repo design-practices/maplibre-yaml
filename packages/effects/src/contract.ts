@@ -115,6 +115,9 @@ export type LayerSpec = Record<string, unknown>;
  *   float across;    // lines: -1 on the right of the line's direction .. +1 on its left; else 0
  *   float width;     // lines: the stroke's width, CSS px; else 0
  *   float block;     // drawing-buffer pixels per picture pixel: the scene's pixelate block, else 1
+ *   vec4  color;     // the whole frame: the frame drawn so far here (premultiplied); else (0, 0, 0, 0)
+ *   vec2  frameUv;   // the whole frame: where color was read, 0..1, y up; else (0.5, 0.5)
+ *   vec2  frameSize; // the whole frame: its size in pixels (blocks under a block pass); else (1, 1)
  *   EffectAttributes attr;  // the declared attributes (only when the effect declares some)
  *   EffectPresence   has;   // per attribute: does this feature have a value?
  * };
@@ -136,6 +139,9 @@ export type LayerSpec = Record<string, unknown>;
  * patterns `block` pixels wide, so each lands on exactly one block. It is
  * whole on the passes' grid, which past DPR 2 is a DPR 2 grid, so it can be
  * fractional in device pixels there.
+ *
+ * `color`, `frameUv` and `frameSize` are the whole frame's, for a screen
+ * pass ({@link ScreenEffectDefinition}).
  *
  * `sun` is read from the map's live light (`map.getLight()`), so it follows
  * whatever `light:` the document sets — `light.sun` or an authored
@@ -170,6 +176,9 @@ export interface EffectInputDoc {
   across: number;
   width: number;
   block: number;
+  color: [number, number, number, number];
+  frameUv: [number, number];
+  frameSize: [number, number];
   attr: Record<string, number | [number, number, number, number]>;
   has: Record<string, boolean>;
 }
@@ -370,31 +379,12 @@ export interface EffectDefinition<P = unknown> {
 // ------------------------------------------------------------------ screen
 
 /**
- * What the library supplies to `screen_color(ScreenInput s)` (ml-3mwb U8).
+ * The fields of `screen_color(ScreenInput s)`, the screen pass's signature
+ * before the contract. Such a fragment still draws as before, and warns once.
  *
- * Documented here for TypeScript readers; the GLSL struct is:
- *
- * ```glsl
- * struct ScreenInput {
- *   vec4  color;   // the frame MapLibre has drawn so far, at uv (premultiplied, as drawn)
- *   vec2  uv;      // 0..1 across the drawing buffer, y up
- *   vec2  pixel;   // gl_FragCoord.xy: device pixels (or blocks, see below), y up
- *   vec2  texel;   // 1 / size: one pixel (or block) in uv
- *   vec2  size;    // the drawing buffer, device pixels (or blocks)
- *   float time;    // seconds of animation (only when `animated`; frozen under reduced motion)
- * };
- * vec4 fx_frame(vec2 uv);  // the frame at any uv (neighbours, blurs)
- * vec3 fx_glow(vec2 uv);   // with `glow`: the blurred bright parts of the frame
- * ```
- *
- * **Blocks** (ml-5ya9): from a pass that declares {@link
- * ScreenEffectDefinition.block} to the end of its placement, passes run on
- * a grid of blocks that many pixels wide. `color` is the frame at the
- * block's centre pixel and `uv` that pixel's uv (one value per block), and
- * `pixel`, `texel` and `size` count blocks: a dither or a grain written per
- * pixel follows the blocks unchanged.
- *
- * @experimental
+ * @deprecated Define `vec4 effect_color(EffectInput i)`: `s.color` is
+ * `i.color`, `s.uv` `i.frameUv`, `s.pixel` `i.screen`, `s.size`
+ * `i.frameSize`, `s.texel` `1.0 / i.frameSize`, `s.time` `i.time`.
  */
 export interface ScreenInputDoc {
   color: [number, number, number, number];
@@ -444,9 +434,11 @@ export interface ScreenEffectDefinition<P = unknown> {
   /** Value uniforms: GLSL name → value (types inferred, see {@link UniformValue}). */
   uniforms?: (params: P) => Record<string, UniformValue>;
   /**
-   * GLSL ES 3.00 source defining `vec4 screen_color(ScreenInput s)`; may
-   * declare its own helpers. Return premultiplied RGBA: what the frame
-   * holds at this pixel after the pass.
+   * GLSL ES 3.00 source defining `vec4 effect_color(EffectInput i)`, as a
+   * layer effect does: the frame is `i.color` at `i.frameUv`, the pixel
+   * `i.screen`. Also declared: `fx_frame(uv)`, `fx_luma(c)`,
+   * `fx_bayer(p, n)` and, with `glow`, `fx_glow(uv)`. Return premultiplied
+   * RGBA. (`screen_color(ScreenInput s)`: deprecated, see {@link ScreenInputDoc}.)
    */
   fragment: string;
   /**
@@ -458,9 +450,9 @@ export interface ScreenEffectDefinition<P = unknown> {
    */
   glow?: (params: P) => { threshold: number; radius: number } | null | undefined;
   /**
-   * True when the shader reads `s.time` (or a function of the params): the
+   * True when the shader reads `i.time` (or a function of the params): the
    * pass then follows the animation policy of every animated effect, with
-   * frames only while the map is visible and `s.time` frozen under
+   * frames only while the map is visible and `i.time` frozen under
    * `prefers-reduced-motion: reduce`.
    */
   animated?: boolean | ((params: P) => boolean);
@@ -468,7 +460,8 @@ export interface ScreenEffectDefinition<P = unknown> {
    * The size, in CSS pixels, of the square blocks this pass leaves the frame
    * in (the built-in `pixelate`'s `size`). The library rounds it to whole
    * frame pixels (at least 1); this pass and the ones after it in its
-   * placement then run once per block (see {@link ScreenInputDoc}), and layer
+   * placement then run once per block (`i.screen` and `i.frameSize` count
+   * blocks), and layer
    * effects under it read the block as `i.block`. Omit it for a pass that
    * keeps the frame's pixels.
    */
