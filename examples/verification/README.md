@@ -1,5 +1,11 @@
 # Phase 1 verification
 
+> **Checking a release?** The 0.12 acceptance checklist is
+> [`release-0.12/index.html`](release-0.12/index.html): one row per pending
+> changeset, with the demo that shows it, what to look for, and the command
+> that runs its automated checks. Serve with `pnpm build && pnpm verify:serve`
+> and open `/examples/verification/release-0.12/index.html`.
+
 Bare assertion files for the fixes in `docs/plans/fix-shipped-but-broken.md` (PR: phase-1/integration). Each check states its PASS condition; anything else is a FAIL and a reason not to merge.
 
 ## Setup (once, from the repo root)

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>0.12 acceptance checklist</title>
+  <!--
+    The 0.12 release, one row per changeset: what changed, the demo that shows
+    it with what to look for, and the automated checks that cover it.
+    Data:   ./checklist.json. Each row is tried on the docs site (docs: a public page,
+            ?docs=<origin> to point at another copy of the site); its fixture and specs
+            are the automated check. docs/test/release-checklist.test.mjs
+            fails presubmit when a pending changeset has no row, or a row names a
+            page, spec or test title that does not exist; e2e/release-checklist.spec.ts
+            renders this page and loads every demo it links.
+    Build:  pnpm build
+    Serve:  pnpm verify:serve
+    Open:   /examples/verification/release-0.12/index.html
+    Your pass / fail marks and notes stay in this browser (localStorage);
+    "Copy results" puts them on the clipboard as Markdown.
+  -->
+  <style>
+    :root {
+      --bg: #f7f5ef; --fg: #1f1f1f; --muted: #5d5d5d; --card: #fff; --line: #ddd8cc;
+      --pass: #1c7c3a; --fail: #b3261e; --skip: #8a6d00; --code: #efece4; --accent: #2c5aa0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #17181a; --fg: #e8e6e1; --muted: #a3a09a; --card: #222326; --line: #3a3b3f;
+        --pass: #5cc27d; --fail: #ff8a80; --skip: #e0c050; --code: #2c2d31; --accent: #8fb4ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    h2 { font-size: 18px; margin: 32px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+    p.lede { color: var(--muted); margin: 0 0 16px; }
+    a { color: var(--accent); }
+    code, pre { font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); border-radius: 4px; }
+    code { padding: 1px 4px; }
+    pre { padding: 6px 8px; margin: 4px 0 0; white-space: pre-wrap; word-break: break-all; }
+    #summary { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; border-bottom: 1px solid var(--line);
+      display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    #summary .n { font-variant-numeric: tabular-nums; font-weight: 600; }
+    #summary .pass { color: var(--pass); } #summary .fail { color: var(--fail); } #summary .todo { color: var(--muted); }
+    button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 4px; cursor: pointer; }
+    button[aria-pressed="true"].mark-pass { background: var(--pass); color: #fff; border-color: var(--pass); }
+    button[aria-pressed="true"].mark-fail { background: var(--fail); color: #fff; border-color: var(--fail); }
+    .row { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+    .row[data-mark="pass"] { border-left: 4px solid var(--pass); }
+    .row[data-mark="fail"] { border-left: 4px solid var(--fail); }
+    .row header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+    .row .id { font-weight: 600; }
+    .row .pk { color: var(--muted); font-size: 12.5px; }
+    .row .gap { font-size: 12px; font-weight: 600; color: var(--skip); }
+    .row dl { display: grid; grid-template-columns: 7em 1fr; gap: 2px 10px; margin: 6px 0; }
+    .row dt { color: var(--muted); }
+    .row dd { margin: 0; min-width: 0; }
+    .marks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+    .marks input { flex: 1 1 220px; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+    details.auto summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+    details.auto dl { font-size: 13.5px; }
+    @media (max-width: 560px) { .row dl { grid-template-columns: 1fr; } .row dt { margin-top: 4px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>0.12 acceptance checklist</h1>
+    <p class="lede">One row for each change in the release. Try it on the docs site's real examples, check what the row says to look for, and mark it.
+      Each row's automated check (its specs and the command that runs them) is folded underneath.
+      Serve with <code>pnpm build &amp;&amp; pnpm verify:serve</code> and <code>pnpm --filter @maplibre-yaml/docs preview --host --port 4181</code>.</p>
+    <div id="summary" aria-live="polite"></div>
+    <div id="sections"><p>Loading…</p></div>
+  </main>
+  <script type="module">
+    const KEY = "mlym-release-0.12-checklist";
+    const load = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
+    const save = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private window: marks last this visit */ } };
+    const state = load();
+
+    const el = (tag, attrs = {}, ...kids) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "text") n.textContent = v; else if (v != null) n.setAttribute(k, v);
+      }
+      for (const kid of kids) if (kid != null) n.append(kid);
+      return n;
+    };
+
+    const checklist = await fetch("./checklist.json").then((r) => r.json());
+    const rows = checklist.rows;
+    // The docs site (pnpm --filter @maplibre-yaml/docs preview --host --port 4181): every row is tried
+    // there, on the public examples. ?docs=<origin> points elsewhere (the deployed site, say).
+    const DOCS = (new URLSearchParams(location.search).get("docs") ?? `${location.protocol}//${location.hostname}:4181`).replace(/\/$/, "");
+
+    function docsLink(path) {
+      return el("a", { href: DOCS + path, target: "_blank", rel: "noopener", "data-docs": path, text: path });
+    }
+
+    function demoLink(path) {
+      return el("a", { href: path, target: "_blank", rel: "noopener", text: path });
+    }
+
+    function renderRow(row) {
+      const mark = state[row.id]?.mark ?? "";
+      const box = el("article", { class: "row", id: row.id, "data-mark": mark || null, "data-row": row.id });
+      box.append(el("header", {},
+        el("span", { class: "id", text: row.id }),
+        el("span", { class: "pk", text: row.packages.join(", ") }),
+        row.docsGap && row.docsGap !== "none" ? el("span", { class: "gap", text: row.docsGap === "non-visual" ? "not visible on a page" : "no docs example yet" }) : null));
+      const dl = el("dl");
+      const add = (k, v) => { if (v != null) dl.append(el("dt", { text: k }), el("dd", {}, v)); };
+      add("Change", row.summary);
+      if (row.docs) {
+        const dd = el("span");
+        dd.append(docsLink(row.docs));
+        for (const alt of row.docsAlt ?? []) dd.append(" · ", docsLink(alt));
+        add("Try it", dd);
+      }
+      add("Look for", row.docsSee ?? row.see);
+      if (row.docsGapNote) add("Note", row.docsGapNote);
+      const auto = el("details", { class: "auto" }, el("summary", { text: "Automated check" }));
+      const adl = el("dl");
+      const aadd = (k, v) => { if (v != null) adl.append(el("dt", { text: k }), el("dd", {}, v)); };
+      if (row.specs?.length) aadd("Specs", el("span", {}, ...row.specs.flatMap((s, i) => [i ? ", " : "", el("code", { text: s.grep ? `${s.file} › ${s.grep}` : s.file })])));
+      if (row.command) aadd("Run", el("pre", { text: row.command }));
+      if (row.demo) {
+        const dd = el("span");
+        dd.append(demoLink(row.demo));
+        for (const alt of row.demoAlt ?? []) dd.append(" · ", demoLink(alt));
+        aadd("Fixture", dd);
+      }
+      if (row.demo && row.docsSee) aadd("On the fixture", row.see);
+      if (row.gapNote) aadd("Note", row.gapNote);
+      auto.append(adl);
+      dl.append(el("dt", { text: "" }), el("dd", {}, auto));
+      box.append(dl);
+
+      const marks = el("div", { class: "marks" });
+      const note = el("input", { type: "text", placeholder: "Note (what you saw)", "aria-label": `Note for ${row.id}` });
+      note.value = state[row.id]?.note ?? "";
+      const set = (m) => {
+        const cur = state[row.id]?.mark;
+        state[row.id] = { ...state[row.id], mark: cur === m ? "" : m };
+        save(state);
+        box.dataset.mark = state[row.id].mark;
+        for (const b of marks.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.m === state[row.id].mark));
+        summarize();
+      };
+      for (const [m, label] of [["pass", "Pass"], ["fail", "Fail"]]) {
+        const b = el("button", { type: "button", class: `mark-${m}`, "data-m": m, "aria-pressed": String(mark === m), text: label });
+        b.addEventListener("click", () => set(m));
+        marks.append(b);
+      }
+      note.addEventListener("change", () => { state[row.id] = { ...state[row.id], note: note.value }; save(state); });
+      marks.append(note);
+      box.append(marks);
+      return box;
+    }
+
+    function summarize() {
+      const n = { pass: 0, fail: 0 };
+      for (const r of rows) { const m = state[r.id]?.mark; if (m) n[m]++; }
+      const todo = rows.length - n.pass - n.fail;
+      const s = document.getElementById("summary");
+      s.replaceChildren(
+        el("span", {}, el("span", { class: "n pass", text: String(n.pass) }), " pass"),
+        el("span", {}, el("span", { class: "n fail", text: String(n.fail) }), " fail"),
+        el("span", {}, el("span", { class: "n todo", text: String(todo) }), ` to check of ${rows.length}`),
+        copyBtn, resetBtn);
+    }
+
+    const copyBtn = el("button", { type: "button", text: "Copy results" });
+    copyBtn.addEventListener("click", async () => {
+      const lines = ["# 0.12 acceptance results", ""];
+      for (const r of rows) {
+        const st = state[r.id] ?? {};
+        lines.push(`- [${st.mark === "pass" ? "x" : " "}] ${r.id}: ${st.mark || "not checked"}${st.note ? ` — ${st.note}` : ""}`);
+      }
+      try { await navigator.clipboard.writeText(lines.join("\n")); copyBtn.textContent = "Copied"; }
+      catch { copyBtn.textContent = "Copy failed"; }
+      setTimeout(() => { copyBtn.textContent = "Copy results"; }, 1500);
+    });
+    const resetBtn = el("button", { type: "button", text: "Clear marks" });
+    resetBtn.addEventListener("click", () => {
+      if (!confirm("Clear every pass / fail mark and note?")) return;
+      for (const k of Object.keys(state)) delete state[k];
+      save(state);
+      location.reload();
+    });
+
+    const sections = document.getElementById("sections");
+    sections.replaceChildren();
+    for (const theme of checklist.themes) {
+      const themed = rows.filter((r) => r.theme === theme.id);
+      if (!themed.length) continue;
+      sections.append(el("section", { "data-theme-id": theme.id }, el("h2", { text: theme.title }), ...themed.map(renderRow)));
+      if (theme.id === "effects") sections.append(el("p", { class: "lede" }, "Which layer kinds and projections effects cover, and what is still to come, is the support matrix in ", el("a", { href: `${DOCS}/guides/writing-effects/`, target: "_blank", rel: "noopener", text: "Writing effects" }), "."));
+    }
+    summarize();
+    document.body.dataset.ready = "1";
+  </script>
+</body>
+</html>

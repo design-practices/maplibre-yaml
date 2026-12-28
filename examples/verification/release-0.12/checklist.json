@@ -1,0 +1,1630 @@
+{
+  "$comment": "The 0.12 acceptance checklist: one row per pending changeset (a changeset bundling several fixes has one row per fix, <name>#<fix>). Rendered by index.html; docs/test/release-checklist.test.mjs keeps every changeset covered and every page, spec and test title real; e2e/release-checklist.spec.ts renders the page and loads every demo. docs paths are on the docs site and are where a row is tried (docsGap: no-docs-example is a gap to close with a real example, non-visual a change no page can show; docsGapNote says what to do instead). demo paths are fixtures on pnpm verify:serve (e2e/server.mjs). gap says what is missing (no-demo: nothing to see on a page, so the command or a devtools step is the check; no-spec: no automated check of the change itself) and gapNote says why or what would close it.",
+  "release": "0.12.0",
+  "themes": [
+    {
+      "id": "effects",
+      "title": "Effects"
+    },
+    {
+      "id": "lighting",
+      "title": "Lighting, shadows and camera"
+    },
+    {
+      "id": "flow-field-time",
+      "title": "Flow, field and time"
+    },
+    {
+      "id": "data-loading",
+      "title": "Data loading"
+    },
+    {
+      "id": "embedding-trust",
+      "title": "Embedding and trust"
+    },
+    {
+      "id": "authoring",
+      "title": "Authoring"
+    },
+    {
+      "id": "cli",
+      "title": "CLI"
+    },
+    {
+      "id": "fixes",
+      "title": "Fixes"
+    }
+  ],
+  "rows": [
+    {
+      "id": "effects-attributes",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "Effects can tell buildings apart and read their data: declared per-feature attributes bound by style expressions (i.attr/i.has), a seam-stable i.feature hash, i.camera, i.edge, and alpha/additive blend.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=attributes&probe=feature",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=attributes&probe=attr&z=15.5",
+        "/examples/verification/effects/index.html?doc=attributes&probe=edge&z=17",
+        "/examples/verification/effects/index.html?doc=attributes&probe=feature&seams=0",
+        "/examples/verification/effects/index.html?doc=overture"
+      ],
+      "see": "On a magenta background, looking straight down, each building is one flat grey, and buildings cut by the vertical z14 tile edge at the map centre are the same grey on both halves (with &seams=0 the halves differ: the negative control). probe=attr shows buildings in their OpenMapTiles colour tag, blue where there is none, and adding &bind=bad turns them all blue with exactly one [effects] warning. probe=edge shows white roof outlines on true roof edges and none along the tile cut. The console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-attributes.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/attributes.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/feature-hash.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/feature-table.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/roof-edge.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/vertex-format.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/seams.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-attributes.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/attributes.test.ts tests/feature-hash.test.ts tests/feature-table.test.ts tests/roof-edge.test.ts tests/vertex-format.test.ts tests/seams.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#gridrunner",
+      "docsAlt": [
+        "/examples/effects-gallery/#night",
+        "/examples/effects-gallery/#isometric",
+        "/examples/effects-gallery/#ink",
+        "/guides/effects/#attributes"
+      ],
+      "docsSee": "Gridrunner: the badge reads 'effect on: datastream, gridrunner'. The roads glow with cyan pulses, and the motorway, trunk and primary roads glow orange (the `arterial` attribute bound in the YAML). The pulses add light onto the glow and do not cover it (additive blend). Each road runs at its own speed and in its own direction (i.feature). Night/Metropolis: each tower lights a different share of windows (i.feature) and hazes into the distance (i.camera). Isometric: buildings take brick, limestone, white or glass from OSM `colour` (i.attr.tone) and from the hash where there is none, and roofs carry a one-pixel true-edge outline (i.edge). Ink: roof outlines are inked (i.edge). The console has no [effects] errors.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-context-restore",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "Extruded effects come back after a WebGL context loss instead of vanishing, and effects or screen passes registered after a map attached now draw on it instead of showing 'Unknown effect'.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=crosshatch",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=fills",
+        "/examples/verification/effects/index.html?doc=lines"
+      ],
+      "see": "Wait for the hatched buildings, then run this in the devtools console: const m=__fx.map, x=m.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(()=>x.restoreContext(),500). Pass: within a second or two the buildings redraw hatched exactly as before (not plain grey, not missing). Then __fx.effects()[0].detach() brings back the grey static extrusions at full opacity, not invisible. The console has no errors and no 'Unknown effect' warning.",
+      "specs": [
+        {
+          "file": "e2e/effects.spec.ts",
+          "grep": "9. WebGL context loss"
+        },
+        {
+          "file": "e2e/effects-fills.spec.ts",
+          "grep": "9. WebGL context loss"
+        },
+        {
+          "file": "e2e/effects-lines.spec.ts",
+          "grep": "10. the static line's lifecycle"
+        },
+        {
+          "file": "e2e/effects-gallery-mobile.spec.ts",
+          "grep": "2. a lost WebGL context comes back"
+        },
+        {
+          "file": "packages/effects/tests/context-restore.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/late-registration.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/static-layer.test.ts",
+          "grep": "context restore"
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects.spec.ts e2e/effects-fills.spec.ts e2e/effects-lines.spec.ts -g \"WebGL context loss|static line's lifecycle\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/context-restore.test.ts tests/late-registration.test.ts tests/static-layer.test.ts",
+      "gap": "no-demo",
+      "gapNote": "Context restore is covered by a spec and the devtools step above. The late-registration half (an effect type registered after <ml-map> loaded) has unit tests only (late-registration.test.ts) and no browser page or e2e. Fix: a query on effects/index.html (e.g. lateRegister=1) that calls registerEffect() for the document's effect type after the map's load event, plus an e2e asserting the effect attaches active with no 'Unknown effect' warning. The gallery-mobile context-loss test needs a docs build (docs/dist).",
+      "docs": "/examples/effects-gallery/",
+      "docsAlt": [
+        "/examples/effects-gallery/#night",
+        "/examples/classics/"
+      ],
+      "docsSee": "Part 2 (late registration) shows on the page itself. The looks register their effects after the package installs, so every look's badge must read 'effect on: …' and none 'static fallback'. Night's built-in grain and vignette screen passes draw, and the console has no 'Unknown effect' warning. Part 1 (context loss) needs a devtools trigger, see the gap note.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Context loss cannot be triggered from the page. Devtools step on /examples/effects-gallery/#ink: `const m = await document.querySelector('section[data-classic=ink] ml-map').mapReady(); const x = m.painter.context.gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 1000)`. Pass: the ink-elevation buildings come back looking the same as before the loss. They must not vanish, and the static pale blocks must not stay hidden."
+    },
+    {
+      "id": "effects-contract-inputs",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "A new experimental subpath, @maplibre-yaml/effects/contract-inputs-doc, describes every effect input (i.*) as data (type, units, frame, and what each kind reads plus its neutral value) with no change to any shader.",
+      "theme": "effects",
+      "demo": null,
+      "demoAlt": [],
+      "see": "Nothing on a map changes; the shaders are byte-identical. In the docs site (pnpm --filter @maplibre-yaml/docs dev, then /guides/writing-effects/) the Writing effects guide shows the generated input table, one row per i.* input with its type, units and frame, and the per-kind neutral values (edge 0 on walls, 1024 on fills and lines). The tests below pass, including the byte-identical shader baseline.",
+      "specs": [
+        {
+          "file": "packages/effects/tests/contract-inputs.test.ts",
+          "grep": null
+        },
+        {
+          "file": "docs/test/effects-matrix.test.mjs",
+          "grep": null
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/effects exec vitest run tests/contract-inputs.test.ts && pnpm --filter @maplibre-yaml/docs exec node --test test/effects-matrix.test.mjs",
+      "gap": "no-demo",
+      "gapNote": "A data and docs change: the guide in the docs site is where to look, not a verification page.",
+      "docs": "/guides/writing-effects/#the-inputs",
+      "docsAlt": [
+        "/guides/writing-effects/#what-each-input-reads-on-each-kind",
+        "/guides/writing-effects/#neutral-values"
+      ],
+      "docsSee": "The docs build generates three tables from @maplibre-yaml/effects/contract-inputs-doc. 'The inputs' gives each i.* (i.uv, i.along, i.feature, …) with its type, units and frame. 'What each input reads on each kind' and 'Neutral values' show, for example, edge as 0 on walls and 1024 on fills and lines. The tables must be present and not empty. No look changes how it draws.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-fill-attributes",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "Fill effects can read per-feature attributes and a seam-stable i.feature like building effects, and i.camera is now the real camera on fills and lines instead of (0,0,0).",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=park&effect=%7B%22type%22%3A%22fill-attr%22%2C%22tint%22%3A%5B%22get%22%2C%22tint%22%5D%7D",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=park&effect=%7B%22type%22%3A%22fill-camera%22%7D&p=60",
+        "/examples/verification/effects/index.html?doc=lines&effect=%7B%22type%22%3A%22line-camera%22%7D&p=60"
+      ],
+      "see": "Seam Park is one solid rust tint (#c8553d) in every piece, including across the two tile seams crossing at the map centre. Pier Lawn, which has no tint, is one different flat colour (from its hash) on both sides of the seam, so there are no colour steps at seams. The fill-camera and line-camera demos are pitched to 60 degrees and shade by distance: the near (south) side of the park or line differs from the far side instead of being uniform. The console has no errors and the fill effect does not fail to link.",
+      "specs": [
+        {
+          "file": "e2e/effects-fills.spec.ts",
+          "grep": "11. i.attr and i.feature"
+        },
+        {
+          "file": "e2e/effects-fills.spec.ts",
+          "grep": "12. R6 on a fill"
+        },
+        {
+          "file": "e2e/effects-lines.spec.ts",
+          "grep": "11. R6 on a line"
+        },
+        {
+          "file": "packages/effects/tests/fills-attributes.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-fills.spec.ts e2e/effects-lines.spec.ts -g \"11. i.attr and i.feature|12. R6 on a fill|11. R6 on a line\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/fills-attributes.test.ts",
+      "gap": "none",
+      "docs": "/guides/effects/#fills",
+      "docsAlt": [
+        "/examples/effects-gallery/#watercolour"
+      ],
+      "docsSee": "No public page shows it. No look's fill effect (watercolour-wash, ink-ruling, iso-canopy, iso-water) reads i.attr, i.has, i.feature or i.camera. They read only i.world, i.lit, i.block and i.screen.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: make Watercolour's `watercolour-wash` (fills) read i.feature, so each lawn and lake mixes its own green or blue. The same lake must stay one colour across tile edges. Fade the wash with length(i.world - i.camera) for distance haze. Optionally bind one attribute, for example `wood: [match, [get, class], [wood], 1, 0]` on the parks layer. Pass on /examples/effects-gallery/#watercolour: parks differ from one another, a park cut by a tile edge is one tint, and the far lawns fade."
+    },
+    {
+      "id": "effects-fills",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "A new fills backend draws registered effects inside fill-layer polygons (canopies, grass, water) with the static fill as fallback; backends now follow page edits to the static layer and load lazily, so the up-front effects bundle is about 14-22 KB gzip smaller.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=park",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=fills",
+        "/examples/verification/effects/index.html?doc=park&fx=0",
+        "/examples/verification/effects/index.html?doc=park&effect=%7B%22type%22%3A%22fill-world%22%7D"
+      ],
+      "see": "doc=park: a procedural tree-canopy texture fills the park polygon exactly to the outline of the static fill (compare &fx=0). The pond hole, the car park the filter excludes and the ground outside stay plain background, and there is no seam line where tiles meet at the map centre. doc=fills: the OpenMapTiles parks show canopy and the water ripples while the tab is visible. In devtools Network, backends/fills.browser.js is fetched once on these pages, and doc=crosshatch fetches no fills chunk. The console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-fills.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/fills-mesh.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/fills-shader.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/static-layer.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/lazy-extrusions.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/texture-origins.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/size-budgets.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-fills.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/fills-mesh.test.ts tests/fills-shader.test.ts tests/static-layer.test.ts tests/lazy-extrusions.test.ts tests/texture-origins.test.ts tests/size-budgets.test.ts",
+      "gap": "none",
+      "gapNote": "Test '8. maplibre-gl 4' only checks absence with VERIFY_MAPLIBRE_DIR set to a v4 install. The extrusion page-edit behaviour (visibility, filter, height) is unit-tested in static-layer.test.ts. I found no dedicated e2e for it on extrusions; fills test 10 covers it for fills.",
+      "docs": "/examples/effects-gallery/#ink",
+      "docsAlt": [
+        "/examples/effects-gallery/#watercolour",
+        "/examples/effects-gallery/#isometric"
+      ],
+      "docsSee": "Ink: the water fills with east–west ruled lines and the parks with a stipple of dots (ink-ruling via the fills backend). They are not the flat cream fill. Watercolour: lawns and water are blotchy washes. Isometric: lawns and woods carry round dithered tree canopies, and the water has one-pixel glints. In the devtools Network tab, the fills backend chunk is fetched only when a look with a fill effect mounts.",
+      "docsGap": "none",
+      "docsGapNote": "Following edits to the static layer (filter, height and base changes) has no page UI to drive it, so the spec covers that part."
+    },
+    {
+      "id": "effects-lines",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "A new lines backend draws registered effects along line-layer strokes (datastreams, glowing roads) matching the static line's geometry, with new i.along / i.across / i.width inputs stitched across tile seams.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=lines&effect=%7B%22type%22%3A%22line-along%22%2C%22period%22%3A100%7D",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=lines",
+        "/examples/verification/effects/index.html?doc=roads",
+        "/examples/verification/effects/index.html?doc=lines&paint=%7B%22line-dasharray%22%3A%5B1%2C3%5D%7D"
+      ],
+      "see": "line-along demo: the colour bands repeating along the avenue run unbroken through the vertical tile seam at the map centre (no phase jump), and the across-gradient is symmetric about each line's centre. doc=lines / doc=roads: the effect's white strokes have the same widths, joins and caps as the static line. The dasharray demo shows the static dashed line and exactly one '[effects] ... is not drawn' console warning. The console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-lines.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/lines-backend.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/lines-mesh.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/line-seams.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-lines.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/lines-backend.test.ts tests/lines-mesh.test.ts tests/line-seams.test.ts",
+      "gap": "none",
+      "gapNote": "Test '9. maplibre-gl 4' only checks absence with VERIFY_MAPLIBRE_DIR set to a v4 install.",
+      "docs": "/examples/effects-gallery/#gridrunner",
+      "docsAlt": [
+        "/examples/effects-gallery/#night",
+        "/examples/effects-gallery/#kodachrome"
+      ],
+      "docsSee": "Gridrunner: light pulses run along each road's glow and sit on the line's own geometry. Pan so a road crosses a tile edge: the pulse spacing carries on across the seam (i.along) with no jump, and each stream is brightest on the centre line (i.across). Night: the avenues carry headlight and tail-light streaks in opposite lanes, and the traffic density drifts along each road.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-memory-budget",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "Screen passes and the ground-shadow mask render at most at DPR 2 (about 4/9 the memory on DPR 3 phones), and the building-mesh cache gets a byte budget so long pans no longer pile up meshes.",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=watercolour",
+      "demoAlt": [],
+      "see": "Not visible, so check in devtools. Open the page with device emulation at DPR 3 (device toolbar, or Chrome --force-device-scale-factor=3) and wait for the look. In the console, __look.scene().screen[0].stats should show targetWidth/targetHeight equal to round(2/3 x) width/height, and __look.scene().shadows.stats.maskW/maskH the same 2/3 size. At DPR 2 or below the targets equal the canvas. The watercolour still looks right (paper, washes, shadows) and the console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-gallery-mobile.spec.ts",
+          "grep": "3. screen targets and the shadow mask at DPR 2"
+        },
+        {
+          "file": "packages/effects/tests/memory-budget.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/screen.test.ts",
+          "grep": "frame targets on high-DPR screens"
+        },
+        {
+          "file": "packages/effects/tests/shadows.test.ts",
+          "grep": "memory on high-DPR screens"
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-gallery-mobile.spec.ts -g \"3. screen targets and the shadow mask at DPR 2\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/memory-budget.test.ts tests/screen.test.ts tests/shadows.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#watercolour",
+      "docsAlt": [
+        "/examples/effects-gallery/#night"
+      ],
+      "docsSee": "Nothing visible changes. Watercolour, with its screen pass and ground shadows, must look the same at DPR 3 as at DPR 2.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Devtools step on the real page. In the device toolbar, pick a DPR 3 phone (390×844) and open /examples/effects-gallery/#watercolour. The paper, grain and shadows must still draw at full size. Then pan for a long while and run `document.querySelector('section[data-classic=watercolour]').__effects().filter(e=>e.backend==='extrusions').map(e=>e.handle.stats.meshBytes)`. The value must level off and not grow without bound. The 4/9 render-target saving can only be measured in a spec or a GPU profiler."
+    },
+    {
+      "id": "effects-mesh-budget-fills-lines",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "Fill and line effects keep their tile meshes within the same 48 MB byte budget as extrusions (least recently used off-screen tiles dropped first), and their handles now report stats.meshBytes.",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=night",
+      "demoAlt": [
+        "/examples/verification/looks/index.html?look=watercolour"
+      ],
+      "see": "Not visible, so check in the console. Pan around the map several times and back, then run __look.effects().map(e => [e.layerId, e.handle.stats.meshBytes]). Every effect, including the line effect on night and the fill effect on watercolour, reports a number above 0 and at most 50331648 (48 MB). Nothing in view pops or disappears during the pan, and the console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-gallery-mobile.spec.ts",
+          "grep": "tile-mesh cache"
+        },
+        {
+          "file": "packages/effects/tests/memory-budget.test.ts",
+          "grep": "the mesh cache under its byte budget"
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-gallery-mobile.spec.ts -g \"tile-mesh cache\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/memory-budget.test.ts -t \"the mesh cache under its byte budget\"",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#gridrunner",
+      "docsAlt": [
+        "/examples/effects-gallery/#ink"
+      ],
+      "docsSee": "Nothing visible changes. While panning, the roads' datastreams (lines) and Ink's water and park ruling (fills) must not pop on screen.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Devtools step on the real page: `document.querySelector('section[data-classic=gridrunner]').__effects().map(e=>[e.type,e.backend,e.handle?.stats?.meshBytes])`. datastream (lines) must report a numeric meshBytes. Do the same on section[data-classic=ink] for ink-ruling (fills). After a long pan over Manhattan the values must stay at or below 48 MB (50331648), and panning back must rebuild the dropped tiles without on-screen popping."
+    },
+    {
+      "id": "effects-one-contract",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "One effect contract across extrusions, fills and lines: write an effect once without backend: and it applies to any of the three layer types, with documented neutral values for inputs a kind lacks; built-ins now work on fills and lines too.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=contract&screen=",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=contract",
+        "/examples/verification/effects/index.html?doc=write-once",
+        "/examples/verification/effects/index.html?doc=write-once&effect=%7B%22type%22%3A%22tonal-hatch%22%7D",
+        "/examples/verification/effects/index.html?doc=neutral"
+      ],
+      "see": "doc=contract&screen=: one effect shades all three columns. The park (left) and zigzag (middle) are pink-striped, and the block (right) has pink roofs and teal walls; with &fx=0 they are plain green, white and grey. doc=contract: the whole frame is printed in the four palette inks with the stripes still visible. doc=write-once: the park, zigzag and block are all drawn by the effect, the yellow dot stays plain, and the console shows one warning '... on \"dot\" is not drawn (effects on circle layers are not available yet)'. doc=neutral: the park is a solid undimmed amber (#ffb000) and the line is dashed, with no warning. There are no console errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/effects-looks-unchanged.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/write-once.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/glsl-adapter.test.ts",
+          "grep": "one i.* assembly for every kind"
+        },
+        {
+          "file": "packages/effects/tests/contract-inputs.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/write-once.test.ts tests/glsl-adapter.test.ts tests/contract-inputs.test.ts",
+      "gap": "none",
+      "gapNote": "effects-looks-unchanged compares against the vendored base build in e2e/fixtures/effects-base/ and skips below maplibre-gl 5. In effects-contract.spec.ts, pending matrix cells are reported as skipped, not passed (expected).",
+      "docs": "/guides/writing-effects/#write-an-effect-once",
+      "docsAlt": [
+        "/guides/writing-effects/#support-matrix",
+        "/examples/classics/",
+        "/examples/effects-gallery/"
+      ],
+      "docsSee": "On the real maps, nothing should look different: Crosshatch and Blueprint (classics) and the five looks must render as before, every badge 'effect on'. The guide and its support matrix explain writing an effect without backend:. No public document puts tonal-hatch or blueprint on a fill or line layer, so the new capability itself is not shown.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: in docs/public/classics/blueprint.yaml, add `effect: { type: blueprint }` to the `water` fill (or the `roads` line). Pass on /examples/classics/#blueprint: the water draws as a blueprint grid in the roof's tone (a fill reads as an upward-facing surface), and the badge reads 'effect on: blueprint, blueprint'."
+    },
+    {
+      "id": "core-effect-layer-type",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "Core now passes the layer type to the effects package, so an effect pinned with a deprecated backend: on a layer type that backend doesn't draw gets one parse-time deprecation warning instead of passing silently; bad effect params stay positioned errors.",
+      "theme": "effects",
+      "demo": null,
+      "demoAlt": [],
+      "see": "No page: this is a parse-time warning, so check it with the unit tests. Pass: effect-key.test.ts and write-once.test.ts pass. They cover one warning at effect.type (v1), runtime.effect.type (v2) and in a story's layers; no warning for a matching or unpinned effect; and a bad param reported at effect.<param> even via LayerSchema or beside an invalid sibling layer.",
+      "specs": [
+        {
+          "file": "packages/core/tests/effects/effect-key.test.ts",
+          "grep": "the layer type reaches the host for warnings"
+        },
+        {
+          "file": "packages/effects/tests/write-once.test.ts",
+          "grep": "parse-time validation sees the layer's type"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/effects/effect-key.test.ts -t \"the layer type reaches the host for warnings\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/write-once.test.ts -t \"parse-time validation sees the layer's type\"",
+      "gap": "no-demo",
+      "gapNote": "No browser page shows the deprecation warning. Fix: a doc on examples/verification/effects/index.html (e.g. doc=pinned-mismatch) where the page registers an effect with backend: lines and the YAML puts it on a fill layer, plus an e2e asserting the static fill renders and exactly one deprecation warning naming effect.type appears in the console (or in a parse-result issues panel).",
+      "docs": "/guides/writing-effects/#moving-from-backend",
+      "docsAlt": [],
+      "docsSee": "It is a parse-time warning and nothing visual. Every look on the public pages pins a correct backend (backends.fills on fills, and so on), so none warns.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Devtools step on /examples/effects-gallery/ once the looks have registered. Run `const el=document.createElement('ml-map'); el.style.height='200px'; const s=document.createElement('script'); s.type='text/yaml'; s.textContent='type: map\\nconfig: {center: [-74.01,40.70], zoom: 15, mapStyle: \"https://tiles.openfreemap.org/styles/liberty\"}\\nsources: {omt: {type: vector, url: \"https://tiles.openfreemap.org/planet\"}}\\nlayers:\\n  - {id: r, type: line, source: omt, source-layer: transportation, effect: {type: ink-ruling}}'; el.append(s); document.body.prepend(el)`. This puts the fills-pinned ink-ruling on a line layer. Pass: exactly one deprecation warning naming the layer type, and the line still draws static."
+    },
+    {
+      "id": "effects-shared-guard",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "Effects that can't run (maplibre-gl 4, no WebGL2, globe, terrain) now say why in one consistent wording decided at attach, before the first frame, for extrusion, fill, line and screen effects alike.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=contract&projection=globe",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=contract&terrain=1",
+        "/examples/verification/effects/index.html?doc=write-once&projection=globe"
+      ],
+      "see": "The globe shows the plain static layers: green park, white zigzag, grey block, with no pink or teal stripes and no palette pass. The console has exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (effects on fills are not available on globe yet); the static layer renders instead...', and one 'screen pass not drawn (...)' warning. The terrain demo's reason on the vendored 6.12 reads 'terrain needs maplibre-gl 6.23 or later (running 6.12.0)'. In devtools Network, the globe page fetches no screen backend chunk. No console errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "inactive with the guard's reason"
+        },
+        {
+          "file": "e2e/effects.spec.ts",
+          "grep": "8. maplibre-gl 4: every effect declares absence"
+        },
+        {
+          "file": "packages/effects/tests/guard.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"inactive with the guard's reason\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/guard.test.ts",
+      "gap": "none",
+      "gapNote": "The maplibre-gl 4 wording ('maplibre-gl 5 or later is required (running 4.7.1)') is only checked in a browser on a v4 leg: VERIFY_MAPLIBRE_DIR=<v4>/node_modules/maplibre-gl pnpm exec playwright test e2e/effects.spec.ts -g \"8. maplibre-gl 4\". I didn't confirm that any e2e asserts that globe pages skip the screen-chunk fetch; guard.test.ts 'screen passes' covers the wording only.",
+      "docs": "/examples/classics/",
+      "docsAlt": [
+        "/examples/effects-gallery/"
+      ],
+      "docsSee": "When effects can't run, each viewer's badge turns to 'static fallback: effect not running', and the notice under the map gives the guard's reason. Example: open the page in Firefox with webgl.enable-webgl2=false (needs a Firefox build that still renders the map on WebGL1). The notice must say '(the map is not rendering with WebGL2)', in the same wording for the extrusion, fill, line and screen effects of a look such as Ink. The badge flips before any effect frame draws.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "No public example puts an effect on a globe or on terrain. Smallest real example: give the gallery page /examples/gallery/display-a-globe-with-a-fill-extrusion-layer/ an `effect: { type: tonal-hatch }` on its extrusions. Pass: the buildings draw static, and the console has one '[effects] effect on \"…\" is not drawn (… globe …); the static layer renders instead.', issued at attach."
+    },
+    {
+      "id": "effects-screen",
+      "packages": [
+        "@maplibre-yaml/effects: minor",
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "A document can list full-frame screen passes (bloom, grain, vignette, palette, edges, or your own registered one) under `screen:`. They run in order over the drawn map, and `before:` keeps the layers above a pass, such as labels, crisp.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=screen&screen=bloom",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=screen&screen=invert&before=labels",
+        "/examples/verification/effects/index.html?doc=screen&screen=grain",
+        "/examples/verification/effects/story.html?screen=invert"
+      ],
+      "see": "With screen=bloom, the bright lamp patch has a visible glow ring bleeding past its edges, while the dark ground and the dim patch look unchanged. With screen=invert&before=labels, the whole map is colour-inverted but the label text keeps its original crisp black and white. The console shows one warning naming the opaque fills ('\"patch-upper\", \"lamp\" are opaque fills or backgrounds below the first 3D layer') only when before: sits below them. story.html?screen=invert shows the story's map inverted. There is no red #errors banner on any of these pages.",
+      "specs": [
+        {
+          "file": "e2e/effects-screen.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/screen.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-screen.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/screen.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#ink",
+      "docsAlt": [
+        "/examples/effects-gallery/#night",
+        "/examples/effects-gallery/#watercolour",
+        "/examples/effects-gallery/#isometric",
+        "/guides/effects/#screen-passes"
+      ],
+      "docsSee": "Ink: the built-in `edges` pass (before: parks) inks both sides of every street, and the `ink-paper` pass maps the whole frame to ink-on-cream with paper mottle. The neighbourhood labels stay crisp, uppercase and unprocessed above it (before: place-labels). Night: halation, the grade, grain and a vignette over the frame. Isometric: square pixels and a 16-colour palette, labels included. No page uses bloom.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-texture-origins",
+      "packages": [
+        "@maplibre-yaml/effects: patch",
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "An effect's texture URLs now go through the page's `allowedOrigins`. A refused texture is never requested, and the layer falls back to its static look with one warning.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=crosshatch&texture=https%3A%2F%2Frefused.example%2Fhatch-atlas.png&allow=http%3A%2F%2Flocalhost%3A4174",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=crosshatch&texture=.%2Fcrosshatch%2Fhatch-atlas.png&allow=http%3A%2F%2Flocalhost%3A4174",
+        "/examples/verification/effects/index.html?doc=crosshatch&fx=0"
+      ],
+      "see": "With the refused URL, the buildings draw plain and un-hatched, matching the fx=0 page. The console has exactly one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins.' The DevTools Network panel shows no request to refused.example. With the listed same-origin texture, the buildings are tonal-hatched and the Network panel shows hatch-atlas.png requested.",
+      "specs": [
+        {
+          "file": "e2e/effects.spec.ts",
+          "grep": "allowedOrigins: a refused texture URL"
+        },
+        {
+          "file": "packages/effects/tests/texture-origins.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects.spec.ts -g \"allowedOrigins: a refused texture URL\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/texture-origins.test.ts",
+      "gap": "none",
+      "gapNote": "The spec lists http://127.0.0.1:<port> as the allowed origin. A human on localhost:4174 must pass allow=http://localhost:4174 instead (the demo URLs above do).",
+      "docs": "/examples/classics/#crosshatch",
+      "docsAlt": [],
+      "docsSee": "Nothing to see on a public page. Crosshatch's atlas is a named `images:` texture, which this change leaves alone, and no docs page sets `allowedOrigins`.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: a variant of the Crosshatch classic with `allowedOrigins: [\"https://docs.maplibre-yaml.org\", \"https://tiles.openfreemap.org\"]` and `effect: { type: tonal-hatch, atlas: \"https://refused.example/hatch-atlas.png\" }`. Pass: the Network tab shows no request to refused.example, the buildings draw as the static paper-toned walls, the badge reads 'static fallback', and the console has one warning: 'texture \"u_atlas\": `https://refused.example/…` wasn't requested: its origin … isn't in the page's allowedOrigins'."
+    },
+    {
+      "id": "extrusion-feature-across-tile-levels",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "An extrusion effect's `i.feature` (the per-building hash that drives materials, windows and roof details) stays the same as the map crosses z15, z16 and z17 on maplibre-gl 6, even on sources without `promoteId`.",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=isometric&probe=feature&z=14.9",
+      "demoAlt": [
+        "/examples/verification/looks/index.html?look=isometric",
+        "/examples/verification/effects/index.html?doc=overture&promote=0"
+      ],
+      "see": "With probe=feature each building is drawn flat in its hash colour. Zoom in slowly from 14.9 through z15, z16 and z17 (scroll a notch at a time). No building changes colour at the moment a whole zoom level is crossed, and no single building shows two colours. On the plain isometric look, building materials and lit windows don't re-roll as you zoom past those levels.",
+      "specs": [
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "10h. isometric"
+        },
+        {
+          "file": "e2e/effects-attributes.spec.ts",
+          "grep": "AE5"
+        },
+        {
+          "file": "packages/effects/tests/feature-hash.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/roof-edge.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-gallery.spec.ts -g \"10h. isometric\" && pnpm verify:browser e2e/effects-attributes.spec.ts -g AE5 && pnpm --filter @maplibre-yaml/effects exec vitest run tests/feature-hash.test.ts tests/roof-edge.test.ts",
+      "gap": "none",
+      "gapNote": "The bug only appears on maplibre-gl 6 overzoom slices. The repo's vendored maplibre-gl is 6.12.0, so the default leg covers it. Colour changes at z14 are expected, because the source's own data changes there.",
+      "docs": "/examples/effects-gallery/#isometric",
+      "docsAlt": [
+        "/examples/effects-gallery/#night"
+      ],
+      "docsSee": "Isometric opens at z16.2 with the pitch pinned at 60. Watch one building's material (brick, limestone, white or glass), its window grid and its roof clutter while you zoom out past z16 and z15 and back in past z17. The material must not change at the whole-zoom steps, and no tall building may show two materials. In Night, the same building must keep its share of lit windows across z15, z16 and z17.",
+      "docsGap": "none"
+    },
+    {
+      "id": "extrusion-seams-load-order",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "A wall that crosses a tile edge now draws identically on every load, whichever tile's mesh finishes first, because its stitched ends are the mean of every tile's copy.",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=watercolour",
+      "demoAlt": [
+        "/examples/verification/looks/index.html?look=isometric",
+        "/examples/verification/looks/index.html?look=ink"
+      ],
+      "see": "This is not visible in a single load: the old bug was a 1 px shift of a wall's ink or window grid at a tile seam between two loads. To check by hand, load the page, wait for it to go idle, and take a screenshot. Hard-reload (ideally with DevTools CPU throttling 4x so the mesh workers finish in a different order), screenshot again, and diff the two. They must be pixel-identical. The automated check is the 8d/9d/10d still-frame tests: 0 px differ between two loads. On failure they attach both frames and list the differing pixels.",
+      "specs": [
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "is still: an idle map schedules no frames"
+        },
+        {
+          "file": "packages/effects/tests/seams.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-gallery.spec.ts -g \"is still: an idle map schedules no frames\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/seams.test.ts",
+      "gap": "no-demo",
+      "gapNote": "No page shows load-order independence directly. The flake reproduced about 2 in 6 runs pinned to 4 cores (commit 52b5b441), so one green spec run is weak evidence. A concrete demo would be a page (e.g. looks/index.html?look=watercolour&reload=N) that loads the map N times with shuffled tile arrival, prints the seam report or a frame hash per load, and shows PASS when all N match. The unit test 'stitches the same wall whatever order the tiles arrive in (ml-x2si)' is the deterministic proof.",
+      "docs": "/examples/effects-gallery/#ink",
+      "docsAlt": [
+        "/examples/effects-gallery/#watercolour"
+      ],
+      "docsSee": "Ink's walls carry a fine cell grid and corner lines in wall metres. Reload the page several times without moving the camera: on walls that cross a tile edge, the cell grid and ink lines land on exactly the same pixels every time and never jump by a pixel. A screenshot diff of two reloads at the initial camera should be empty on the buildings.",
+      "docsGap": "none",
+      "docsGapNote": "The change is subtle (one pixel at a seam), so comparing screenshots of two loads is the practical check on the real page."
+    },
+    {
+      "id": "screen-opaque-check-effect-fills",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "A screen pass placed `before:` a fill layer no longer warns that the fills above it are opaque and processed when those fills carry their own layer effect.",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=ink",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=screen&screen=invert&before=patch-upper"
+      ],
+      "see": "On the ink look, whose edges pass sits before: parks and whose parks and water carry fill effects, the map shows ink on cream with outlines. The DevTools console has no warning matching 'opaque fill'. For the control, on doc=screen&screen=invert&before=patch-upper (plain fills with no effect), exactly one warning still appears naming \"patch-upper\", \"lamp\" as opaque fills.",
+      "specs": [
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "9a. ink"
+        },
+        {
+          "file": "e2e/effects-screen.spec.ts",
+          "grep": "an opaque fill above before"
+        },
+        {
+          "file": "packages/effects/tests/screen.test.ts",
+          "grep": "is not reported as processed by a pass below it"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-gallery.spec.ts -g \"9a. ink\" && pnpm verify:browser e2e/effects-screen.spec.ts -g \"an opaque fill above before\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/screen.test.ts -t \"is not reported as processed by a pass below it\"",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#ink",
+      "docsAlt": [],
+      "docsSee": "Ink places the `edges` pass before: parks, and both parks and water carry their own fill effect (ink-ruling). With the devtools console open, scroll to Ink. There must be no '[effects] screen pass before \"parks\": \"parks\", \"water\" … are opaque fills or backgrounds …' warning, and the parks and water show their stipple and rulings without edge lines drawn over them.",
+      "docsGap": "none"
+    },
+    {
+      "id": "screen-pixelate-zoom-params",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "There is a new `pixelate` screen pass that draws the frame in square blocks, and layer effects under it read the block size as `i.block`. Every number param of every screen pass now also accepts a MapLibre zoom expression (interpolate or step on `[\"zoom\"]`).",
+      "theme": "effects",
+      "demo": "/examples/verification/looks/index.html?look=isometric&z=14",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=screen&screen=pixelate",
+        "/examples/verification/looks/index.html?look=isometric&z=12"
+      ],
+      "see": "The isometric look (pixelate size interpolates 1 px at z12 to 2 px from z13) is drawn in visible 2-CSS-pixel square blocks at z14 and z13. At z12 the blocks shrink to 1 px, and streets and parks keep their detail rather than melting. Every pixel is one of the palette's 16 colours. On doc=screen&screen=pixelate the scene is drawn in 4 px square blocks (the default size).",
+      "specs": [
+        {
+          "file": "e2e/effects-screen.spec.ts",
+          "grep": "pixelate"
+        },
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "10f. isometric"
+        },
+        {
+          "file": "packages/effects/tests/zoom.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/screen.test.ts",
+          "grep": "read the scene's block"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-screen.spec.ts -g pixelate && pnpm verify:browser e2e/effects-gallery.spec.ts -g \"10f. isometric\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/zoom.test.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/screen.test.ts -t \"read the scene's block\"",
+      "gap": "none",
+      "gapNote": "Block sizes are in CSS pixels, so a human on a DPR-2 display still sees 2-CSS-px blocks, but they cover 4 device pixels each. The spec runs at DPR 1. I did not read zoom.test.ts to confirm it holds the param zoom-expression cases; it is inferred from its name.",
+      "docs": "/examples/effects-gallery/#isometric",
+      "docsAlt": [
+        "/guides/effects/#screen-passes"
+      ],
+      "docsSee": "The Isometric look uses `pixelate` with size: [interpolate, [linear], [zoom], 12, 1, 13, 2]. At z13 and above the frame is drawn in 2-CSS-pixel square blocks. Zoom out below z13 and the blocks shrink to 1 px by z12, so the streets and shoreline keep their detail. Window rows and outlines stay whole blocks wide (i.block), and merge into fewer rows when a floor gets smaller than rowPx instead of turning to mush.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-shadows",
+      "packages": [
+        "@maplibre-yaml/effects: minor",
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "Extruded buildings cast ground shadows that follow the sun when the document has a root `lighting: { shadows }` block. Moving the sun only updates a uniform, and each shadow darkens once across overlaps and tile edges.",
+      "theme": "lighting",
+      "demo": "/examples/verification/effects/shadows.html",
+      "demoAlt": [
+        "/examples/verification/effects/shadows.html?time=1",
+        "/examples/verification/effects/shadows.html?alt=-3",
+        "/examples/verification/effects/shadows.html?layers=1",
+        "/examples/verification/effects/shadows.html?scene=crosshatch",
+        "/examples/verification/looks/index.html?look=watercolour"
+      ],
+      "see": "Grey blocks on a warm ground each cast one hard-edged, even blue-grey shadow to the north-west, away from a south-east sun. Where two shadows overlap, and where a block's shadow crosses a dotted tile-edge line, it is one even tone, with no darker stripe or darker overlap. With ?alt=-3 (sun below the horizon) there are no shadows. With ?time=1, pressing Step on the bottom-left playback control swings the shadows round the blocks. With ?layers=1 the plain (no-effect) extrusion also casts. It fails if you see a darker seam or overlap, a shadow on the sun's side, or shadows at night. Real-GPU go/no-go (ml-3mwb.3): the perf command's shadows case must pass its frame-rate ratio against the effect alone.",
+      "specs": [
+        {
+          "file": "e2e/effects-shadows.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "8b. watercolour"
+        },
+        {
+          "file": "e2e/effects-perf.spec.ts",
+          "grep": "shadows"
+        },
+        {
+          "file": "packages/effects/tests/shadows.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/schemas/lighting.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-shadows.spec.ts && pnpm verify:browser e2e/effects-gallery.spec.ts -g \"8b. watercolour\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/shadows.test.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/lighting.test.ts && EFFECTS_PERF_GPU=1 VERIFY_PORT=4174 pnpm exec playwright test e2e/effects-perf.spec.ts -g shadows",
+      "gap": "none",
+      "gapNote": "The GPU perf run is a separate go/no-go (ml-3mwb.3). It needs a real GPU (ANGLE/Vulkan) and fails or is meaningless on SwiftShader CI.",
+      "docs": "/examples/effects-gallery/#watercolour",
+      "docsAlt": [
+        "/guides/effects/#shadows",
+        "/schema/map-config/#lighting"
+      ],
+      "docsSee": "Watercolour sets `lighting.shadows`. Every building casts a soft mauve ground shadow away from the sun. Press play on the playback control at the bottom left, or pick an hour in the parameters panel at the top left: the shadows swing round the buildings (north-west in the morning, north-east in the evening) with no remesh flicker. Where shadows overlap or cross a tile edge they darken once, with no darker double bands.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-sun",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "Effects are lit by the map's own live light through the new `i.sun` and `i.lit` inputs. Animated effects now pause in hidden tabs and off screen, and freeze under reduced motion.",
+      "theme": "lighting",
+      "demo": "/examples/verification/effects/index.html?doc=sun",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=sun&fx=0",
+        "/examples/verification/effects/index.html?doc=pulse"
+      ],
+      "see": "On doc=sun, a 40 m block's faces are grey by i.lit: the west face is brightest, then south, and north and east are darkest. The fx=0 static page orders the faces the same way. Running __fx.map.setLight({anchor:'map',position:[1.15,90,60]}) in devtools makes the east face brightest. On doc=pulse the animation runs while visible. After switching to another tab for 2 s and back, it resumes with no jump. With DevTools Rendering 'prefers-reduced-motion: reduce' emulated, it holds a still frame.",
+      "specs": [
+        {
+          "file": "e2e/effects-sun.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/light.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/animation.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/size-budgets.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-sun.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/light.test.ts tests/animation.test.ts tests/size-budgets.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#watercolour",
+      "docsAlt": [
+        "/examples/effects-gallery/#ink",
+        "/examples/effects-gallery/#gridrunner"
+      ],
+      "docsSee": "Watercolour: step the hour. The faces the sun falls on turn warm ochre or sienna and the others take a cool mauve glaze (i.lit), and at 20:00 the city turns to dusk with more windows lit (i.sun.z). Animation rule: on Gridrunner, use devtools Rendering → 'Emulate prefers-reduced-motion: reduce' and reload. The datastream pulses and Night's grain must hold still. Switch tabs and come back: the pulses resume.",
+      "docsGap": "none"
+    },
+    {
+      "id": "light-sun",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "`light.sun` lights the map from the real solar position for a date, time and timezone (or a direct azimuth and altitude), and `mlym emit` exports it as an ordinary MapLibre light. Its date and time can follow a `type: time` parameter, so playback or a story chapter moves the sun.",
+      "theme": "lighting",
+      "demo": "/examples/verification/light-sun.html",
+      "demoAlt": [
+        "/examples/verification/light-sun-time.html",
+        "/examples/verification/light-sun-story.html",
+        "/examples/verification/light-azimuth.html?a=90"
+      ],
+      "see": "On light-sun.html, a white block seen from the south-south-west has its west face brighter than its south face; right-drag to turn it, and north and east are darkest. On light-sun-time.html, at 09:00 the east (right) face is brightest; pressing Step forward on the bottom-left playback control moves the light, and by 17:00 the west (left) face is brightest. On light-sun-story.html, scrolling to the second chapter relights the block (west face lit) and the params panel's 'Time of day' shows 17:00; scrolling back returns to 09:00. There is no error card on any page.",
+      "specs": [
+        {
+          "file": "e2e/light-sun.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/sun.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/emitter/light.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/light-sun.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/sun.test.ts tests/emitter/light.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-gallery/#watercolour",
+      "docsAlt": [
+        "/schema/map-config/#the-sun",
+        "/guides/time/#the-sun"
+      ],
+      "docsSee": "Watercolour's `light.sun` is 2026-06-21 in New York, with time: \"{hour}\" from a `type: time` parameter. Press play, or choose an hour from 06:00 to 20:00 in the 'Time of day' panel. The light crosses the sky: lit faces and shadow directions move east to west, high in the south around 13:00. Each step relights without a rebuild. The `mlym emit` half is a CLI check: run it on /looks/watercolour.yaml and the exported light must be anchor: map, position [1.15, az, 90−alt].",
+      "docsGap": "none"
+    },
+    {
+      "id": "light-context-restore",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "A map keeps its document `light:` (including `light.sun`) whenever a new style loads: after a WebGL context loss, when the basemap is switched, or after an earlier `map.setLight` from the page.",
+      "theme": "lighting",
+      "demo": "/examples/verification/effects/shadows.html",
+      "demoAlt": [
+        "/examples/verification/light-sun.html"
+      ],
+      "see": "This needs a devtools step. On shadows.html (whose base style has no light, so a lost document light would fall back to MapLibre's default), note the shadows pointing north-west, then run `await __sh.loseAndRestore()` in the console. After the map redraws, the shadows still point north-west at the same length, and the blocks' lit faces are unchanged. On light-sun.html, run `const x=document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(()=>x.restoreContext(),500)`. After restore, the west face is still the brightest. The console must show no 'light' warning.",
+      "specs": [
+        {
+          "file": "e2e/light-sun.spec.ts",
+          "grep": "the document light survives a WebGL context loss"
+        },
+        {
+          "file": "e2e/light-sun.spec.ts",
+          "grep": "a new style is lit by the document's light again"
+        },
+        {
+          "file": "e2e/effects-shadows.spec.ts",
+          "grep": "6. WebGL context loss"
+        },
+        {
+          "file": "packages/core/tests/renderer/map-renderer.test.ts",
+          "grep": "gets the document light again"
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/light-sun.spec.ts -g \"survives a WebGL context loss|lit by the document's light again\" && pnpm exec playwright test e2e/effects-shadows.spec.ts -g \"6. WebGL context loss\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/map-renderer.test.ts -t \"document light again\"",
+      "gap": "none",
+      "gapNote": "The two light-sun tests check getLight() and the lit faces directly after a context loss, and after a page setLight followed by a style without a light (a basemap switch). Both fail with the renderer's style-load re-apply disabled.",
+      "docs": "/examples/effects-gallery/#watercolour",
+      "docsAlt": [
+        "/schema/map-config/#light"
+      ],
+      "docsSee": "After a style reload, the warm and cool face split and the shadow direction must match the chosen hour, not the stylesheet's default light.",
+      "docsGap": "non-visual",
+      "docsGapNote": "No public page offers a basemap switch or a context loss, so use devtools on /examples/effects-gallery/#watercolour. Pick 17:00, then `const m = await document.querySelector('section[data-classic=watercolour] ml-map').mapReady(); m.setLight({anchor:'viewport', position:[1.5, 0, 80]}); const x=m.painter.context.gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(()=>x.restoreContext(),1000)`. Pass: after the restore, the lit faces and shadows are back to the 17:00 sun, and `m.getLight()` is the document's sun-derived map-anchored light."
+    },
+    {
+      "id": "camera-field-of-view",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "Documents can set the camera's vertical field of view with `config.verticalFieldOfView` (0.1° to 150°; in v2, `runtime.map.verticalFieldOfView`). A narrow value gives a near-isometric view, and a live update changes it without a rebuild.",
+      "theme": "lighting",
+      "demo": "/examples/verification/map-options-6x.html",
+      "demoAlt": [
+        "/examples/verification/looks/index.html?look=isometric"
+      ],
+      "see": "The bottom 'lens' map shows a grid at pitch 60 seen through a 10° lens, with its receding lines nearly parallel. Moving the slider widens the perspective live without the map reloading, and choosing 'default' restores MapLibre's 36.87°. In the console, `document.getElementById('lens').getMap().getVerticalFieldOfView()` returns the slider value. There is no error card on any of the three maps. On maplibre-gl 4 the lens keeps the default and the console has one verticalFieldOfView warning.",
+      "specs": [
+        {
+          "file": "e2e/map-options-6x.spec.ts",
+          "grep": "verticalFieldOfView"
+        },
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "field of view"
+        },
+        {
+          "file": "packages/core/tests/schemas/vertical-field-of-view.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/map-renderer-map-options.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/map-options-6x.spec.ts -g verticalFieldOfView && pnpm verify:browser e2e/effects-gallery.spec.ts -g \"field of view\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/vertical-field-of-view.test.ts tests/renderer/map-renderer-map-options.test.ts",
+      "gap": "none",
+      "gapNote": "In effects-gallery.spec.ts, 5f needs the docs build first (`pnpm --filter @maplibre-yaml/docs build`), and 6b only runs on a maplibre-gl 4 leg (VERIFY_MAPLIBRE_DIR), so on the default 6.12 leg it is skipped. 'lighting' is the nearest theme; this is really a core camera option.",
+      "docs": "/examples/effects-gallery/#isometric",
+      "docsAlt": [
+        "/schema/map-config/#field-of-view"
+      ],
+      "docsSee": "Isometric sets `verticalFieldOfView: 10` under config. At pitch 60, parallel building walls stay nearly parallel instead of converging, so the scene reads close to a true isometric projection. In devtools, `(await document.querySelector('section[data-classic=isometric] ml-map').mapReady()).getVerticalFieldOfView()` must return 10 (the default is 36.87). The live update without a rebuild has no page UI, so the spec covers it.",
+      "docsGap": "none"
+    },
+    {
+      "id": "flow-field-layers",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "New experimental `field` layers (a scalar grid coloured by a ramp) and `flow` layers (animated particle trails over a wind-style vector grid) draw over `type: grid` sources on the globe and in Mercator, entirely from YAML.",
+      "theme": "flow-field-time",
+      "demo": "/examples/verification/null-earth/index.html",
+      "demoAlt": [
+        "/examples/verification/grid-sources.html"
+      ],
+      "see": "A globe with a temperature colour overlay under the coastlines and moving wind-particle trails on top, drawn with no page layer code. The top-left panel has \"Temperature\" and \"Wind\" checkboxes, both checked, and unchecking each hides its layer. Rotating the globe to look at the north pole shows the cap above 85° coloured, with no hole. The globe/Mercator toggle (top-right) keeps the overlay drawn during the transition and in Mercator. The pointer readout shows wind speed and direction and a temperature in °C. The console has no errors. On a maplibre-gl 4 leg (`VERIFY_MAPLIBRE_DIR=…/maplibre-gl@4`), the console shows one warning per layer, \"The flow|field layer \\\"…\\\" is not drawn: it needs maplibre-gl 5.0.0 or later\", and the coastlines still render.",
+      "specs": [
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the page is the document"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the particles move and the overlay paints"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the cap above 85° is coloured"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the field draws in the middle of the globe-to-mercator transition"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "a two-second frame gap"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the readout reads core's fields"
+        },
+        {
+          "file": "e2e/flow-field-absence.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/flow-perf.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/flow-layers.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/schemas/flow-field.schema.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/emitter/lower-flow.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/null-earth.spec.ts -g \"the page is the document|the particles move|the cap above 85|globe-to-mercator transition|two-second frame gap|the readout reads\" && pnpm verify:browser e2e/flow-field-absence.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/flow-layers.test.ts tests/renderer/flow-needs.test.ts tests/schemas/flow-field.schema.test.ts tests/emitter/lower-flow.test.ts tests/formats/flow-layer.test.ts",
+      "gap": "none",
+      "gapNote": "No browser check covers `prefers-reduced-motion` (one still frame), pausing while the tab is hidden, or `renderWorldCopies: false`; I didn't confirm which unit tests cover them. flow-perf.spec.ts is a SwiftShader-only tripwire and skips on other renderers. null-earth.spec.ts skips below maplibre-gl 5.",
+      "docs": "/examples/wind-and-temperature/",
+      "docsAlt": [
+        "/guides/flow-and-field/#a-field-layer",
+        "/guides/flow-and-field/#a-flow-layer"
+      ],
+      "docsSee": "The 560px globe under 'Wind and temperature' shows a coloured temperature overlay (blue and purple near the poles, yellow and orange in the tropics) under grey coastlines, with white wind-particle trails moving on top. Top-left are 'Temperature' and 'Wind' checkboxes, both checked; unchecking one hides only that layer. Drag the globe to the north pole: the cap is coloured with no hole. The globe button (top-right, under zoom) switches to Mercator, and both layers keep drawing during the switch and after it. The console has no errors. This page has no pointer readout and no maplibre-gl 4 leg; those exist only on the verification page. Checked headless on :4181 (overlay, particles, panel top-left, playback bottom-left, no maplibre-yaml warnings).",
+      "docsGap": "none"
+    },
+    {
+      "id": "grid-destroy-in-flight",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "A map destroyed while its grid code or frames are still downloading no longer goes on to fetch grid frames, image frames or the flow chunk afterwards.",
+      "theme": "flow-field-time",
+      "demo": null,
+      "see": "No visual effect: this is a destroy race. Run the unit spec; pass = all 7 tests in grid-destroy-in-flight.test.ts pass, including \"prefetch: a map destroyed mid-import starts no warm-up download\" and \"a templated grid registered and then destroyed in the same turn fetches neither its frame nor the next one\".",
+      "specs": [
+        {
+          "file": "packages/core/tests/renderer/grid-destroy-in-flight.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/grid-destroy-in-flight.test.ts",
+      "gap": "no-demo",
+      "gapNote": "Unit tests only. A browser check could open null-earth/index.html with chunks/grid.js held back by page.route, call el.remove(), release the chunk, and assert that no request to data/*.png and no chunks/flow.js request follow. The changeset's flow-chunk case may not be in this file; I didn't confirm it.",
+      "demoAlt": [],
+      "docs": "/examples/wind-and-temperature/",
+      "docsAlt": [],
+      "docsSee": "Nothing to see: this is a destroy race. The closest real page is the wind example, whose two templated grid sources load _astro/grid.*.js, the /data/null-earth/*.png frames and _astro/flow.*.js.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Run `pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/grid-destroy-in-flight.test.ts`. Optional DevTools check (not tried): open /examples/wind-and-temperature/ with Network throttled to Slow 3G and run `document.querySelector('ml-map').remove()` while _astro/grid.BQahigax.js is still pending. Pass = no /data/null-earth/*.png and no _astro/flow.*.js request starts after the removal."
+    },
+    {
+      "id": "time-dimension",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "A `type: time` parameter fills `{key}` in source URLs so `grid`, `geojson`, `image`, raster and vector sources step through frames without flashing, and the new `controls.playback` plays, pauses, steps and jumps through the values.",
+      "theme": "flow-field-time",
+      "demo": "/examples/verification/null-earth/index.html",
+      "demoAlt": [
+        "/examples/verification/light-sun-time.html",
+        "/examples/verification/light-sun-story.html"
+      ],
+      "see": "A playback control sits bottom-left, with Play, Step back, Step forward, a speed menu and a value menu showing \"14 Nov 00:00Z (+0 h)\". Step forward changes the label to \"14 Nov 03:00Z (+3 h)\", and both the temperature overlay and the particles redraw for the new hour with no blank or flashing frame. Choosing a value in the menu jumps there and pauses. Play advances every second and, with `loop: true`, wraps from +6 h back to +0 h. The top-left panel has no forecast-hour dropdown, only the layer checkboxes. On light-sun-time.html, each Step forward moves the lit face of the block.",
+      "specs": [
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "AE4: one time write retargets both sources"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "AE2: a step that lands while the previous frame loads"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the playback control: named buttons"
+        },
+        {
+          "file": "e2e/light-sun.spec.ts",
+          "grep": "each playback step is one state write"
+        },
+        {
+          "file": "packages/core/tests/schemas/time-parameter.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/time-sources.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/time-prefetch.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/playback-control.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/emitter/time-templates.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/null-earth.spec.ts -g \"AE4|AE2|the playback control\" && pnpm verify:browser e2e/light-sun.spec.ts -g \"each playback step\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/time-parameter.test.ts tests/renderer/time-sources.test.ts tests/renderer/time-prefetch.test.ts tests/renderer/playback-control.test.ts tests/emitter/time-templates.test.ts",
+      "gap": "none",
+      "gapNote": "Browser checks cover only `grid` sources (null-earth) and `light.sun` (light-sun-time). Swapping `image`, `geojson` and raster/vector `tiles` frames, the `allowedOrigins` refusal of a filled URL, `autoplay` under reduced motion and the live-region announcements are covered only by unit tests (time-sources, time-prefetch, playback-control). A verification page with a templated `image` source and a GeoJSON `url:` under `controls.playback` would close this.",
+      "docs": "/examples/wind-and-temperature/",
+      "docsAlt": [
+        "/guides/time/#playback",
+        "/guides/time/#no-flicker-between-frames"
+      ],
+      "docsSee": "Bottom-left of the globe is the playback bar: step back, play, step forward, a speed menu (0.5× 1× 2× 4×, starting at 1×) and a value menu showing '14 Nov 00:00Z (+0 h)'. Step forward changes it to '14 Nov 03:00Z (+3 h)', and the temperature colours and particle pattern both change for the new hour with no blank or flashing frame. Choosing '+6 h' in the menu jumps there and leaves playback paused. Play advances every 1.5 s (`interval: 1500`) and wraps from +6 h back to +0 h (`loop: true`). The top-left panel has no 'Forecast hour' dropdown, only the two layer checkboxes. In DevTools Network, the next hour's *-wind-10m.png and *-temp-2m.png load before you step to it. Only `grid` sources are shown: no docs page steps an `image`, `geojson` or raster/vector `tiles` source with a time key.",
+      "docsGap": "none",
+      "docsGapNote": "Partial: the image, GeoJSON and tile frame swaps have no public example. /guides/time/ is prose only, with no live map. A gallery page with a templated GeoJSON `url: …{time}…` under `controls.playback` would cover the rest."
+    },
+    {
+      "id": "decode-worker-bundlers",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "Apps that bundle the npm package with Vite (production build) or webpack 5 now decode FlatGeobuf and GeoParquet in the background worker instead of freezing the page, and they log one warning per format when a worker can't start.",
+      "theme": "data-loading",
+      "demo": "/examples/react/dist/decode-worker.html",
+      "demoAlt": [
+        "/examples/react/dist/decode-worker.html?inline",
+        "/examples/react/dist-dev/decode-worker.html"
+      ],
+      "see": "Four maps (FlatGeobuf whole, FlatGeobuf by view, GeoParquet whole, GeoParquet by view) each show \"N features\" under them, with N the same as on the ?inline page. DevTools > Sources > Threads lists two workers named \"maplibre-yaml decode\". The console has no \"decoded on the page, not in a background worker\" warning, and no map shows a notice.",
+      "specs": [
+        {
+          "file": "e2e/react-example.spec.ts",
+          "grep": "are decoded in the 'maplibre-yaml decode' worker"
+        },
+        {
+          "file": "packages/core/tests/formats/decode-worker.test.ts",
+          "grep": "starting the worker under a bundler"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/react-example.spec.ts -g \"decode-worker.html on React\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/formats/decode-worker.test.ts -t \"bundler\"",
+      "gap": "none",
+      "gapNote": "Only Vite has a browser check. webpack 5 (its file: import.meta.url) is covered only by the unit test \"webpack's file: import.meta.url: the copy is the only try\", and there is no webpack example app. The React builds (examples/react/dist*) must exist first: `pnpm build` makes them.",
+      "docs": "/examples/gallery/flatgeobuf-source/",
+      "docsAlt": [
+        "/examples/gallery/geoparquet-source/"
+      ],
+      "docsSee": "The docs site is itself a Vite production build of the workspace @maplibre-yaml/core, which is exactly the case this fix covers. The districts map draws with its 'District plan' legend. DevTools > Sources > Threads (or Application > Workers) lists a `blob:http://localhost:4181/…` worker next to the maplibre-gl worker. The console has no '[maplibre-yaml] FlatGeobuf files are decoded on the page, not in a background worker…' warning (on the GeoParquet page, '…GeoParquet files…'). Checked headless: each page starts one blob: worker, with no warnings.",
+      "docsGap": "none",
+      "docsGapNote": "Covers Vite only. No public page uses webpack 5."
+    },
+    {
+      "id": "flatgeobuf-geoparquet-decode-worker",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "FlatGeobuf and GeoParquet files are now decoded in a background worker, so the map keeps panning smoothly while a file, or the part of it in view, is read. The YAML, the features and the notices are unchanged.",
+      "theme": "data-loading",
+      "demo": "/examples/verification/cloud-native/decode-worker.html",
+      "demoAlt": [
+        "/examples/verification/cloud-native/decode-worker.html?inline",
+        "/examples/verification/cloud-native/decode-worker.html?csp",
+        "/examples/verification/cloud-native/decode-worker.html?perf=200000&view"
+      ],
+      "see": "Every map draws, with a feature count under it equal to the count on ?inline. DevTools > Sources > Threads lists two \"maplibre-yaml decode\" workers with blob: URLs, and no map notice appears. On ?csp the counts are the same, no decode worker starts, and there is no notice; this needs maplibre-gl 6. On ?perf=200000&view, panning stays smooth, and the long-task readout under the map is clearly lower than with &inline added.",
+      "specs": [
+        {
+          "file": "e2e/decode-worker.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/lazy-chunks.spec.ts",
+          "grep": "and its decode worker that file"
+        },
+        {
+          "file": "packages/core/tests/formats/decode-worker.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/decode-worker.spec.ts && pnpm verify:browser e2e/lazy-chunks.spec.ts -g \"and its decode worker that file\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/formats/decode-worker.test.ts",
+      "gap": "none",
+      "docs": "/examples/gallery/flatgeobuf-source/",
+      "docsAlt": [
+        "/examples/gallery/geoparquet-source/",
+        "/guides/cloud-native-data/",
+        "/guides/large-data/#decoding-off-the-page"
+      ],
+      "docsSee": "The districts fill, coloured by category, draws and a click opens a popup with the name, category and population. Zoom past 11 and the stations appear, read by view. Threads shows a blob: decode worker, and there is no map notice or 'decoded on the page' warning. The YAML in the Code block is the same as before. The GeoParquet page also colours districts by computed population classes. The files are small (12–60 KB), so the smoother panning isn't noticeable here: the worker's presence is the check.",
+      "docsGap": "none",
+      "docsGapNote": "To feel the panning benefit you need a large indexed FGB read by view. No public docs page has one."
+    },
+    {
+      "id": "large-geojson-worker-tiling",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "A GeoJSON `url:` file of 16 MB or more is streamed to a worker and cut into vector tiles instead of being parsed on the main thread, so large files no longer freeze the page. Filters, hover, popups, `fitTo` and classify work as before.",
+      "theme": "data-loading",
+      "demo": "/examples/verification/large-geojson/index.html",
+      "demoAlt": [
+        "/examples/verification/large-geojson/index.html?mode=main",
+        "/examples/verification/large-geojson/index.html?n=200000",
+        "/examples/verification/large-geojson/index.html?case=disqualified",
+        "/examples/verification/large-geojson/renderer.html"
+      ],
+      "see": "The header reads \"3,000 parcels, tiled in a worker (vector source)\". The parcels are coloured by assessed value in five classes and outlined by land use, and the legend lists five value classes. Hovering a parcel lights it, even across a tile boundary, and clicking one opens a popup like \"123 MAIN ST Built 1950\". With ?mode=main the header says \"parsed on the page (geojson source)\" and the map looks identical. ?case=missing and ?case=broken show the same notice wording in both modes.",
+      "specs": [
+        {
+          "file": "e2e/large-geojson.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/large-geojson.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/large-geojson.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/large-geojson.test.ts",
+      "gap": "none",
+      "docs": "/guides/large-data/#large-geojson",
+      "docsAlt": [],
+      "docsSee": "Prose only: the section describes the 16 MB threshold, `largeGeoJSON = \"main\"` and the `_geojsonTileLayer` source layer. No live map on any docs page loads a GeoJSON file of 16 MB or more, and docs/public has no GeoJSON over 2 MB.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: a gallery page (LiveMap) whose `type: geojson` `url:` points at a public CORS-enabled GeoJSON of 16 MB or more decoded (for example a Natural Earth 10m layer; confirm the size), with `hover.highlight`, a popup and a `classify:` fill. Pass = the map draws while the page stays responsive, and `el.getMap().getSource(id).type === 'vector'` with layers on `_geojsonTileLayer`. Setting `customElements.get('ml-map').largeGeoJSON='main'` before render gives a 'geojson' source and the same look."
+    },
+    {
+      "id": "embedder-trust",
+      "packages": [
+        "@maplibre-yaml/core: minor",
+        "@maplibre-yaml/astro: minor"
+      ],
+      "summary": "The page that embeds a map now chooses what the document may do: `trust` makes click/hover `emit` fire as `ml-map:emit` events, `allow-html` renders `!html` popups, and `allowed-origins` limits which hosts the document may fetch from. Revoking one takes effect immediately, and the Astro components take matching props.",
+      "theme": "embedding-trust",
+      "demo": "/examples/verification/embedder-trust.html",
+      "demoAlt": [
+        "/examples/verification/allowed-origins.html"
+      ],
+      "see": "Trusted map: clicking the red circle adds one `select-site` line with the site name to the log, and hovering it adds `hover-site` once. Untrusted map: a click adds no emit line; after \"Trust it\" a click adds one. Origin-limited map: the red and blue circles draw, the map's notice names the source on refused.example, and the Network panel shows no request to refused.example. Raw-HTML map: the popup shows an italic \"rich\"; after \"Trust only\" the popup shows the tags as literal text. On allowed-origins.html the red and blue points draw, the notice has exactly two lines, and no request goes to refused.example.",
+      "specs": [
+        {
+          "file": "e2e/embedder-trust.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/allowed-origins.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/components/ml-map-trust.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/interactions/emit.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/astro/tests/components/container-render.test.ts",
+          "grep": "trust and allowedOrigins reach the element"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/embedder-trust.spec.ts e2e/allowed-origins.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-trust.test.ts tests/interactions/emit.test.ts && pnpm --filter @maplibre-yaml/astro exec vitest run tests/components/container-render.test.ts -t \"trust\"",
+      "gap": "none",
+      "gapNote": "There's no browser check that `hover.emit` on GeoJSON without feature ids gets `generateId: true`, or that `mlym emit` writes `generateId` into the style. I didn't locate the unit test for this; packages/core/tests/emitter/modes.test.ts is the likely place, but I haven't confirmed it.",
+      "docs": "/reference/elements/#trust-and-allowed-origins",
+      "docsAlt": [
+        "/guides/popups/#emit",
+        "/reference/elements/#host-events-clickemit-under-ml-map",
+        "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYAthwDYC0YA9mAK4oDGxAdgGaoDmUyMMlENwEATrANoEA7ABYAdAAYJANgA0MERLFCAjACYAHAF1WMAF7FicWCom7EYAMqg80GACIcwMAGcoAenfBUtl2NKcdDwQEBb+PIzuLjYQLu54qABGvKD2yHgIILxuugQwGLA0IJS6bKCQsJSoPJS2pTAuxGQ19PVl4HaMEMQAVo00bTDoCMAIsADeMOV2AArEqFzy1MQ86AsjsQLC4lJyCkqqmlowAL71YAgLwBPs1bUQBDwIa2RuMKZLd7YE1HgrsPYAMQQaQAZgAnCJpPZTvUrrwEJRvAA3VpsdHsBKUADWLAxGJI5DAePxGLyxMGpLYeWifBgAEIcPgHAAeRIAPkSxDw6BZ7g5MBZqDgjAaNQAvAAPGC0Xg8FbihC2HjAAAUKgAlOy0kA"
+      ],
+      "docsSee": "No live docs map is trusted: LiveMap renders a bare `<ml-map src>`, with no trust, allow-html or allowed-origins passthrough. The reference and popups pages describe the attributes in prose and code blocks. The one public page that shows the policy working is the playground link in docsAlt, which renders untrusted, the default this change formalises. The editor marks the `!html` line with an info note: 'Shown as text on <ml-map>: raw HTML only runs on a page that trusts the document.' Clicking the red circle opens a popup whose text is the literal `<b>bold</b> <img src=x onerror=alert(1)>`, with no bold, no img element and no alert (checked headless).",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: let LiveMap.astro pass `trust`, `allowHtml` and `allowedOrigins` through to `<ml-map>`, then add a live map on /guides/popups/#emit using `<ml-map trust allowed-origins=\"https://earthquake.usgs.gov\">` over the USGS feed with `click.emit` and a small `<output>` that logs each `ml-map:emit` detail. Pass = one log line per click. Then remove `trust` in DevTools and the next click logs nothing. A second source on another origin is refused and named in the map's notice."
+    },
+    {
+      "id": "schema-page-policy-descriptions",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "The JSON Schemas (hosted at /schema/ and printed by `mlym schema`) now say that `emit` is inert unless the page sets `trust`, that `!html` is escaped unless the page sets `allow-html`, that `allowed-origins` can refuse popup images, and that the page's `protomaps-key` wins.",
+      "theme": "embedding-trust",
+      "demo": null,
+      "demoAlt": [],
+      "see": "Run `node packages/cli/dist/cli.js schema map | grep -c 'Inert unless the embedding page sets'`; pass = 2 (click.emit and hover.emit). The root description starts \"A single `type: map` block … The embedding page, not the document, decides what a document may do\". The popup `str` mentions `allow-html`, and the Protomaps `key` mentions `protomaps-key` and `--include-key`. The scrollytelling schema's root names `<ml-scrollytelling src>`.",
+      "specs": [
+        {
+          "file": "docs/test/agent-assets.test.mjs",
+          "grep": "ml-768"
+        },
+        {
+          "file": "packages/core/tests/schemas/json-schema-snapshot.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "node --test --test-name-pattern=\"ml-768\" docs/test/agent-assets.test.mjs && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/json-schema-snapshot.test.ts",
+      "gap": "no-demo",
+      "gapNote": "A schema text change: the CLI command is the check. The hosted copies (/schema/latest/*.schema.json) are served from the docs build.",
+      "docs": "/reference/yaml/layers/#interactive-click-emit",
+      "docsAlt": [
+        "/reference/yaml/layers/#interactive-hover-emit",
+        "/reference/yaml/map/#config-mapstyle-key",
+        "/schema/latest/map.schema.json",
+        "/schema/latest/scrollytelling.schema.json"
+      ],
+      "docsSee": "The generated reference, built from the schema `.describe()` text, says under `click.emit` and `hover.emit`: 'Inert unless the embedding page sets `trust` (`<ml-map trust>`, Astro `trust`): then the page receives an `ml-map:emit` event…'. A popup's static text says `!html` renders only with `allow-html`. A popup image says the page's `allowed-origins` can stop it being requested. /reference/yaml/map/#config-mapstyle-key says the page's `protomaps-key` wins and names `--include-key`. The hosted /schema/latest/map.schema.json root description begins 'A single `type: map` block … The embedding page, not the document, decides what a document may do'. The scrollytelling schema root names `<ml-scrollytelling src>`. All of this checked with curl on :4181.",
+      "docsGap": "none"
+    },
+    {
+      "id": "parameters-panel-position",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "New `controls.parameters` places the parameters panel in any corner or hides it. The default corner moves from top-right to top-left, which is a visible change for existing maps.",
+      "theme": "authoring",
+      "demo": "/examples/verification/12-slots.html",
+      "demoAlt": [
+        "/examples/verification/null-earth/index.html",
+        "/examples/verification/13-popup-above-chrome.html"
+      ],
+      "see": "On 12-slots.html (`parameters: { position: top-right }`), the top-right corner stacks, from top to bottom without overlap: the legend, the params panel, then the three zoom/reset slot buttons, and the buttons move the map. On null-earth (`parameters: { position: top-left }`), the panel with the \"Temperature\" and \"Wind\" checkboxes sits top-left and overlaps no other corner.",
+      "specs": [
+        {
+          "file": "e2e/slots.spec.ts",
+          "grep": "slot children stack with the legend and params panel"
+        },
+        {
+          "file": "e2e/null-earth.spec.ts",
+          "grep": "the page is the document"
+        },
+        {
+          "file": "packages/core/tests/renderer/map-renderer-state.test.ts",
+          "grep": "the params panel's corner"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/slots.spec.ts -g \"slot children stack\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/map-renderer-state.test.ts -t \"corner\"",
+      "gap": "none",
+      "gapNote": "No browser page shows the new default (top-left with no `controls.parameters`), `parameters: false`, or a live `update()` moving the panel; the unit tests in map-renderer-state.test.ts cover those. A page with `parameters:` and no `controls.parameters` would show the default visibly.",
+      "docs": "/examples/gallery/create-a-time-slider/",
+      "docsAlt": [
+        "/examples/wind-and-temperature/",
+        "/examples/gallery/geoparquet-source/"
+      ],
+      "docsSee": "The time-slider YAML has `parameters:` and no `controls:` key, so it shows the new default. The 'Founded by' slider panel sits in the map's top-left corner (headless: about 10 px from the left and 26 px from the top of the map), not top-right as before 0.12. On the wind page, `parameters: { position: top-left }` puts the Temperature/Wind panel top-left, with playback alone bottom-left and zoom and globe top-right, and nothing overlaps. On geoparquet-source the layer-checkbox panel stacks below the legend in the top-left corner.",
+      "docsGap": "none",
+      "docsGapNote": "`parameters: false` and a live update() moving the panel have no public example."
+    },
+    {
+      "id": "positive-minimum-message",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "Validation of 0 against an exclusive minimum (`flow-max-age`, `flow-size`, a marker's `size`) now says \"Value must be greater than 0\" instead of the misleading \">= 0\".",
+      "theme": "authoring",
+      "demo": null,
+      "see": "Write a map YAML with `markers: [{ at: [0, 0], size: 0 }]` and run `node packages/cli/dist/cli.js validate <file>`. Pass = `error markers.0.size: Value must be greater than 0` with its line number, and exit code 1. Checked on this tree.",
+      "specs": [
+        {
+          "file": "packages/core/tests/parser/exclusive-minimum.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/parser/exclusive-minimum.test.ts",
+      "gap": "no-demo",
+      "gapNote": "This is a validation message, not something a page shows; the CLI command is the human check.",
+      "demoAlt": [],
+      "docs": "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNaIE4GsLYC0AzqgF4TIDGA9gHYBmqA5lMjDFRHcAbANqEAjACYRAOhEBWABxSANDADMAdnEyVQgJwBddjDI0acWEKH7EYAMqgANtBgAiABbBgYYlAD0X4KnvE4jSQjNgQEJZB2MxexHYQxF62qABGBKCOyDj42J76hDAIwALCYpKyCspqGtp6HBy0tjTYsI4AxNIAbEoQKZn1MKQUsAAMyEA",
+      "docsAlt": [
+        "/cli/reference/#validate"
+      ],
+      "docsSee": "The link opens the public playground with a one-marker map whose `size: 0` is underlined. The status reads '1 error', and the problem says 'Value must be greater than 0', not 'Value must be >= 0'. The map pane holds back the map while the error stands. Checked headless. Changing `size` to 1 clears it.",
+      "docsGap": "none",
+      "docsGapNote": "CLI equivalent, checked: a map YAML with `markers: [{ at: [0,0], size: 0 }]` → `node packages/cli/dist/cli.js validate m.yaml` prints `error markers.0.size: Value must be greater than 0 at line 9, column 11` and exits 1."
+    },
+    {
+      "id": "protomaps-key",
+      "packages": [
+        "@maplibre-yaml/core: minor",
+        "@maplibre-yaml/cli: minor",
+        "@maplibre-yaml/astro: minor"
+      ],
+      "summary": "The Protomaps basemap shorthand takes `key:` to use Protomaps' hosted tiles, and the page can supply the key instead: `protomaps-key` on the element, the Astro prop, or `mlym preview --protomaps-key`. The key is never printed, and `mlym emit` writes a placeholder unless you pass `--include-key`.",
+      "theme": "authoring",
+      "demo": "/my-repo/blog/protomaps-hosted.html",
+      "see": "Opened by hand, the hosted API refuses the page's placeholder keys, so maps 1–3 show a refused-key notice that never contains \"demo-document-key\" or \"demo-page-key\". Swap in a real key to see a light basemap (document key), a dark one (page key) and the page key winning. Map 4 (bottom right) shows a plain background and a notice telling you to add `key:` or the `protomaps-key` attribute. CLI check: `mlym emit` on a doc with `mapStyle: { key: secret-123 }` writes `api.protomaps.com/tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and warns `basemap.key: … emit with --include-key to write the document's key` (checked on this tree).",
+      "specs": [
+        {
+          "file": "e2e/protomaps-key.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/cli/test/integration/protomaps-key.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/protomaps-key.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/components/ml-map-protomaps-key.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/emitter/protomaps-key.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/formats/protomaps-key.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/protomaps-key.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/protomaps-key.test.ts tests/components/ml-map-protomaps-key.test.ts tests/emitter/protomaps-key.test.ts tests/formats/protomaps-key.test.ts && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/protomaps-key.test.ts",
+      "gap": "none",
+      "gapNote": "The demo only draws tiles under the spec, which answers api.protomaps.com locally. By hand you need a real key to see tiles. I found no browser check for `<ml-scrollytelling protomaps-key>`; I haven't checked whether a unit test covers it.",
+      "demoAlt": [],
+      "docs": "/guides/host-your-own-basemap/#page-key",
+      "docsAlt": [
+        "/guides/host-your-own-basemap/#hosted-export",
+        "/cli/reference/#emit",
+        "/cli/reference/#preview",
+        "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNZgQcwgWgGsIRkBjAewDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA"
+      ],
+      "docsSee": "The guide's only live map uses `pmtiles:`, not a key, so hosted tiles never draw on a public page. What you can see publicly is the keyless path, in the playground link: a document with `mapStyle: { flavor: dark }` and no key validates with no errors ('no problems · 1 problem on the map'). The map draws a plain background, and its notice reads 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>, protomapsKey on the Astro components)…'. Checked headless.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "To show hosted tiles, add a live map to #page-key with `protomaps-key` set to a key restricted to the docs domain (the guide itself says keys reach every browser anyway). LiveMap needs a protomapsKey passthrough. CLI check, run on this tree: emit a doc with `mapStyle: { key: secret-123, flavor: dark }` using `node packages/cli/dist/cli.js emit key.yaml -o out.json`. Pass = out.json contains `tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and the warning `basemap.key: … emit with --include-key to write the document's key`; secret-123 never appears."
+    },
+    {
+      "id": "story-set-global-state",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "Story chapters can set a `state:` key on enter or exit with `action: setGlobalStateProperty` (`property`, `value`), and the map, its time-driven sources, `light.sun` and the params panel follow.",
+      "theme": "authoring",
+      "demo": "/examples/verification/light-sun-story.html",
+      "see": "Scroll the story. On the first chapter (morning, 09:00) the block's east face is lit. Scrolling to the \"evening\" chapter relights it from the west, and the params panel's \"Time of day\" dropdown shows 17:00. Scrolling past it (the chapter's onChapterExit) returns to the east-lit face, with the dropdown at 09:00. The console has no errors.",
+      "specs": [
+        {
+          "file": "e2e/light-sun.spec.ts",
+          "grep": "a story chapter's setGlobalStateProperty sets the hour"
+        },
+        {
+          "file": "packages/core/tests/schemas/scrollytelling.schema.test.ts",
+          "grep": "setGlobalStateProperty requires property"
+        },
+        {
+          "file": "packages/core/tests/scrollytelling/engine.test.ts",
+          "grep": "setGlobalStateProperty"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/light-sun.spec.ts -g \"setGlobalStateProperty\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/scrollytelling.schema.test.ts tests/scrollytelling/engine.test.ts -t \"setGlobalStateProperty\"",
+      "gap": "none",
+      "gapNote": "The browser demo only covers a time key driving `light.sun`. A refused key or value (the notice naming the chapter) and a non-time key on maplibre-gl 5.6 or later are covered only by unit tests in engine.test.ts.",
+      "demoAlt": [],
+      "docs": "/schema/scrollytelling/#chapter-actions",
+      "docsAlt": [
+        "/examples/gallery/fly-to-a-location-based-on-scroll-position/",
+        "/reference/yaml/scrollytelling/"
+      ],
+      "docsSee": "Prose and a YAML block only: the actions table lists `setGlobalStateProperty | Set a state: key, as the params panel would | property, value`, with a light.sun `hour` example. No live docs story (earthquake-story.yaml, fly-to-a-location-based-on-scroll-position.yaml) uses the action or declares `state:`.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "Smallest real example: in docs/public/configs/gallery/fly-to-a-location-based-on-scroll-position.yaml, declare `state: { highlight: { default: false } }` and a layer whose paint reads `[\"global-state\",\"highlight\"]`. Give one chapter `onChapterEnter: [{action: setGlobalStateProperty, property: highlight, value: true}]` and a matching onChapterExit. Pass = scrolling into that chapter recolours the layer and scrolling out restores it. Docs run maplibre-gl 6.12, which is 5.6 or later, so non-time keys work. Leave earthquake-story.yaml alone: playground.test.mjs pins it character for character to the schema page."
+    },
+    {
+      "id": "cli-template-modulepreload",
+      "packages": [
+        "@maplibre-yaml/cli: patch"
+      ],
+      "summary": "Pages scaffolded by `mlym init --template basic|story` now preload maplibre-gl and the map document, so the map appears about two seconds sooner on a slow connection, with nothing downloaded twice.",
+      "theme": "cli",
+      "demo": null,
+      "see": "From the repo root: `cd \"$(mktemp -d)\" && node <repo>/packages/cli/dist/cli.js init p --template basic && grep -n preload p/index.html`. Pass = exactly two lines: `<link rel=\"modulepreload\" href=\"https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs\">` (the same URL as the import map's \"maplibre-gl\" entry, placed after the import map) and `<link rel=\"preload\" href=\"map.yaml\" as=\"fetch\" crossorigin>` (before register.js). With `--template story` the second line names story.yaml. The browser spec checks that both downloads start while the bundle is still downloading, and that the set of requests matches the page without the lines.",
+      "specs": [
+        {
+          "file": "e2e/modulepreload.spec.ts",
+          "grep": "mlym init --template"
+        },
+        {
+          "file": "packages/cli/test/integration/init-command.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/modulepreload.spec.ts -g \"mlym init --template\" && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/init-command.test.ts",
+      "gap": "no-demo",
+      "gapNote": "This change isn't visible on screen, so there's no demo page: the CLI command above is the check. The browser spec skips itself unless maplibre-gl 6 or later is installed (the repo default is ^6.12, so it runs).",
+      "demoAlt": [],
+      "docs": "/cli/reference/#init",
+      "docsAlt": [
+        "/integrations/web-components/",
+        "/getting-started/quick-start/"
+      ],
+      "docsSee": "The init reference documents `--template basic|story`. /integrations/web-components/ Quick start shows the same two optional lines a scaffolded page now gets: `<link rel=\"modulepreload\" href=\"https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs\" />` and `<link rel=\"preload\" href=\"map.yaml\" as=\"fetch\" crossorigin />`. The init table itself doesn't mention the preload lines.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Checked on this tree: `cd \"$(mktemp -d)\" && node <repo>/packages/cli/dist/cli.js init b --template basic && node <repo>/packages/cli/dist/cli.js init s --template story && grep -n preload b/index.html s/index.html`. Pass = two lines per page, on lines 18 and 19 right after the import map: modulepreload for the import map's exact maplibre-gl.mjs URL, and `preload … as=\"fetch\" crossorigin` for map.yaml (story.yaml for story). The speedup is only visible with Fast 3G throttling in DevTools on the served folder."
+    },
+    {
+      "id": "open-longitude-maxbounds-older-maplibre",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "An open-longitude `maxBounds` (`[-.inf, s, .inf, n]`) now renders on maplibre-gl before 6.16 instead of showing an error card, and a whole-world `[-180, s, 180, n]` span renders on maplibre-gl before 6.19.",
+      "theme": "fixes",
+      "demo": "/examples/verification/map-options-6x.html",
+      "see": "Three maps and no error card (before the fix, \"Failed to create map: Cannot read properties of null (reading '0')\"). The right-hand band map opens at its document camera and can't be panned past 75°N or 60°S. On the repo's default maplibre-gl 6.12 the console has exactly one warning naming maxBounds that contains \"needs maplibre-gl 6.16.0 or later\" and \"the latitude limits hold with longitude closed at ±180\". On 6.16 or later there is no warning and the longitude pans freely.",
+      "specs": [
+        {
+          "file": "e2e/map-options-6x.spec.ts",
+          "grep": "below 6.16 the band map renders"
+        },
+        {
+          "file": "e2e/map-options-6x.spec.ts",
+          "grep": "a one-axis maxBounds reach MapLibre as written"
+        },
+        {
+          "file": "packages/core/tests/renderer/max-bounds-conformance.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/map-options.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/map-renderer-map-options.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/map-options-6x.spec.ts -g \"maxBounds|band map\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/max-bounds-conformance.test.ts tests/renderer/map-options.test.ts tests/renderer/map-renderer-map-options.test.ts",
+      "gap": "none",
+      "gapNote": "The whole-world `[-180, s, 180, n]` case below 6.19 has no browser demo; only max-bounds-conformance.test.ts covers it, against the real installed maplibre-gl. A fourth map on map-options-6x.html with `maxBounds: [-180, -60, 180, 75]` would show it. Each e2e test runs only on its own side of 6.16, so one vendor leg covers one of the two.",
+      "demoAlt": [],
+      "docs": "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYHtIDsC0ANlrgOarACu6EyAxiQGaqlTIwx0S7AQBOsANoAGADQwAzMIC67GAC8sWOLABMcxAA8AQlkq50AZyH4AdKlyNx+AGxiY5y+IDsAVlkdEYAMqhC0GAAiAAtgYDBjAHpI4FR-Q1McbkY+CAgvRL5SSMM-CENIwlQAI35QQOQgA",
+      "docsAlt": [
+        "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYHcAWB7AGwgFos8AnA9ZAYzwDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA",
+        "/schema/map-config/#constraints"
+      ],
+      "docsSee": "The docs site ships maplibre-gl 6.12.0 (dist/_astro: `var z1=\"6.12.0\"`), which is older than both 6.16 and 6.19, so the public playground runs the exact runtime this fix targets. The first link (`maxBounds: [-.inf, -60, .inf, 75]`) shows a world map at center [0,30] zoom 2 with status 'Map updated · no problems'. There is no 'Failed to create map: Cannot read properties of null' card. The console has one warning: '…needs maplibre-gl 6.16.0 or later (running 6.12.0); the latitude limits hold with longitude closed at ±180.' Panning stops at 75°N and 60°S. The second link (`[-180, -60, 180, 75]`) also renders the whole-world map, with no warning. Both checked headless. The #constraints section shows the same YAML as prose only.",
+      "docsGap": "none",
+      "docsGapNote": "No permanent docs page draws an open-longitude maxBounds. Making the #constraints YAML a LiveMap would put it on a page for good, and it would also catch the day docs move past 6.16."
+    },
+    {
+      "id": "small-fixes-0-12#vector-placeholder",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "A vector source that can't be drawn (an unresolved `stac:` source, or an unreadable format) is replaced by an empty vector tile instead of a placeholder MapLibre rejected, so the rest of the map still renders.",
+      "theme": "fixes",
+      "demo": null,
+      "see": "Run the unit tests. Pass = \"a vector placeholder is one MapLibre accepts: an empty MVT tile\" and \"a named vector source: one per-source notice naming resolveStacSources\" pass. In a browser, the symptom was the whole map failing with \"vector tile sources must have a tileSize of 512\".",
+      "specs": [
+        {
+          "file": "packages/core/tests/renderer/cloud-sources.test.ts",
+          "grep": "a vector placeholder is one MapLibre accepts"
+        },
+        {
+          "file": "packages/core/tests/renderer/map-renderer-stac.test.ts",
+          "grep": "a named vector source: one per-source notice naming resolveStacSources"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/cloud-sources.test.ts tests/renderer/map-renderer-stac.test.ts -t \"vector placeholder|named vector source\"",
+      "gap": "no-demo",
+      "gapNote": "No browser check. A verification page with one unresolved `stac:` vector source next to a GeoJSON layer would cover it: the GeoJSON layer draws, one notice names resolveStacSources, and no \"tileSize of 512\" error appears. It could be a case on stac-sources.html.",
+      "demoAlt": [],
+      "docs": "/guides/stac/",
+      "docsAlt": [
+        "/examples/gallery/load-data-from-a-stac-catalog/"
+      ],
+      "docsSee": "Not visible on any public page. `<ml-map>` always resolves `stac:` (the STAC gallery map's `stations` vector source resolves to PMTiles and draws), and no current vector format hits the unreadable-format branch. The bug only appeared for a MapRenderer host that skipped `resolveStacSources()`.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Run `pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/cloud-sources.test.ts tests/renderer/map-renderer-stac.test.ts -t \"vector placeholder|named vector source\"`. A docs example would mean a MapRenderer snippet on /integrations/vanilla-js/ that deliberately skips resolveStacSources, which teaches the wrong thing, so it's not recommended."
+    },
+    {
+      "id": "small-fixes-0-12#geojson-url-destroy",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "A map destroyed while a layer's GeoJSON `url:` is still downloading now aborts that download and never adds the layer to the removed map.",
+      "theme": "fixes",
+      "demo": null,
+      "see": "Run the unit spec; pass = \"a first-render layer whose url: is still downloading never reaches the map, and its download is aborted (ml-r89)\" passes. A devtools check I haven't tried by hand: open /examples/verification/25-highlight-url-source.html with Network throttled to Slow 3G, then run `document.querySelectorAll('ml-map').forEach(e => e.remove())` before quakes-sample.geojson finishes. Pass = that request shows (canceled) and the console has no error.",
+      "specs": [
+        {
+          "file": "packages/core/tests/renderer/layer-manager.test.ts",
+          "grep": "a first-render layer whose url: is still downloading never reaches the map"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/layer-manager.test.ts -t \"still downloading\"",
+      "gap": "no-demo",
+      "gapNote": "No browser check. The devtools step above is unverified: I haven't confirmed that 25-highlight-url-source.html's url: layer goes through this LayerManager path.",
+      "demoAlt": [],
+      "docs": "/guides/data-sources/#remote-url",
+      "docsAlt": [],
+      "docsSee": "Nothing to see: this is a destroy race. The nearest real page is /guides/data-sources/#remote-url, whose live map is a first-render layer with an inline `source: { type: geojson, url: …usgs…/all_week.geojson }`, the path this fix covers.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Run `pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/layer-manager.test.ts -t \"still downloading\"`. Optional DevTools check (not tried): on /guides/data-sources/ throttle to Slow 3G and run `document.querySelectorAll('ml-map').forEach(e=>e.remove())` before all_week.geojson finishes. Pass = that request shows (canceled) and the console has no error."
+    },
+    {
+      "id": "small-fixes-0-12#shared-object-aliases",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "A config built by a program that reuses one object many times (the same `paint` across 100+ layers) now validates through `safeParseMapBlockValue` and the other value entry points. YAML text keeps its alias limit, and a value that would expand past a million values is refused with a `yaml-expansion` error.",
+      "theme": "fixes",
+      "demo": null,
+      "see": "From the repo root: `node --input-type=module -e \"import {YAMLParser} from './packages/core/dist/index.js'; const paint={'circle-color':'#f00'}; const layers=Array.from({length:150},(_, i)=>({id:'l'+i,type:'circle',source:'s',paint})); console.log(YAMLParser.safeParseMapBlockValue({type:'map',id:'m',config:{center:[0,0],zoom:1,mapStyle:'https://example.com/s.json'},sources:{s:{type:'geojson',data:{type:'FeatureCollection',features:[]}}},layers}).success)\"`. Pass = `true`; before the fix it was refused with \"Excessive alias count indicates a resource exhaustion attack\". Checked on this tree.",
+      "specs": [
+        {
+          "file": "packages/core/tests/parser/recursive-alias.test.ts",
+          "grep": "one object shared by 150 layers validates"
+        },
+        {
+          "file": "packages/core/tests/parser/recursive-alias.test.ts",
+          "grep": "an object shared down a 25-level diamond is refused at once"
+        },
+        {
+          "file": "packages/core/tests/parser/recursive-alias.test.ts",
+          "grep": "exponential but finite aliases"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/parser/recursive-alias.test.ts",
+      "gap": "no-demo",
+      "gapNote": "A parse-API behaviour with nothing to show on a page; the node one-liner is the human check.",
+      "demoAlt": [],
+      "docs": "/guides/parsing-and-validating/",
+      "docsAlt": [],
+      "docsSee": "A parse-API behaviour for programmatic configs. No page shows it. /guides/parsing-and-validating/ documents the value entry points in prose.",
+      "docsGap": "non-visual",
+      "docsGapNote": "Use the row's node one-liner: `YAMLParser.safeParseMapBlockValue` on a config with one `paint` object shared by 150 layers. Pass = `true`. Also run `pnpm --filter @maplibre-yaml/core exec vitest run tests/parser/recursive-alias.test.ts`."
+    },
+    {
+      "id": "small-fixes-0-12#datafetcher-caller-abort",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "`DataFetcher` no longer retries a request whose caller-supplied `signal` was aborted; it rejects at once. Timeouts and `abortAll()` still retry as before.",
+      "theme": "fixes",
+      "demo": null,
+      "see": "From the repo root: `node --input-type=module -e \"import {DataFetcher} from './packages/core/dist/index.js'; let n=0; globalThis.fetch=(u,o)=>{n++; return new Promise((_,r)=>o.signal.addEventListener('abort',()=>r(new DOMException('aborted','AbortError'))))}; const ac=new AbortController(); const p=new DataFetcher({cache:{enabled:false}}).fetch('https://example.com/a.geojson',{signal:ac.signal}); setTimeout(()=>ac.abort(),50); await p.catch(e=>console.log('rejected:',e.message)); await new Promise(r=>setTimeout(r,3000)); console.log('fetch calls:',n)\"`. Pass = `rejected: aborted` then `fetch calls: 1`. Checked on this tree; before the fix it retried, so the count was above 1.",
+      "specs": [
+        {
+          "file": "packages/core/tests/data/data-fetcher.test.ts",
+          "grep": "a caller's abort is not retried"
+        },
+        {
+          "file": "packages/core/tests/data/data-fetcher.test.ts",
+          "grep": "a timeout still retries"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/data/data-fetcher.test.ts -t \"external abort signal\"",
+      "gap": "no-demo",
+      "gapNote": "A fetch API behaviour with nothing to show on a page: the node one-liner is the human check. The unit test runs with retries on and fails without the fix (3 attempts instead of 1).",
+      "demoAlt": [],
+      "docsSee": "Internal fetch-retry behaviour with nothing to see on a page. The DataFetcher API page is not served (/reference/api/@maplibre-yaml/core/classes/datafetcher/ returns 404).",
+      "docsGap": "non-visual",
+      "docsGapNote": "Use the row's node one-liner. Pass = `rejected: aborted` then `fetch calls: 1`. Also run `pnpm --filter @maplibre-yaml/core exec vitest run tests/data/data-fetcher.test.ts -t \"external abort signal\"`."
+    }
+  ]
+}

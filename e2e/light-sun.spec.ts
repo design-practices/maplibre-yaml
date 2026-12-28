@@ -177,6 +177,52 @@ test.describe(`light.sun on maplibre-gl ${VENDOR_VERSION}`, () => {
     expect(await faces(page)).toEqual(lum);
     expect(errors).toEqual([]);
   });
+
+  test("the document light survives a WebGL context loss: the restored style is lit by the sun, not the stylesheet's light", async ({ page }) => {
+    const errors = guard(page);
+    await page.goto("/examples/verification/light-sun.html", { waitUntil: "domcontentloaded" });
+    await settled(page);
+    const before = await page.evaluate((expr) => eval(expr).getLight(), MAP);
+    await page.evaluate(
+      (expr) =>
+        new Promise<void>((done) => {
+          const map = eval(expr);
+          const lose = map.getCanvas().getContext("webgl2").getExtension("WEBGL_lose_context");
+          map.once("webglcontextrestored", () => done());
+          lose.loseContext();
+          setTimeout(() => lose.restoreContext(), 300);
+        }),
+      MAP
+    );
+    await settled(page);
+    expect(await page.evaluate((expr) => eval(expr).getLight(), MAP)).toEqual(before);
+    expect(order(await faces(page)).slice(0, 2)).toEqual(["west", "south"]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a new style is lit by the document's light again, over a light the page set before it", async ({ page }) => {
+    const errors = guard(page);
+    await page.goto("/examples/verification/light-sun.html", { waitUntil: "domcontentloaded" });
+    await settled(page);
+    const doc = await page.evaluate((expr) => eval(expr).getLight(), MAP);
+    // The page relights the map from the east, then swaps in a style that carries no light (a basemap switch).
+    const after = await page.evaluate(
+      (expr) =>
+        new Promise<unknown>((done) => {
+          const map = eval(expr);
+          map.setLight({ anchor: "map", position: [1.15, 90, 60] });
+          const style = map.getStyle();
+          delete style.light;
+          map.once("idle", () => done(map.getLight()));
+          map.setStyle(style, { diff: false });
+        }),
+      MAP
+    );
+    expect(after).toEqual(doc);
+    await settled(page);
+    expect(order(await faces(page)).slice(0, 2)).toEqual(["west", "south"]);
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe(`light azimuth on maplibre-gl ${VENDOR_VERSION}`, () => {
