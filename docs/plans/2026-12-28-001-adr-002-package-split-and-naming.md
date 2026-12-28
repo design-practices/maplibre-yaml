@@ -216,6 +216,8 @@ The file-level package map, where the in-flight work lands, and the upstream lis
 
 **Decided in principle:** the framework gets a name of its own, with "built on MapLibre" in the tagline and npm keywords and no MapLibre logo. The two plugins carry descriptive "maplibre-" names because they are MapLibre plugins and work without the framework. The document package should not be called `spec`: in the MapLibre world that word means `@maplibre/maplibre-gl-style-spec`.
 
+**Decided (maintainer, 2026-12-28): the framework is `nolli`.** The `@nolli` npm scope is reserved. The docs site, the CLI binary and the element-tag prefix follow the name. Package names under the scope, the plugin names and the element tag are still open (questions 2 to 4 below). The directions below are kept as the record of how the choice was made.
+
 **Open:** which name, and how much of the Calvino scheme to use. Four directions are on the table; they can be combined.
 
 ### Direction A: one Calvino city as the brand, descriptive package names under it
@@ -327,10 +329,10 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 
 ## Open questions
 
-1. **The framework name.** `nolli`, Andria, or another; and whether the scope is that name or `@design-practices`. Verify npm scope and GitHub organization availability while logged in before deciding.
+1. ~~The framework name.~~ Decided 2026-12-28: `nolli`, scope `@nolli` (reserved). The repository stays under `design-practices` and is renamed at the release (companion §9).
 2. **The document package's name.** `document`, `mapspec`, or another word that avoids "spec".
 3. **Plugin names.** Whether effects publishes as `mapfx`, `maplibre-fx` or similar, and what the formats plugin is called.
-4. **The element-tag prefix** after the rename, and how long `<ml-map>` stays registered.
+4. **The element tag** after the rename, and how long `<ml-map>` stays registered. A bare `<map>` was considered and is not possible: custom elements must contain a hyphen, and `<map>` is already HTML's image-map element. Astro and React keep `<Map />`, since components are not custom elements. Candidates: `<nolli-map>` (recommended: reads as "the nolli map element" and matches the package name a student would search for), or a short prefix such as `<n-map>`. The story element follows the same prefix (`<nolli-scrollytelling>`, or `<nolli-story>` if shortened at the same time). `<ml-map>` stays registered as an alias for a stated period either way.
 5. ~~The reader interface's exact shape, and which checks run offline when no reader is supplied.~~ Resolved by the RFC `docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md`, accepted 2026-12-28.
 6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.
 7. **JSON Schema fragments from plugins**: published by each plugin, or generated into the document package's schema from a registry.
