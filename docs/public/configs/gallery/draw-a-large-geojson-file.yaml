@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# A 40 MB GeoJSON file, loaded by url — YAML only. Past 16 MB the file
+# streams to a worker that cuts it into vector tiles, so the page stays
+# responsive while it downloads. The document is the one you would write for
+# a small file: classify:, hover.highlight and the popup work as before.
+# Data: Natural Earth 1:10m admin-1 states and provinces (public domain).
+type: map
+id: draw-a-large-geojson-file
+config:
+  center: [10, 30]
+  zoom: 1.6
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+legend:
+  title: States and provinces
+layers:
+  - id: provinces
+    type: fill
+    source:
+      type: geojson
+      url: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson"
+      attribution: '<a href="https://www.naturalearthdata.com/">Natural Earth</a>'
+    label: Latitude of the label point
+    classify:
+      field: latitude
+      method: quantile
+      classes: 5
+      palette: RdYlBu
+    paint:
+      fill-opacity: 0.7
+      fill-outline-color: "#ffffff"
+    interactive:
+      hover:
+        highlight: true
+        cursor: pointer
+      click:
+        popup:
+          - h3: [{ property: name }]
+          - p: [{ property: type_en, else: "Region" }, { str: " of " }, { property: admin }]

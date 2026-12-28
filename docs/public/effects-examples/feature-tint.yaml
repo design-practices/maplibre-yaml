@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Effects in practice: per-feature fills (docs /examples/effects-in-practice/).
+#
+# Lower Manhattan and New York Harbor from above Governors Island,
+# OpenMapTiles data on OpenFreeMap. One fill effect, `feature-tint`
+# (registered by the page from /effects-examples/feature-tint.js), draws
+# three fill layers: the water, the `park` layer's protected areas, and the
+# building footprints.
+#
+#  - Each polygon gets its own tint from `i.feature`, which on a fill hashes
+#    the feature's properties: the East River, the Hudson and each pond
+#    carry their own OSM `id`, so each is its own tint, and a polygon a tile
+#    seam cuts is one tint on both sides. Polygons whose properties are all
+#    equal (the bay's `{class: ocean}` pieces) share one.
+#  - Far polygons fade into haze by their distance to `i.camera`.
+#  - The parks and the buildings bind one attribute, `pale`, each from its
+#    own data: the historic districts, and the taller buildings, are paled
+#    toward the paper. The water binds nothing, so there `i.has.pale` is
+#    false and the tints draw at full strength.
+#
+# Without @maplibre-yaml/effects, or where the effect can't run, the static
+# paint below renders: flat blue water, green parks and beige footprints.
+type: map
+id: feature-tint
+config:
+  center: [-74.0100, 40.6980]
+  zoom: 14
+  pitch: 55
+  bearing: 15
+  mapStyle:
+    version: 8
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    sources: {}
+    layers: []
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  - id: land
+    type: background
+    paint:
+      background-color: "#ece8df"
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#9cc0d8"
+    effect:
+      type: feature-tint
+      color: "#8fb8d6"
+      spread: 0.12
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: park
+    paint:
+      fill-color: "#7fae6a"
+    effect:
+      type: feature-tint
+      color: "#6fa35a"
+      # A bound attribute: a style-spec expression over this layer's own
+      # data. The shader only knows "pale, 0 to 1".
+      pale: ["match", ["get", "class"], ["historic", "historic_district"], 0.5, 0]
+  - id: buildings
+    type: fill
+    source: omt
+    source-layer: building
+    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
+    filter: ["!=", ["get", "hide_3d"], true]
+    minzoom: 14
+    paint:
+      fill-color: "#d6cbb8"
+    effect:
+      type: feature-tint
+      color: "#c79a6b"
+      spread: 0.5
+      # The same attribute, bound from this layer's own data: the taller a
+      # building, the paler its footprint.
+      pale: ["min", 0.8, ["/", ["coalesce", ["get", "render_height"], 0], 150]]
+  - id: roads
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary"], true, false]
+    paint:
+      line-color: "#ffffff"
+      line-width: 1.2
+  - id: park-labels
+    type: symbol
+    source: omt
+    source-layer: park
+    filter: ["==", ["geometry-type"], "Point"]
+    layout:
+      text-field: ["coalesce", ["get", "name:en"], ["get", "name"]]
+      text-font: ["Noto Sans Regular"]
+      text-size: 12
+      text-max-width: 8
+    paint:
+      text-color: "#2f4a2a"
+      text-halo-color: "#ffffff"
+      text-halo-width: 1.5

@@ -208,17 +208,21 @@
         {
           "file": "packages/effects/tests/fills-attributes.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "per-feature fills:"
         }
       ],
-      "command": "pnpm exec playwright test e2e/effects-fills.spec.ts e2e/effects-lines.spec.ts -g \"11. i.attr and i.feature|12. R6 on a fill|11. R6 on a line\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/fills-attributes.test.ts",
+      "command": "pnpm exec playwright test e2e/effects-fills.spec.ts e2e/effects-lines.spec.ts -g \"11. i.attr and i.feature|12. R6 on a fill|11. R6 on a line\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/fills-attributes.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"per-feature fills:\"",
       "gap": "none",
-      "docs": "/guides/effects/#fills",
+      "docs": "/examples/effects-in-practice/#per-feature-fills",
       "docsAlt": [
-        "/examples/effects-gallery/#watercolour"
+        "/guides/effects/#fills",
+        "/guides/effects/#attributes"
       ],
-      "docsSee": "No public page shows it. No look's fill effect (watercolour-wash, ink-ruling, iso-canopy, iso-water) reads i.attr, i.has, i.feature or i.camera. They read only i.world, i.lit, i.block and i.screen.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: make Watercolour's `watercolour-wash` (fills) read i.feature, so each lawn and lake mixes its own green or blue. The same lake must stay one colour across tile edges. Fade the wash with length(i.world - i.camera) for distance haze. Optionally bind one attribute, for example `wood: [match, [get, class], [wood], 1, 0]` on the parks layer. Pass on /examples/effects-gallery/#watercolour: parks differ from one another, a park cut by a tile edge is one tint, and the far lawns fade."
+      "docsSee": "The badge reads 'effect on: feature-tint, feature-tint, feature-tint' (water, parks, building footprints). Each footprint is its own tint (i.feature) and the downtown towers are paler than the low buildings around them (the `pale` attribute bound from render_height, read as i.attr.pale). The East River is a different blue from the bay and shows no colour step where a z14 tile edge crosses it (turn on map.showTileBoundaries in devtools to see the edges). The far water is hazier than the near water (distance to i.camera). The console has no [effects] warning or error.",
+      "docsGap": "none"
     },
     {
       "id": "effects-fills",
@@ -424,20 +428,24 @@
         {
           "file": "packages/effects/tests/contract-inputs.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "one effect, three layer types:"
         }
       ],
-      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/write-once.test.ts tests/glsl-adapter.test.ts tests/contract-inputs.test.ts",
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/write-once.test.ts tests/glsl-adapter.test.ts tests/contract-inputs.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"one effect, three layer types:\"",
       "gap": "none",
       "gapNote": "effects-looks-unchanged compares against the vendored base build in e2e/fixtures/effects-base/ and skips below maplibre-gl 5. In effects-contract.spec.ts, pending matrix cells are reported as skipped, not passed (expected).",
-      "docs": "/guides/writing-effects/#write-an-effect-once",
+      "docs": "/examples/effects-in-practice/#one-effect-three-layer-types",
       "docsAlt": [
+        "/guides/writing-effects/#write-an-effect-once",
         "/guides/writing-effects/#support-matrix",
         "/examples/classics/",
         "/examples/effects-gallery/"
       ],
-      "docsSee": "On the real maps, nothing should look different: Crosshatch and Blueprint (classics) and the five looks must render as before, every badge 'effect on'. The guide and its support matrix explain writing an effect without backend:. No public document puts tonal-hatch or blueprint on a fill or line layer, so the new capability itself is not shown.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: in docs/public/classics/blueprint.yaml, add `effect: { type: blueprint }` to the `water` fill (or the `roads` line). Pass on /examples/classics/#blueprint: the water draws as a blueprint grid in the roof's tone (a fill reads as an upward-facing surface), and the badge reads 'effect on: blueprint, blueprint'."
+      "docsSee": "One built-in effect, blueprint (no backend:), draws a fill, a line and an extrusion of one real map: the badge reads 'effect on: blueprint, blueprint, blueprint'. The water (fill) carries a grid 20 m apart, the wide roads (line) a fine grid, and the buildings (fill-extrusion) a grid on every face with glowing wall edges. The console has no [effects] warning. The classics and the five looks still render as before, every badge 'effect on'.",
+      "docsGap": "none"
     },
     {
       "id": "core-effect-layer-type",
@@ -493,18 +501,23 @@
         {
           "file": "packages/effects/tests/guard.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "on the globe: the effect that draws on Mercator"
         }
       ],
-      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"inactive with the guard's reason\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/guard.test.ts",
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"inactive with the guard's reason\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/guard.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"on the globe: the effect that draws on Mercator\"",
       "gap": "none",
       "gapNote": "The maplibre-gl 4 wording ('maplibre-gl 5 or later is required (running 4.7.1)') is only checked in a browser on a v4 leg: VERIFY_MAPLIBRE_DIR=<v4>/node_modules/maplibre-gl pnpm exec playwright test e2e/effects.spec.ts -g \"8. maplibre-gl 4\". I didn't confirm that any e2e asserts that globe pages skip the screen-chunk fetch; guard.test.ts 'screen passes' covers the wording only.",
-      "docs": "/examples/classics/",
+      "docs": "/examples/effects-in-practice/#on-the-globe",
       "docsAlt": [
-        "/examples/effects-gallery/"
+        "/guides/writing-effects/#projections-and-terrain",
+        "/guides/writing-effects/#support-matrix",
+        "/examples/classics/"
       ],
-      "docsSee": "When effects can't run, each viewer's badge turns to 'static fallback: effect not running', and the notice under the map gives the guard's reason. Example: open the page in Firefox with webgl.enable-webgl2=false (needs a Firefox build that still renders the map on WebGL1). The notice must say '(the map is not rendering with WebGL2)', in the same wording for the extrusion, fill, line and screen effects of a look such as Ink. The badge flips before any effect frame draws.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "No public example puts an effect on a globe or on terrain. Smallest real example: give the gallery page /examples/gallery/display-a-globe-with-a-fill-extrusion-layer/ an `effect: { type: tonal-hatch }` on its extrusions. Pass: the buildings draw static, and the console has one '[effects] effect on \"…\" is not drawn (… globe …); the static layer renders instead.', issued at attach."
+      "docsSee": "Two maps of the same document but for `projection:`. On Mercator the badge reads 'effect on: blueprint' and the buildings are gridded. On the globe the badge reads 'static fallback: effect not running', the buildings are flat-shaded blue blocks, and the notice and the console carry exactly one warning: '[effects] blueprint on \"buildings\" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead — its declared fallback.' The badge flips before any effect frame draws. No console errors.",
+      "docsGap": "none"
     },
     {
       "id": "effects-screen",
@@ -615,16 +628,21 @@
         {
           "file": "packages/effects/tests/texture-origins.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "texture origins: a refused atlas"
         }
       ],
-      "command": "pnpm verify:browser e2e/effects.spec.ts -g \"allowedOrigins: a refused texture URL\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/texture-origins.test.ts",
+      "command": "pnpm verify:browser e2e/effects.spec.ts -g \"allowedOrigins: a refused texture URL\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/texture-origins.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"texture origins: a refused atlas\"",
       "gap": "none",
       "gapNote": "The spec lists http://127.0.0.1:<port> as the allowed origin. A human on localhost:4174 must pass allow=http://localhost:4174 instead (the demo URLs above do).",
-      "docs": "/examples/classics/#crosshatch",
-      "docsAlt": [],
-      "docsSee": "Nothing to see on a public page. Crosshatch's atlas is a named `images:` texture, which this change leaves alone, and no docs page sets `allowedOrigins`.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: a variant of the Crosshatch classic with `allowedOrigins: [\"https://docs.maplibre-yaml.org\", \"https://tiles.openfreemap.org\"]` and `effect: { type: tonal-hatch, atlas: \"https://refused.example/hatch-atlas.png\" }`. Pass: the Network tab shows no request to refused.example, the buildings draw as the static paper-toned walls, the badge reads 'static fallback', and the console has one warning: 'texture \"u_atlas\": `https://refused.example/…` wasn't requested: its origin … isn't in the page's allowedOrigins'."
+      "docs": "/examples/effects-in-practice/#texture-origins",
+      "docsAlt": [
+        "/guides/effects/#built-in-params"
+      ],
+      "docsSee": "Both maps set allowed-origins=\"https://tiles.openfreemap.org\" on <ml-map>. Refused: the badge reads 'static fallback', the buildings draw as plain paper-toned walls, and the notice and the console carry one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins.' DevTools Network shows no request to refused.example. Allowed: the badge reads 'effect on: tonal-hatch', the buildings are tonal-hatched, and Network shows /classics/crosshatch/hatch-atlas.png requested from the page's own origin.",
+      "docsGap": "none"
     },
     {
       "id": "extrusion-feature-across-tile-levels",
@@ -1239,15 +1257,20 @@
         {
           "file": "packages/core/tests/renderer/large-geojson.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Draw a large GeoJSON file (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/large-geojson.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/large-geojson.test.ts",
+      "command": "pnpm verify:browser e2e/large-geojson.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/large-geojson.test.ts && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Draw a large GeoJSON file\"",
       "gap": "none",
-      "docs": "/guides/large-data/#large-geojson",
-      "docsAlt": [],
-      "docsSee": "Prose only: the section describes the 16 MB threshold, `largeGeoJSON = \"main\"` and the `_geojsonTileLayer` source layer. No live map on any docs page loads a GeoJSON file of 16 MB or more, and docs/public has no GeoJSON over 2 MB.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: a gallery page (LiveMap) whose `type: geojson` `url:` points at a public CORS-enabled GeoJSON of 16 MB or more decoded (for example a Natural Earth 10m layer; confirm the size), with `hover.highlight`, a popup and a `classify:` fill. Pass = the map draws while the page stays responsive, and `el.getMap().getSource(id).type === 'vector'` with layers on `_geojsonTileLayer`. Setting `customElements.get('ml-map').largeGeoJSON='main'` before render gives a 'geojson' source and the same look."
+      "docs": "/examples/gallery/draw-a-large-geojson-file/",
+      "docsAlt": [
+        "/guides/large-data/#large-geojson"
+      ],
+      "docsSee": "Natural Earth's 1:10m states and provinces (40 MB GeoJSON, about 12 MB gzipped, from raw.githubusercontent.com) draw coloured by label-point latitude in five quantile classes, and the legend lists five classes. The page scrolls and the map pans while the file downloads. Pointing at a province lights it, and clicking one opens a popup with its name and e.g. 'Province of Argentina'. In DevTools, `(m => m.getSource(m.getLayer('provinces').source).type)(document.querySelector('.livemap-wrapper ml-map').getMap())` is 'vector' and the layer's sourceLayer is '_geojsonTileLayer'. Under the spec (a generated 19 MB file of the same shape), `customElements.get('ml-map').largeGeoJSON = 'main'` set before the map renders gives a 'geojson' source and the same legend.",
+      "docsGap": "none"
     },
     {
       "id": "embedder-trust",
@@ -1282,20 +1305,24 @@
         {
           "file": "packages/astro/tests/components/container-render.test.ts",
           "grep": "trust and allowedOrigins reach the element"
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Trust a map document (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/embedder-trust.spec.ts e2e/allowed-origins.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-trust.test.ts tests/interactions/emit.test.ts && pnpm --filter @maplibre-yaml/astro exec vitest run tests/components/container-render.test.ts -t \"trust\"",
+      "command": "pnpm verify:browser e2e/embedder-trust.spec.ts e2e/allowed-origins.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-trust.test.ts tests/interactions/emit.test.ts && pnpm --filter @maplibre-yaml/astro exec vitest run tests/components/container-render.test.ts -t \"trust\" && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Trust a map document\"",
       "gap": "none",
       "gapNote": "There's no browser check that `hover.emit` on GeoJSON without feature ids gets `generateId: true`, or that `mlym emit` writes `generateId` into the style. I didn't locate the unit test for this; packages/core/tests/emitter/modes.test.ts is the likely place, but I haven't confirmed it.",
-      "docs": "/reference/elements/#trust-and-allowed-origins",
+      "docs": "/examples/gallery/trust-a-map-document/",
       "docsAlt": [
         "/guides/popups/#emit",
+        "/reference/elements/#trust-and-allowed-origins",
         "/reference/elements/#host-events-clickemit-under-ml-map",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYAthwDYC0YA9mAK4oDGxAdgGaoDmUyMMlENwEATrANoEA7ABYAdAAYJANgA0MERLFCAjACYAHAF1WMAF7FicWCom7EYAMqg80GACIcwMAGcoAenfBUtl2NKcdDwQEBb+PIzuLjYQLu54qABGvKD2yHgIILxuugQwGLA0IJS6bKCQsJSoPJS2pTAuxGQ19PVl4HaMEMQAVo00bTDoCMAIsADeMOV2AArEqFzy1MQ86AsjsQLC4lJyCkqqmlowAL71YAgLwBPs1bUQBDwIa2RuMKZLd7YE1HgrsPYAMQQaQAZgAnCJpPZTvUrrwEJRvAA3VpsdHsBKUADWLAxGJI5DAePxGLyxMGpLYeWifBgAEIcPgHAAeRIAPkSxDw6BZ7g5MBZqDgjAaNQAvAAPGC0Xg8FbihC2HjAAAUKgAlOy0kA"
       ],
-      "docsSee": "No live docs map is trusted: LiveMap renders a bare `<ml-map src>`, with no trust, allow-html or allowed-origins passthrough. The reference and popups pages describe the attributes in prose and code blocks. The one public page that shows the policy working is the playground link in docsAlt, which renders untrusted, the default this change formalises. The editor marks the `!html` line with an info note: 'Shown as text on <ml-map>: raw HTML only runs on a page that trusts the document.' Clicking the red circle opens a popup whose text is the literal `<b>bold</b> <img src=x onerror=alert(1)>`, with no bold, no img element and no alert (checked headless).",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: let LiveMap.astro pass `trust`, `allowHtml` and `allowedOrigins` through to `<ml-map>`, then add a live map on /guides/popups/#emit using `<ml-map trust allowed-origins=\"https://earthquake.usgs.gov\">` over the USGS feed with `click.emit` and a small `<output>` that logs each `ml-map:emit` detail. Pass = one log line per click. Then remove `trust` in DevTools and the next click logs nothing. A second source on another origin is refused and named in the map's notice."
+      "docsSee": "The page renders `<ml-map trust allow-html allowed-origins=\"https://earthquake.usgs.gov https://tiles.openfreemap.org\">` over the past week's USGS earthquakes. Clicking an earthquake adds one line to the panel's <output>, e.g. `1. select-quake {\"code\":…,\"place\":…,\"mag\":…}`, and its popup's last line renders as markup (an italic 'Raw HTML' and a code-formatted 'allow-html'). The map's notice says source `plates` (raw.githubusercontent.com/fraxen/tectonicplates…) wasn't requested because its origin isn't in the page's allowedOrigins, and the Network panel has no request to raw.githubusercontent.com. 'Remove trust' drops the attribute: the map rebuilds, a click still opens the popup but logs nothing; 'Restore trust' and the next click logs line 2. Every other docs map renders untrusted (no trust, allow-html or allowed-origins attribute).",
+      "docsGap": "none"
     },
     {
       "id": "schema-page-policy-descriptions",
@@ -1431,9 +1458,13 @@
         {
           "file": "packages/core/tests/formats/protomaps-key.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Keep the key out of the YAML (basemap guide, #page-key)"
         }
       ],
-      "command": "pnpm verify:browser e2e/protomaps-key.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/protomaps-key.test.ts tests/components/ml-map-protomaps-key.test.ts tests/emitter/protomaps-key.test.ts tests/formats/protomaps-key.test.ts && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/protomaps-key.test.ts",
+      "command": "pnpm verify:browser e2e/protomaps-key.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/protomaps-key.test.ts tests/components/ml-map-protomaps-key.test.ts tests/emitter/protomaps-key.test.ts tests/formats/protomaps-key.test.ts && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/protomaps-key.test.ts && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Keep the key out of the YAML\"",
       "gap": "none",
       "gapNote": "The demo only draws tiles under the spec, which answers api.protomaps.com locally. By hand you need a real key to see tiles. I found no browser check for `<ml-scrollytelling protomaps-key>`; I haven't checked whether a unit test covers it.",
       "demoAlt": [],
@@ -1444,9 +1475,8 @@
         "/cli/reference/#preview",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNZgQcwgWgGsIRkBjAewDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA"
       ],
-      "docsSee": "The guide's only live map uses `pmtiles:`, not a key, so hosted tiles never draw on a public page. What you can see publicly is the keyless path, in the playground link: a document with `mapStyle: { flavor: dark }` and no key validates with no errors ('no problems · 1 problem on the map'). The map draws a plain background, and its notice reads 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>, protomapsKey on the Astro components)…'. Checked headless.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "To show hosted tiles, add a live map to #page-key with `protomaps-key` set to a key restricted to the docs domain (the guide itself says keys reach every browser anyway). LiveMap needs a protomapsKey passthrough. CLI check, run on this tree: emit a doc with `mapStyle: { key: secret-123, flavor: dark }` using `node packages/cli/dist/cli.js emit key.yaml -o out.json`. Pass = out.json contains `tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and the warning `basemap.key: … emit with --include-key to write the document's key`; secret-123 never appears."
+      "docsSee": "The #page-key section's live map is a document with `mapStyle: { flavor: dark }` and no key; the page writes `protomaps-key` from the build's PUBLIC_PROTOMAPS_KEY. On the deployed site (key set, restricted to the docs domain) it draws Protomaps' hosted dark basemap of DUMBO with a red point at Brooklyn Bridge Park and no notice, and the key appears in no notice or console line. On a build without the variable (a fork, a local preview) the element has no protomaps-key and the map draws a plain background with the notice 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>…'. The spec checks both: keyless as built, and with a fake key written into the served page with api.protomaps.com answered locally.",
+      "docsGap": "none"
     },
     {
       "id": "story-set-global-state",
@@ -1469,20 +1499,24 @@
         {
           "file": "packages/core/tests/scrollytelling/engine.test.ts",
           "grep": "setGlobalStateProperty"
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Set the map's state from a story (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/light-sun.spec.ts -g \"setGlobalStateProperty\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/scrollytelling.schema.test.ts tests/scrollytelling/engine.test.ts -t \"setGlobalStateProperty\"",
+      "command": "pnpm verify:browser e2e/light-sun.spec.ts -g \"setGlobalStateProperty\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/scrollytelling.schema.test.ts tests/scrollytelling/engine.test.ts -t \"setGlobalStateProperty\" && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Set the map's state from a story\"",
       "gap": "none",
       "gapNote": "The browser demo only covers a time key driving `light.sun`. A refused key or value (the notice naming the chapter) and a non-time key on maplibre-gl 5.6 or later are covered only by unit tests in engine.test.ts.",
       "demoAlt": [],
-      "docs": "/schema/scrollytelling/#chapter-actions",
+      "docs": "/examples/gallery/set-state-from-a-story/",
       "docsAlt": [
+        "/schema/scrollytelling/#chapter-actions",
         "/examples/gallery/fly-to-a-location-based-on-scroll-position/",
         "/reference/yaml/scrollytelling/"
       ],
-      "docsSee": "Prose and a YAML block only: the actions table lists `setGlobalStateProperty | Set a state: key, as the params panel would | property, value`, with a light.sun `hour` example. No live docs story (earthquake-story.yaml, fly-to-a-location-based-on-scroll-position.yaml) uses the action or declares `state:`.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: in docs/public/configs/gallery/fly-to-a-location-based-on-scroll-position.yaml, declare `state: { highlight: { default: false } }` and a layer whose paint reads `[\"global-state\",\"highlight\"]`. Give one chapter `onChapterEnter: [{action: setGlobalStateProperty, property: highlight, value: true}]` and a matching onChapterExit. Pass = scrolling into that chapter recolours the layer and scrolling out restores it. Docs run maplibre-gl 6.12, which is 5.6 or later, so non-time keys work. Leave earthquake-story.yaml alone: playground.test.mjs pins it character for character to the schema page."
+      "docsSee": "A story over Lower Manhattan's OpenStreetMap buildings, with `state: { hour: 09:00, towers: false }`. Scrolling into 'Evening' (onChapterEnter: setGlobalStateProperty hour 17:00) relights the buildings from the west and the panel's Time of day shows 17:00. Scrolling into 'The tallest towers' (evening's onChapterExit puts hour back to 09:00; its own onChapterEnter sets towers true) turns every building of 150 m or more red via `[\"global-state\", \"towers\"]`, and the panel's checkbox is ticked. Scrolling past it ('Back to the morning') removes the red and restores the 09:00 light; scrolling back up into the towers chapter turns them red again. `document.querySelector('.scrollytelling-container ml-map').getState()` reads each value.",
+      "docsGap": "none"
     },
     {
       "id": "cli-template-modulepreload",

@@ -34,7 +34,8 @@
  *  - `/dem-hills/{z}/{x}/{y}.png`  synthesised rolling terrain (0-3500 m),
  *                                  so the color-relief twin shows its ramp
  *  - `/_astro/*`, `/classics/*`, `/examples/classics/`, `/looks/*`,
- *    `/examples/effects-gallery/`, `/fonts/*`  the built docs site (docs/dist): the
+ *    `/examples/effects-gallery/`, `/effects-examples/*`,
+ *    `/examples/effects-in-practice/`, `/fonts/*`  the built docs site (docs/dist): the
  *                                  classics launch page, mounted where the
  *                                  site serves it; likewise `/playground/`
  *                                  with the `/configs/`, `/schema/` and
@@ -869,7 +870,17 @@ const server = createServer(async (req, res) => {
       // and effect.js files it loads.
       path.startsWith("/looks/") ||
       path.startsWith("/examples/effects-gallery/") ||
+      // Effects in practice (ml-z0h7): its page and its documents and effect.
+      path.startsWith("/effects-examples/") ||
+      path.startsWith("/examples/effects-in-practice/") ||
       path.startsWith("/examples/gallery/fly-to-a-location-based-on-scroll-position/") ||
+      // The 0.12 docs examples (ml-z0h7), driven as built pages by
+      // e2e/docs-core-examples.spec.ts: the large GeoJSON, embedder-trust
+      // and story-state gallery pages, and the basemap guide's page-key map.
+      path.startsWith("/examples/gallery/draw-a-large-geojson-file/") ||
+      path.startsWith("/examples/gallery/trust-a-map-document/") ||
+      path.startsWith("/examples/gallery/set-state-from-a-story/") ||
+      path.startsWith("/guides/host-your-own-basemap/") ||
       path.startsWith("/configs/") ||
       // The playground (ml-vjs.17): its page, the schemas its completion
       // reads, and the site data its classify starters load. Only

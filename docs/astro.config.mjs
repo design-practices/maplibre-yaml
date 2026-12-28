@@ -277,6 +277,7 @@ export default defineConfig({
             { label: "MapLibre examples in YAML", link: "/examples/gallery/" },
             { label: "Mapzen classics", link: "/examples/classics/" },
             { label: "Effects gallery", link: "/examples/effects-gallery/" },
+            { label: "Effects in practice", link: "/examples/effects-in-practice/" },
           ],
         },
         {

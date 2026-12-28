@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/scrollytelling.schema.json
+# A story whose chapters set the map's state: values as you scroll.
+# `hour` is a time parameter that light.sun reads, so setting it moves the
+# sun; `towers` is a plain state: key that the buildings' colour reads with
+# MapLibre's ["global-state", "towers"]. Each chapter sets its key with
+# onChapterEnter and puts it back with onChapterExit, and the params panel
+# follows. Buildings: OpenStreetMap via OpenFreeMap.
+type: scrollytelling
+id: set-state-from-a-story
+theme: light
+config:
+  center: [-74.0118, 40.7098]
+  zoom: 15.4
+  pitch: 55
+  bearing: -25
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+  interactive: false
+state:
+  hour: { default: "09:00" }
+  towers: { default: false }
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["09:00", "12:00", "17:00"]
+  towers:
+    type: toggle
+    label: Towers of 150 m or more
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: America/New_York
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+layers:
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    minzoom: 14
+    paint:
+      fill-extrusion-color:
+        ["case", ["all", ["global-state", "towers"], [">=", ["get", "render_height"], 150]], "#e63946", "#f4f1ea"]
+      fill-extrusion-height: ["get", "render_height"]
+      fill-extrusion-base: ["get", "render_min_height"]
+      fill-extrusion-opacity: 1
+      fill-extrusion-vertical-gradient: false
+chapters:
+  - id: morning
+    title: Morning in Lower Manhattan
+    description: >-
+      <p>Midsummer, 09:00. The sun is over Brooklyn, so the towers' east
+      faces are lit and their west faces are in shade.</p>
+    center: [-74.0118, 40.7098]
+    zoom: 15.4
+    pitch: 55
+    bearing: -25
+    alignment: left
+  - id: evening
+    title: Evening
+    description: >-
+      <p>This chapter sets <code>hour</code> to 17:00 as it starts. The sun
+      swings round to New Jersey and lights the west faces; the panel's time
+      of day follows. Scroll on and the chapter puts it back to 09:00.</p>
+    center: [-74.0118, 40.7098]
+    zoom: 15.4
+    pitch: 55
+    bearing: -25
+    alignment: left
+    onChapterEnter:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "17:00"
+    onChapterExit:
+      - action: setGlobalStateProperty
+        property: hour
+        value: "09:00"
+  - id: towers
+    title: The tallest towers
+    description: >-
+      <p>This chapter sets <code>towers</code> to true. The buildings'
+      colour reads it, so every building of 150 m or more turns red, One
+      World Trade Center the tallest of them. Leaving the chapter sets it
+      back to false.</p>
+    center: [-74.0118, 40.7098]
+    zoom: 15.4
+    pitch: 55
+    bearing: -25
+    alignment: left
+    onChapterEnter:
+      - action: setGlobalStateProperty
+        property: towers
+        value: true
+    onChapterExit:
+      - action: setGlobalStateProperty
+        property: towers
+        value: false
+  - id: after
+    title: Back to the morning
+    description: >-
+      <p>Both values are back at their defaults: 09:00, and no towers
+      picked out.</p>
+    center: [-74.0118, 40.7098]
+    zoom: 15.4
+    pitch: 55
+    bearing: -25
+    alignment: left

@@ -1,0 +1,65 @@
+---
+title: Trust a map document
+description: "The embedding page grants what a document cannot grant itself: trust for click.emit events, allow-html for !html popups, and allowed-origins for where it may fetch"
+---
+
+import LiveMap from '../../../../components/LiveMap.astro';
+import { Code } from '@astrojs/starlight/components';
+import config from '../../../../../public/configs/gallery/trust-a-map-document.yaml?raw';
+import hatchJs from '../../../../../public/gallery-js/trust-a-map-document.js?raw';
+import chrome from '../../../../../public/gallery-js/trust-a-map-document.html?raw';
+
+A map document can ask to send events to the page, to put raw HTML in a popup, and to fetch from any host. None of that is up to the document: the page that embeds it decides, with three attributes on `<ml-map>`. This page sets all three on the past week's USGS earthquakes. Click an earthquake: the panel logs the `ml-map:emit` event its `click.emit` sends, and the popup's last line renders as HTML. The plate boundaries the document asks for never draw, and the map's notice says why.
+
+<LiveMap
+  src="/configs/gallery/trust-a-map-document.yaml"
+  height="460px"
+  chrome={chrome}
+  trust
+  allowHtml
+  allowedOrigins={["https://earthquake.usgs.gov", "https://tiles.openfreemap.org"]}
+  caption="Click an earthquake. Then remove trust and click again: nothing is logged."
+/>
+
+<script src="/gallery-js/trust-a-map-document.js" defer></script>
+
+The element this page renders:
+
+```html
+<ml-map
+  src="/configs/gallery/trust-a-map-document.yaml"
+  trust
+  allow-html
+  allowed-origins="https://earthquake.usgs.gov https://tiles.openfreemap.org"
+></ml-map>
+```
+
+## The three attributes
+
+- **`trust`** says the page trusts the document, so its `click.emit` and `hover.emit` fire. Each one arrives as one `ml-map:emit` event on the element, with `detail: { event, payload }`; the panel prints each detail. Without `trust` the same click opens the popup but sends nothing. The button removes the attribute: the map rebuilds with the narrower policy at once (keeping its camera), and the next click logs nothing.
+- **`allow-html`** lets the document's `!html` popup values render as markup, which could run script on your page. It is separate from `trust`: under `trust` alone the last popup line shows its tags as literal text. Set it only for documents your own site wrote.
+- **`allowed-origins`** is a space-separated list of the only origins the document may fetch from, besides the page's own. USGS and the basemap's host are listed; `raw.githubusercontent.com`, where the plate boundaries live, is not. That source is refused before anything is requested, and the map's notice names it. Add the origin to the list and the boundaries draw.
+
+A document can't set any of these on itself, and without them a map is untrusted: no events, `!html` escaped, any origin allowed. Every other map on this site is rendered that way.
+
+## The YAML half
+
+<Code code={config} lang="yaml" title="trust-a-map-document.yaml" />
+
+## The page half
+
+This markup goes *inside* `<ml-map>`; children with a `slot` ride its corner system.
+
+<Code code={chrome} lang="html" title="trust-a-map-document.html" />
+
+## The JavaScript half
+
+<Code code={hatchJs} lang="js" title="trust-a-map-document.js" />
+
+## What to notice
+
+- The payload holds data only: each key is a feature `property` (with an optional `else`) or a fixed `str`. There is no format and no markup, so a trusted document still can't put HTML in an event.
+- `ml-map:layer-click` fires with or without `trust`; `ml-map:emit` is the event a document can only send when the page lets it.
+- In Astro, the `Map` and `FullPageMap` components take the same switches as props: `trust`, `allowHtml` and `allowedOrigins`.
+
+More: [Host events: `click.emit`](/guides/popups/#emit) and [Trust and allowed origins](/reference/elements/#trust-and-allowed-origins).

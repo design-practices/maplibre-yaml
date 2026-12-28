@@ -13,19 +13,9 @@
  * records the key it carried, so the spec sees which key the map used.
  */
 import { test, expect, type Page } from "@playwright/test";
-import { readFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { routeProtomapsHosted, type Refuse } from "./protomaps-hosted";
 
 const PAGE = "/my-repo/blog/protomaps-hosted.html";
-const ROOT = join(__dirname, "..");
-const ARCHIVE = join(ROOT, "docs/public/gallery-assets/protomaps/brooklyn.pmtiles");
-const ASSETS = join(ROOT, "examples/verification/base-path/site/protomaps-assets");
-const ASSET_HOST = "https://protomaps.github.io/basemaps-assets/";
-const API = "https://api.protomaps.com/tiles/";
 const DOC_KEY = "demo-document-key";
 const PAGE_KEY = "demo-page-key";
 
@@ -36,8 +26,8 @@ interface Seen {
   keys: { tilejson: string[]; tiles: string[] };
 }
 
-/** Fail on page errors and off-origin requests; api.protomaps.com and Protomaps' asset host answered locally. */
-async function guard(page: Page, refuse: { tilejson?: string[]; tiles?: string[] } = {}): Promise<Seen> {
+/** Fail on page errors and off-origin requests; api.protomaps.com and Protomaps' asset host answered locally (e2e/protomaps-hosted.ts). */
+async function guard(page: Page, refuse: Refuse = {}): Promise<Seen> {
   const seen: Seen = { errors: [], console: [], keys: { tilejson: [], tiles: [] } };
   page.on("pageerror", (e) => seen.errors.push(e.message));
   page.on("console", (m) => seen.console.push(m.text()));
@@ -47,58 +37,7 @@ async function guard(page: Page, refuse: { tilejson?: string[]; tiles?: string[]
     seen.errors.push(`external request (suite must stay hermetic): ${url}`);
     return route.abort();
   });
-  await page.route(`${ASSET_HOST}**`, async (route) => {
-    const url = route.request().url();
-    const file = join(ASSETS, decodeURIComponent(url.slice(ASSET_HOST.length)));
-    try {
-      const body = await readFile(file);
-      const type = file.endsWith(".json") ? "application/json" : file.endsWith(".png") ? "image/png" : "application/x-protobuf";
-      return route.fulfill({ status: 200, body, contentType: type, headers: { "access-control-allow-origin": "*" } });
-    } catch {
-      return route.fulfill({ status: 404, body: "not found" });
-    }
-  });
-
-  // The hosted API, from the local extract.
-  const require = createRequire(join(ROOT, "packages/core/package.json"));
-  const { PMTiles } = (await import(pathToFileURL(require.resolve("pmtiles")).href)) as typeof import("pmtiles");
-  const bytes = readFileSync(ARCHIVE);
-  const archive = new PMTiles({
-    getKey: () => "brooklyn",
-    getBytes: async (offset: number, length: number) => ({
-      data: bytes.buffer.slice(bytes.byteOffset + offset, bytes.byteOffset + offset + length),
-    }),
-  });
-  const cors = { "access-control-allow-origin": "*" };
-  await page.route(`${API}**`, async (route) => {
-    const url = new URL(route.request().url());
-    const key = url.searchParams.get("key") ?? "";
-    if (url.pathname === "/tiles/v4.json") {
-      seen.keys.tilejson.push(key);
-      if (refuse.tilejson?.includes(key)) return route.fulfill({ status: 403, body: "Forbidden", headers: cors });
-      const header = await archive.getHeader();
-      const metadata = (await archive.getMetadata()) as { vector_layers?: unknown };
-      const tilejson = {
-        tilejson: "3.0.0",
-        scheme: "xyz",
-        tiles: [`${API}v4/{z}/{x}/{y}.mvt?key=${encodeURIComponent(key)}`],
-        vector_layers: metadata.vector_layers ?? [],
-        minzoom: header.minZoom,
-        maxzoom: header.maxZoom,
-        bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
-      };
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(tilejson), headers: cors });
-    }
-    const m = /^\/tiles\/v4\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(url.pathname);
-    if (!m) return route.fulfill({ status: 404, body: "not found", headers: cors });
-    seen.keys.tiles.push(key);
-    if (refuse.tiles?.includes(key)) return route.fulfill({ status: 403, body: "Forbidden", headers: cors });
-    const tile = await archive.getZxy(Number(m[1]), Number(m[2]), Number(m[3]));
-    if (!tile) return route.fulfill({ status: 204, headers: cors });
-    const data = new Uint8Array(tile.data);
-    const body = data[0] === 0x1f && data[1] === 0x8b ? gunzipSync(data) : Buffer.from(data);
-    return route.fulfill({ status: 200, body, headers: { ...cors, "content-type": "application/x-protobuf" } });
-  });
+  await routeProtomapsHosted(page, seen.keys, refuse);
   return seen;
 }
 

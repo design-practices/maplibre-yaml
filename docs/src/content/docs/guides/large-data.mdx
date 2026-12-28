@@ -123,7 +123,8 @@ downloads; the worker cuts it into vector tiles with the options MapLibre's
 own `geojson` source uses, and the map draws those tiles. The page keeps
 only the feature count and the bounds, so it stays responsive while the
 file loads and the features don't stay in its memory. Below 16 MB nothing
-changes.
+changes. The gallery's [Draw a large GeoJSON file](/examples/gallery/draw-a-large-geojson-file/)
+shows it on a real 40 MB file, Natural Earth's states and provinces.
 
 There is nothing to write: the same YAML draws the same map. Filters,
 `hover.highlight`, popups, `fitTo`, computed `classify:` breaks (the worker

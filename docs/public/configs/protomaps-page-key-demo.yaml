@@ -1,0 +1,20 @@
+# Protomaps' hosted basemap with the key left out of the document: the page
+# supplies it with protomaps-key. Neither key: nor pmtiles:, so on a page
+# with no key the map draws a plain background and says what to add.
+type: map
+id: protomaps-page-key-demo
+config:
+  center: [-73.9935, 40.6995]
+  zoom: 14.5
+  mapStyle: { flavor: dark }
+layers:
+  - id: brooklyn-bridge-park
+    type: circle
+    source:
+      type: geojson
+      data: { type: Point, coordinates: [-73.9967, 40.7003] }
+    paint:
+      circle-radius: 8
+      circle-color: "#e63946"
+      circle-stroke-color: "#ffffff"
+      circle-stroke-width: 2
