@@ -321,6 +321,16 @@ export const GROUPS = [
     ],
   },
   {
+    id: "embedding--stories",
+    title: "Embedding & stories",
+    upstreamGroup: false,
+    guides: [JS_API],
+    reference: [REF_ELEMENT],
+    entries: [
+      { slug: "trust-a-map-document", title: "Trust a map document", kind: "yaml-js", note: "The page sets `trust`, `allow-html` and `allowed-origins`: `click.emit` reaches page JavaScript, an `!html` popup renders, and a source on an unlisted host is refused.", guides: [POPUPS], reference: [{ label: "Trust and allowed origins", href: "/reference/elements/#trust-and-allowed-origins" }] },
+    ],
+  },
+  {
     id: "mapzen-classics",
     title: "Mapzen classics",
     upstreamGroup: false,
