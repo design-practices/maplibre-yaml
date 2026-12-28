@@ -208,3 +208,19 @@ Maintainer direction, 2026-12-28: run the upstream offers and the refactor as se
 **File ownership while 0.12 is open.** The 0.12 effects agent owns `packages/effects/`, `core/src/effects-host.ts`, `core/src/emitter/lower-light.ts`, `core/src/sun/`, `core/src/schemas/map*.schema.ts` and the docs gallery. The docs-triage agent owns `docs/src/content/docs/`. Workstream A owns `docs/upstream/` and external forks. Workstream B owns `docs/plans/2026-12-28-*` and, after the tag, the `core` package structure, the ESLint configuration and `scripts/`.
 
 **Beads.** ml-0vdf is the epic. Prep tasks can start now; tree tasks are deferred in beads until 0.12 ships.
+
+## 9. A `nolli` branch as v2, or a live changeover
+
+Maintainer question, 2026-12-28: prepare the rename as a v2 on a `nolli` branch, or change over live in the existing tree.
+
+**Recommendation: both, in sequence, and neither for long.**
+
+- **Everything behaviour-neutral goes to `main` as small PRs** after the 0.12 tag: the lint rule, the knots, the plugin slot and reader (RFC in `2026-12-28-003-rfc-plugin-slot-and-reader.md`), the subpath entries. These are invisible to users, they are what docs triage and bug fixes have to rebase over, and parking them on a side branch is the rot scenario. They also keep publishing as `@maplibre-yaml/*` patches, which costs nothing.
+- **The extraction, the rename and the docs re-skin go on one short-lived integration branch**, because they cannot land as a sequence of invisible PRs: the day the packages change name, the docs site, the README, the examples, the templates and the element tag all change together. That branch publishes **prereleases** through changesets pre mode (`pnpm changeset pre enter nolli`, giving `0.13.0-nolli.N` or `1.0.0-alpha.N`) so the new packages can be installed and the new docs site previewed under the new domain before anyone is pointed at it. It should live weeks, not months, and merge as the release.
+- **The class never sees either.** Course pages pin the minor on unpkg and esm.sh. Cut `release/0.12.x` at the 0.12.0 tag for class-critical fixes; the release workflow already publishes from `release/**` with a non-`latest` dist-tag.
+
+**Two mechanics to know before cutting the branch.**
+- The release workflow triggers only on `main` and `release/**`. A branch called `nolli` publishes nothing unless the workflow adds it or the branch is named `release/nolli`. The second is the smaller change and reads correctly: it is a release line in preparation.
+- `.changeset/config.json` has an empty `fixed` group. Lockstep for the framework packages needs the group added, with the two plugins left out of it, in the same PR that creates the new package names.
+
+**Rename the repository, do not create a new one.** GitHub redirects the old repository URL, clone URL and links after a rename, so `design-practices/maplibre-yaml` becoming `design-practices/nolli` keeps the stars, issues, history, the Cloudflare Pages project and the beads sync ref (`refs/dolt/data`) intact. A fresh repository would lose all of that and break every link in the vault and the ledger. Do the rename at the release, from the integration branch's merge, in the same hour as `npm deprecate`.
