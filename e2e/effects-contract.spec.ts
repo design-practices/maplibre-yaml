@@ -475,6 +475,10 @@ test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
       const { errors, warnings } = await guard(page);
       await open(page, demo);
       expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+      // (portable=bad is the one demo meant to warn: its own test is below)
+      if (!demo.query.includes("portable=bad")) {
+        expect(warnings.filter((w) => PORTABLE.test(w)), "no effect the demo registers leaves the portable GLSL subset").toEqual([]);
+      }
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
@@ -544,4 +548,61 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
+});
+
+// ------------------------------------------------ the portable GLSL subset
+
+/**
+ * The portable GLSL subset, checked at registration: an effect outside it
+ * still registers and draws, and the console names each construct once with
+ * its line in the effect's own fragment (the guide's "The portable GLSL
+ * subset"). The demo is portable=bad: portable-bad, with an #extension, a
+ * precision statement and gl_FragCoord, on every effect layer of
+ * doc=contract (without its pass). And the page's own effects — the
+ * built-ins, one effect per look unpinned, every probe — warn nothing.
+ */
+const PORTABLE = /^\[effects\] effect "([^"]+)" leaves the portable GLSL subset: (.+?) — /;
+/** The matrix's example for R5: doc=contract&portable=bad. */
+const PORTABLE_BAD = EXAMPLES.find((e) => e.id === "portable-subset")!.demo;
+
+test.describe("the portable GLSL subset (warnings at registration)", () => {
+  test("portable: an effect outside the subset registers and draws; the console names #extension, precision mediump and gl_FragCoord once each, with their lines (portable=bad)", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    await open(page, PORTABLE_BAD, "screen=&fx=0");
+    const still = await shot(page);
+    await open(page, PORTABLE_BAD, "screen=");
+    await expect.poll(() => warnings.filter((w) => PORTABLE.test(w)).length).toBeGreaterThanOrEqual(3);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+    const portable = warnings.filter((w) => PORTABLE.test(w)).map((w) => PORTABLE.exec(w)!.slice(1, 3));
+    console.log(`[portable] portable=bad on ${VENDOR_VERSION}: ${portable.map(([, c]) => c).join("; ")}`);
+    expect(portable).toEqual([
+      ["portable-bad", "#extension (line 2)"],
+      ["portable-bad", "precision mediump float (line 4)"],
+      ["portable-bad", "gl_FragCoord (line 6)"],
+    ]);
+    expect(warnings.find((w) => w.includes("gl_FragCoord"))).toContain("read i.screen instead");
+    expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+    const state = await fxState(page);
+    expect(state.effects.map((e) => e.type)).toEqual(["portable-bad", "portable-bad", "portable-bad"]);
+    if (VENDOR_MAJOR >= 5) {
+      // a warning, not a refusal: the effect draws its stripes on every layer
+      for (const fx of state.effects) expect(fx.active, `${fx.layerId}: ${fx.reason}`).toBe(true);
+      const live = await shot(page);
+      const ink = share(live, pink);
+      console.log(`[portable] portable-bad draws ${fmt(ink)} pink (the static fallback ${fmt(share(still, pink))})`);
+      expect(ink, "portable-bad draws").toBeGreaterThan(0.02);
+      expect(share(still, pink), "the static fallback has none of its pink").toBeLessThan(0.0005);
+      expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("portable: nothing the page registers on doc=write-once — the built-ins, one effect per look unpinned, every probe — leaves the subset", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    await open(page, WRITE_ONCE);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+    expect(await page.evaluate(() => (window as any).__fx.map && true)).toBe(true);
+    expect(warnings.filter((w) => PORTABLE.test(w)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
 });

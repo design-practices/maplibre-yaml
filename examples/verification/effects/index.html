@@ -17,6 +17,10 @@
                                        contract-shade, registered without backend:, on a fill, a line and an
                                        extrusion, under a palette screen pass; the matrix's demo for every built cell
                                        neutral: dash-along, which reads i.along, on a fill (along reads 0) and a line (AE2)
+      portable=bad                      (any doc; try doc=contract) every effect layer drawn by portable-bad, an effect
+                                       outside the portable GLSL subset (#extension, precision mediump, gl_FragCoord):
+                                       it draws, and the console names each construct once with its line
+                                       (e2e/effects-contract.spec.ts, "portable")
       projection=globe, terrain=1       the globe projection / 3D terrain over the synthetic /relief DEM (the
                                        matrix's pending globe and terrain cells: effects declare absence)
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
@@ -401,6 +405,29 @@ vec4 effect_color(EffectInput i) {
           fallback: (_p, layer) => layer,
         });
       }
+      // portable=bad: an effect outside the portable GLSL subset (the
+      // "Writing effects" guide) — an #extension, a precision statement and
+      // gl_FragCoord in place of i.screen — on every effect layer. It
+      // registers and draws (pink and cream stripes in screen pixels); the
+      // console names each construct once, with its line in this fragment.
+      // The #extension is guarded, as authors write one: WebGL never defines
+      // that macro, so the compiler skips it (an unguarded #extension after
+      // the library's prelude does not compile in GLSL ES 3.0 at all).
+      if (q.get("portable") === "bad") {
+        fx.registerEffect({
+          type: "portable-bad",
+          params: fx.z.object({}).strict(),
+          fragment: `#ifdef GL_EXT_shader_framebuffer_fetch
+#extension GL_EXT_shader_framebuffer_fetch : enable
+#endif
+precision mediump float;
+vec4 effect_color(EffectInput i) {
+  float band = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 16.0));
+  return vec4(mix(vec3(0.878, 0.271, 0.482), vec3(0.949, 0.910, 0.812), band), 1.0);
+}`,
+          fallback: (_p, layer) => layer,
+        });
+      }
       // doc=neutral (AE2): dashes by i.along, each darkening toward its end.
       // A fill has no along-distance and reads 0: the dash colour, undimmed.
       if (docName === "neutral") {
@@ -437,6 +464,7 @@ vec4 effect_color(EffectInput i) {
       const block = JSON.parse(q.get("effect"));
       for (const l of doc.layers) if (l.effect) l.effect = block;
     }
+    if (fx && q.get("portable") === "bad") for (const l of doc.layers) if (l.effect) l.effect = { type: "portable-bad" };
     // paint=<json>: merged into every effect layer's paint (e.g. a line-dasharray
     // the line backend does not draw: e2e/effects-lines.spec.ts)
     if (q.has("paint")) {

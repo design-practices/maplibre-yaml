@@ -292,8 +292,41 @@ another renderer unchanged:
   `uniforms` and samplers with `textures`, and call the `fx_` helpers
   ([helpers](/guides/effects/#helpers)) and your own functions.
 
-The subset is documented, not yet checked: registration doesn't reject an
-effect outside it yet.
+### What registration checks
+
+`registerEffect()` reads every effect's fragment against the subset and
+logs a console warning for each construct outside it. It never refuses the
+effect: the check reads the source line by line rather than compiling it,
+so it can be wrong, and an effect that draws today keeps drawing. Each
+construct warns once per effect, at the first line it appears on, counted
+from the first line of your own fragment. The warning arrives just after
+registration, because the check loads only then. Comments are not read.
+The check flags:
+
+- `#extension`, `#version` and `#pragma`;
+- a `precision` statement, and the `lowp`, `mediump` and `highp`
+  qualifiers;
+- GLSL's built-in `gl_` variables, such as `gl_FragCoord` (read `i.screen`
+  instead);
+- the library's own names, those starting `u_fx_` or `fx_v_`;
+- a field of an `EffectInput` parameter that is not one of
+  [the inputs](#the-inputs);
+- a call to an `fx_` function that no helper defines.
+
+`fwidth`, `dFdx` and `dFdy` are part of the subset, since WGSL has them.
+An effect that reads `gl_FragCoord` on line 4 of its fragment logs:
+
+```text
+[effects] effect "my-effect" leaves the portable GLSL subset: gl_FragCoord (line 4) — read i.screen instead. It still draws here, but may not translate to another renderer (https://docs.maplibre-yaml.org/guides/writing-effects/#the-portable-glsl-subset).
+```
+
+The built-ins and every look in the
+[effects gallery](/examples/effects-gallery/) are inside the subset and log
+none of these warnings. Demo: an effect with an `#extension`, a precision
+statement and `gl_FragCoord`, which draws, with one warning for each,
+`/examples/verification/effects/index.html?doc=contract&portable=bad`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml));
+the effect itself is registered by the demo page.
 
 ## Parameters, uniforms and textures
 

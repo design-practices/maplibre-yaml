@@ -128,6 +128,9 @@ const CLI = join(ROOT, "packages/cli/dist/cli.js");
 const MAPLIBRE_DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 
 test.use({ viewport: { width: 1000, height: 700 } });
+
+/** The registry's warning for an effect outside the portable GLSL subset: no look draws one. */
+const PORTABLE = /leaves the portable GLSL subset/;
 test.describe.configure({ mode: "serial" });
 
 const TILEJSON = {
@@ -254,7 +257,7 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
   test.skip(!V5, `the extrusions backend needs maplibre-gl 5 (vendor is ${VENDOR_MAJOR}); test 6 covers the v4 posture`);
 
   test("1. gridrunner attaches above its static layers and reads as its look, not the fallback", async ({ page }) => {
-    const { errors } = await guard(page);
+    const { errors, warnings } = await guard(page);
     await open(page, "look=gridrunner");
     const s = await state(page);
     const any = { customLayerId: expect.any(String), tilesDrawn: expect.any(Number) };
@@ -281,6 +284,7 @@ test.describe("effects gallery looks on the hermetic demo (maplibre-gl 5+)", () 
     expect(look.cyan).toBeGreaterThan(0.08);
     expect(look.cyan).toBeGreaterThan(3 * plain.cyan);
     expect(look.orange).toBeGreaterThan(0.01);
+    expect(warnings.filter((w) => PORTABLE.test(w)), "gridrunner stays within the portable GLSL subset").toEqual([]);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -428,6 +432,7 @@ test.describe("the Night look on the hermetic demo (maplibre-gl 5+)", () => {
       expect(s.screen).toEqual([{ types: ["night-film", "grain", "vignette"], active: true, reason: undefined }]);
       // every effect was registered by the time the task ended: nothing reported unknown
       expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+      expect(warnings.filter((w) => PORTABLE.test(w)), "no portable GLSL subset warning").toEqual([]);
       const effect = await shot(page);
 
       await open(page, `look=${preset}&fx=0`);
@@ -610,6 +615,7 @@ test.describe("the Watercolour look on the hermetic demo (maplibre-gl 5+)", () =
     expect(s.order[s.order.indexOf(buildingsFx) - 1]).toBe("::fx-shadows");
     expect(s.screen).toEqual([{ types: ["watercolour-paper", "grain"], active: true, reason: undefined }]);
     expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+    expect(warnings.filter((w) => PORTABLE.test(w)), "no portable GLSL subset warning").toEqual([]);
     // the light is the document's sun: 21 June, 10:00 New York (NOAA: azimuth ~101°, ~41° up)
     const light = await page.evaluate(() => (window as any).__look.map.getLight());
     expect(light.anchor).toBe("map");
@@ -873,6 +879,7 @@ test.describe("the Ink look on the hermetic demo (maplibre-gl 5+)", () => {
       { before: "place-labels", next: "place-labels", opaqueAbove: [] },
     ]);
     expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill/.test(w)), warnings.join("\n")).toEqual([]);
+    expect(warnings.filter((w) => PORTABLE.test(w)), "no portable GLSL subset warning").toEqual([]);
     const effect = await shot(page);
 
     await open(page, "look=ink&fx=0");
@@ -1088,6 +1095,7 @@ test.describe("the Isometric look on the hermetic demo (maplibre-gl 5+)", () => 
     // one placement over everything, the labels included: square pixels, then the palette
     expect(s.screen).toEqual([{ types: ["pixelate", "palette"], active: true, reason: undefined }]);
     expect(warnings.filter((w) => /Unknown (screen )?effect|opaque fill|Could not parse/.test(w)), warnings.join("\n")).toEqual([]);
+    expect(warnings.filter((w) => PORTABLE.test(w)), "no portable GLSL subset warning").toEqual([]);
     // the map draws at the screen's own pixel ratio (the pixels are the pass's), on the document's
     // narrow field of view (config.verticalFieldOfView: the page sets none, ml-7w4k), with no notice
     expect(warnings.filter((w) => /verticalFieldOfView/.test(w)), warnings.join("\n")).toEqual([]);
@@ -1955,6 +1963,7 @@ test.describe("the built effects gallery page: a look that fails falls back alon
     const pageWarnings = warnings.filter((w) => w.startsWith("[classics]"));
     expect(pageWarnings.length, pageWarnings.join("\n")).toBe(Object.keys(BROKEN).length);
     expect(warnings.filter((w) => /Unknown (screen )?effect/.test(w)), warnings.join("\n")).toEqual([]);
+    expect(warnings.filter((w) => PORTABLE.test(w)), "no portable GLSL subset warning").toEqual([]);
     expect(
       errors.filter((e) => !/Failed to load resource.*404/.test(e) && !/effect\.js/.test(e)),
       errors.join("\n")

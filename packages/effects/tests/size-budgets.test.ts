@@ -13,6 +13,8 @@
  * - the tile-mesh worker every backend shares, `dist/mesh-worker.js`
  *   (`dist/extrusions-worker.js`, its pre-U10 alias, is the same build and
  *   is checked to stay identical rather than budgeted twice);
+ * - the portable GLSL subset check, `dist/portable.js`: one lazy file both
+ *   builds import after an effect registers (it imports nothing);
  * - every lazy backend entry, `dist/backends/*.js` (KTD14's stable-named
  *   entries) — a new one without a budget fails, naming it;
  * - the published declarations: total raw bytes of `dist/**\/*.d.ts`;
@@ -103,6 +105,7 @@ const ENTRIES: Record<string, string> = {
   "npm: index.js + static imports": "index.js",
   "npm: register.js + static imports": "register.js",
   "mesh-worker.js": "mesh-worker.js",
+  "portable.js (lazy: the portable GLSL subset check)": "portable.js",
 };
 
 /** What each budgeted item measures, from the current build. */

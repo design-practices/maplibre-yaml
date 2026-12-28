@@ -202,6 +202,9 @@ export class EffectRegistry {
       checkAttributes(type, layer as EffectDefinition<unknown>);
     }
     this.definitions.set(type, (legacy ? { ...definition, fragment: LEGACY_SCREEN_BRIDGE + fragment } : definition) as AnyDefinition);
+    // The portable subset (the guide's): warnings only, from a lazy chunk,
+    // on the fragment as written (its lines, not the bridge's).
+    import("./portable.js").then((m) => m.portableWarnings(type, fragment).forEach(warnOnce), () => {});
     this.registered(type);
   }
 
