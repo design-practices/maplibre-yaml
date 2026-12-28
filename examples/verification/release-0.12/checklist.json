@@ -582,7 +582,16 @@
       ],
       "command": "pnpm exec playwright test e2e/effects-screen.spec.ts e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/screen.test.ts tests/glsl-adapter.test.ts tests/contract-inputs.test.ts",
       "gap": "none",
-      "gapNote": "effects-looks-unchanged compares the base build drawing the looks' old screen_color passes (vendored in e2e/fixtures/looks-base/) against the working tree drawing the migrated ones, and skips below maplibre-gl 5."
+      "gapNote": "effects-looks-unchanged compares the base build drawing the looks' old screen_color passes (vendored in e2e/fixtures/looks-base/) against the working tree drawing the migrated ones, and skips below maplibre-gl 5.",
+      "docs": "/examples/effects-gallery/#night",
+      "docsAlt": [
+        "/examples/effects-gallery/#ink",
+        "/examples/effects-gallery/#watercolour",
+        "/examples/effects-gallery/#isometric",
+        "/guides/writing-effects/#moving-a-pass-from-screen_color"
+      ],
+      "docsSee": "The looks whose screen passes moved to effect_color must look exactly as before: Night keeps its halation, grade, grain and vignette; Ink inks both sides of every street and maps the frame to ink on cream with paper mottle, labels crisp above it; Watercolour keeps its paper; Isometric keeps square 2 px blocks and its 16-colour palette. Every badge reads 'effect on', and the console has no '[effects]' deprecation warning (the looks no longer use screen_color). The guide's 'Moving a pass from screen_color' section gives the field-by-field rename.",
+      "docsGap": "none"
     },
     {
       "id": "effects-texture-origins",
