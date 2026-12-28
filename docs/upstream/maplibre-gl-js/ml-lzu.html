@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Overzoomed (sliced) vector tiles re-encode geometry with drifting coordinates</title>
+  <!--
+    Minimal reproduction for maplibre-gl-js (maplibre-yaml bead ml-lzu).
+
+    One z14 vector tile is built in the page (geojson-vt + @maplibre/vt-pbf)
+    and served through addProtocol. It holds a single LineString that
+    zig-zags 40 times across the x = 2064 line in z14 tile units, which is
+    the clip-buffer edge (tile edge + 128 / 8 = 16 units) of the z17 tile
+    (8x + 3, 8y + 3). Every vertex is an integer in z14 units, so after
+    scaling by 8 every vertex is still an integer at z17; only the clip
+    intersections have fractional coordinates.
+
+    The map is shown at z17, so maplibre slices the z14 tile
+    (sliceVectorTileLayer, zoomLevelsToOverscale) and re-encodes each slice
+    with fromVectorTileJs; the re-encoded bytes become the tile's
+    rawTileData, which querySourceFeatures / queryRenderedFeatures decode
+    for the geometry they return. The page calls querySourceFeatures and
+    measures each returned vertex's distance from the ideal polyline (the
+    integer vertices, exact in double precision; the clip points lie on it
+    by construction), in z17 tile units.
+
+    Expected: every vertex within 1 tile unit of the polyline (the MVT
+    encoding is integer, so at most a rounding error).
+    Actual: the error grows along the line, up to one unit per clip
+    crossing, because writeGeometry encodes zigzag(dx) with dx truncated to
+    an integer by the bit operations while its running `x += dx` keeps the
+    fraction. Vertices far down the line sit many units from where they are
+    drawn (the renderer uses the in-memory geometry, which is correct), and
+    the same vertex lands differently in neighbouring tiles.
+
+    ?v=<maplibre-gl version> (default 6.23.1). Serve over HTTP.
+    window.__result holds the numbers when done.
+  -->
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; }
+    #map { width: 512px; height: 512px; }
+    pre { margin: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <pre id="out">Running…</pre>
+  <script type="module">
+    const version = new URLSearchParams(location.search).get("v") || "6.23.1";
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.css` }));
+    // 6.x publishes an ES module, 5.x a UMD script.
+    const maplibregl = +version.split(".")[0] >= 6
+      ? await import(`https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.mjs`)
+      : await new Promise((ok, err) => { const s = document.createElement("script"); s.src = `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.js`; s.onload = () => ok(window.maplibregl); s.onerror = err; document.head.append(s); });
+    const [{ default: geojsonvt }, { fromGeojsonVt }, { VectorTile }, { default: Pbf }] = await Promise.all([
+      import("https://esm.sh/geojson-vt@4.0.2"),
+      import("https://esm.sh/@maplibre/vt-pbf@4.3.5"),
+      import("https://esm.sh/@mapbox/vector-tile@2.0.4"),
+      import("https://esm.sh/pbf@4.0.1"),
+    ]);
+
+    // The z14 tile and the z17 tile inside it (its clip buffer edge is at x = (4 * 512 + 128) / 8 = 2064 in z14 units).
+    const Z = 14, X = 8192, Y = 5400, EXTENT = 4096, DZ = 3, SCALE = 2 ** DZ;
+    const n = 2 ** Z;
+    const toLonLat = (px, py) => { // z14 tile units -> lon/lat, exact enough that geojson-vt rounds back to the same integers
+      const lon = ((X + px / EXTENT) / n) * 360 - 180;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (Y + py / EXTENT)) / n))) * 180) / Math.PI;
+      return [lon, lat];
+    };
+    // lon/lat -> global pixel units at z17 (EXTENT per tile).
+    const toZ17 = ([lon, lat]) => {
+      const s = Math.sin((lat * Math.PI) / 180);
+      return [((lon + 180) / 360) * n * SCALE * EXTENT, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * SCALE * EXTENT];
+    };
+    // 40 crossings of x = 2064: vertices alternate between x = 2050 and x = 2080 while y advances 3 units at a time.
+    const verts = [];
+    for (let i = 0; i <= 40; i++) verts.push([i % 2 ? 2080 : 2050, 1560 + 3 * i]);
+    const geojson = { type: "Feature", properties: { id: 1 }, geometry: { type: "LineString", coordinates: verts.map(([x, y]) => toLonLat(x, y)) } };
+    const index = geojsonvt(geojson, { maxZoom: Z, indexMaxZoom: Z, tolerance: 0, buffer: 0, extent: EXTENT });
+    const tile = index.getTile(Z, X, Y);
+    const mvt = fromGeojsonVt({ layer: tile }, { extent: EXTENT });
+    // The z14 tile's own vertices as encoded (geojson-vt rounds to integers): the ideal polyline, in global z17 units.
+    const z14 = new VectorTile(new Pbf(mvt)).layers.layer.feature(0).loadGeometry()[0].map((p) => [p.x, p.y]);
+    const ideal = z14.map(([x, y]) => [(X * EXTENT + x) * SCALE, (Y * EXTENT + y) * SCALE]);
+    const dist = ([px, py]) => { // distance from a point to the ideal polyline
+      let best = Infinity;
+      for (let i = 1; i < ideal.length; i++) {
+        const [ax, ay] = ideal[i - 1], [bx, by] = ideal[i];
+        const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+        best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+      }
+      return best;
+    };
+
+    maplibregl.addProtocol("mem", async (params) => {
+      const m = /mem:\/\/tiles\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
+      if (m && +m[1] === Z && +m[2] === X && +m[3] === Y) return { data: mvt.buffer.slice(mvt.byteOffset, mvt.byteOffset + mvt.byteLength) };
+      return { data: new ArrayBuffer(0) };
+    });
+    const run = async (zoom) => {
+      const center = toLonLat(2064, 1620);
+      const container = document.getElementById("map");
+      const map = new maplibregl.Map({
+        container, center, zoom, interactive: false, attributionControl: false,
+        style: { version: 8, sources: { src: { type: "vector", tiles: ["mem://tiles/{z}/{x}/{y}"], minzoom: Z, maxzoom: Z, zoomLevelsToOverscale: 4 } },
+          layers: [{ id: "bg", type: "background", paint: { "background-color": "#fff" } }, { id: "line", type: "line", source: "src", "source-layer": "layer", paint: { "line-color": "#c00", "line-width": 2 } }] },
+      });
+      await new Promise((r) => map.once("idle", r));
+      const features = map.querySourceFeatures("src", { sourceLayer: "layer" });
+      // A clipped slice comes back as a MultiLineString: one part per run inside the tile's buffer.
+      const parts = (g) => (g.type === "LineString" ? [g.coordinates] : g.coordinates);
+      const errors = features.map((f) => parts(f.geometry).flat().map((c) => dist(toZ17(c))));
+      const max = Math.max(0, ...errors.flat());
+      const perFeature = features.map((f, i) => ({ type: f.geometry.type, parts: parts(f.geometry).length, vertices: errors[i].length, maxDistance: +Math.max(...errors[i]).toFixed(2) }));
+      if (zoom !== Z + DZ) map.remove();
+      return { zoom, features: features.length, maxDistanceFromIdeal: +max.toFixed(2), perFeature };
+    };
+    // At z14 the tile is served as is (control); at z17 it is sliced and re-encoded.
+    const control = await run(Z);
+    const sliced = await run(Z + DZ);
+    const result = { version, reproduced: sliced.maxDistanceFromIdeal > 1 && control.maxDistanceFromIdeal <= 1, control, sliced };
+    document.getElementById("out").textContent =
+      `maplibre-gl ${version}\n` + JSON.stringify(result, null, 2) +
+      (result.reproduced ? `\n\nReproduced: at z17 the geometry querySourceFeatures returns sits up to ${sliced.maxDistanceFromIdeal} z17 tile units from the line maplibre draws (the encoding allows 1); at z14, served as is, ${control.maxDistanceFromIdeal}.` : "\n\nNot reproduced.");
+    window.__result = result;
+  </script>
+</body>
+</html>

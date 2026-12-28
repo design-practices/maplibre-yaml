@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Globe: queryRenderedFeatures misses a fill-extrusion at zoom 0 at a pixel where it is drawn</title>
+  <!--
+    Minimal reproduction for maplibre-gl-js (maplibre-yaml bead ml-6dv).
+
+    A globe at zoom 0, centre [30, 40], with one fill-extrusion polygon
+    spanning [-120, 120] x [-10, 10] at height 150000, and a flat fill of the
+    same polygon as a control. queryRenderedFeatures(map.project([0, 0]))
+    is asked for each layer, and the canvas pixel at that point is read to
+    show the extrusion is drawn there.
+
+    Expected (and what 6.17.0 and earlier return): the extrusion feature.
+    Actual on 6.18.0 and later (after #8926, the fix for #8864): [] for the
+    extrusion layer while the pixel is the extrusion's colour; the flat fill
+    still hits.
+
+    ?v=<maplibre-gl version> (default 6.23.1). Serve over HTTP.
+    window.__result holds the numbers when done.
+  -->
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; }
+    #map { width: 600px; height: 400px; }
+    pre { margin: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <pre id="out">Running…</pre>
+  <script type="module">
+    const version = new URLSearchParams(location.search).get("v") || "6.23.1";
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.css` }));
+    // 6.x publishes an ES module, 5.x a UMD script.
+    const maplibregl = +version.split(".")[0] >= 6
+      ? await import(`https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.mjs`)
+      : await new Promise((ok, err) => { const s = document.createElement("script"); s.src = `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.js`; s.onload = () => ok(window.maplibregl); s.onerror = err; document.head.append(s); });
+
+    const band = { type: "Feature", properties: { height: 150000 }, geometry: { type: "Polygon", coordinates: [[[-120, -10], [120, -10], [120, 10], [-120, 10], [-120, -10]]] } };
+    const map = new maplibregl.Map({
+      container: "map", center: [30, 40], zoom: 0, interactive: false, attributionControl: false,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
+      style: {
+        version: 8,
+        sources: { band: { type: "geojson", data: band } },
+        layers: [
+          { id: "bg", type: "background", paint: { "background-color": "#dddddd" } },
+          { id: "flat", type: "fill", source: "band", paint: { "fill-color": "#2060c0", "fill-opacity": 0.01 } },
+          { id: "ext", type: "fill-extrusion", source: "band", paint: { "fill-extrusion-color": "#d04020", "fill-extrusion-height": ["get", "height"] } },
+        ],
+      },
+    });
+    await new Promise((r) => map.once("load", r));
+    map.setProjection({ type: "globe" });
+    await new Promise((r) => map.once("idle", r));
+    await new Promise((r) => setTimeout(r, 400)); // the projection transition
+    map.triggerRepaint();
+    await new Promise((r) => map.once("idle", r));
+
+    const point = map.project([0, 0]);
+    const ext = map.queryRenderedFeatures(point, { layers: ["ext"] }).length;
+    const flat = map.queryRenderedFeatures(point, { layers: ["flat"] }).length;
+    // The canvas pixel at the queried point.
+    const canvas = map.getCanvas(), gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+    const px = new Uint8Array(4), ratio = canvas.width / map.getContainer().clientWidth;
+    gl.readPixels(Math.round(point.x * ratio), Math.round(canvas.height - point.y * ratio), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const drawn = px[0] > 100 && px[0] > 2 * px[1] && px[0] > 2 * px[2]; // reddish (the shaded extrusion), not the grey background
+    const result = { version, reproduced: drawn && ext === 0 && flat > 0, extrusionHits: ext, flatHits: flat, pixel: Array.from(px).slice(0, 3), extrusionDrawnAtPixel: drawn, point: { x: +point.x.toFixed(1), y: +point.y.toFixed(1) } };
+    document.getElementById("out").textContent = `maplibre-gl ${version}\n` + JSON.stringify(result, null, 2) +
+      (result.reproduced ? "\n\nReproduced: the extrusion is drawn at the point (pixel is its colour) but queryRenderedFeatures returns nothing for it; the flat fill hits." : "\n\nNot reproduced.");
+    window.__result = result;
+  </script>
+</body>
+</html>

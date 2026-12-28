@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>GeoJSON source from a URL: the parsed data is posted back to the main thread</title>
+  <!--
+    Measurement page for maplibre/maplibre-gl-js#9280 (maplibre-yaml bead ml-07fu):
+    "Let a map keep URL-loaded GeoJSON in the worker instead of copying it
+    back to the main thread".
+
+    The page builds a GeoJSON FeatureCollection of N points (default 300000,
+    about 25 MB of text) and serves it as a blob: URL, then adds it as a
+    geojson source by URL. The worker fetches and parses it; on 5.24+ and
+    6.x it then posts the parsed object back to the main thread, whose
+    structured-clone receive is one long task. A PerformanceObserver for
+    long tasks and a requestAnimationFrame gap monitor measure the main
+    thread from addSource to the source's first `idle`.
+
+    ?v=<maplibre-gl version> (default 6.23.1); ?n=<points>. Serve over HTTP.
+    window.__result holds the numbers when done.
+  -->
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; }
+    #map { width: 600px; height: 300px; }
+    pre { margin: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <pre id="out">Building the data…</pre>
+  <script type="module">
+    const q = new URLSearchParams(location.search);
+    const version = q.get("v") || "6.23.1";
+    const n = +(q.get("n") || 300000);
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.css` }));
+    // 6.x publishes an ES module, 5.x a UMD script.
+    const maplibregl = +version.split(".")[0] >= 6
+      ? await import(`https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.mjs`)
+      : await new Promise((ok, err) => { const s = document.createElement("script"); s.src = `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.js`; s.onload = () => ok(window.maplibregl); s.onerror = err; document.head.append(s); });
+
+    // N points with a few properties, as a text blob (built in chunks so the page itself does not block for long).
+    const parts = ['{"type":"FeatureCollection","features":['];
+    let seed = 1;
+    const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < n; i++) {
+      parts.push(`${i ? "," : ""}{"type":"Feature","id":${i},"properties":{"name":"point ${i}","value":${(rnd() * 1000).toFixed(2)},"class":"${i % 7}"},"geometry":{"type":"Point","coordinates":[${(rnd() * 360 - 180).toFixed(5)},${(rnd() * 160 - 80).toFixed(5)}]}}`);
+      if (i % 20000 === 0) await new Promise((r) => setTimeout(r));
+    }
+    parts.push("]}");
+    const blob = new Blob(parts, { type: "application/geo+json" });
+    const url = URL.createObjectURL(blob);
+    document.getElementById("out").textContent = `${n} points, ${(blob.size / 1e6).toFixed(1)} MB; loading…`;
+
+    const map = new maplibregl.Map({ container: "map", center: [0, 0], zoom: 0, interactive: false, attributionControl: false,
+      style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eee" } }] } });
+    await new Promise((r) => map.once("idle", r));
+
+    // Main-thread blocking from addSource to the source's first idle.
+    const longTasks = [];
+    const observer = new PerformanceObserver((list) => { for (const e of list.getEntries()) longTasks.push(+e.duration.toFixed(0)); });
+    observer.observe({ type: "longtask", buffered: true });
+    let longestGap = 0, lastFrame = performance.now(), watching = true;
+    const tick = () => { const now = performance.now(); longestGap = Math.max(longestGap, now - lastFrame); lastFrame = now; if (watching) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+
+    const t0 = performance.now();
+    map.addSource("pts", { type: "geojson", data: url });
+    map.addLayer({ id: "pts", type: "circle", source: "pts", paint: { "circle-radius": 1, "circle-color": "#06c" } });
+    await new Promise((r) => { const check = () => { if (map.getSource("pts") && map.isSourceLoaded("pts")) r(); else map.once("idle", check); }; map.once("idle", check); });
+    const loaded = performance.now() - t0;
+    await new Promise((r) => setTimeout(r, 200));
+    watching = false; observer.disconnect();
+
+    const result = { version, points: n, megabytes: +(blob.size / 1e6).toFixed(1), msToSourceLoaded: +loaded.toFixed(0), longestTaskMs: Math.max(0, ...longTasks), longTasksMs: longTasks, longestFrameGapMs: +longestGap.toFixed(0) };
+    result.mainThreadBlocked = result.longestTaskMs > 200 || result.longestFrameGapMs > 200;
+    document.getElementById("out").textContent = `maplibre-gl ${version}\n` + JSON.stringify(result, null, 2) +
+      `\n\nThe main thread was blocked for ${Math.max(result.longestTaskMs, result.longestFrameGapMs)} ms at once while the worker's parsed GeoJSON was received (the data: url path).`;
+    window.__result = result;
+  </script>
+</body>
+</html>

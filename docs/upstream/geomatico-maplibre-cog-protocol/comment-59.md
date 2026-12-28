@@ -1,0 +1,3 @@
+We hit the same thing. The check in `CogReader.getMetadata` reads only `ProjectedCSTypeGeoKey`, which a geographic file doesn't carry; `GTModelTypeGeoKey === 2` (geographic) or a `GeographicTypeGeoKey` without a projected one is the condition to refuse, with the same message as a UTM file. Until lat/lon support lands (#43), a two-line guard there would turn the silent nothing into the documented error.
+
+For what it's worth, our 0.11 reads that key in a 64 KB preflight before geotiff.js opens the file and routes a geographic file to a closed-form warp (no proj4 needed) instead of refusing it: details in #43. Happy to send either the guard or the warp as a PR, whichever you prefer.

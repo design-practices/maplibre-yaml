@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>fill-pattern shows the wrong scale for one frame when a zoom lands exactly on an integer</title>
+  <!--
+    Minimal reproduction for maplibre-gl-js (maplibre-yaml bead ml-aot.140).
+
+    A fill-pattern of vertical stripes (8 px black, 8 px white). The map is
+    zoomed in from 15.80 to 16.05 in steps of 0.01, one frame per step, on a
+    driven clock (maplibregl.setNow + map.redraw()), and after each frame the
+    number of black/white transitions along the middle row of the canvas is
+    counted: it is the stripe frequency on screen.
+
+    Expected: the frequency changes smoothly (the stripes grow with the
+    fractional zoom and cross-fade to the rescaled pattern after z16).
+    Actual: the frame at exactly z = 16.00 shows the stripes at half the
+    period of its neighbours (about twice the transitions), and the next
+    frame is back. EvaluationParameters.getCrossfadeParameters takes the
+    `z > lastIntegerZoom` test, which is false when z === lastIntegerZoom,
+    so that frame gets {fromScale: 0.5, toScale: 1, t: 1}: the new scale,
+    fully, before the fade has begun.
+
+    ?v=<maplibre-gl version> (default 6.23.1; needs 5.x or 6.x for setNow).
+    Serve over HTTP. window.__result holds the numbers when done.
+  -->
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; }
+    #map { width: 512px; height: 256px; }
+    table { border-collapse: collapse; margin: 8px; }
+    td, th { padding: 2px 8px; border-bottom: 1px solid #ddd; text-align: right; font-variant-numeric: tabular-nums; }
+    tr.flash { background: #ffe0e0; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <p id="summary">Running…</p>
+  <table id="frames"><tr><th>frame</th><th>zoom</th><th>transitions on the middle row</th></tr></table>
+  <script type="module">
+    const version = new URLSearchParams(location.search).get("v") || "6.23.1";
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.css` }));
+    // 6.x publishes an ES module, 5.x a UMD script.
+    const maplibregl = +version.split(".")[0] >= 6
+      ? await import(`https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.mjs`)
+      : await new Promise((ok, err) => { const s = document.createElement("script"); s.src = `https://unpkg.com/maplibre-gl@${version}/dist/maplibre-gl.js`; s.onload = () => ok(window.maplibregl); s.onerror = err; document.head.append(s); });
+
+    // A 16 x 16 pattern: 8 px black, 8 px white, vertical stripes.
+    const size = 16, data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4, v = x < 8 ? 0 : 255;
+      data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255;
+    }
+
+    const map = new maplibregl.Map({
+      container: "map",
+      style: { version: 8, sources: { sq: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]] } } } },
+        layers: [{ id: "bg", type: "background", paint: { "background-color": "#fff" } }, { id: "p", type: "fill", source: "sq", paint: { "fill-pattern": "stripes" } }] },
+      center: [0, 0], zoom: 15.8, fadeDuration: 300, interactive: false, attributionControl: false,
+      canvasContextAttributes: { preserveDrawingBuffer: true }, // 5.x / 6.x
+      preserveDrawingBuffer: true, // 4.x
+    });
+    map.addImage("stripes", { width: size, height: size, data }, { pixelRatio: 1 });
+    await new Promise((r) => map.once("idle", r));
+
+    const canvas = map.getCanvas();
+    const scratch = document.createElement("canvas");
+    scratch.width = canvas.width; scratch.height = canvas.height;
+    const ctx = scratch.getContext("2d", { willReadFrequently: true });
+    const transitions = () => {
+      ctx.drawImage(canvas, 0, 0);
+      const row = ctx.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data;
+      let count = 0, last = row[0] > 127;
+      for (let x = 1; x < canvas.width; x++) { const on = row[x * 4] > 127; if (on !== last) { count++; last = on; } }
+      return count;
+    };
+
+    // Frames on a driven clock: 60 fps, zoom +0.01 per frame.
+    let now = 10_000;
+    maplibregl.setNow(now);
+    map.jumpTo({ zoom: 15.8 }); map.redraw();
+    const frames = [];
+    for (let k = 0; k <= 25; k++) {
+      now += 1000 / 60; maplibregl.setNow(now);
+      const zoom = Math.round((15.8 + 0.01 * k) * 100) / 100; // 16.00 exactly at k = 20
+      map.jumpTo({ zoom }); map.redraw();
+      frames.push({ k, zoom, transitions: transitions() });
+    }
+    maplibregl.restoreNow();
+
+    const at16 = frames.find((f) => f.zoom === 16);
+    const neighbours = frames.filter((f) => f.k === 19 || f.k === 21).map((f) => f.transitions);
+    const median = neighbours.sort((a, b) => a - b)[0];
+    const reproduced = at16.transitions > 1.5 * median;
+    const table = document.getElementById("frames");
+    for (const f of frames) {
+      const tr = table.insertRow(); if (f.zoom === 16) tr.className = "flash";
+      tr.innerHTML = `<td>${f.k}</td><td>${f.zoom.toFixed(2)}</td><td>${f.transitions}</td>`;
+    }
+    document.getElementById("summary").textContent =
+      `maplibre-gl ${version}: at z 16.00 the middle row has ${at16.transitions} transitions; the frames either side have ${neighbours.join(" and ")}. ` +
+      (reproduced ? "Reproduced: one frame at the other scale." : "Not reproduced.");
+    window.__result = { version, reproduced, at16: at16.transitions, neighbours, frames };
+  </script>
+</body>
+</html>

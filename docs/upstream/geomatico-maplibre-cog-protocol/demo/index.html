@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>A projected COG: @geomatico/maplibre-cog-protocol beside @maplibre-yaml/core</title>
+  <!--
+    Side by side, the same Cloud Optimized GeoTIFF in a projected CRS:
+
+      left   @geomatico/maplibre-cog-protocol 0.10.0 (UMD from unpkg), the stock
+             cog:// protocol. A file that is not EPSG:3857 is refused (its error
+             is shown on the map); a file in a geographic CRS passes the check and
+             draws nothing (geomatico/maplibre-cog-protocol#59).
+      right  @maplibre-yaml/core 0.11 (unpkg, no build step), whose cog:// handler
+             routes a Web Mercator file to the geomatico protocol unchanged and
+             warps any other file to Web Mercator tiles in the browser:
+             EPSG:4326 by the closed-form inverse Mercator, a projected CRS
+             through a per-tile mesh (16 x 16 cells, split where the
+             interpolation would be off by more than half a source pixel).
+
+    The two sides load two copies of maplibre-gl (unpkg and esm.sh) on purpose:
+    a protocol is registered per module, and both register "cog".
+
+    Pick the file with ?cog=<key> (keys below); ?left=twin makes the left map
+    draw the file's Web Mercator twin (gdalwarp -t_srs EPSG:3857) through the
+    geomatico protocol, so the two warps can be compared pixel for pixel.
+
+    Serve over HTTP (module scripts and workers need it), e.g.
+      python3 -m http.server 8765 --directory .
+      open http://localhost:8765/
+    verify.mjs beside this page does that headless and saves screenshot*.png.
+  -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.css" />
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "https://esm.sh/maplibre-gl@6.12.0" } }
+  </script>
+  <!-- The geomatico protocol, UMD: window.MaplibreCOGProtocol -->
+  <script src="https://unpkg.com/@geomatico/maplibre-cog-protocol@0.10.0/dist/index.js"></script>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+    header { padding: 10px 16px; border-bottom: 1px solid #ddd; font-size: 14px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+    header h1 { font-size: 15px; margin: 0; }
+    header code { font-size: 12px; }
+    main { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+    .pane { position: relative; display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+    .pane + .pane { border-left: 1px solid #ddd; }
+    .pane h2 { margin: 0; padding: 8px 12px; font-size: 13px; font-weight: 600; background: #f6f6f6; border-bottom: 1px solid #e5e5e5; }
+    .pane h2 small { font-weight: 400; color: #555; }
+    #left, #right-host, ml-map { display: block; height: 100%; min-height: 0; }
+    .status { position: absolute; left: 12px; bottom: 28px; max-width: calc(100% - 24px); background: rgba(255,255,255,.94); border: 1px solid #ccc; border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.4; box-shadow: 0 1px 4px rgba(0,0,0,.15); word-break: break-word; }
+    .status.error { border-color: #c0392b; }
+    .status.ok { border-color: #2e7d32; }
+    .status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>One projected COG, two <code>cog://</code> protocols</h1>
+    <span id="file"></span>
+    <label>File: <select id="pick"></select></label>
+    <label><input type="checkbox" id="twin" /> left draws the EPSG:3857 twin (where one exists)</label>
+  </header>
+  <main>
+    <section class="pane">
+      <h2>@geomatico/maplibre-cog-protocol 0.10.0 <small id="left-sub"></small></h2>
+      <div id="left"></div>
+      <div class="status" id="left-status"></div>
+    </section>
+    <section class="pane">
+      <h2>@maplibre-yaml/core 0.11 <small>cog:// with in-browser reprojection</small></h2>
+      <div id="right-host"></div>
+      <div class="status" id="right-status"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.mjs";
+
+    const ASSETS = "https://docs.maplibre-yaml.org/gallery-assets/cloud-native/";
+    const FILES = {
+      "s2-36QWD": {
+        label: "Sentinel-2 L2A true colour, UTM zone 36N (EPSG:32636), 235 MB",
+        url: "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/36/Q/WD/2020/7/S2A_36QWD_20200701_0_L2A/TCI.tif",
+        note: "The OpenLayers COG example and geomatico/maplibre-cog-protocol#36. Copernicus Sentinel data 2020, AWS Open Data (Element 84).",
+      },
+      "imagery-32632": {
+        label: "maplibre-yaml fixture: imagery, UTM zone 32N (EPSG:32632), 18 KB",
+        url: ASSETS + "imagery-32632.cog.tif", twin: ASSETS + "imagery.cog.tif",
+        note: "A 512 px synthetic image; imagery.cog.tif is the same pixels warped to EPSG:3857 by GDAL.",
+      },
+      "imagery-25832": { label: "maplibre-yaml fixture: imagery, ETRS89 / UTM 32N (EPSG:25832)", url: ASSETS + "imagery-25832.cog.tif", twin: ASSETS + "imagery.cog.tif" },
+      "imagery-3035": { label: "maplibre-yaml fixture: imagery, LAEA Europe (EPSG:3035)", url: ASSETS + "imagery-3035.cog.tif", twin: ASSETS + "imagery.cog.tif" },
+      "imagery-moll": { label: "maplibre-yaml fixture: imagery, Mollweide (ESRI:54009, user-defined GeoKeys)", url: ASSETS + "imagery-moll.cog.tif", twin: ASSETS + "imagery.cog.tif" },
+      "imagery-4326": { label: "maplibre-yaml fixture: imagery, longitude/latitude (EPSG:4326)", url: ASSETS + "imagery-4326.cog.tif", twin: ASSETS + "imagery.cog.tif",
+        note: "Passes the geomatico 0.10.0 projection check (GTModelTypeGeoKey 2) and draws nothing, with no error: issue #59." },
+    };
+    const STYLE = "https://tiles.openfreemap.org/styles/positron";
+
+    const params = new URLSearchParams(location.search);
+    const key = FILES[params.get("cog")] ? params.get("cog") : "s2-36QWD";
+    const file = FILES[key];
+    const twin = params.get("left") === "twin" && file.twin;
+
+    // Header controls
+    const pick = document.getElementById("pick");
+    for (const [k, f] of Object.entries(FILES)) pick.append(Object.assign(document.createElement("option"), { value: k, textContent: f.label, selected: k === key }));
+    const twinBox = document.getElementById("twin");
+    twinBox.checked = Boolean(twin); twinBox.disabled = !file.twin;
+    const nav = () => { const q = new URLSearchParams({ cog: pick.value }); if (twinBox.checked) q.set("left", "twin"); location.search = q.toString(); };
+    pick.onchange = nav; twinBox.onchange = nav;
+    document.getElementById("file").innerHTML = `<code>${file.url}</code>${file.note ? ` <span style="color:#555">${file.note}</span>` : ""}`;
+    document.getElementById("left-sub").textContent = twin ? "drawing the EPSG:3857 twin" : "drawing the same file";
+
+    const leftStatus = document.getElementById("left-status");
+    const rightStatus = document.getElementById("right-status");
+    const say = (el, cls, text) => { el.className = `status ${cls}`; el.textContent = text; };
+    // What verify.mjs reads
+    window.__demo = { key, twin: Boolean(twin), left: {}, right: {} };
+
+    // Right: <ml-map> from @maplibre-yaml/core, a YAML document, fitTo the file
+    const yaml = `
+type: map
+id: ours
+config:
+  center: [0, 0]
+  zoom: 1
+  mapStyle: "${STYLE}"
+  fitTo: { source: imagery, padding: 20 }
+sources:
+  imagery:
+    type: raster
+    url: "cog://${file.url}"
+layers:
+  - id: imagery
+    type: raster
+    source: imagery
+`;
+    const el = document.createElement("ml-map");
+    el.id = "ours";
+    const doc = document.createElement("script");
+    doc.type = "text/yaml";
+    doc.textContent = yaml;
+    el.append(doc);
+    document.getElementById("right-host").append(el);
+    const rightError = (e) => {
+      const d = e.detail ?? {};
+      window.__demo.right.error = String(d.message ?? d.error?.message ?? d.error ?? e.type);
+      say(rightStatus, "error", window.__demo.right.error);
+    };
+    el.addEventListener("ml-map:error", rightError);
+    el.addEventListener("ml-map:layer-data-error", rightError);
+    await import("https://unpkg.com/@maplibre-yaml/core@0.11/register.js");
+
+    // Left: the geomatico protocol on its own copy of maplibre-gl
+    maplibregl.addProtocol("cog", MaplibreCOGProtocol.cogProtocol);
+    const left = new maplibregl.Map({ container: "left", style: STYLE, center: [0, 0], zoom: 1, attributionControl: { compact: true } });
+    window.__demo.leftMap = left;
+    left.on("error", (e) => {
+      const message = e.error?.message ?? String(e.error ?? e);
+      if (e.sourceId !== "imagery" && !/cog|COG|\.tif/i.test(message)) return; // basemap noise
+      window.__demo.left.error = message;
+      say(leftStatus, "error", message);
+    });
+    left.on("load", () => {
+      left.addSource("imagery", { type: "raster", url: `cog://${twin || file.url}`, tileSize: 256 });
+      left.addLayer({ id: "imagery", type: "raster", source: "imagery" });
+    });
+    left.on("idle", () => {
+      if (window.__demo.left.error) return;
+      const src = left.getSource("imagery");
+      const b = src?.bounds;
+      window.__demo.left.bounds = b;
+      if (b && (b[2] - b[0]) < 0.01 && (b[3] - b[1]) < 0.01) {
+        window.__demo.left.silent = true;
+        say(leftStatus, "error", `No error, nothing drawn: the lat/lon file's degrees were read as metres, so its bounds shrank to ${b.map((v) => v.toFixed(5)).join(", ")} (issue #59).`);
+      } else if (src && left.isSourceLoaded("imagery")) {
+        window.__demo.left.loaded = true;
+        say(leftStatus, "ok", twin ? "Drawing the EPSG:3857 twin, the stock path." : "Drawing the file.");
+      }
+    });
+
+    // Camera: the two maps follow each other; the right map leads (fitTo the file)
+    let syncing = false;
+    const follow = (from, to) => () => {
+      if (syncing) return; syncing = true;
+      to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: from.getBearing(), pitch: from.getPitch() });
+      syncing = false;
+    };
+    el.addEventListener("ml-map:load", () => {
+      const right = el.getMap();
+      window.__demo.rightMap = right;
+      follow(right, left)();
+      right.on("move", follow(right, left));
+      left.on("move", follow(left, right));
+      const check = () => {
+        if (right.getSource("imagery") && right.isSourceLoaded("imagery") && right.areTilesLoaded()) {
+          window.__demo.right.loaded = true;
+          const b = right.getSource("imagery").bounds;
+          say(rightStatus, "ok", `Drawing the file, warped to Web Mercator in the browser. Extent ${b ? b.map((v) => +v.toFixed(3)).join(", ") : "n/a"}.`);
+        }
+      };
+      right.on("idle", check);
+      check();
+    });
+  </script>
+</body>
+</html>
