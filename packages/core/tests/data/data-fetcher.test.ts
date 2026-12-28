@@ -688,6 +688,36 @@ describe("DataFetcher", () => {
       expect(passedSignal.aborted).toBe(true);
     });
 
+    it("with retries on, a caller's abort is not retried: one attempt, then the rejection (ml-r89)", async () => {
+      abortAwareFetch();
+
+      const retrying = new DataFetcher({
+        cache: { enabled: false, defaultTTL: 0, maxSize: 0 },
+        retry: { enabled: true, maxRetries: 2, initialDelay: 10, maxDelay: 10 },
+      });
+      const external = new AbortController();
+      const promise = retrying.fetch(testUrl, { signal: external.signal });
+      setTimeout(() => external.abort(), 20);
+
+      await expect(promise).rejects.toThrow("aborted");
+      // Past every backoff a retry would have waited for.
+      await new Promise((r) => setTimeout(r, 100));
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("with retries on, a timeout still retries (the control for the caller-abort case)", async () => {
+      abortAwareFetch();
+
+      const retrying = new DataFetcher({
+        cache: { enabled: false, defaultTTL: 0, maxSize: 0 },
+        retry: { enabled: true, maxRetries: 2, initialDelay: 10, maxDelay: 10 },
+        timeout: 20,
+      });
+
+      await expect(retrying.fetch(testUrl)).rejects.toThrow();
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+    });
+
     it("removes its abort listener from the external signal after the fetch settles", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
