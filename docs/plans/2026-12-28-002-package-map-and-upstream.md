@@ -1,0 +1,210 @@
+---
+title: "Package map for the split, and the upstream list"
+type: design
+date: 2026-12-28
+status: working draft (companion to ADR-002; nothing here is decided)
+companion: 2026-12-28-001-adr-002-package-split-and-naming.md
+measured_on: main at fce47ca6
+---
+
+# Package map for the split, and the upstream list
+
+Companion to ADR-002. The ADR decides the cut and the rules; this document says where every file in the tree goes, where the work in flight lands, and what is offered upstream. Package names use the `@nolli` scope, reserved on npm on 2026-12-28, as working names. The scope is reserved, not decided.
+
+## 1. The packages
+
+| Package | Working name | What it is | Depends on | Version group |
+|---|---|---|---|---|
+| Document | `@nolli/document` (alt. `@nolli/mapspec`) | parse, validate, diagnose, normalize, compile, emit, convert; JSON Schemas; document versions and migrations; the plugin slot and the reader interface | `yaml`, `zod`; `toml-eslint-parser` lazy; nothing in this repo | framework, lockstep |
+| Runtime | `@nolli/runtime` (alt. `@nolli/web`) | `<ml-map>`, `<ml-scrollytelling>`, renderer, interactions, data loading, live documents, legends, React entry | `@nolli/document`; `maplibre-gl` peer; formats plugin as an optional peer loaded on demand | framework, lockstep |
+| Astro | `@nolli/astro` | `Map`, `FullPageMap`, `Scrollytelling`, `Chapter`; content-collection loaders | `@nolli/document`, `@nolli/runtime` | framework, lockstep |
+| CLI | `@nolli/cli`, bin `nolli` (alias `mlym` kept) | validate, emit, convert, schema, init, breaks, prepare, bake, preview | `@nolli/document`, formats plugin; `@nolli/runtime` for preview | framework, lockstep |
+| npx entry | `nolli` (bare; replaces the `maplibre-yaml` wrapper) | `npx nolli init` with no install | `@nolli/cli` | framework, lockstep |
+| Formats plugin | descriptive bare name, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
+| Effects plugin | `mapfx` (bare, free) or `maplibre-effects` | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
+
+Not a package: `docs/` (site at the new domain), `examples/`, `e2e/`. They stay in this monorepo. The Python package is deferred.
+
+## 2. Where every directory in `core/src` goes
+
+Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugin (already outside core). "Split" means the directory is divided; the file list says how.
+
+| Today | Goes to | Notes |
+|---|---|---|
+| `parser/` | D | whole. `extension-needs.ts` and `document-text.ts` stop importing `formats/decoders` and call the reader interface instead |
+| `schemas/` | D | whole. `scrollytelling.schema.ts` takes `STORY_MAP_KEYS` from a D-side `story/keys.ts` |
+| `model/` | D | whole; owns `read-v2.ts`, `to-model.ts`, the version fork and future migrations |
+| `classify/` | D | whole, including `breaks.ts` (pure computation over values; the CLI `breaks` command uses it). Only `classify-runtime.ts` in the renderer is R |
+| `emitter/` | D | whole, including `lower-light.ts`, `lower-effects.ts`, `lower-formats.ts`, `lower-grid.ts`. Emit calls `fallback()` through the plugin slot |
+| `convert/` | D | whole |
+| `export/` | D | the eject-class registry |
+| `extensions/` | D | becomes the generic plugin slot (§4) |
+| `i18n/` | D | whole |
+| `sun/` | D | solar math, `light.sun` checks, time templating of the sun. Erases to spec `light` on emit |
+| `types/` | D | whole |
+| `utils/` | D, mostly | `attribution.ts` (sanitizer, pure), `bounds.ts`, `html.ts`, `suggest.ts`, `document-base.ts`, `image-refs.ts`, `tile-url.ts`, `config-resolver.ts`, `console-text.ts` → D. `swapped-center.ts` takes `Bounds` from D. `event-emitter.ts`, `fit-padding.ts` → R |
+| `components/` | R, except one file | `student-messages.ts` → D (diagnostics are part of the format). Everything else (elements, error card, loading indicator, chunk cards, author hints, ingest) → R |
+| `renderer/` | R | whole, including `update/` (live documents), `scene-3d.ts`, `classify-runtime.ts`, `legend-builder.ts`, `time-sources.ts`, `playback-control.ts`, `flow-layers.ts`. The `*-host.ts` files become R's implementations of interfaces that F defines |
+| `data/` | R, except one file | fetcher, polling, streaming, live, merge, cache, retry → R. `resolve-stac.ts`: the resolver → F; the document-aware asset choice (`type:`, `asset:`, `version:`) → D as a rule that produces resolver options |
+| `interactions/` | R | whole; `geometry-bounds.ts`'s `Bounds` type → D |
+| `scrollytelling/` | R | the DOM-free engine stays R (Astro depends on R anyway); `keys.ts` → D |
+| `ui/` | R | whole |
+| `formats/` | split, see below | |
+| `effects-host.ts`, `extension-slots.ts`, `extensions-eager.ts`, `capabilities.ts` | D | folded into the plugin slot |
+| `react.ts`, `register*.ts`, `maplibre.ts`, `index.ts` | R | entries |
+
+### `formats/` file by file
+
+| File(s) | Goes to | Why |
+|---|---|---|
+| `http.ts`, `lib/cloud-reader.ts` | F | range requests and the static-host workarounds; no document knowledge |
+| `pmtiles.ts`, `lib/pmtiles.ts` | F | protocol registration and header reads |
+| `cog.ts`, `cog-header.ts`, `cog-protocol.ts`, `lib/cog.ts`, `lib/cog-first-block.ts`, `lib/cog-reader.ts`, `lib/cog-warp.ts`, `lib/cog-render.ts` | F | protocol, preflight, tile reading, warping, band rendering. `cog-render` takes a colour ramp as an option; today it reaches into classify palettes |
+| `cog-spec.ts` | D | constants the parser's `cog-checks.ts` validates against |
+| `cog-runtime.ts` | R | wiring between the renderer and the protocol |
+| `lib/proj.ts`, `lib/epsg-table.ts`, `crs.ts` | F | reprojection and the generated EPSG table; `crs.ts` stays F if it needs the table, otherwise the check moves to D. Verify |
+| `flatgeobuf.ts`, `lib/flatgeobuf.ts`, `geoparquet.ts`, `lib/geoparquet.ts`, `lib/geoparquet-brotli.ts`, `hyparquet-compressors.d.ts`, `zstd-unavailable.ts`, `lib/decode-worker.ts` | F | readers to GeoJSON with size limits and callbacks as options |
+| `columns.ts` | D | GeoParquet column selection reads expressions, popups, legends, `classify:` and story actions. Produces the `columns` option F accepts |
+| `detect.ts`, `errors.ts`, `large-data.ts`, `wording/*`, `describe-failure.ts` (the wording half) | D | detection from scheme, extension or `format:`; limits and hints; the plain-language catalogue. F returns structured error codes; D owns the words |
+| `lib/stac.ts` | F | catalog → collection → item → asset with caps, options in |
+| `grid.ts`, `lib/grid.ts`, `lib/png.ts`, `lib/geotiff-bands.ts` | F | grid decoders (PNG-encoded fields, grib2json, GeoTIFF bands) |
+| `lib/flow/*` | R, lazy chunk | the WebGL particle and scalar-field layers are rendering code, not a format. ADR-001 class: deviation. The 2026-11-14 decision keeps them in the framework behind a lazy module, not in effects; revisit if they grow a fallback story |
+| `lib/geojson-split.ts`, `lib/geojson-tiler*.ts` | R, lazy chunk | large-GeoJSON tiling in a worker is loading machinery (the 2026-12-24 large-vector plan) |
+| `protomaps-basemap.ts`, `protomaps-style.ts` | D | the `mapStyle: { pmtiles, flavor }` shorthand lowers to a style; used by emit and the renderer; bundles `@protomaps/basemaps` |
+| `decoders.ts`, `host-link.ts` | R | the on-demand chunk seam; becomes R's implementation of the reader interface |
+| `build-flags.d.ts`, `worker-source.d.ts`, `proj4-lib.d.ts` | with their users | build typings |
+
+### Outside core
+
+| Today | Goes to |
+|---|---|
+| `packages/effects/*` | E, as is. Its `host.ts` is rewritten against the generic slot |
+| `packages/astro/*` | `@nolli/astro`; `utils/loader.ts`, `collections*.ts`, `feature-ref-*.ts`, `zod-bridge.ts` import D; components import R |
+| `packages/cli/commands/{validate,emit,convert,schema,init,breaks}` | CLI on D, with a Node reader from F for cloud checks and STAC |
+| `packages/cli/commands/{prepare,bake}`, `lib/{cog-refs,stac,data-loader,rasterize,bake}` | CLI on D and F; `bake` keeps `sharp` |
+| `packages/cli/commands/preview`, `preview/*` | CLI on R through Vite |
+| `packages/maplibre-yaml` | retired; bare `nolli` takes its role |
+
+## 3. New seams that must exist before the move
+
+1. **The plugin slot** (D). One realm-global registry, `globalThis[Symbol.for("nolli/plugins")]`, with an integer protocol version and kinds: `effects`, `reader`, later `models`. Replaces the effects slot, the version-keyed format host link, and `extension-slots.ts`. A plugin registers `{ kind, protocol, impl, paramSchemas?, jsonSchemaFragments? }`. D validates params through it at parse time and calls `fallback()` on emit; R attaches at render time.
+2. **The reader interface** (D declares, F implements, R and CLI supply). Capabilities rather than bytes: `probe(url, hint) → { format, header, crs, columns, size }`, `readFeatures(url, { columns, limits, callbacks })`, `resolveStac(ref, options)`, `decodeGrid(...)`. Validation without a reader runs the offline subset and says so.
+3. **Error codes, not words, across the boundary.** F throws `FormatError { code, detail }`; D maps codes to the student-facing catalogue and i18n. `describe-failure.ts` splits along that line.
+4. **Boundary lint.** `eslint-plugin-boundaries` or `no-restricted-imports` with the ADR's dependency rules, warn first, error before extraction. Add the subpath entries `core/document`, `core/runtime`, `core/formats` so the rules can be checked before any package exists.
+
+## 4. Where the work in flight lands
+
+| Plan or unit | Lands in |
+|---|---|
+| 0.12 looks (ml-3mwb U1), shared GLSL helpers (U2), `i.sun`/`i.lit` (U4), attributes and `i.camera`/`blend`/`i.edge` (U5), ground shadows (U7), screen backend (U8), line backend (U9), fill backend and shared pipeline (U10) | E |
+| `light.sun` schema, solar function, erasure (U3) | D (`sun/`, `schemas/`, `emitter/lower-light.ts`) |
+| Time-templated sun, `setSun`, chapter `setGlobalStateProperty` (U6) | D for the schema and chapter action; R for `setSun` and state |
+| Binding profiles and docs (U11) | docs |
+| Unified effects contract (U1–U8): contract inputs as data, audit, committed matrix, one `i.*` assembly, write-once registration, one guard, demo pages, the guide | E for code and the matrix; docs and `e2e/` for pages and tests |
+| Flow and field layers and a time dimension | D for the layer and `type: time` schemas and checks; R for `flow-layers.ts`, `time-sources.ts`, `playback-control.ts` and the lazy flow chunk; F for grid decoding |
+| Large vector data off the main thread | R, lazy chunk; one upstream filing (§5) |
+| Spikes S1–S2 | inputs to the 0.12 plan; no package of their own |
+| JSON Schema and agent affordances | D |
+| Schema versioning RFC (dual-version parsing, shims) | D, `model/` |
+
+Rule for the agents on those plans: keep landing in `core` and `effects` as today. The lint rule, once in warn mode, tells each unit which future package its files belong to; nothing needs to move early.
+
+## 5. Upstream
+
+Three lists, because "contribute to the ecosystem" means three different things.
+
+### 5a. Offer: code of ours that belongs upstream
+
+| What | To | What stays with us afterwards |
+|---|---|---|
+| Non-Mercator COG warping: EPSG:4326 in closed form, projected CRSs through a proj4 mesh (`lib/cog-warp.ts`, `lib/proj.ts`); COG header preflight; an optional `geotiff` `Pool` (bead ml-cnv.12) | `@geomatico/maplibre-cog-protocol` | the palette and ramp options, STAC glue, and the document-side checks. If accepted, F wraps upstream for COG instead of carrying its own protocol |
+| Static-host range workarounds: Fastly's 416 on oversized suffix ranges, GitHub Pages hiding `Content-Range` cross-origin (`http.ts`, `lib/cloud-reader.ts`) | `pmtiles` (JS), `flatgeobuf` (JS) where each does its own fetching | our shared reader keeps the strategy for formats that do not |
+| GeoParquet to GeoJSON: geo metadata, WKB decode, footer and bbox-column prefetch, codec loading including the brotli and zstd paths | the `hyparquet` ecosystem, as a sibling reader package or examples | the document-driven column selection (D) |
+| The bundled EPSG definitions table and its generator (`lib/epsg-table.ts`) | `proj4js` as an optional definitions bundle, if nothing equivalent exists; check `epsg-index` first | a thin loader |
+| Four maplibre-gl bugs already beaded: pattern flash at integer zoom (ml-aot.140), overzoom `latestRawTileData` drift (ml-lzu), globe `queryRenderedFeatures` miss on a zoom-0 extrusion (ml-6dv), worker not posting URL data back, #9280 (ml-07fu) | `maplibre-gl` issues, with our reproductions | the workarounds until the fixes ship in our supported range |
+| A `CustomLayerInterface` tile-access API: the effects backends reuse MapLibre's tile selection and tile bytes by reaching past the public API. ADR-001 names this as MapLibre's gap. The effects package is the evidence for a feature request, and the 0.12 terrain work (`renderToTerrainTile`, ml-3mwb.7.8) adds to it | `maplibre-gl` design discussion | the backends, now on a public API |
+| The `by-view GeoParquet` profile ask already drafted in the large-data plan | `tylertoo` | the `prepare` recipes |
+
+Order: COG first, because it decides how big the formats plugin is; then the range workarounds; the maplibre-gl bugs any time, since they cost nothing but a reproduction; the tile-access API after the unified contract lands, when the need is documented.
+
+### 5b. Adopt: code of ours that an upstream already does
+
+| Ours | Upstream to evaluate | Condition |
+|---|---|---|
+| `lib/stac.ts`, the static-catalog resolver | `stac-js` | keeps our caps (document and fetch limits) and runs in the browser without a build step |
+| `lib/geojson-tiler*.ts` | `@maplibre/geojson-vt` worker path, already bundled | the large-vector plan's numbers decide (bead ml-07fu) |
+| `protomaps-style.ts` layers lowering | `@protomaps/basemaps`, already bundled | nothing to do beyond staying current |
+
+### 5c. Announce: entries and docs
+
+- awesome-maplibre: one entry each for the formats plugin and the effects plugin, under data and rendering; one entry for the framework under "built with". After the rename, not before.
+- The "Writing effects" guide and the contract matrix are the public face of the effects plugin; the plugin's README points at them.
+- The docs gallery that reproduces MapLibre's examples in a document is the clearest demonstration of the authoring pitch; keep it, link it from the framework entry.
+
+### What we keep because it is the point
+
+The document format and compiler with plain-language diagnostics; `classify:` with its legend; stories and live documents; the effect contract with fallback by construction; document-aware cloud reads from a static host; `prepare`'s large-data guidance. None of this has an upstream, and none of it should be made to look like one.
+
+## 6. Naming the formats plugin
+
+Descriptive and bare, so any MapLibre user finds it without knowing the framework. The right name depends on what survives §5a. If geomatico takes the COG work, the plugin is mostly readers and a resolver, and a name like `maplibre-cloud-sources` or `maplibre-static-sources` fits ("sources" is MapLibre's own word for where data comes from). If the COG protocol stays with us, `maplibre-cloud-formats` covers protocols and readers both. Decide after the upstream answer, not before.
+
+## 7. Order of work
+
+Maintainer decision, 2026-12-28: only §5 starts before 0.12 ships. Nothing in §2, §3 or §4 moves until then; the agents on the 0.12 plans keep landing in `core` and `effects` as today.
+
+**Now**
+1. Open the COG conversation with geomatico (§5a, first row). Its answer decides §6.
+2. File the four maplibre-gl bugs with reproductions (ml-aot.140, ml-lzu, ml-6dv, ml-07fu).
+3. Draft the range-workaround offers to `pmtiles` and `flatgeobuf`; check `epsg-index` before offering the EPSG table.
+
+**After 0.12**
+4. Boundary lint in warn mode with the §2 mapping as its rule set.
+5. Cut the knots: host interfaces inverted, parser off `formats/decoders`, messages to D, type strays to D.
+6. Build the plugin slot and the reader interface inside `core`; move effects and the lazy format chunks onto them.
+7. Subpath entries `core/document`, `core/runtime`, `core/formats`; lint to error mode.
+8. Extract the packages and rename in one release, timed against the course term that starts January 2027 (see ADR-002 open question 9); deprecate the old names; redirect the domain; keep `<ml-map>` and `mlym` as aliases.
+9. awesome-maplibre entries and posts.
+
+## 8. Two workstreams
+
+Maintainer direction, 2026-12-28: run the upstream offers and the refactor as separate agent workstreams. The class stays on 0.12. Neither workstream touches files the 0.12 effects agent or the docs-triage agent owns.
+
+### Why they separate cleanly
+
+- **Different trees.** Upstream work happens in forks of other repositories and in drafts; the refactor happens in `packages/`. Nothing overlaps.
+- **Different clocks.** Upstream is now, and its pace is set by other maintainers. The refactor waits for the 0.12 tag and then moves fast.
+- **Different authority.** Upstream posts under the maintainer's GitHub identity and is outward-facing; the refactor is internal until the release.
+- **Students are insulated by the pin.** Course pages load `@maplibre-yaml/core@0.12` by minor from unpkg or esm.sh. Nothing on `main` after 0.12 reaches them. Class-critical fixes go on a `release/0.12.x` branch cut at the 0.12.0 tag, as `release/0.6.x` was, and publish as 0.12.x patches. Check the release workflow concurrency bug (ml-tfd.9) before relying on that branch to publish.
+
+### Workstream A: upstream offers (now)
+
+**Home.** Forks of the upstream repositories under a separate directory, not this repo. Drafts and reproductions in this repo under `docs/upstream/<target>/` on their own worktree, if kept in the repo at all. No file under `packages/` changes.
+
+**Order and form.**
+1. **geomatico, ask before PR.** Open one issue: what we built (EPSG:4326 in closed form, projected CRSs through a proj4 mesh at under half a pixel, header preflight, optional `geotiff` pool), a standalone demo page that shows a projected COG drawn by their protocol and by ours side by side, the plan that describes the approach (`docs/plans/2026-12-05-001-feat-reprojection-plan.md`), and the question of whether they want it. A PR follows a yes. The repo is small and MIT; a large unannounced PR would be the wrong first contact.
+2. **maplibre-gl, four issues with minimal reproductions.** Use the maplibre-gl CDN in a jsfiddle or codepen, one per bead (ml-aot.140, ml-lzu, ml-6dv, ml-07fu), following their issue template. Search existing issues first; two of these may already have threads to join rather than open.
+3. **pmtiles and flatgeobuf, issues with a reproducing host.** A file on GitHub Pages and a file behind Fastly, the request that fails, the fallback we use. Check whether the JS libraries already handle either case before filing.
+4. **hyparquet (`hyparam/hyparquet`), lowest priority.** Ask whether a GeoParquet reader belongs as an example or sibling package before writing one.
+5. **The CustomLayer tile-access proposal waits** until the unified effects contract lands and the need is documented; MapLibre takes features through design proposals, not issues.
+
+**Authority line.** The agent drafts issue bodies, reproductions and fork branches, and prepares the exact `gh issue create` or PR command. The maintainer files, or says "file it" per item. Nothing is posted to another project without that.
+
+**Beads.** ml-0vdf.1, ml-0vdf.2, and the four maplibre-gl beads. `ready-for-agent` stays human-applied.
+
+### Workstream B: the refactor (prep now, tree after 0.12)
+
+**Home.** This worktree (`library-shuffle`, branch `mariogiampieri/library-shuffle`). Until the 0.12 tag exists, only `docs/plans/` changes here.
+
+**Before the 0.12 tag, docs and analysis only.**
+1. Merge the two ADR documents to `main` as plan prose, so the 0.12 and docs-triage agents can read them from `main`.
+2. Write the plugin slot and reader interface as an RFC: shapes, protocol version, the offline subset of checks, error codes. This is the design most likely to be wrong on the first try, so it should be argued on paper first.
+3. Draft the boundary lint configuration as a file in `docs/plans/`, not yet wired, using §2 as its rule set.
+4. Write a read-only import-graph check that reports every import crossing the §2 boundaries, run it against `main` as 0.12 units land, and keep the knot list current. Do not fix anything it finds.
+5. Write the rename checklist: domain and redirect, `$schema` URLs, `npm deprecate` text, the element-tag aliases, the template repository's import map, the awesome-maplibre entries, the README and docs front page.
+
+**After the 0.12 tag, small PRs on `main`, never one long branch.** Lint in warn mode; knots cut one directory at a time; the slot and reader; subpath entries; lint to error. Each PR passes `pnpm presubmit` and changes no behaviour, so they can merge while docs triage and bug fixes continue. The extraction and rename are the one large release PR at the end, timed against the course term (ADR-002 open question 9). A long-lived refactor branch would rot against every other PR and is the main failure mode to avoid.
+
+**File ownership while 0.12 is open.** The 0.12 effects agent owns `packages/effects/`, `core/src/effects-host.ts`, `core/src/emitter/lower-light.ts`, `core/src/sun/`, `core/src/schemas/map*.schema.ts` and the docs gallery. The docs-triage agent owns `docs/src/content/docs/`. Workstream A owns `docs/upstream/` and external forks. Workstream B owns `docs/plans/2026-12-28-*` and, after the tag, the `core` package structure, the ESLint configuration and `scripts/`.
+
+**Beads.** ml-0vdf is the epic. Prep tasks can start now; tree tasks are deferred in beads until 0.12 ships.
