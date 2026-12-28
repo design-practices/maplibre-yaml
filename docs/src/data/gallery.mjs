@@ -328,6 +328,7 @@ export const GROUPS = [
     reference: [REF_ELEMENT],
     entries: [
       { slug: "trust-a-map-document", title: "Trust a map document", kind: "yaml-js", note: "The page sets `trust`, `allow-html` and `allowed-origins`: `click.emit` reaches page JavaScript, an `!html` popup renders, and a source on an unlisted host is refused.", guides: [POPUPS], reference: [{ label: "Trust and allowed origins", href: "/reference/elements/#trust-and-allowed-origins" }] },
+      { slug: "set-state-from-a-story", title: "Set the map's state from a story", kind: "yaml", note: "Chapters set `state:` values with `setGlobalStateProperty` as you scroll: one moves `light.sun`, one recolours the tallest buildings.", story: true, guides: [STORY_HTML, STORY_ASTRO], reference: [{ label: "Chapter actions", href: "/schema/scrollytelling/#chapter-actions" }] },
     ],
   },
   {

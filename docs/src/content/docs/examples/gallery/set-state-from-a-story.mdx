@@ -1,0 +1,26 @@
+---
+title: Set the map's state from a story
+description: "Story chapters that set state: values with setGlobalStateProperty as you scroll: one moves the sun, one picks out the tallest towers"
+tableOfContents: false
+---
+
+import GalleryStory from '../../../../components/GalleryStory.astro';
+import { Code } from '@astrojs/starlight/components';
+import config from '../../../../../public/configs/gallery/set-state-from-a-story.yaml?raw';
+
+Lower Manhattan on a midsummer day, in 3D buildings from OpenStreetMap. The story declares two `state:` values, and two of its chapters set one each with `action: setGlobalStateProperty` as they start, then put it back as you scroll past. **Evening** sets `hour`, which the sun reads, so the light swings from the east faces to the west. **The tallest towers** sets `towers`, which the buildings' colour reads, so the buildings of 150 m or more turn red. The params panel in the corner follows each change.
+
+<GalleryStory src="/configs/gallery/set-state-from-a-story.yaml" />
+
+## The complete document
+
+<Code code={config} lang="yaml" title="set-state-from-a-story.yaml" />
+
+## What to notice
+
+- `setGlobalStateProperty` is MapLibre's name for writing global state, and `property` is the `state:` key. The write goes through the map as the params panel's does: the key must be declared under `state:`, and the panel's row follows.
+- `hour` is a `type: time` parameter, and `light.sun` names it in `time: "{hour}"`, so setting it moves the sun. A time key takes only one of its `values`.
+- `towers` is a plain key. The layer reads it with `["global-state", "towers"]` inside an ordinary `case` expression; any filter, paint or layout expression can.
+- Each `onChapterExit` puts its value back, so scrolling up or down through the story always shows the same light and colours in each chapter.
+
+More: [Run actions as a chapter starts or ends](/schema/scrollytelling/#chapter-actions), [The sun](/schema/map-config/#the-sun) and [Values readers can change](/schema/map-config/#runtime-state-and-parameters).
