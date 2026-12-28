@@ -2,7 +2,7 @@
 title: "RFC: one plugin slot and a reader interface (ADR-002 prerequisite)"
 type: rfc
 date: 2026-12-28
-status: draft for maintainer review (bead ml-0vdf.3)
+status: accepted 2026-12-28 (maintainer concurred with the recommendations; bead ml-0vdf.3). Implementation waits for the 0.12 tag.
 companions: 2026-12-28-001-adr-002-package-split-and-naming.md, 2026-12-28-002-package-map-and-upstream.md
 measured_on: main at fce47ca6
 ---
@@ -171,10 +171,16 @@ The document package generates `schemas/json/*` from zod today. With `jsonSchema
 4. Register the `reader` kind from the formats code and delete the three `*-host.ts` interfaces in the renderer.
 5. Only now do the boundary lint rules for formats pass in error mode.
 
-## 8. Open questions for the maintainer
+## 8. Decisions (maintainer, 2026-12-28)
 
-1. Is one registered plugin per kind enough, or should `effects` allow several registries on one page (two effect packages)? The current single host says one; the slot could hold a list later without a protocol bump if `impl` arrays are allowed from the start.
-2. Should the reader's `Probe` be the public API that `mlym prepare` and the Python tooling would also use? If so it deserves its own stability promise.
-3. Does a plugin declare the document version range it understands (`version: 2` today)? Cheap to add to `Registered` now, awkward to add later.
-4. Should the offline phase refuse to emit when a check could not run, or emit with the `info` diagnostic? The ADR's escape-hatch rule argues for emitting.
-5. The slot key during the transition: `"@maplibre-yaml/plugins"` with the old effects key as fallback, or jump straight to the new brand's key once the name is settled.
+The five questions were put to the maintainer with a recommendation each; the maintainer concurred with all five.
+
+1. **One plugin per kind is the behaviour, a list is the shape.** The slot stores an array per kind from the first protocol, so a second effects registry on one page can be allowed later without a protocol bump. Until then the document package reads the first entry and warns once if a second arrives.
+2. **`Probe` is public API, marked experimental until the formats plugin's first release.** `mlym prepare` and future tooling target it. From the plugin's 1.0 it carries the same stability promise as the rest of the plugin surface.
+3. **A plugin declares the document version range it understands.** `Registered` gains `documentVersions: { min: number; max?: number }`. The document package warns when a document's `version:` is outside the range and treats the plugin as absent for that document. Added now because it is cheap now and awkward later.
+4. **Emit proceeds when a check could not run.** The offline pass is enough to write `style.json`; a skipped checked-phase emits one `info` diagnostic. This follows the escape-hatch rule in ADR-002: anything authored can always be lowered to plain MapLibre.
+5. **Slot key during the transition: `"@maplibre-yaml/plugins"`, with the old effects key read as a fallback for one minor.** The key becomes the new brand's at the rename, as a one-line constant change, with the same one-minor fallback.
+
+## 9. What happens next
+
+Implementation is bead-tracked under ml-0vdf and deferred until the 0.12 tag (§7 gives the order inside `core`). Before the tag, the only RFC-related work is keeping this document true as 0.12 units change the seams it describes, which the read-only import-graph check (ml-0vdf.5) will surface.

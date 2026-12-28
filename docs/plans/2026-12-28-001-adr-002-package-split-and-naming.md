@@ -331,8 +331,8 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 2. **The document package's name.** `document`, `mapspec`, or another word that avoids "spec".
 3. **Plugin names.** Whether effects publishes as `mapfx`, `maplibre-fx` or similar, and what the formats plugin is called.
 4. **The element-tag prefix** after the rename, and how long `<ml-map>` stays registered.
-5. **The reader interface's exact shape**, and which checks run offline when no reader is supplied.
-6. **The plugin slot protocol**: shape, versioning, and whether a plugin can declare which document version range it understands.
+5. ~~The reader interface's exact shape, and which checks run offline when no reader is supplied.~~ Resolved by the RFC `docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md`, accepted 2026-12-28.
+6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.
 7. **JSON Schema fragments from plugins**: published by each plugin, or generated into the document package's schema from a registry.
 8. **Upstreaming**: whether `@geomatico/maplibre-cog-protocol` accepts the reprojection work, and what remains for the plugin if it does.
 9. **Timing**: the exact release that carries the split and rename. The course term starts January 2027 (ml-zob); either rename after it ends, or teach the new name from the start, which would need the rename ready before students begin.
