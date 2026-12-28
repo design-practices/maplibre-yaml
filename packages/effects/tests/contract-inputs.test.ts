@@ -34,6 +34,7 @@ import {
 } from "../src/glsl";
 import { FILL_VERTEX_SHADER, fillVertexShader } from "../src/backends/fills/impl";
 import { buildLineFragmentShader } from "../src/backends/lines/shader";
+import { buildScreenShader } from "../src/backends/screen/shader";
 import { attributeLayout } from "../src/backends/shared/feature-table";
 import { packVertices, readVertex, STAGING } from "../src/backends/extrusions/vertex-format";
 import { blueprint, tonalHatch } from "../src/builtins";
@@ -115,7 +116,6 @@ describe("neutral values", () => {
   it("every input has a neutral value on every kind the contract covers (R6), a literal of its type", () => {
     expect(CONTRACT_KINDS.map((k) => k.id)).toEqual([
       ...BUILT_KINDS,
-      "frame",
       "model",
       "tiles",
       "circle",
@@ -172,9 +172,19 @@ const LINE_FS = buildLineFragmentShader(
   assembleFragment
 );
 
+// the whole frame: a pass that reads every frame input (ml-3mwb.7.10)
+const FRAME_FS = buildScreenShader("vec4 effect_color(EffectInput i) { return i.color; }", [], false);
+
 type Today = Partial<Record<ScalarInputName, { value: string; evidence: [src: string, line: string][] }>>;
+/** The whole frame's own inputs, which every layer kind writes as its neutral constant. */
+const frameInputs = (src: string): Today => ({
+  color: { value: "vec4(0.0)", evidence: [[src, "i.color = vec4(0.0);"]] },
+  frameUv: { value: "vec2(0.5)", evidence: [[src, "i.frameUv = vec2(0.5);"]] },
+  frameSize: { value: "vec2(1.0)", evidence: [[src, "i.frameSize = vec2(1.0);"]] },
+});
 const TODAY: Record<BuiltKind, Today> = {
   wall: {
+    ...frameInputs(FS),
     isRoof: { value: "false", evidence: [[VS, "fx_v_roof = roof ? 1.0 : 0.0;"], [FS, "i.isRoof = fx_v_roof > 0.5;"]] },
     edge: { value: "0.0", evidence: [[FS, "i.edge = fx_v_roof > 0.5 ? min(min(fx_v_edge.x, fx_v_edge.y), fx_v_edge.z) : 0.0;"]] },
     along: { value: "0.0", evidence: [[FS, "i.along = 0.0;"]] },
@@ -182,6 +192,7 @@ const TODAY: Record<BuiltKind, Today> = {
     width: { value: "0.0", evidence: [[FS, "i.width = 0.0;"]] },
   },
   roof: {
+    ...frameInputs(FS),
     uv: { value: "vec2(0.5)", evidence: [[VS, "fx_v_uv = roof ? vec2(0.5) : a_uv;"], [FS, "i.uv = fx_v_uv;"]] },
     // (0, a_fh) with a_fh packed 0 on a roof: see "roof faceSize" below
     faceSize: {
@@ -197,6 +208,7 @@ const TODAY: Record<BuiltKind, Today> = {
     width: { value: "0.0", evidence: [[FS, "i.width = 0.0;"]] },
   },
   fill: {
+    ...frameInputs(FS),
     uv: { value: "vec2(0.5)", evidence: [[FILL_VERTEX_SHADER, "fx_v_uv = vec2(0.5);"], [FS, "i.uv = fx_v_uv;"]] },
     faceSize: { value: "vec2(0.0)", evidence: [[FILL_VERTEX_SHADER, "fx_v_face = vec2(0.0);"], [FS, "i.faceSize = fx_v_face;"]] },
     normal: {
@@ -222,19 +234,21 @@ const TODAY: Record<BuiltKind, Today> = {
     width: { value: "0.0", evidence: [[FS, "i.width = 0.0;"]] },
   },
   line: {}, // read from the line shader's own main() below
+  frame: {}, // and the frame's
 };
 
-/** Every `i.<name> = <GLSL literal>;` a line shader's main() writes. */
-function lineConstants(): Today {
+/** Every `i.<name> = <GLSL literal>;` an assembled shader's main() writes. */
+function constants(src: string): Today {
   const out: Today = {};
-  for (const m of LINE_FS.matchAll(/^ {2}i\.(\w+) = ([^;]+);$/gm)) {
+  for (const m of src.matchAll(/^ {2}i\.(\w+) = ([^;]+);$/gm)) {
     const name = m[1] as ScalarInputName;
     if (!CONTRACT_INPUTS.some(([, n]) => n === name)) continue;
-    if (literal(typeOf(name), m[2]!)) out[name] = { value: m[2]!, evidence: [[LINE_FS, m[0].trim()]] };
+    if (literal(typeOf(name), m[2]!)) out[name] = { value: m[2]!, evidence: [[src, m[0].trim()]] };
   }
   return out;
 }
-TODAY.line = lineConstants();
+TODAY.line = constants(LINE_FS);
+TODAY.frame = constants(FRAME_FS);
 
 const same = (type: string, a: string, b: string) => expect(literal(type, a), `${a} vs ${b}`).toEqual(literal(type, b));
 
@@ -247,8 +261,18 @@ describe("the built kinds' neutral values are what each kind supplies today (KTD
     }
   });
 
-  it("lines write normal, diffuse, height, isRoof and edge as constants (and nothing else)", () => {
-    expect(Object.keys(TODAY.line).sort()).toEqual(["diffuse", "edge", "height", "isRoof", "normal"]);
+  it("lines write normal, diffuse, height, isRoof and edge as constants (and nothing else, beyond the frame's inputs)", () => {
+    expect(Object.keys(TODAY.line).sort()).toEqual(["color", "diffuse", "edge", "frameSize", "frameUv", "height", "isRoof", "normal"]);
+  });
+
+  it("the whole frame writes every layer input, and sun, lit and camera, as constants; its own inputs, time, screen and block live (ml-3mwb.7.10)", () => {
+    const live = ["screen", "time", "block", "color", "frameUv", "frameSize"];
+    expect(Object.keys(TODAY.frame).sort()).toEqual(CONTRACT_INPUTS.map(([, n]) => n as string).filter((n) => !live.includes(n)).sort());
+    expect(FRAME_FS).toContain("  i.screen = fx_p / max(u_fx_block, 1.0);\n");
+    expect(FRAME_FS).toContain("  i.color = fx_c;\n");
+    expect(FRAME_FS).toContain("  i.frameUv = fx_uv;\n");
+    expect(FRAME_FS).toContain("  i.frameSize = u_fx_size / max(u_fx_block, 1.0);\n");
+    expect(FRAME_FS).toContain("  i.sun = vec3(0.0, 0.0, 1.0);\n");
   });
 
   it("each constant equals the kind's neutral value", () => {
@@ -328,7 +352,10 @@ describe("emitting the struct from data changed no shader (captured at ce231954,
     lineAttrs: () => buildLineFragmentShader(attrs, u, [], LAYOUT, LAYOUT.texels, assembleFragment),
   };
   /**
-   * sha-256 (first 16 hex) of each case's output at the base commit: the
+   * sha-256 (first 16 hex) of each case's output at the base commit, with
+   * the whole frame's three inputs (ml-3mwb.7.10: `color`, `frameUv` and
+   * `frameSize`, one struct field and one neutral assignment each) taken
+   * out: the only text they added to a layer shader. The
    * extrusion and fill shaders are still byte-identical after U4's shared
    * assembly. The line shaders were re-captured at ml-3mwb.7 U4, which
    * moved lines onto that assembly with exactly two text changes and no
@@ -356,9 +383,22 @@ describe("emitting the struct from data changed no shader (captured at ce231954,
     lineAttrs: "de6053ba0c9aad76",
   };
 
+  const FRAME_INPUTS = /^ {2}(?:(?:vec4 color|vec2 frameUv|vec2 frameSize);|i\.(?:color|frameUv|frameSize) = [^;\n]+;)\n/gm;
+  const withoutFrameInputs = (src: string) => src.replace(FRAME_INPUTS, "");
+
+  it("a layer shader's only new text is the frame's three inputs: one field and one neutral assignment each", () => {
+    for (const [k, f] of Object.entries(cases)) {
+      const src = f();
+      const removed = src.match(FRAME_INPUTS) ?? [];
+      // a vertex stage has neither; a prelude the three fields; a fragment shader those and main()'s three assignments
+      const expected = !src.includes("struct EffectInput {") ? 0 : src.includes("void main()") ? 6 : 3;
+      expect(removed.length, k).toBe(expected);
+    }
+  });
+
   it("every extrusion, fill and line shader is byte-identical to the baseline (lines: as re-captured at U4)", () => {
     const now = Object.fromEntries(
-      Object.entries(cases).map(([k, f]) => [k, createHash("sha256").update(f()).digest("hex").slice(0, 16)])
+      Object.entries(cases).map(([k, f]) => [k, createHash("sha256").update(withoutFrameInputs(f())).digest("hex").slice(0, 16)])
     );
     expect(now).toEqual(BASELINE);
   });

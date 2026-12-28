@@ -24,6 +24,9 @@ import {
   pixelate,
 } from "../src/index";
 import { buildScreenShader, bayer, SCREEN_PRELUDE } from "../src/backends/screen/shader";
+import { buildFragmentShader } from "../src/glsl";
+import { LEGACY_SCREEN_BRIDGE } from "../src/registry";
+import { CONTRACT_INPUTS, neutralFor } from "../src/contract-inputs";
 import { padPalette, SCREEN_BUILTINS, PALETTE_MAX } from "../src/backends/screen/builtins";
 import { screenUnsupported } from "../src/scene";
 import { groupPasses, resolvePass, attachScreen } from "../src/backends/screen/impl";
@@ -36,9 +39,12 @@ const screenFx = (over: Partial<ScreenEffectDefinition<{ k: number }>> = {}): Sc
   type: "test-screen",
   backend: backends.screen,
   params: z.object({ k: z.number().default(1) }).strict(),
-  fragment: "vec4 screen_color(ScreenInput s) { return s.color; }",
+  fragment: "vec4 effect_color(EffectInput i) { return i.color; }",
   ...over,
 });
+
+/** The deprecated form, `screen_color(ScreenInput s)`. */
+const LEGACY = "vec4 screen_color(ScreenInput s) { return s.color; }";
 
 const builtins = () => {
   const r = new EffectRegistry();
@@ -59,11 +65,15 @@ describe("registering screen effects", () => {
     expect(r.screenTypes()).toEqual(["test-screen"]);
   });
 
-  it("needs screen_color and params; needs no fallback; shares the type namespace", () => {
+  it("needs effect_color and params, as a layer effect does; needs no fallback; shares the type namespace (one path, ml-3mwb.7.10)", () => {
     const r = new EffectRegistry();
-    expect(() => r.register(screenFx({ fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }" }))).toThrow(
-      /screen_color\(ScreenInput s\)/
+    expect(() => r.register(screenFx({ fragment: "vec4 frame_color(vec4 c) { return c; }" }))).toThrow(
+      /effect "test-screen"'s fragment must define `vec4 effect_color\(EffectInput i\)`/
     );
+    // a layer effect may not use the screen pass's deprecated signature
+    expect(() =>
+      r.register({ type: "layer-legacy", params: z.object({}), fragment: LEGACY, fallback: (_p, l) => l })
+    ).toThrow(/must define `vec4 effect_color\(EffectInput i\)`/);
     expect(() => r.register(screenFx({ params: undefined as never }))).toThrow(/zod `params`/);
     r.register(screenFx());
     expect(() =>
@@ -77,6 +87,42 @@ describe("registering screen effects", () => {
     ).toThrow(/already registered/);
   });
 
+  it("one map: a screen type and a layer type are one registration order, viewed by kind", () => {
+    const r = new EffectRegistry();
+    r.register(screenFx({ type: "s-one" }));
+    r.register({ type: "l-one", params: z.object({}), fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }", fallback: (_p, l) => l });
+    r.register(screenFx({ type: "s-two" }));
+    expect(r.screenTypes()).toEqual(["s-one", "s-two"]);
+    expect(r.types()).toEqual(["l-one"]);
+    expect(r.getScreen("l-one")).toBeUndefined();
+    expect(r.get("s-one")).toBeUndefined();
+    expect(() => r.register(screenFx({ type: "l-one" }))).toThrow(/already registered/);
+  });
+
+  it("the deprecated screen_color(ScreenInput s) registers behind the bridge, with one warning naming the type", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = new EffectRegistry();
+    const def = screenFx({ type: "old-pass", fragment: LEGACY });
+    r.register(def);
+    const deprecations = warn.mock.calls.map((c) => String(c[0])).filter((m) => /deprecated/.test(m));
+    expect(deprecations).toHaveLength(1);
+    expect(deprecations[0]).toMatch(/screen effect "old-pass" defines vec4 screen_color\(ScreenInput s\), which is deprecated/);
+    // the stored definition reads the contract: the bridge, then the author's source from line 1
+    expect(r.getScreen("old-pass")!.fragment).toBe(LEGACY_SCREEN_BRIDGE + LEGACY);
+    expect(LEGACY_SCREEN_BRIDGE.endsWith("#line 1\n")).toBe(true);
+    expect(def.fragment).toBe(LEGACY);
+    // a pass that defines effect_color is not bridged, and does not warn
+    r.register(screenFx({ type: "new-pass", fragment: "vec4 effect_color(EffectInput i) { return i.color; } // was screen_color" }));
+    expect(r.getScreen("new-pass")!.fragment).not.toContain("ScreenInput");
+    expect(warn.mock.calls.filter((c) => /deprecated/.test(String(c[0])))).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it("the bridge fills ScreenInput from i exactly as the screen backend did (s.texel is 1.0 / s.size)", () => {
+    expect(LEGACY_SCREEN_BRIDGE).toContain("ScreenInput(i.color, i.frameUv, i.screen, 1.0 / i.frameSize, i.frameSize, i.time)");
+    expect(LEGACY_SCREEN_BRIDGE).toContain("struct ScreenInput { vec4 color; vec2 uv; vec2 pixel; vec2 texel; vec2 size; float time; };");
+  });
+
   it("registerBuiltins adds the six screen built-ins (R14, ml-5ya9), idempotently", () => {
     const r = builtins();
     expect(r.screenTypes()).toEqual(["bloom", "grain", "vignette", "palette", "edges", "pixelate"]);
@@ -84,6 +130,11 @@ describe("registering screen effects", () => {
     registerBuiltins(r);
     expect(r.screenTypes()).toHaveLength(6);
     for (const def of SCREEN_BUILTINS) expect(def.backend).toBe(backends.screen);
+    // they read the contract's struct (ml-3mwb.7.10)
+    for (const def of SCREEN_BUILTINS) {
+      expect(def.fragment, def.type).toMatch(/\bvec4 effect_color\(EffectInput i\)/);
+      expect(def.fragment, def.type).not.toMatch(/screen_color|ScreenInput|\bs\./);
+    }
   });
 });
 
@@ -170,14 +221,46 @@ describe("the built-ins (R14, R20)", () => {
 });
 
 describe("shader assembly", () => {
-  it("wraps screen_color: ScreenInput, the frame sampler, uniforms, #line 1", () => {
+  it("wraps effect_color: the contract's EffectInput, the frame sampler, uniforms, #line 1", () => {
     const fs = buildScreenShader(palette.fragment, [resolveUniform("palette", "u_palette", padPalette(["#000", "#fff"]))], false);
     expect(fs.startsWith("#version 300 es")).toBe(true);
     expect(fs).toContain("uniform sampler2D u_fx_frame;");
     expect(fs).toContain("uniform vec3 u_palette[16];");
     expect(fs).toContain(SCREEN_PRELUDE);
-    expect(fs).toMatch(/fx_fragColor = screen_color\(s\);[\s\S]*#line 1\n/);
+    expect(fs).toContain("struct EffectInput {");
+    expect(fs).not.toContain("ScreenInput");
+    expect(fs).toMatch(/fx_fragColor = effect_color\(i\);[\s\S]*#line 1\n/);
     expect(fs).not.toContain("u_fx_glow");
+    // fx_hash once: the contract's prelude has it, the frame's no longer repeats it
+    expect(fs.match(/float fx_hash\(/g)).toHaveLength(1);
+  });
+
+  it("is the shared assembly: the same struct and helpers as a layer effect, every layer input at its frame neutral value", () => {
+    const body = "vec4 effect_color(EffectInput i) { return vec4(i.uv, i.edge, 1.0); }";
+    const fs = buildScreenShader(body, [], false);
+    const layer = buildFragmentShader(body, [], []);
+    const struct = (src: string) => src.slice(src.indexOf("struct EffectInput {"), src.indexOf("out vec4 fx_fragColor;"));
+    // the frame's prelude adds its helpers after the contract's
+    expect(struct(fs).startsWith(struct(layer).trimEnd())).toBe(true);
+    const live: Record<string, string> = {
+      screen: "fx_p / max(u_fx_block, 1.0)",
+      time: "u_fx_time",
+      block: "max(u_fx_block, 1.0)",
+      color: "fx_c",
+      frameUv: "fx_uv",
+      frameSize: "u_fx_size / max(u_fx_block, 1.0)",
+    };
+    for (const [, name] of CONTRACT_INPUTS) {
+      expect(fs, name).toContain(`  i.${name} = ${live[name] ?? neutralFor(name, "frame")};\n`);
+    }
+  });
+
+  it("a bridged legacy pass compiles to the shared assembly plus ScreenInput and the bridge, its source at #line 1", () => {
+    const r = new EffectRegistry();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    r.register(screenFx({ type: "old-pass", fragment: LEGACY }));
+    const fs = buildScreenShader(r.getScreen("old-pass")!.fragment, [], false);
+    expect(fs).toMatch(/fx_fragColor = effect_color\(i\);[\s\S]*#line 1\nstruct ScreenInput[\s\S]*#line 1\nvec4 screen_color\(ScreenInput s\)/);
   });
 
   it("declares fx_glow only for an effect that asked for glow", () => {
@@ -476,7 +559,7 @@ function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "l
 
 const passSpec = (type: string, glow = false, block = 0) => ({
   type,
-  fragment: "vec4 screen_color(ScreenInput s) { return s.color; }",
+  fragment: "vec4 effect_color(EffectInput i) { return i.color; }",
   uniforms: [] as ResolvedUniformT[],
   glow: glow ? { threshold: 0.6, radius: 1.5 } : null,
   animated: false,
@@ -561,7 +644,7 @@ describe("blocks and params that follow the zoom (ml-5ya9)", () => {
 
   it("the pixelate built-in returns the frame as the block grid hands it: one colour per block", () => {
     expect(pixelate.block!(pixelate.params.parse({ size: 3 }))).toBe(3);
-    expect(pixelate.fragment).toMatch(/return s\.color;/);
+    expect(pixelate.fragment).toMatch(/return i\.color;/);
     const src = buildScreenShader(pixelate.fragment, [], false);
     expect(src).toContain("uniform float u_fx_block;");
     expect(src).toContain("texelFetch(u_fx_frame, ivec2(fx_at), 0)");
@@ -642,11 +725,11 @@ describe("frame targets on high-DPR screens (ml-06fe: a phone's shared JS+GPU bu
     expect(log.sizes).toEqual([[67, 53], [17, 14], [17, 14]]);
   });
 
-  it("the shader maps gl_FragCoord onto the internal grid (s.pixel)", () => {
-    const src = buildScreenShader("vec4 screen_color(ScreenInput s) { return s.color; }", [], false);
+  it("the shader maps gl_FragCoord onto the internal grid (i.screen)", () => {
+    const src = buildScreenShader("vec4 effect_color(EffectInput i) { return i.color; }", [], false);
     expect(src).toContain("uniform vec2 u_fx_pixel_scale;");
     expect(src).toContain("vec2 fx_p = gl_FragCoord.xy * u_fx_pixel_scale;");
-    expect(src).toContain("s.pixel = fx_p / max(u_fx_block, 1.0);");
+    expect(src).toContain("i.screen = fx_p / max(u_fx_block, 1.0);");
   });
 });
 

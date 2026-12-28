@@ -312,15 +312,16 @@ function registerPaper({ registerEffect, backends, z, hex }) {
     fragment: /* glsl */ `${NOISE}
 vec3 wc_rgb(vec4 f) { return f.a > 0.0 ? f.rgb / f.a : vec3(1.0); }
 
-vec4 screen_color(ScreenInput s) {
+vec4 effect_color(EffectInput i) {
+  vec2 texel = 1.0 / i.frameSize;
   // the painted edges wobble: sample the frame a few pixels off, by a slow noise
-  vec2 px = s.pixel;
+  vec2 px = i.screen;
   vec2 n = vec2(wc_fbm(px / u_wobble_scale), wc_fbm(px / u_wobble_scale + 17.3)) - 0.5;
-  vec2 uv = s.uv + n * 2.0 * u_wobble * s.texel;
+  vec2 uv = i.frameUv + n * 2.0 * u_wobble * texel;
   vec4 f = fx_frame(uv);
   vec3 c = wc_rgb(f);
   // pigment pools where one wash meets another: the colour's difference from its neighbours
-  vec2 r = u_edge_width * s.texel;
+  vec2 r = u_edge_width * texel;
   vec3 ring = (wc_rgb(fx_frame(uv + vec2(r.x, 0.0))) + wc_rgb(fx_frame(uv - vec2(r.x, 0.0)))
              + wc_rgb(fx_frame(uv + vec2(0.0, r.y))) + wc_rgb(fx_frame(uv - vec2(0.0, r.y)))) * 0.25;
   float step_ = length(c - ring);
@@ -328,7 +329,7 @@ vec4 screen_color(ScreenInput s) {
   float darker = step(fx_luma(c), fx_luma(ring) + 0.02);
   c *= 1.0 - u_edge * smoothstep(0.02, 0.22, step_) * mix(0.35, 1.0, darker);
   // the air: a lilac wash laid over the distance, unevenly
-  float far = smoothstep(0.45, 1.0, s.uv.y) * mix(0.7, 1.0, wc_fbm(px / 90.0));
+  float far = smoothstep(0.45, 1.0, i.frameUv.y) * mix(0.7, 1.0, wc_fbm(px / 90.0));
   c = mix(c, c * u_air / max(fx_luma(u_air), 1e-3) * 0.85 + u_air * 0.15, u_air_top * far);
   // the tooth: a fine, fibrous height field in screen pixels
   vec2 g = px / u_grain;

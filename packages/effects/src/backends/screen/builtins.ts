@@ -4,7 +4,8 @@
  *
  * @description
  * Written against the same public contract as any third-party screen
- * effect (`registerEffect({ backend: backends.screen, ... })`). Params are
+ * effect (`registerEffect({ backend: backends.screen, ... })`), reading the
+ * same `EffectInput` struct as a layer effect. Params are
  * numbers, booleans and hex colors only (R20): no URL, nothing that becomes
  * shader code. Any number param may be written as a zoom expression in the
  * document (zoom.ts): the schemas here stay plain numbers.
@@ -38,8 +39,8 @@ export const bloom: ScreenEffectDefinition<BloomParams> = {
   glow: (p) => ({ threshold: p.threshold, radius: p.radius }),
   uniforms: (p) => ({ u_intensity: p.intensity }),
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  return vec4(s.color.rgb + u_intensity * fx_glow(s.uv) * s.color.a, s.color.a);
+vec4 effect_color(EffectInput i) {
+  return vec4(i.color.rgb + u_intensity * fx_glow(i.frameUv) * i.color.a, i.color.a);
 }
 `,
 };
@@ -66,10 +67,10 @@ export const grain: ScreenEffectDefinition<GrainParams> = {
   animated: (p) => p.animate,
   uniforms: (p) => ({ u_amount: p.amount, u_size: p.size }),
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  float frame = floor(s.time * 24.0);
-  float n = fx_hash(floor(s.pixel / u_size) + vec2(frame * 17.0, frame * 59.0)) - 0.5;
-  return vec4(clamp(s.color.rgb + n * u_amount * s.color.a, 0.0, 1.0), s.color.a);
+vec4 effect_color(EffectInput i) {
+  float frame = floor(i.time * 24.0);
+  float n = fx_hash(floor(i.screen / u_size) + vec2(frame * 17.0, frame * 59.0)) - 0.5;
+  return vec4(clamp(i.color.rgb + n * u_amount * i.color.a, 0.0, 1.0), i.color.a);
 }
 `,
 };
@@ -97,10 +98,10 @@ export const vignette: ScreenEffectDefinition<VignetteParams> = {
   params: VignetteParams,
   uniforms: (p) => ({ u_strength: p.strength, u_radius: p.radius, u_softness: p.softness, u_color: p.color }),
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  float r = length(s.uv - 0.5) * 1.41421356;
+vec4 effect_color(EffectInput i) {
+  float r = length(i.frameUv - 0.5) * 1.41421356;
   float v = smoothstep(u_radius, u_radius + u_softness, r) * u_strength;
-  return vec4(mix(s.color.rgb, u_color * s.color.a, v), s.color.a);
+  return vec4(mix(i.color.rgb, u_color * i.color.a, v), i.color.a);
 }
 `,
 };
@@ -136,10 +137,10 @@ export const palette: ScreenEffectDefinition<PaletteParams> = {
   params: PaletteParams,
   uniforms: (p) => ({ u_palette: padPalette(p.colors), u_dither: p.dither, u_spread: p.spread }),
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  vec3 c = s.color.a > 0.0 ? s.color.rgb / s.color.a : vec3(0.0);
+vec4 effect_color(EffectInput i) {
+  vec3 c = i.color.a > 0.0 ? i.color.rgb / i.color.a : vec3(0.0);
   int n = int(u_dither + 0.5);
-  if (n > 0) c += (fx_bayer(s.pixel, n) + 0.5 / float(n * n) - 0.5) * u_spread;
+  if (n > 0) c += (fx_bayer(i.screen, n) + 0.5 / float(n * n) - 0.5) * u_spread;
   vec3 best = u_palette[0];
   float bestD = 1e9;
   for (int k = 0; k < 16; k++) {
@@ -147,7 +148,7 @@ vec4 screen_color(ScreenInput s) {
     float dd = dot(d, d);
     if (dd < bestD) { bestD = dd; best = u_palette[k]; }
   }
-  return vec4(best * s.color.a, s.color.a);
+  return vec4(best * i.color.a, i.color.a);
 }
 `,
 };
@@ -175,15 +176,15 @@ export const edges: ScreenEffectDefinition<EdgesParams> = {
   params: EdgesParams,
   uniforms: (p) => ({ u_color: p.color, u_threshold: p.threshold, u_width: p.width, u_opacity: p.opacity }),
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  vec2 d = s.texel * u_width;
-  vec3 l = fx_frame(s.uv - vec2(d.x, 0.0)).rgb;
-  vec3 r = fx_frame(s.uv + vec2(d.x, 0.0)).rgb;
-  vec3 b = fx_frame(s.uv - vec2(0.0, d.y)).rgb;
-  vec3 t = fx_frame(s.uv + vec2(0.0, d.y)).rgb;
+vec4 effect_color(EffectInput i) {
+  vec2 d = (1.0 / i.frameSize) * u_width;
+  vec3 l = fx_frame(i.frameUv - vec2(d.x, 0.0)).rgb;
+  vec3 r = fx_frame(i.frameUv + vec2(d.x, 0.0)).rgb;
+  vec3 b = fx_frame(i.frameUv - vec2(0.0, d.y)).rgb;
+  vec3 t = fx_frame(i.frameUv + vec2(0.0, d.y)).rgb;
   float g = max(distance(l, r), distance(b, t));
   float e = smoothstep(u_threshold * 0.5, u_threshold, g) * u_opacity;
-  return vec4(mix(s.color.rgb, u_color * s.color.a, e), s.color.a);
+  return vec4(mix(i.color.rgb, u_color * i.color.a, e), i.color.a);
 }
 `,
 };
@@ -209,10 +210,10 @@ export const pixelate: ScreenEffectDefinition<PixelateParams> = {
   backend: screen,
   params: PixelateParams,
   block: (p) => p.size,
-  // On its own block grid, s.color is already the block's centre pixel.
+  // On its own block grid, i.color is already the block's centre pixel.
   fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  return s.color;
+vec4 effect_color(EffectInput i) {
+  return i.color;
 }
 `,
 };

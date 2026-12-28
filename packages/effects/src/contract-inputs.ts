@@ -27,14 +27,14 @@
  * @internal
  */
 
-/** The kinds whose `i.*` assembly is built: extrusion walls and roofs, fills and lines. @internal */
-export const BUILT_KINDS = ["wall", "roof", "fill", "line"] as const;
+/** The kinds whose `i.*` assembly is built: extrusion walls and roofs, fills, lines and the whole frame (screen passes). @internal */
+export const BUILT_KINDS = ["wall", "roof", "fill", "line", "frame"] as const;
 
 /** One built kind. @internal */
 export type BuiltKind = (typeof BUILT_KINDS)[number];
 
 /** The GLSL type of an `i.*` input. @internal */
-export type InputGlslType = "float" | "bool" | "vec2" | "vec3";
+export type InputGlslType = "float" | "bool" | "vec2" | "vec3" | "vec4";
 
 /**
  * The struct's fields, `[type, name]` in struct order (`vec2 uv;`) — tuples,
@@ -61,6 +61,9 @@ export const CONTRACT_INPUTS = [
   ["float", "across"],
   ["float", "width"],
   ["float", "block"],
+  ["vec4", "color"],
+  ["vec2", "frameUv"],
+  ["vec2", "frameSize"],
 ] as const satisfies readonly (readonly [InputGlslType, string])[];
 
 /**
@@ -86,7 +89,7 @@ export type EffectInputName = ScalarInputName | (typeof CONTRACT_STRUCT_INPUTS)[
  *
  * @internal
  */
-export type Neutral = string | readonly [wall: string, roof: string, fill: string, line: string];
+export type Neutral = string | readonly [wall: string, roof: string, fill: string, line: string, frame: string];
 
 /**
  * Every scalar input's neutral value: what the shared assembly (`glsl.ts`
@@ -105,7 +108,12 @@ export type Neutral = string | readonly [wall: string, roof: string, fill: strin
  *   `feature` 0 without a feature table; `time` 0 when not animated;
  * - `edge` 0 on walls, 1024 on fills and lines (and on a roof fragment far
  *   from every true edge: the packer's "not an edge" sentinel);
- * - `along`, `across` and `width` 0 off lines.
+ * - `along`, `across` and `width` 0 off lines;
+ * - on the whole frame (a screen pass, ml-3mwb.7.10) every layer input reads
+ *   its flat-kind value (a fill's), and `sun`, `lit` and `camera` their
+ *   neutral values: the screen layer uploads no light or camera;
+ * - `color`, `frameUv` and `frameSize`, the frame's own inputs, read
+ *   (0, 0, 0, 0), (0.5, 0.5) and (1, 1) on every layer kind.
  *
  * @internal
  */
@@ -115,7 +123,7 @@ export const CONTRACT_NEUTRALS = {
   normal: "vec3(0.0, 0.0, 1.0)",
   diffuse: "0.9196919",
   height: "0.0",
-  isRoof: ["false", "true", "true", "true"],
+  isRoof: ["false", "true", "true", "true", "true"],
   screen: "vec2(0.0)",
   time: "0.0",
   world: "vec3(0.0)",
@@ -123,11 +131,14 @@ export const CONTRACT_NEUTRALS = {
   lit: "1.0",
   feature: "0.0",
   camera: "vec3(0.0)",
-  edge: ["0.0", "1024.0", "1024.0", "1024.0"],
+  edge: ["0.0", "1024.0", "1024.0", "1024.0", "1024.0"],
   along: "0.0",
   across: "0.0",
   width: "0.0",
   block: "1.0",
+  color: "vec4(0.0)",
+  frameUv: "vec2(0.5)",
+  frameSize: "vec2(1.0)",
 } as const satisfies Record<ScalarInputName, Neutral>;
 
 /**

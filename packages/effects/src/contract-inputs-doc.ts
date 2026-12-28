@@ -10,7 +10,7 @@ import type { BuiltKind, EffectInputName } from "./contract-inputs";
 // What every `i.*` input means: its units, its coordinate frame, and on each
 // kind of geometry the contract covers (R6) what the input reads and its
 // neutral value — the value it reads where the kind cannot supply it. The
-// built kinds (extrusion walls and roofs, fills, lines) take their neutral
+// built kinds (extrusion walls and roofs, fills, lines, the whole frame) take their neutral
 // values from the runtime part (contract-inputs.ts), so the two cannot
 // disagree; the pending kinds carry the intended contract, which the plan
 // that builds each kind implements.
@@ -50,7 +50,7 @@ export const CONTRACT_KINDS: readonly ContractKindDoc[] = [
   { id: "roof", label: "Extrusion roofs", layerType: "fill-extrusion", status: "built" },
   { id: "fill", label: "Fills", layerType: "fill", status: "built" },
   { id: "line", label: "Lines", layerType: "line", status: "built" },
-  { id: "frame", label: "The whole frame (screen passes)", layerType: null, status: "pending" },
+  { id: "frame", label: "The whole frame (screen passes)", layerType: null, status: "built" },
   { id: "model", label: "glTF models", layerType: null, status: "pending" },
   { id: "tiles", label: "3D Tiles meshes", layerType: null, status: "pending" },
   { id: "circle", label: "Circles", layerType: "circle", status: "pending" },
@@ -99,6 +99,8 @@ const SCENE = "the scene's value, the same for every kind";
 const FLAT = "drawn flat on the ground";
 const NO_FACE = "no face to measure";
 const FRAME_LAYER = "a screen pass has no layer geometry: layer inputs read their neutral values";
+const FRAME_SCENE = "the screen layer uploads no light or camera yet: the neutral value";
+const FRAME_ONLY = "only the whole frame has a drawn frame to read";
 
 const DRAFTS: Record<EffectInputName, Draft> = {
   uv: {
@@ -226,7 +228,10 @@ const DRAFTS: Record<EffectInputName, Draft> = {
     frame: "the drawing buffer, origin bottom left, y up",
     summary: "gl_FragCoord.xy. Read only when the effect's source mentions `.screen` (else (0, 0)).",
     neutral: "vec2(0.0)",
-    kinds: allKinds(S("gl_FragCoord.xy, when the effect reads it")),
+    kinds: {
+      ...allKinds(S("gl_FragCoord.xy, when the effect reads it")),
+      frame: S("the pixel on the frame's grid, always: gl_FragCoord.xy (past DPR 2 on the DPR 2 grid), counting blocks under a block pass"),
+    },
   },
   time: {
     units: "seconds",
@@ -260,7 +265,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
     frame: "toward the map's light: x east, y north, z up",
     summary: "The map's live light (`map.getLight()`); z < 0 is a sun below the horizon.",
     neutral: "vec3(0.0, 0.0, 1.0)",
-    kinds: allKinds(S(`the map's light: ${SCENE}`)),
+    kinds: { ...allKinds(S(`the map's light: ${SCENE}`)), frame: N(FRAME_SCENE) },
   },
   lit: {
     units: "0..1",
@@ -272,7 +277,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       roof: S("max(sun.z, 0) (the normal is straight up)"),
       fill: S("max(sun.z, 0) (the normal is straight up)"),
       line: S("max(sun.z, 0) (the normal is straight up)"),
-      frame: S("max(sun.z, 0): the neutral normal under the scene's sun"),
+      frame: N(`${FRAME_SCENE} (max(sun.z, 0) of the neutral sun)`),
     },
   },
   feature: {
@@ -300,7 +305,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
     frame: "world's frame: from the effect's anchor, x east, y north, z up",
     summary: "The camera's position.",
     neutral: "vec3(0.0)",
-    kinds: allKinds(S(`the camera's position: ${SCENE}`)),
+    kinds: { ...allKinds(S(`the camera's position: ${SCENE}`)), frame: N(FRAME_SCENE) },
   },
   edge: {
     units: "metres",
@@ -349,6 +354,27 @@ const DRAFTS: Record<EffectInputName, Draft> = {
     summary: "A pixelate screen pass's block at this frame's zoom; 1 without one.",
     neutral: "1.0",
     kinds: allKinds(S(`the pixelate pass's block, else 1: ${SCENE}`)),
+  },
+  color: {
+    units: "premultiplied RGBA, 0..1",
+    frame: "—",
+    summary: "The whole frame: the frame drawn so far at this pixel (on a block grid, at the block's centre pixel).",
+    neutral: "vec4(0.0)",
+    kinds: { ...allKinds(N(FRAME_ONLY)), frame: S("the frame MapLibre (and the passes before) drew, at this pixel or block") },
+  },
+  frameUv: {
+    units: "0..1",
+    frame: "the drawing buffer, origin bottom left, y up",
+    summary: "The whole frame: where `color` was read, 0..1 across the frame (for `fx_frame` and `fx_glow`).",
+    neutral: "vec2(0.5)",
+    kinds: { ...allKinds(N(FRAME_ONLY)), frame: S("this pixel's position across the frame; on a block grid, its block's centre pixel's") },
+  },
+  frameSize: {
+    units: "device pixels (blocks under a block pass)",
+    frame: "—",
+    summary: "The whole frame: its size on the grid `screen` counts; one pixel in frameUv is 1.0 / frameSize.",
+    neutral: "vec2(1.0)",
+    kinds: { ...allKinds(N(FRAME_ONLY)), frame: S("the frame's size (past DPR 2 the DPR 2 size), counting blocks under a block pass") },
   },
   attr: {
     units: "each attribute's own, as the document binds it",

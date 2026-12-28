@@ -31,6 +31,17 @@
  * a change. A case that differs attaches both frames and lists the first
  * pixels that differ.
  *
+ * **The looks' screen passes as written for the base** (ml-3mwb.7.10): the
+ * looks' screen passes moved from `screen_color(ScreenInput s)` to
+ * `effect_color(EffectInput i)`, a signature the base build does not know.
+ * So the base run also answers the looks page's request for a look module
+ * whose screen pass moved (night, watercolour, ink) with that module as it
+ * was before the move, vendored in e2e/fixtures/looks-base/ (see its
+ * README); the spec first checks each vendored module differs from the
+ * working tree's only inside its screen pass, which the working tree no
+ * longer writes as screen_color. Each case then compares the base build
+ * drawing the old pass with the working tree drawing the migrated one.
+ *
  * The comparison means something only if the two builds differ. The spec
  * first checks the fixture against its manifest (SHA256SUMS, one sha-256
  * per vendored file) and that at least one vendored entry or backend
@@ -66,6 +77,10 @@ const BASE_DIR = join(process.cwd(), BASE.slice(1));
 const DIST_DIR = join(process.cwd(), "packages/effects/dist");
 /** The entry modules the demo pages import, each answered in the base run by a shim over the vendored one. */
 const ENTRIES = /\/packages\/effects\/dist\/(register|index)\.browser\.js(?:\?.*)?$/;
+/** The look modules whose screen pass moved to effect_color, each answered in the base run by its vendored pre-move copy. */
+const LOOKS_BASE_DIR = join(process.cwd(), "e2e/fixtures/looks-base");
+const MOVED_LOOKS = ["night", "watercolour", "ink"];
+const LOOK_MODULES = new RegExp(`/docs/public/looks/(${MOVED_LOOKS.join("|")})/effect\\.js(?:\\?.*)?$`);
 
 const LOOKS = "/examples/verification/looks/index.html";
 const EFFECTS = "/examples/verification/effects/index.html";
@@ -117,6 +132,14 @@ async function guard(page: Page): Promise<{ errors: string[]; paths: string[] }>
 
 /** The base run: each entry module re-exports the vendored one, so its imports resolve inside the fixture. */
 async function useBase(page: Page): Promise<void> {
+  await page.route(LOOK_MODULES, (route) => {
+    const look = LOOK_MODULES.exec(new URL(route.request().url()).pathname)![1]!;
+    return route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/javascript", "cache-control": "no-store" },
+      body: readFileSync(join(LOOKS_BASE_DIR, look, "effect.js"), "utf8"),
+    });
+  });
   await page.route(ENTRIES, (route) => {
     const entry = new URL(route.request().url()).pathname.split("/").pop()!;
     return route.fulfill({
@@ -210,6 +233,23 @@ test.describe("the looks and the built-in effects draw as before the effects con
     expect(differ.length, "at least one vendored entry or backend differs from the working tree's build (else the runs compare a build with itself)").toBeGreaterThan(0);
   });
 
+  test("each vendored pre-move look differs from the working tree's only inside its screen pass, which moved to effect_color", () => {
+    for (const look of MOVED_LOOKS) {
+      const base = readFileSync(join(LOOKS_BASE_DIR, look, "effect.js"), "utf8");
+      const now = readFileSync(join(process.cwd(), `docs/public/looks/${look}/effect.js`), "utf8");
+      const start = base.indexOf("vec4 screen_color(ScreenInput s) {");
+      expect(start, `${look}: the vendored copy writes its pass as screen_color`).toBeGreaterThan(0);
+      const end = base.indexOf("\n}\n", start) + 3;
+      expect(now, `${look}: the working tree no longer does`).not.toMatch(/screen_color|ScreenInput/);
+      let p = 0;
+      while (p < base.length && base[p] === now[p]) p++;
+      let q = 0;
+      while (q < base.length - p && base[base.length - 1 - q] === now[now.length - 1 - q]) q++;
+      expect(p, `${look}: the copies differ before the screen pass (re-vendor e2e/fixtures/looks-base, see its README)`).toBeGreaterThanOrEqual(start);
+      expect(base.length - q, `${look}: the copies differ after the screen pass (re-vendor e2e/fixtures/looks-base, see its README)`).toBeLessThanOrEqual(end);
+    }
+  });
+
   test("the looks with screen passes are the ones the spec expects to draw them", () => {
     const screened = CASES.filter((c) => c.screen).map((c) => c.query);
     for (const look of ["night", "night-kodachrome", "ink", "isometric"]) expect(screened).toContain(`look=${look}`);
@@ -225,6 +265,7 @@ test.describe("the looks and the built-in effects draw as before the effects con
       const base = await render(page, c);
       const baseLoads = paths.splice(0);
       await page.unroute(ENTRIES);
+      await page.unroute(LOOK_MODULES);
       const now = await render(page, c);
       const nowLoads = paths.splice(0);
 

@@ -40,6 +40,13 @@
  *   `["zoom"]` changes the block as the map zooms, measured from the frame
  *   (the greatest common divisor of its runs of one colour); and a layer
  *   effect under it reads the block as `i.block`.
+ * - **One struct (ml-3mwb.7.10):** a pass reads the contract's
+ *   `EffectInput` (`i.color`, `i.frameUv`, `i.screen`, `i.frameSize`,
+ *   `i.time`); the same pass written as the deprecated
+ *   `screen_color(ScreenInput s)` still registers, draws exactly the same
+ *   pixels, on the pixel grid and under pixelate, and warns once
+ *   (`?doc=screen&legacy=1&screen=legacy-probe`, against `screen=frame-probe`).
+ *   A page whose passes are all on the contract warns no deprecation.
  * - **Stories:** a story's root `screen:` runs over the story's map
  *   (examples/verification/effects/story.html).
  * - **Lazy:** only a page with screen passes fetches `backends/screen*.js`.
@@ -535,6 +542,37 @@ test.describe("the screen backend on maplibre-gl ≥ 5", () => {
     const five = await probe();
     console.log(`[screen] i.block: none ${none}, size 3 → ${three}, step at z16 → ${two}, at z17 → ${five}`);
     expect([none, three, two, five]).toEqual([1, 3, 2, 5]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
+
+  test("a pass written as the deprecated screen_color draws the same pixels as on EffectInput, with one warning (ml-3mwb.7.10)", async ({ page }) => {
+    const deprecated = (w: string[]) => w.filter((m) => /deprecated/.test(m) && /screen_color/.test(m));
+    // the built-ins and the page's probes are all on the contract: no deprecation
+    const plain = await guard(page);
+    await open(page, "");
+    expect(deprecated(plain.warnings), plain.warnings.join("\n")).toEqual([]);
+
+    const g = await guard(page);
+    await open(page, "legacy=1");
+    const lines = deprecated(g.warnings);
+    expect(lines, g.warnings.join("\n")).toHaveLength(1);
+    expect(lines[0]).toMatch(/screen effect "legacy-probe" defines vec4 screen_color\(ScreenInput s\), which is deprecated/);
+    await setScreen(page, [{ type: "identity" }]);
+    const base = await shot(page);
+    for (const before of [[], [{ type: "pixelate", size: 3 }]]) {
+      await setScreen(page, [...before, { type: "frame-probe" }]);
+      const now = await shot(page);
+      await setScreen(page, [...before, { type: "legacy-probe" }]);
+      const legacy = await shot(page);
+      const n = differingPixels(now, legacy);
+      const changed = differingPixels(base, now);
+      console.log(`[screen] legacy-probe vs frame-probe${before.length ? " after pixelate 3" : ""}: ${n} px differ; frame-probe changed ${changed} px of the frame`);
+      expect(changed, "the probe draws something").toBeGreaterThan(W * H * 0.5);
+      expect(n, "the bridge reads what the struct does").toBe(0);
+    }
+    // still one warning: registering is where it is said, not each frame or attach
+    expect(deprecated(g.warnings)).toHaveLength(1);
+    expect(g.warnings.filter((w) => NOT_DRAWN.test(w))).toEqual([]);
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
 

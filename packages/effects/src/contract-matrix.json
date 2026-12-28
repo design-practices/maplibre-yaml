@@ -13,9 +13,9 @@
     {"kind":"line","projection":"mercator","status":"built","floor":"5.0.0","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&screen="}},
     {"kind":"line","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-chh.20","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe"}},
     {"kind":"line","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.8","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"}},
-    {"kind":"frame","projection":"mercator","status":"built","floor":"5.0.0","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"},"note":"struct merge pending: ml-3mwb.7.10"},
-    {"kind":"frame","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-chh.20","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe"},"note":"struct merge pending: ml-3mwb.7.10"},
-    {"kind":"frame","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.9","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"},"note":"struct merge pending: ml-3mwb.7.10"},
+    {"kind":"frame","projection":"mercator","status":"built","floor":"5.0.0","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"},"note":"i.sun, i.lit and i.camera read their neutral values: ml-3mwb.7.20"},
+    {"kind":"frame","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-chh.20","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe"}},
+    {"kind":"frame","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.9","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"}},
     {"kind":"model","projection":"mercator","status":"pending","floor":"5.0.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
     {"kind":"model","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
     {"kind":"model","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
@@ -41,6 +41,7 @@
   "examples": [
     {"id":"write-once","covers":"AE1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"}},
     {"id":"neutral-values","covers":"AE2","demo":{"page":"/examples/verification/effects/index.html","query":"doc=neutral"}},
-    {"id":"built-ins","covers":"R1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&effect={\"type\":\"tonal-hatch\"}"}}
+    {"id":"built-ins","covers":"R1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&effect={\"type\":\"tonal-hatch\"}"}},
+    {"id":"screen-migration","covers":"R18","demo":{"page":"/examples/verification/effects/index.html","query":"doc=screen&legacy=1&screen=legacy-probe"}}
   ]
 }

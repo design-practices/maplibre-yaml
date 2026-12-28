@@ -256,13 +256,13 @@ function registerFilm({ registerEffect, backends, z, hex }) {
       u_haze_top: p.hazeTop,
     }),
     fragment: /* glsl */ `
-vec4 screen_color(ScreenInput s) {
-  vec3 c = s.color.a > 0.0 ? s.color.rgb / s.color.a : vec3(0.0);
+vec4 effect_color(EffectInput i) {
+  vec3 c = i.color.a > 0.0 ? i.color.rgb / i.color.a : vec3(0.0);
   // haze toward the top of the frame: the far city on a pitched map
-  float far = smoothstep(0.35, 1.0, s.uv.y);
+  float far = smoothstep(0.35, 1.0, i.frameUv.y);
   c = mix(c, u_haze, u_haze_top * far);
   // halation: the bright parts bleed a tinted glow
-  vec3 g = fx_glow(s.uv);
+  vec3 g = fx_glow(i.frameUv);
   c += u_glow * (g * 0.35 + u_halation * fx_luma(g));
   // the grade: contrast about a dark pivot (a night frame lives below middle
   // grey), then the film's colour by brightness — toe to shoulder — and
@@ -272,7 +272,7 @@ vec4 screen_color(ScreenInput s) {
   vec3 ramp = mix(u_shadows, u_highlights, y);
   vec3 colour = c + (ramp - vec3(y)) * 0.35;
   c = mix(colour, ramp, u_mono);
-  return vec4(clamp(c, 0.0, 1.0) * s.color.a, s.color.a);
+  return vec4(clamp(c, 0.0, 1.0) * i.color.a, i.color.a);
 }
 `,
   });

@@ -163,7 +163,7 @@ describe("a screen pass registered after its scene attached (ml-wyxo)", () => {
     type,
     backend: { kind: "screen" } as never,
     params: z.object({}).strict(),
-    fragment: "vec4 screen_color(ScreenInput s) { return s.color; }",
+    fragment: "vec4 effect_color(EffectInput i) { return i.color; }",
   });
 
   it("waits for the task, then warns once for a still-unknown pass; a pass that registers is no longer reported unknown", async () => {
