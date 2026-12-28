@@ -319,7 +319,31 @@ test("effects.mdx and effect-attributes.mdx carry no per-kind input tables: they
     const text = readFileSync(join(ROOT, `docs/src/content/docs/guides/${page}.mdx`), "utf8");
     assert.ok(!/struct EffectInput \{/.test(text), `${page}: no hand-written EffectInput struct`);
     assert.ok(!/^\| Field \| On a (fill|line) \|/m.test(text), `${page}: no per-backend input table`);
-    assert.ok(!/^\| `ScreenInput` field \|/m.test(text), `${page}: no ScreenInput table (the guide's whole frame has it)`);
+    assert.ok(!/^\| `ScreenInput` field \|/m.test(text), `${page}: no ScreenInput table (a pass reads EffectInput)`);
+    assert.ok(!/screen_color\(ScreenInput s\) \{/.test(text), `${page}: no sample written as the deprecated screen_color`);
     assert.ok(text.includes("](/guides/writing-effects/"), `${page} links the guide`);
+  }
+});
+
+test("the whole frame is a built kind (ml-3mwb.7.10): the guide writes a pass as effect_color, and ScreenInput only in its migration table", () => {
+  assert.equal(CONTRACT_KINDS.find((k) => k.id === "frame")?.status, "built", "frame is built in CONTRACT_KINDS");
+  assert.equal(cells.find((c) => c.kind === "frame" && c.projection === "mercator")?.status, "built", "frame × mercator is built");
+  for (const c of cells) assert.doesNotMatch(String(c.note ?? ""), /struct merge/, `${name(c)}: no struct-merge note`);
+  const section = GUIDE.slice(GUIDE.indexOf("## The whole frame"), GUIDE.indexOf("## Support matrix"));
+  assert.match(section, /vec4 effect_color\(EffectInput i\)/, "the whole frame's pass is written as effect_color");
+  assert.ok(!/^\| `ScreenInput` field \|/m.test(GUIDE), "no ScreenInput field table: a pass reads EffectInput");
+  // the migration table: every ScreenInput field once, each to inputs the contract's data has
+  const rows = tableRows(section).filter((r) => /^`s\./.test(r[0]));
+  assert.deepEqual(rows.map((r) => r[0]), ["`s.color`", "`s.uv`", "`s.pixel`", "`s.texel`", "`s.size`", "`s.time`"]);
+  const inputs = new Set(EFFECT_INPUT_DOCS.map((d) => d.name));
+  for (const [from, to] of rows) {
+    const named = [...to.matchAll(/\bi\.(\w+)/g)].map((m) => m[1]);
+    assert.ok(named.length > 0 && named.every((n) => inputs.has(n)), `${from} → ${to}: names contract inputs`);
+  }
+  // the frame's own inputs are in the data, each supplied only on the frame
+  for (const n of ["color", "frameUv", "frameSize"]) {
+    const d = EFFECT_INPUT_DOCS.find((x) => x.name === n);
+    assert.ok(d, `i.${n} is a contract input`);
+    for (const k of CONTRACT_KINDS) assert.equal(d.kinds[k.id].reads, k.id === "frame" ? "supplied" : "neutral", `i.${n} on ${k.id}`);
   }
 });

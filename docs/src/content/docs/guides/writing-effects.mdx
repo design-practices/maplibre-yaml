@@ -401,27 +401,87 @@ globe or terrain shows the static layers with one warning each. Demos:
 A screen pass runs over the whole frame MapLibre has drawn: the document
 lists passes under `screen:`, as `contract.yaml` above does with its
 `palette` ([screen passes](/guides/effects/#screen-passes) has the built-in
-passes and their params). In the contract's vocabulary, the frame is one
-more kind: it has no layer geometry, so a layer input on the frame reads its
-neutral value. It follows the same params, animation and fallback rules as
-every other kind.
+passes and their params). The frame is one more kind of the contract. A
+pass is registered with `backend: backends.screen` and written as the same
+`vec4 effect_color(EffectInput i)` as a layer effect, with the same params,
+animation and fallback rules, and returns the pixel after the pass
+(premultiplied):
 
-A screen effect is written today as `vec4 screen_color(ScreenInput s)`,
-registered with `backend: backends.screen`, and returns the pixel after the
-pass (premultiplied):
+```glsl
+vec4 effect_color(EffectInput i) {
+  float r = length(i.frameUv - 0.5) * 1.41421356;
+  float v = smoothstep(0.5, 1.0, r) * 0.5;
+  return vec4(mix(i.color.rgb, vec3(0.0), v), i.color.a);
+}
+```
 
-| `ScreenInput` field | Meaning |
+Three inputs are the frame's own, and read their neutral values on every
+layer kind:
+
+- `i.color` is the frame drawn so far at this pixel (premultiplied);
+- `i.frameUv` is where `i.color` was read, 0 to 1 across the frame, y up:
+  pass it to `fx_frame(uv)` to read a neighbour, or to `fx_glow(uv)` for an
+  effect that asks for `glow`;
+- `i.frameSize` is the frame's size in pixels, so one pixel in `frameUv` is
+  `1.0 / i.frameSize`.
+
+On the frame, `i.screen` is the pixel on the frame's grid and `i.time` the
+seconds of an `animated` pass. The layer inputs (`i.uv`, `i.world`,
+`i.normal` and the rest) read their neutral values: the frame has no layer
+geometry, and `i.uv` is still the drawn face's position, which the frame
+doesn't have. `i.sun`, `i.lit` and `i.camera` read their neutral values on
+the frame too, for now (ml-3mwb.7.20).
+
+Under a pass that declares a `block`, such as `pixelate`, the passes after
+it in the same placement run once per block: `i.color` is the block's
+centre pixel, `i.frameUv` that pixel's position, and `i.screen` and
+`i.frameSize` count blocks, so a dither or a grain written per pixel works
+per block unchanged. Layer effects under such a pass read the block as
+`i.block`.
+
+### Moving a pass from `screen_color`
+
+Screen passes written before the contract define
+`vec4 screen_color(ScreenInput s)`. They keep working in this release, draw
+exactly as before, and the console says once, when each registers, that the
+form is deprecated. Moving one is a rename:
+
+| `ScreenInput` (deprecated) | `EffectInput` |
 | --- | --- |
-| `vec4 color` | The frame at this pixel, as drawn (premultiplied) |
-| `vec2 uv` | 0–1 across the drawing buffer, y up |
-| `vec2 pixel` | Device pixels, y up (`gl_FragCoord.xy`) |
-| `vec2 texel` | One device pixel in `uv` units |
-| `vec2 size` | The drawing buffer, device pixels |
-| `float time` | Seconds of animation, when the effect is `animated` |
+| `s.color` | `i.color` |
+| `s.uv` | `i.frameUv` |
+| `s.pixel` | `i.screen` |
+| `s.texel` | `1.0 / i.frameSize` |
+| `s.size` | `i.frameSize` |
+| `s.time` | `i.time` |
 
-Screen passes reading the same `EffectInput` struct as layer effects, with
-one registration path, is pending (ml-3mwb.7.10). Layer effects under a
-`pixelate` pass already read its block size as `i.block`.
+So the pass
+
+```glsl
+vec4 screen_color(ScreenInput s) {
+  vec2 d = s.texel * 2.0;
+  vec3 c = (fx_frame(s.uv - d).rgb + fx_frame(s.uv + d).rgb) * 0.5;
+  return vec4(c, s.color.a);
+}
+```
+
+becomes
+
+```glsl
+vec4 effect_color(EffectInput i) {
+  vec2 d = (1.0 / i.frameSize) * 2.0;
+  vec3 c = (fx_frame(i.frameUv - d).rgb + fx_frame(i.frameUv + d).rgb) * 0.5;
+  return vec4(c, i.color.a);
+}
+```
+
+and draws the same pixels. The helpers `fx_frame`, `fx_luma`, `fx_bayer`
+and `fx_glow` are unchanged, and the contract's `fx_` helpers are there too.
+The built-in passes and the gallery's looks are written this way. Demo: the
+same pass both ways, the deprecated one with its one warning,
+`/examples/verification/effects/index.html?doc=screen&legacy=1&screen=legacy-probe`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/screen.yaml));
+`screen=frame-probe` draws the `effect_color` one, pixel for pixel the same.
 
 ## Support matrix
 
@@ -457,6 +517,9 @@ draw on fills and lines too.
   warning. `maplibre-gl 5` means the runtime can't run effects; a kind,
   projection or terrain reason is a pending cell of the
   [support matrix](#support-matrix).
+- **`screen_color(ScreenInput s)` is deprecated** in the console: the pass
+  still draws as before; rename its fields as in
+  [Moving a pass from `screen_color`](#moving-a-pass-from-screen_color).
 - **A fill or line looks flat where a building has detail**: it reads the
   neutral value of an input only walls supply (`i.uv`, `i.faceSize`).
   Shade from `i.world` instead.

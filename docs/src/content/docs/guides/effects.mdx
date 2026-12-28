@@ -318,8 +318,8 @@ CSS overlay (`mix-blend-mode: multiply`) is the export-free alternative for
 paper, grain and vignette, but it doesn't appear in canvas exports.
 
 Register your own with `backend: backends.screen`. The fragment defines
-`vec4 screen_color(ScreenInput s)` and returns the pixel after the pass
-(premultiplied):
+`vec4 effect_color(EffectInput i)`, as a layer effect does, and returns the
+pixel after the pass (premultiplied):
 
 ```js
 import { registerEffect, backends, z } from "@maplibre-yaml/effects";
@@ -329,22 +329,25 @@ registerEffect({
   backend: backends.screen,
   params: z.object({ amount: z.number().min(0).max(1).default(1) }).strict(),
   uniforms: (p) => ({ u_amount: p.amount }),
-  fragment: `vec4 screen_color(ScreenInput s) {
-  vec3 c = s.color.rgb;
+  fragment: `vec4 effect_color(EffectInput i) {
+  vec3 c = i.color.rgb;
   vec3 sepia = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
-  return vec4(mix(c, min(sepia, vec3(s.color.a)), u_amount), s.color.a);
+  return vec4(mix(c, min(sepia, vec3(i.color.a)), u_amount), i.color.a);
 }`,
 });
 ```
 
-The `ScreenInput` fields `s` carries (the frame's colour, its position, the
-drawing buffer's size, the time) are in
-[Writing effects: the whole frame](/guides/writing-effects/#the-whole-frame).
+The frame's own inputs (`i.color`, the frame at this pixel; `i.frameUv`,
+where it was read; `i.frameSize`, the frame's size) and what the other
+inputs read on the frame are in
+[Writing effects: the whole frame](/guides/writing-effects/#the-whole-frame),
+with how to move a pass written as `screen_color(ScreenInput s)`, which
+still works and warns once.
 
 After a `pixelate` pass, the passes that follow it in the same placement
-run once per block: `color` is the block's centre pixel, `uv` that pixel's,
-and `pixel`, `texel` and `size` count blocks. A dither or a grain written
-per pixel then works per block unchanged. A pass of your own can do what
+run once per block: `i.color` is the block's centre pixel, `i.frameUv` that
+pixel's, and `i.screen` and `i.frameSize` count blocks. A dither or a grain
+written per pixel then works per block unchanged. A pass of your own can do what
 `pixelate` does by declaring `block: (p) => sizeInCssPixels`.
 
 `fx_frame(uv)` reads the frame at any point (neighbours, blurs),
