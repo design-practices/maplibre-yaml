@@ -34,6 +34,7 @@ import {
 } from "../src/glsl";
 import { FILL_VERTEX_SHADER, fillVertexShader } from "../src/backends/fills/impl";
 import { buildLineFragmentShader } from "../src/backends/lines/shader";
+import { expandProjection } from "./helpers";
 import { buildScreenShader } from "../src/backends/screen/shader";
 import { attributeLayout } from "../src/backends/shared/feature-table";
 import { packVertices, readVertex, STAGING } from "../src/backends/extrusions/vertex-format";
@@ -384,7 +385,10 @@ describe("emitting the struct from data changed no shader (captured at ce231954,
   };
 
   const FRAME_INPUTS = /^ {2}(?:(?:vec4 color|vec2 frameUv|vec2 frameSize);|i\.(?:color|frameUv|frameSize) = [^;\n]+;)\n/gm;
-  const withoutFrameInputs = (src: string) => src.replace(FRAME_INPUTS, "");
+  // ml-chh.20: the vertex stages project through FX_PROJECT, whose default
+  // (tests/projection.test.ts) expands to the expression they wrote before:
+  // expanded here, each stage hashes as it did
+  const withoutFrameInputs = (src: string) => expandProjection(src).replace(FRAME_INPUTS, "");
 
   it("a layer shader's only new text is the frame's three inputs: one field and one neutral assignment each", () => {
     for (const [k, f] of Object.entries(cases)) {

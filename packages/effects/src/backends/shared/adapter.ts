@@ -15,7 +15,10 @@
  *   rename) — `getVisibleCoordinates()` and `getTileByID(key)`;
  * - `tile.latestRawTileData` — the raw PBF MapLibre retains for queries.
  *
- * Plus the v5 custom-layer render argument `defaultProjectionData.mainMatrix`.
+ * Plus the v5 custom-layer render arguments: `defaultProjectionData`
+ * (its `mainMatrix`, and for a globe variant the rest of it) and
+ * `shaderData` (the projection variant MapLibre draws this frame, its
+ * vertex prelude and define) — public custom-layer API, probed here too.
  *
  * maplibre-gl 6 (verified on 6.12): both internals are unchanged, but by
  * default (`zoomLevelsToOverscale: 4`) a vector tile past the source's
@@ -118,6 +121,41 @@ export function probeMainMatrix(renderArgs: unknown): ArrayLike<number> | null {
   const m = (renderArgs as { defaultProjectionData?: { mainMatrix?: ArrayLike<number> } } | null)
     ?.defaultProjectionData?.mainMatrix;
   return m && typeof m.length === "number" && m.length === 16 ? m : null;
+}
+
+/** `args.shaderData`: the projection variant MapLibre draws this frame (maplibre-gl 5 and later). */
+export interface ShaderData {
+  /** `"mercator"` on a Mercator map, and on a globe map once it renders flat (about z12 up); else the globe's. */
+  variantName: string;
+  /** Declares `projectTile()`, `projectTileFor3D()` and their uniforms. */
+  vertexShaderPrelude: string;
+  /** `#define PROJECTION_MERCATOR`, `#define GLOBE`, … */
+  define: string;
+}
+
+/** `args.defaultProjectionData`: float64 matrices on 6.x, float32 on 5.x. */
+export interface ProjectionData {
+  mainMatrix: ArrayLike<number>;
+  fallbackMatrix: ArrayLike<number>;
+  tileMercatorCoords: ArrayLike<number>;
+  clippingPlane: ArrayLike<number>;
+  projectionTransition: number;
+}
+
+/**
+ * The custom-layer projection arguments (ml-chh.20): the variant's shader
+ * data and the projection data, or null when either is missing or
+ * malformed (maplibre-gl 4's bare matrix).
+ */
+export function probeProjection(renderArgs: unknown): { shaderData: ShaderData; data: ProjectionData } | null {
+  const a = renderArgs as { shaderData?: Partial<ShaderData>; defaultProjectionData?: Partial<ProjectionData> } | null;
+  const s = a?.shaderData;
+  const d = a?.defaultProjectionData;
+  const len = (v: ArrayLike<number> | undefined, n: number) => !!v && v.length === n;
+  if (!s || typeof s.variantName !== "string" || typeof s.vertexShaderPrelude !== "string" || typeof s.define !== "string") return null;
+  if (!d || !len(d.mainMatrix, 16) || !len(d.fallbackMatrix, 16) || !len(d.tileMercatorCoords, 4) || !len(d.clippingPlane, 4)) return null;
+  if (typeof d.projectionTransition !== "number") return null;
+  return { shaderData: s as ShaderData, data: d as ProjectionData };
 }
 
 /** Layer ids in render order (v5 API, with a getStyle() fallback). */

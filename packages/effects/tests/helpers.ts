@@ -4,6 +4,21 @@
  */
 import { fromVectorTileJs } from "@maplibre/vt-pbf";
 
+/** The FX_PROJECT default every vertex stage carries (ml-chh.20 KTD2), as written in the stages. */
+export const FX_PROJECT_DEFAULT = "#ifndef FX_PROJECT\n#define FX_PROJECT(p, z) u_fx_matrix * vec4(p, z, 1.0)\n#endif\n";
+
+/**
+ * A vertex stage with the FX_PROJECT default preprocessed by hand: the
+ * `#ifndef` block taken out and each `FX_PROJECT(a, b)` call replaced by the
+ * macro's body — what the GLSL preprocessor hands the compiler on Mercator.
+ */
+export function expandProjection(src: string): string {
+  return src
+    .split(FX_PROJECT_DEFAULT)
+    .join("")
+    .replace(/FX_PROJECT\(([^,()]+), ([^,()]+)\)/g, "u_fx_matrix * vec4($1, $2, 1.0)");
+}
+
 export interface TestFeature {
   id?: number;
   properties?: Record<string, number | string | boolean>;

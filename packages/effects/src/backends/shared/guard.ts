@@ -16,7 +16,13 @@
  * - a projection or terrain cell whose floor this maplibre-gl is below:
  *   `terrain needs maplibre-gl 6.23 or later (running 6.12.0)`;
  * - a cell that is not built yet: `effects on fills are not available on
- *   globe yet`, `terrain is not available for fills yet`;
+ *   globe yet`, `terrain is not available for fills yet`. A globe cell is
+ *   decided per frame instead, by the projection variant MapLibre draws
+ *   (ml-chh.20): a globe map renders flat — the `mercator` variant — from
+ *   about zoom 12 up, and an effect draws there with today's program; while
+ *   the sphere shows, a kind whose globe cell is pending suspends with this
+ *   wording (shared/projection.ts `VariantGate`). Only the globe's floor is
+ *   checked here;
  * - a layer type the contract covers but no backend draws yet: `effects on
  *   circle layers are not available yet`; one outside the contract
  *   (`background`, MapLibre `custom`): `effects do not apply to custom
@@ -139,7 +145,8 @@ export function effectsUnsupported(map: MapLibreMap, kind: GuardKind): string | 
     for (const k of cells) {
       const cell: Cell = MATRIX[k][p];
       if (version && older(version, cell.floor)) return `${p} needs maplibre-gl ${short(cell.floor)} or later (running ${version})`;
-      if (cell.status !== "built") {
+      // a globe cell's status is decided per frame, by the variant MapLibre draws (shared/projection.ts)
+      if (cell.status !== "built" && p !== "globe") {
         return p === "terrain" ? `terrain is not available for ${label} yet` : `effects on ${label} are not available on ${p} yet`;
       }
     }

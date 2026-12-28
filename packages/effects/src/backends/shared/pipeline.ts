@@ -136,6 +136,29 @@ export interface TilePlacement {
 }
 
 /**
+ * The tile's offset and scale in mercator (× `zScale` on z), written into
+ * `T`: tile units (x, y) and metres (z) → mercator 0–1 world units.
+ */
+export function tileTransform(
+  T: Float64Array,
+  tile: { z: number; x: number; y: number; wrap: number },
+  extent: number,
+  zScale: number
+): Float64Array {
+  const { z, x, y, wrap } = tile;
+  const n = 2 ** z;
+  const s = 1 / (n * extent);
+  T.fill(0);
+  T[0] = s;
+  T[5] = s;
+  T[10] = zScale;
+  T[15] = 1;
+  T[12] = (x + wrap * n) / n;
+  T[13] = y / n;
+  return T;
+}
+
+/**
  * Compose a tile's matrix in float64 (MapLibre's projection × the tile's
  * offset and scale in mercator × `zScale` on z) and its `i.world` frame.
  * `T` and `M` are caller-owned scratch matrices.
@@ -151,15 +174,7 @@ export function placeTile(
 ): TilePlacement {
   const { z, x, y, wrap } = tile;
   const n = 2 ** z;
-  const s = 1 / (n * extent);
-  T.fill(0);
-  T[0] = s;
-  T[5] = s;
-  T[10] = zScale;
-  T[15] = 1;
-  T[12] = (x + wrap * n) / n;
-  T[13] = y / n;
-  mul(M, main, T);
+  mul(M, main, tileTransform(T, tile, extent, zScale));
   return {
     matrix: Float32Array.from(M),
     mpu: anchor.metresPerMerc / (n * extent),

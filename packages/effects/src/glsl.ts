@@ -210,6 +210,9 @@ ${fetch}
 // the scene (0, -1, 1), both pre-normalized.
 const vec3 FX_LD = vec3(-0.2264554, -0.7925939, 0.5661385);
 const vec3 FX_LP = vec3(0.0, -0.7071068, 0.7071068);
+#ifndef FX_PROJECT
+#define FX_PROJECT(p, z) u_fx_matrix * vec4(p, z, 1.0)
+#endif
 void main() {
   vec2 pos = a_posz.xy * u_fx_unit;
   float z = mix(a_posz.z, a_posz.w, u_fx_zt) * (0.0625 * u_fx_zex);
@@ -223,7 +226,7 @@ void main() {
   // roofs: distances to the triangle's three edge lines, metres (walls: 0)
   fx_v_edge = roof ? vec3(a_uv * 1024.0, a_facew) : vec3(0.0);
   fx_v_world = vec3(u_fx_origin + vec2(pos.x, -pos.y) * u_fx_mpu, z);
-${body}  gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
+${body}  gl_Position = FX_PROJECT(pos, z);
 }`;
 }
 
@@ -234,34 +237,6 @@ ${body}  gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
  * @experimental
  */
 export const VERTEX_SHADER = buildVertexShader(0);
-
-/**
- * The depth prepass's vertex stage: one 8-byte attribute. Its
- * `gl_Position` is computed by exactly the same expressions as
- * {@link VERTEX_SHADER}'s, and both are `invariant`, so the colour pass's
- * depth test (LEQUAL) passes only the front-most fragment.
- *
- * @experimental
- */
-export const DEPTH_VERTEX_SHADER = `#version 300 es
-precision highp float;
-layout(location = 0) in vec4 a_posz;
-uniform mat4 u_fx_matrix;
-uniform float u_fx_unit;
-uniform float u_fx_zt;
-uniform float u_fx_zex;
-invariant gl_Position;
-void main() {
-  vec2 pos = a_posz.xy * u_fx_unit;
-  float z = mix(a_posz.z, a_posz.w, u_fx_zt) * (0.0625 * u_fx_zex);
-  gl_Position = u_fx_matrix * vec4(pos, z, 1.0);
-}`;
-
-/** Depth-only fragment stage for the prepass. */
-export const DEPTH_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-out vec4 fx_fragColor;
-void main() { fx_fragColor = vec4(0.0); }`;
 
 const GLSL_TYPE: Record<AttributeSlot["type"], string> = { number: "float", category: "float", color: "vec4" };
 

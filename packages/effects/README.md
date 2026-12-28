@@ -7,7 +7,8 @@ effect is a named, parameterized shader that enhances an ordinary
 `fill-extrusion` layer: the YAML names it, page JavaScript registers it, and
 documents never carry GLSL. The layer stays a complete static layer and is the
 effect's fallback: it renders as written without this package, where an
-effect can't run (globe, terrain, maplibre-gl 4), and in `emit` output.
+effect can't run (a globe drawn as a sphere, terrain, maplibre-gl 4), and in
+`emit` output.
 
 Built in: **`tonal-hatch`** (the Mapzen/Tangram crosshatch: pen-stroke density
 follows the light on each face) and **`blueprint`** (a drafting grid measured
