@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Effects in practice: an effect's texture and the page's allowedOrigins
+# (docs /examples/effects-in-practice/). The allowed half of a pair: this
+# document and texture-refused.yaml differ only in the URL of the atlas.
+#
+# The built-in `tonal-hatch` effect samples a 3x3 tonal atlas (Tangram's
+# hatch.png, tangrams/blocks, MIT). Here `atlas:` is a URL rather than the
+# name of an `images:` entry, so it goes through the page's allowedOrigins
+# like any other URL in the document. This one is on the docs site's own
+# origin, which a page always allows: it is requested and the buildings are
+# hatched.
+type: map
+id: texture-allowed
+config:
+  center: [-74.0118, 40.7075]
+  zoom: 15.9
+  pitch: 60
+  bearing: 29
+  mapStyle:
+    version: 8
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    sources: {}
+    layers: []
+light:
+  anchor: map
+  position: [1.15, 239, 30]
+  intensity: 0.5
+sources:
+  omt:
+    type: vector
+    url: "https://tiles.openfreemap.org/planet"
+    attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+layers:
+  - id: paper
+    type: background
+    paint:
+      background-color: "#f4f0e6"
+  - id: water
+    type: fill
+    source: omt
+    source-layer: water
+    paint:
+      fill-color: "#8a8a8a"
+  - id: roads
+    type: line
+    source: omt
+    source-layer: transportation
+    filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"], true, false]
+    paint:
+      line-color: "#343434"
+      line-width: 1.5
+  - id: buildings
+    type: fill-extrusion
+    source: omt
+    source-layer: building
+    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
+    filter: ["!=", ["get", "hide_3d"], true]
+    minzoom: 13
+    paint:
+      # The static fallback: plain paper-toned walls, shaded by `light:`.
+      fill-extrusion-color: "#ece6d4"
+      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
+      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
+      fill-extrusion-vertical-gradient: true
+    effect:
+      type: tonal-hatch
+      gain: 0.72
+      atlas: "https://docs.maplibre-yaml.org/classics/crosshatch/hatch-atlas.png"
