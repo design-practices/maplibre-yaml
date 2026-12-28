@@ -52,7 +52,7 @@ interface Props {
   /** Pane height on wide screens */
   height?: string;
   /** Folder under public/ holding the document (and a classic's exported pane) */
-  dir?: "classics" | "looks";
+  dir?: "classics" | "looks" | "effects-examples";
   /**
    * Show the exported pane (plain maplibre-gl over the docs build's
    * `mlym emit` output) beside the live one, and its download. The classics
@@ -65,12 +65,19 @@ interface Props {
    * a built-in.
    */
   register?: string;
+  /**
+   * The live `<ml-map>`'s `allowed-origins` attribute: the space-separated
+   * origins the document's URLs may point at (the page's own origin is
+   * always allowed). Absent: no limit.
+   */
+  allowedOrigins?: string;
 }
 
-const { name, effect, height = "460px", dir = "classics", register, exported = true } = Astro.props;
+const { name, effect, height = "460px", dir = "classics", register, exported = true, allowedOrigins } = Astro.props;
 const doc = `/${dir}/${name}.yaml`;
-// The playground runs only the built-in effects (see the header).
-const playground = register ? null : playgroundHref(doc);
+// The playground runs only the built-in effects (see the header), and it sets
+// no allowed-origins, so a document shown under one would draw differently there.
+const playground = register || allowedOrigins !== undefined ? null : playgroundHref(doc);
 const style = exported ? `/${dir}/${name}/exported/style.json` : null;
 ---
 
@@ -90,7 +97,7 @@ const style = exported ? `/${dir}/${name}/exported/style.json` : null;
         <span class="classic-pane-what"><code>&lt;ml-map&gt;</code> + <code>@maplibre-yaml/effects</code></span>
         <span class="classic-fx" data-fx-status data-state="loading">effect loading…</span>
       </figcaption>
-      <div class="classic-map" data-pane-slot="live" data-doc={doc}></div>
+      <div class="classic-map" data-pane-slot="live" data-doc={doc} allowed-origins={allowedOrigins}></div>
     </figure>
     {style && (
       <figure class="classic-pane">
