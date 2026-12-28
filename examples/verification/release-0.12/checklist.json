@@ -794,6 +794,45 @@
       "docsGap": "none"
     },
     {
+      "id": "effects-portable-subset",
+      "theme": "effects",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "registerEffect() warns, once per construct with its line, when an effect's GLSL leaves the portable subset the Writing effects guide defines (#extension/#version/#pragma, precision, gl_ built-ins, the library's u_fx_/fx_v_ names, unknown EffectInput fields or fx_ helpers). The effect still registers and draws.",
+      "demo": "/examples/verification/effects/index.html?doc=contract&portable=bad",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=write-once"
+      ],
+      "see": "portable=bad: the fill, the line and the block draw in pink and cream diagonal stripes (portable-bad, which reads gl_FragCoord), and the console has exactly three [effects] warnings saying effect \"portable-bad\" leaves the portable GLSL subset: #extension (line 2), precision mediump float (line 4) and gl_FragCoord (line 6), the last ending \"read i.screen instead\". No console error. doc=write-once (the built-ins, one effect per look, every probe): no portable GLSL subset warning.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "portable: an effect outside the subset registers and draws"
+        },
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "portable: nothing the page registers on doc=write-once"
+        },
+        {
+          "file": "e2e/effects-gallery.spec.ts",
+          "grep": "leaves the portable GLSL subset"
+        },
+        {
+          "file": "packages/effects/tests/portable.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g portable && pnpm --filter @maplibre-yaml/effects exec vitest run tests/portable.test.ts",
+      "gap": "none",
+      "docs": "/guides/writing-effects/#what-registration-checks",
+      "docsAlt": [
+        "/examples/effects-gallery/"
+      ],
+      "docsGap": "none",
+      "docsSee": "Under \"The portable GLSL subset\", the \"What registration checks\" section lists what the check flags (#extension/#version/#pragma, precision and its qualifiers, gl_ built-ins, u_fx_/fx_v_ names, unknown EffectInput fields, unknown fx_ calls), says it warns and never refuses, and shows an example message: [effects] effect \"my-effect\" leaves the portable GLSL subset: gl_FragCoord (line 4) — read i.screen instead. On /examples/effects-gallery/, run each look: no portable warnings in the console (no line containing \"leaves the portable GLSL subset\")."
+    },
+    {
       "id": "effects-shadows",
       "packages": [
         "@maplibre-yaml/effects: minor",
