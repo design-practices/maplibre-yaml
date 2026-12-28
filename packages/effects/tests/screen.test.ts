@@ -397,11 +397,19 @@ function fakeGl(opts: { alpha?: boolean; copyError?: boolean; samples?: number }
   return { gl: gl as unknown as WebGL2RenderingContext, log, k };
 }
 
+/** The page's WebGL2RenderingContext, stubbed when the test has none. */
+function webgl2(): new () => unknown {
+  const g = globalThis as { WebGL2RenderingContext?: new () => unknown };
+  if (!g.WebGL2RenderingContext) vi.stubGlobal("WebGL2RenderingContext", class {});
+  return g.WebGL2RenderingContext!;
+}
+
 /** A map stand-in for the screen layer: a layer list, events, custom layers rendered on demand. */
 function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "labels"], pixelRatio?: number) {
   const handlers = new Map<string, Set<(...a: unknown[]) => void>>();
   const custom = new Map<string, { render: (gl: unknown, args: unknown) => void; onAdd?: (m: unknown, gl: unknown) => void; onRemove?: () => void }>();
   const order = [...ids];
+  const GL2 = webgl2();
   const map = {
     version: "6.12.0",
     zoom: 14,
@@ -410,7 +418,8 @@ function fakeScreenMap(gl: WebGL2RenderingContext, ids: string[] = ["ground", "l
     isStyleLoaded: () => true,
     triggerRepaint: () => {},
     getContainer: () => ({}),
-    getCanvas: () => ({ getContext: () => null }),
+    // a WebGL2 canvas, so the shared guard (backends/shared/guard.ts) lets the layer start
+    getCanvas: () => ({ getContext: (t: string) => (t === "webgl2" ? Object.create(GL2.prototype) : null) }),
     getLayersOrder: () => [...order],
     getLayer: (id: string) => (order.includes(id) ? { type: custom.has(id) ? "custom" : "symbol" } : undefined),
     getPaintProperty: () => undefined,

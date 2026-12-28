@@ -1,0 +1,2 @@
+// @maplibre-yaml/effects (EXPERIMENTAL) - shader effects for maplibre-yaml
+var a=new WeakMap;function s(e){let r=a.get(e);return r||a.set(e,r={casters:new Set,listeners:new Set}),r}function i(e){for(let r of [...e.listeners])r();}function p(e,r){let t=s(e);t.casters.add(r),i(t);}function d(e,r,t){let n=s(e),o=n.casters.delete(r);t&&(n.absence=t),(o||t)&&i(n);}function c(e){return [...a.get(e)?.casters??[]]}function u(e){return a.get(e)?.absence}function b(e,r){let t=s(e);return t.listeners.add(r),()=>t.listeners.delete(r)}export{p as a,d as b,c,u as d,b as e};

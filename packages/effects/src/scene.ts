@@ -20,7 +20,8 @@
  *
  * **`screen`** (ml-3mwb U8, R13–R15): full-frame passes. Everything that
  * decides *whether* the screen backend runs is here, synchronous and in the
- * main bundle: the maplibre-gl 5 floor, WebGL2, each pass's type and params,
+ * main bundle: the shared guard (the maplibre-gl 5 floor, WebGL2, globe,
+ * terrain; backends/shared/guard.ts), each pass's type and params,
  * placement. Only a map that will draw passes fetches the GL code
  * (`backends/screen.js`). Where the backend can't run (maplibre-gl 4, a
  * WebGL1 context, a shader or framebuffer failure, globe, terrain) the map
@@ -48,6 +49,7 @@ import {
 } from "./backends/extrusions/shadows";
 import type { ShadowLayer } from "./backends/extrusions/shadow-layer";
 import { loadScreenImpl } from "./backends/screen/index";
+import { effectsUnsupported } from "./backends/shared/guard";
 import { checkZoomParams } from "./zoom";
 import type { ScreenAttachment } from "./backends/screen/impl";
 
@@ -329,24 +331,14 @@ function attachLighting(
 
 // --- screen passes (U8) -------------------------------------------------------
 
-/** The floor every new backend shares (KTD16); 4.x can't run screen passes. */
-const MAPLIBRE_FLOOR = 5;
-
-/** maplibre-gl's version, when the map says (`map.version`). */
-function mapVersion(map: MapLibreMap): { major: number; version: string } | null {
-  const version = (map as unknown as { version?: unknown }).version;
-  if (typeof version !== "string") return null;
-  const major = Number(version.split(".")[0]);
-  return Number.isFinite(major) ? { major, version } : null;
-}
-
-/** Why the screen backend can't run on this map, or undefined. */
+/**
+ * Why the screen backend can't run on this map, or undefined: the shared
+ * guard (backends/shared/guard.ts) for the whole frame — the maplibre-gl 5
+ * floor, WebGL2, and the frame's globe and terrain cells — decided here,
+ * before the GL code is fetched.
+ */
 export function screenUnsupported(map: MapLibreMap): string | undefined {
-  const v = mapVersion(map);
-  if (v && v.major < MAPLIBRE_FLOOR) return `maplibre-gl ${MAPLIBRE_FLOOR} or later is required (running ${v.version})`;
-  const WebGL2 = (globalThis as { WebGL2RenderingContext?: new () => unknown }).WebGL2RenderingContext;
-  if (!WebGL2 || !(map.getCanvas().getContext("webgl2") instanceof WebGL2)) return "the map is not rendering with WebGL2";
-  return undefined;
+  return effectsUnsupported(map, "frame");
 }
 
 /**

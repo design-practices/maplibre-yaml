@@ -93,7 +93,7 @@ export class EffectRegistry {
   /**
    * Call `listener` with each type registered from now on, after it is
    * registered. What lets a map that attached before a type existed attach
-   * it once the page registers it (ml-wyxo). Returns an unsubscribe.
+   * it once the page registers it. Returns an unsubscribe.
    *
    * @experimental
    */
@@ -117,8 +117,13 @@ export class EffectRegistry {
    * Register an effect: a layer effect, or a screen effect
    * (`backend: backends.screen`).
    *
+   * A layer effect needs no `backend`: one definition applies to every
+   * layer type a backend draws, and the layer's type picks the backend at
+   * attach. A `backend` (deprecated) pins it to that backend's types.
+   *
    * @throws on a duplicate `type`, a non-kebab-case `type`, a missing
-   *   `backend`/`params`/`fragment`, or (layer effects) a missing `fallback`.
+   *   `params`/`fragment`, a `backend` that is not a backend, or (layer
+   *   effects) a missing `fallback`.
    */
   register<P>(definition: EffectDefinition<P> | ScreenEffectDefinition<P>): void {
     const type = definition?.type;
@@ -146,8 +151,13 @@ export class EffectRegistry {
           "it exports to (return the layer to keep it, null if it doesn't export)."
       );
     }
-    if (!layer.backend || typeof layer.backend.attach !== "function") {
-      throw new Error(`[effects] effect "${type}" has no backend (e.g. backends.extrusions).`);
+    // `backend:` is optional (the layer's type picks one at attach); one
+    // that is given must be a backend.
+    if (layer.backend !== undefined && typeof layer.backend?.attach !== "function") {
+      throw new Error(
+        `[effects] effect "${type}": backend must be one of \`backends\` (e.g. backends.extrusions), ` +
+          "or omitted so the layer's type picks it."
+      );
     }
     if (!layer.params || typeof layer.params.safeParse !== "function") {
       throw new Error(`[effects] effect "${type}" needs a zod \`params\` schema.`);
@@ -223,11 +233,11 @@ export const effectRegistry = new EffectRegistry();
  *
  * @example
  * ```ts
- * import { registerEffect, backends, z } from "@maplibre-yaml/effects";
+ * import { registerEffect, z } from "@maplibre-yaml/effects";
  *
+ * // No backend: it draws on fill-extrusion, fill and line layers alike.
  * registerEffect({
  *   type: "blueprint",
- *   backend: backends.extrusions,
  *   params: z.object({ line: z.string().default("#cfeeff"), grid: z.number().positive().default(4) }),
  *   uniforms: (p) => ({ u_line: p.line, u_grid: p.grid }),
  *   fragment: `vec4 effect_color(EffectInput i) { ... }`,

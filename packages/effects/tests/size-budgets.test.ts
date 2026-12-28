@@ -15,7 +15,12 @@
  *   is checked to stay identical rather than budgeted twice);
  * - every lazy backend entry, `dist/backends/*.js` (KTD14's stable-named
  *   entries) — a new one without a budget fails, naming it;
- * - the published declarations: total raw bytes of `dist/**\/*.d.ts`.
+ * - the published declarations: total raw bytes of `dist/**\/*.d.ts`;
+ * - and that no entry or backend closure reaches the contract's docs part
+ *   (`dist/contract-inputs-doc.js`, its own subpath: prose a page never
+ *   needs);
+ * - and that no shipped `.js` carries a bead id (`ml-…`) or the contract
+ *   matrix's demo pages and notes (the guard reads only status and floor).
  *
  * Each budget is the recorded size plus the larger of `allowance.pct`
  * percent and `allowance.minBytes`. Raising one means editing a recorded
@@ -32,6 +37,8 @@ import { join, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
+import { CONTRACT_KINDS, EFFECT_INPUT_DOCS } from "../src/contract-inputs-doc";
+import { LINE_FRAGMENT } from "../src/backends/lines/shader";
 
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(PKG_ROOT, "dist");
@@ -204,6 +211,82 @@ describe.skipIf(!built || !budgets)("size budgets (size-budgets.json, D5)", () =
     const strip = (f: string) => readFileSync(join(DIST, f), "utf8").replace(/\/\/# sourceMappingURL=.*$/gm, "");
     expect(existsSync(join(DIST, "extrusions-worker.js"))).toBe(true);
     expect(strip("extrusions-worker.js")).toBe(strip("mesh-worker.js"));
+  });
+
+  it("no main entry or lazy backend reaches the contract's docs part (contract-inputs-doc, ml-3mwb.7 U1)", () => {
+    // Its prose, as plain strings a bundle would carry verbatim.
+    const prose = [
+      ...EFFECT_INPUT_DOCS.flatMap((d) => [d.summary, d.frame, ...Object.values(d.kinds).map((k) => k.meaning)]),
+      ...CONTRACT_KINDS.map((k) => k.label),
+    ].filter((p) => p.length >= 20 && !/[`'"\\]/.test(p));
+    // (the ones composed from shared phrases at load time are in no file verbatim)
+    const doc = readFileSync(join(DIST, "contract-inputs-doc.js"), "utf8");
+    const unique = [...new Set(prose)].filter((p) => doc.includes(p));
+    expect(unique.length, "the docs entry carries its prose verbatim").toBeGreaterThan(30);
+    const leaks: string[] = [];
+    for (const [label, files] of Object.entries(now.files)) {
+      for (const file of files) {
+        if (file === "contract-inputs-doc.js") leaks.push(`${label} imports ${file}`);
+        const code = readFileSync(join(DIST, file), "utf8");
+        const hit = unique.find((p) => code.includes(p));
+        if (hit) leaks.push(`${label}: ${file} carries ${JSON.stringify(hit)}`);
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it("no main entry carries line shader code: the line descriptor stays in the lazy lines chunk (ml-3mwb.7 U4)", () => {
+    // The line kind's GLSL, line by line, as a bundle carries it verbatim —
+    // less the lines the shared assembly's own source has too (glsl.ts
+    // ships in the main entries: `in vec3 fx_v_world;`, the frame's uniforms).
+    const shared = readFileSync(join(PKG_ROOT, "src/glsl.ts"), "utf8");
+    const glsl = [LINE_FRAGMENT.varyings, LINE_FRAGMENT.uniforms ?? "", LINE_FRAGMENT.preamble ?? "", LINE_FRAGMENT.epilogue ?? ""]
+      .join("\n")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 16 && !l.startsWith("//") && !/[`'"\\]/.test(l) && !shared.includes(l));
+    const inLines = (label: string) =>
+      now.files[label]!.some((f) => glsl.every((l) => readFileSync(join(DIST, f), "utf8").includes(l)));
+    expect(glsl.length).toBeGreaterThan(20);
+    expect(inLines("backends/lines.js"), "the npm lines chunk carries the line descriptor").toBe(true);
+    expect(inLines("backends/lines.browser.js"), "the CDN lines chunk carries the line descriptor").toBe(true);
+    const leaks: string[] = [];
+    for (const label of Object.keys(ENTRIES)) {
+      for (const file of now.files[label]!) {
+        const code = readFileSync(join(DIST, file), "utf8");
+        const hit = glsl.find((l) => code.includes(l));
+        if (hit) leaks.push(`${label}: ${file} carries ${JSON.stringify(hit)}`);
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it("no bundle carries a bead id, or the matrix's demo pages and notes (ml-3mwb.7 U6, KTD3)", () => {
+    // The shared guard reads only status and floor from contract-matrix.json
+    // (contract-matrix-runtime.ts); its beads, demos and notes stay out of
+    // every shipped file, so no console warning can name a bead either.
+    const matrix = JSON.parse(readFileSync(join(PKG_ROOT, "src", "contract-matrix.json"), "utf8")) as {
+      cells: Array<{ demo?: { page: string; query: string }; note?: string }>;
+      examples: Array<{ demo: { page: string; query: string } }>;
+    };
+    const fromMatrix = [
+      ...new Set(
+        [...matrix.cells, ...matrix.examples].flatMap((c) =>
+          [c.demo?.page, c.demo?.query, "note" in c ? c.note : undefined].filter((s): s is string => !!s)
+        )
+      ),
+    ];
+    expect(fromMatrix.length).toBeGreaterThan(3);
+    const leaks: string[] = [];
+    for (const file of walk(DIST).filter((f) => f.endsWith(".js"))) {
+      const code = readFileSync(file, "utf8");
+      const name = relative(DIST, file);
+      const bead = code.match(/\bml-[a-z0-9]{3,}(?:\.\d+)*/);
+      if (bead) leaks.push(`${name} carries the bead id ${bead[0]}`);
+      const hit = fromMatrix.find((s) => code.includes(s));
+      if (hit) leaks.push(`${name} carries the matrix's ${JSON.stringify(hit)}`);
+    }
+    expect(leaks).toEqual([]);
   });
 
   it("the published .d.ts files stay within their total-size budget", () => {

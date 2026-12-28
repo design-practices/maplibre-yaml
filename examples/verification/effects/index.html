@@ -9,7 +9,16 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral
+                                       write-once: one effect, registered without backend:, on a fill, a line,
+                                       an extrusion and a circle (ml-3mwb.7 U5); effect={"type":"wo-datastream"}
+                                       and the other wo-* types are the looks' effects registered again unpinned
+                                       contract: the "Writing effects" guide's first example (ml-3mwb.7 U7, AE1):
+                                       contract-shade, registered without backend:, on a fill, a line and an
+                                       extrusion, under a palette screen pass; the matrix's demo for every built cell
+                                       neutral: dash-along, which reads i.along, on a fill (along reads 0) and a line (AE2)
+      projection=globe, terrain=1       the globe projection / 3D terrain over the synthetic /relief DEM (the
+                                       matrix's pending globe and terrain cells: effects declare absence)
       screen = bloom,grain,...          screen passes over the document (any doc; e2e/effects-screen.spec.ts)
       before = <layer-id>               ... run them below that layer
       aa=1                              antialias: true (multisampled drawing buffer)
@@ -53,7 +62,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
@@ -300,6 +309,84 @@ vec4 effect_color(EffectInput i) {
         fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(0.5 + 0.5 * sin(i.time * 4.0)), 1.0); }`,
         fallback: (_p, layer) => layer,
       });
+
+      // --- write once (ml-3mwb.7 U5, AE1): definitions WITHOUT backend:,
+      // so the layer's type picks the backend. Only for doc=write-once: the
+      // looks-unchanged spec opens this page with the effects package as
+      // built before U5, which requires a backend.
+      if (docName === "write-once") {
+        // wo-probe: magenta shaded by i.diffuse, a colour no static layer here has
+        fx.registerEffect({
+          type: "wo-probe",
+          params: fx.z.object({}).strict(),
+          fragment: `vec4 effect_color(EffectInput i) { return vec4(vec3(1.0, 0.0, 1.0) * (0.55 + 0.45 * i.diffuse), 1.0); }`,
+          fallback: (_p, layer) => layer,
+        });
+        // One effect from each look, as the look registers it (its fragment,
+        // params and fallback, unchanged) but without its backend, under the
+        // type wo-<type>. The looks' files are not edited: their register()
+        // runs against a registerEffect that only collects.
+        const LOOK_EFFECTS = {
+          gridrunner: "datastream", // drawn by the look on lines
+          ink: "ink-ruling", // on fills
+          isometric: "iso-block", // on extrusions
+          night: "night-windows", // on extrusions
+          watercolour: "watercolour-wash", // on fills
+        };
+        for (const [look, type] of Object.entries(LOOK_EFFECTS)) {
+          const collected = [];
+          const mod = await import(`/docs/public/looks/${look}/effect.js`);
+          mod.register({ registerEffect: (d) => collected.push(d), backends: fx.backends, z: fx.z });
+          const definition = collected.find((d) => d.type === type);
+          if (!definition) throw new Error(`the ${look} look registers no "${type}"`);
+          const { backend: _pinned, ...unpinned } = definition;
+          fx.registerEffect({ ...unpinned, type: `wo-${type}` });
+        }
+      }
+
+      // --- the "Writing effects" guide's examples (ml-3mwb.7 U7), registered
+      // without backend: like write-once, so only for their own documents.
+      // doc=contract (AE1): one body for every kind. Stripes `period` metres
+      // apart in the world frame every kind shares (i.world), pink on
+      // upward-facing surfaces (fills, lines and roofs read i.isRoof true),
+      // teal on walls.
+      if (docName === "contract") {
+        fx.registerEffect({
+          type: "contract-shade",
+          params: fx.z.object({
+            up: fx.z.string().default("#e0457b"),
+            side: fx.z.string().default("#2a9d8f"),
+            paper: fx.z.string().default("#f2e8cf"),
+            period: fx.z.number().positive().default(12),
+          }).strict(),
+          uniforms: (p) => ({ u_up: p.up, u_side: p.side, u_paper: p.paper, u_period: p.period }),
+          fragment: `vec4 effect_color(EffectInput i) {
+  vec3 ink = i.isRoof ? u_up : u_side;
+  float band = step(0.5, fract((i.world.x + i.world.y + i.world.z) / u_period));
+  return vec4(mix(ink, u_paper, 0.65 * band), 1.0);
+}`,
+          fallback: (_p, layer) => layer,
+        });
+      }
+      // doc=neutral (AE2): dashes by i.along, each darkening toward its end.
+      // A fill has no along-distance and reads 0: the dash colour, undimmed.
+      if (docName === "neutral") {
+        fx.registerEffect({
+          type: "dash-along",
+          params: fx.z.object({
+            dash: fx.z.number().positive().default(20),
+            color: fx.z.string().default("#ffb000"),
+            gap: fx.z.string().default("#3d7ab8"),
+          }).strict(),
+          uniforms: (p) => ({ u_dash: p.dash, u_color: p.color, u_gap: p.gap }),
+          fragment: `vec4 effect_color(EffectInput i) {
+  float t = fract(i.along / u_dash);
+  vec3 c = t < 0.5 ? u_color : u_gap;
+  return vec4(c * (1.0 - 0.5 * t), 1.0);
+}`,
+          fallback: (_p, layer) => layer,
+        });
+      }
     }
 
     const { YAMLParser } = await import("/packages/core/dist/index.browser.js");
@@ -351,6 +438,17 @@ vec4 effect_color(EffectInput i) {
     if (q.has("screen")) {
       const before = q.get("before") ?? undefined;
       doc.screen = q.get("screen").split(",").filter(Boolean).map((type) => ({ type, ...(before ? { before } : {}) }));
+    }
+    // projection=globe / terrain=1: the matrix's globe and terrain cells
+    // (pending: each effect and screen pass declares absence, the static
+    // layers render). The DEM is the e2e server's synthetic relief.
+    if (q.get("projection") === "globe") doc.projection = { type: "globe" };
+    if (q.get("terrain") === "1") {
+      doc.sources = {
+        ...doc.sources,
+        "fx-relief": { type: "raster-dem", tiles: [`${location.origin}/relief/{z}/{x}/{y}.png`], encoding: "terrarium", tileSize: 256, maxzoom: 14 },
+      };
+      doc.terrain = { source: "fx-relief", exaggeration: 1 };
     }
     if (q.get("aa") === "1" || q.get("webgl") === "1") {
       doc.config.canvasContextAttributes = {

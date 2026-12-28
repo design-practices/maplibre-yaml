@@ -1,0 +1,547 @@
+/**
+ * The effects contract's support matrix, cell by cell (ml-3mwb.7 U3, R14,
+ * AE5, KTD3) — browser verification, which is also the demo
+ * (examples/verification/effects/index.html: each built cell names its
+ * page and query in the matrix).
+ *
+ * One test per kind × projection cell of packages/effects/src/contract-matrix.json,
+ * titled "<kind> × <projection>":
+ *
+ *  - a pending cell skips with `pending: <bead>`, and skips first, before
+ *    any floor check, so on every maplibre-gl leg the skipped count is the
+ *    matrix's pending count (AE5: never reported as passing);
+ *  - a built cell below its floor on this leg (maplibre-gl 4 for every
+ *    Mercator cell) asserts the uniform absence: nothing attached, the
+ *    static fallback on screen and one "not drawn" warning;
+ *  - a built cell at or above its floor opens its demo, asserts the effect
+ *    is attached and active, and that it draws pixels only the effect can
+ *    draw — which the same document without the effects package (`fx=0`,
+ *    the static fallback) does not.
+ *
+ * Each built kind's pixel probe is below (PROBES): a colour its demo's
+ * effect draws and its static fallback never does, in the part of the frame
+ * where its demo draws that kind. Every built cell's demo is the guide's
+ * first example, doc=contract (examples/verification/effects/contract.yaml):
+ * the fill, the line and the extrusion side by side (`screen=`: without the
+ * document's pass), and the frame kind with its palette pass. A kind built
+ * later adds its probe here and its demo to the matrix.
+ *
+ * After the matrix, "write once" (ml-3mwb.7 U5, AE1 for the built kinds):
+ * one definition without `backend:` drawn on a fill, a line and an
+ * extrusion by three backends on one page (doc=write-once), a circle left
+ * static with one warning naming the kind, and the built-ins and one effect
+ * per look, unpinned, drawing on all three kinds.
+ *
+ * Then the guide's examples (ml-3mwb.7 U7): AE1 on doc=contract (one effect
+ * shades the fill, the line and the extrusion, and the screen pass runs over
+ * them), AE2 on doc=neutral (a fill reads i.along at its neutral value, 0),
+ * and every demo the matrix names, its pending cells' included, loading
+ * without a console error. AE3 (globe and terrain) and AE6 (shadows between
+ * kinds) are pending cells above: they skip with their beads. Last, the
+ * pending globe and terrain cells' demos declare absence, in a test of their
+ * own: every effect and pass inactive with the guard's reason, no `::fx`
+ * layer, one warning each.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import type { PNG } from "pngjs";
+import { atLeast, EXAMPLES, fxState, guard, MATRIX, open, PAGE as PAGE_PATH, share, shot, VENDOR_MAJOR, VENDOR_VERSION, type Cell } from "./effects-contract-page";
+
+test.use({ viewport: { width: 800, height: 600 } });
+
+type Rgb = (r: number, g: number, b: number) => boolean;
+
+interface Probe {
+  /** Pixels only the effect draws. */
+  ink: Rgb;
+  /** At least this share of the frame is ink with the effect drawing. */
+  min: number;
+  /** At most this share is ink in the static fallback (and on a leg below the floor). */
+  max: number;
+  /** The kind's "not drawn" warning. */
+  warning: RegExp;
+  /** Where in the frame the demo draws this kind: [from, to] as shares of its width (default: all of it). */
+  region?: readonly [number, number];
+}
+
+const LAYER_WARNING = /^\[effects\] .*on "[^"]+" is not drawn \(/;
+
+// contract.yaml's columns (shares of the frame's width): the park (fill)
+// ends before 3/8, the block (fill-extrusion) starts after 5/8.
+const LEFT = [0, 3 / 8] as const;
+const MIDDLE = [3 / 8, 5 / 8] as const;
+const RIGHT = [5 / 8, 1] as const;
+// contract-shade's two inks at full strength (its stripes mix them with paper):
+// pink #e0457b on upward-facing surfaces, teal #2a9d8f on walls. No static
+// layer has either: the park is #3a7d44, the zigzag white, the block grey.
+const pink: Rgb = (r, g, b) => r - g > 100 && r - b > 50;
+const teal: Rgb = (r, g, b) => g - r > 80 && b - r > 70;
+const near = (c: readonly [number, number, number], tol = 2): Rgb => (r, g, b) =>
+  Math.abs(r - c[0]) <= tol && Math.abs(g - c[1]) <= tol && Math.abs(b - c[2]) <= tol;
+// contract.yaml's palette pass, as the colours it prints
+const PALETTE = [[0x23, 0x1f, 0x3a], [0xe0, 0x45, 0x7b], [0x2a, 0x9d, 0x8f], [0xf2, 0xe8, 0xcf]] as const;
+
+const PROBES: Record<string, Probe> = {
+  // doc=contract&screen=: the block's walls teal (right column)
+  wall: { ink: teal, region: RIGHT, min: 0.003, max: 0.0002, warning: LAYER_WARNING },
+  // ... its roof pink
+  roof: { ink: pink, region: RIGHT, min: 0.01, max: 0.0002, warning: LAYER_WARNING },
+  // ... the park pink (left column)
+  fill: { ink: pink, region: LEFT, min: 0.02, max: 0.0002, warning: LAYER_WARNING },
+  // ... the zigzag pink (middle column)
+  line: { ink: pink, region: MIDDLE, min: 0.004, max: 0.0002, warning: LAYER_WARNING },
+  // doc=contract: the palette pass prints the dark ground (#14181c) in its first ink, #231f3a
+  frame: { ink: near(PALETTE[0]), min: 0.5, max: 0.001, warning: /^\[effects\] screen pass not drawn \(/ },
+};
+
+const fmt = (x: number) => `${(100 * x).toFixed(2)}%`;
+
+for (const cell of MATRIX) {
+  const title = `${cell.kind} × ${cell.projection}`;
+  if (cell.status === "pending") {
+    // first, before any floor check: the skip count is the pending count on every leg
+    test(title, () => {
+      test.skip(true, `pending: ${cell.bead}`);
+    });
+    continue;
+  }
+  test(title, async ({ page }) => {
+    const probe = PROBES[cell.kind];
+    expect(probe, `a built ${cell.kind} cell needs a pixel probe in PROBES`).toBeDefined();
+    expect(cell.demo, `a built cell names its demo`).toBeDefined();
+    if (atLeast(VENDOR_VERSION, cell.floor)) await draws(page, cell, probe!);
+    else await absent(page, cell, probe!);
+  });
+}
+
+/** At or above the floor: the effect attaches, is active, and draws what its fallback does not. */
+async function draws(page: Page, cell: Cell, probe: Probe) {
+  const { errors, warnings } = await guard(page);
+  await open(page, cell.demo!);
+  const state = await fxState(page);
+  if (cell.kind === "frame") {
+    expect(state.scenes, "the scene is attached").toHaveLength(1);
+    expect(state.scenes[0]!.active, state.scenes[0]!.reason).toBe(true);
+    expect(state.screen, "screen passes placed").toBeGreaterThan(0);
+    expect(state.fxLayers.some((id) => id.startsWith("::fx-screen")), state.order.join(", ")).toBe(true);
+  } else {
+    expect(state.effects.length, "an effect is attached").toBeGreaterThan(0);
+    for (const fx of state.effects) {
+      expect(fx.active, `${fx.type} on ${fx.layerId}: ${fx.reason}`).toBe(true);
+      expect(state.order, `${fx.type}'s custom layer is in the style`).toContain(fx.customLayerId);
+    }
+  }
+  const live = await shot(page);
+  await open(page, cell.demo!, "fx=0");
+  const still = await shot(page);
+  const [inkLive, inkStill] = [share(live, probe.ink, probe.region), share(still, probe.ink, probe.region)];
+  console.log(`[contract] ${cell.kind} × ${cell.projection} on ${VENDOR_VERSION}: ink ${fmt(inkLive)} with the effect, ${fmt(inkStill)} static`);
+  expect(inkLive, "the effect draws").toBeGreaterThanOrEqual(probe.min);
+  expect(inkStill, "the static fallback draws no ink (the probe is the effect's)").toBeLessThanOrEqual(probe.max);
+  expect(warnings.filter((w) => probe.warning.test(w)), warnings.join("\n")).toEqual([]);
+  expect(errors, errors.join("\n")).toEqual([]);
+}
+
+// ---------------------------------------------------------------- write once
+
+/**
+ * Write once (ml-3mwb.7 U5, R1, AE1 for the built kinds): one definition
+ * without `backend:` on a fill, a line and an extrusion, each drawn by the
+ * backend its layer's type picks, and on a circle, a kind no backend draws
+ * yet, which shows its static layer with one warning naming the kind.
+ * The demo is doc=write-once (examples/verification/effects/write-once.yaml):
+ * the park (fill) on the left of the frame, the zigzag (line) and the dot
+ * (circle) in the middle, the block (fill-extrusion) on the right.
+ *
+ * Then the built-ins and one effect from each of the five looks, unchanged
+ * and unpinned (the page registers each look's effect again as wo-<type>,
+ * without its backend), must draw something their static fallback does not
+ * on all three kinds: in each column, most of the shape's pixels change.
+ */
+const WRITE_ONCE = { page: PAGE_PATH, query: "doc=write-once" };
+const COLUMNS = [
+  { layerId: "park", kind: "fill", backend: "fills" },
+  { layerId: "zigzag", kind: "line", backend: "lines" },
+  { layerId: "block", kind: "fill-extrusion", backend: "extrusions" },
+] as const;
+const CIRCLE_WARNING = (type: string) =>
+  `[effects] ${type} on "dot" is not drawn (effects on circle layers are not available yet); ` +
+  "the static layer renders instead — its declared fallback.";
+/** The dot's yellow (static, in every frame). */
+const yellow: Rgb = (r, g, b) => r > 200 && g > 170 && b < 90;
+/** The ground (#14181c), within anti-aliasing. */
+const ground: Rgb = (r, g, b) => Math.abs(r - 0x14) + Math.abs(g - 0x18) + Math.abs(b - 0x1c) < 40;
+
+/** Where the columns split, as a share of the frame's width: the park ends before 3/8, the block starts after 5/8. */
+const SPLITS = [0, 3 / 8, 5 / 8, 1];
+
+/** Per column (park; zigzag and dot; block — or `splits`' columns): how many of the static shape's pixels `changed` holds for. */
+function columnShares(still: PNG, changed: (i: number) => boolean, splits: readonly number[] = SPLITS): number[] {
+  const w = still.width;
+  return splits.slice(1).map((_, c) => {
+    let shape = 0, hit = 0;
+    for (let y = 0; y < still.height; y++) {
+      for (let x = Math.floor(splits[c]! * w); x < Math.floor(splits[c + 1]! * w); x++) {
+        const i = (y * w + x) * 4;
+        const [r, g, b] = [still.data[i]!, still.data[i + 1]!, still.data[i + 2]!];
+        if (ground(r, g, b) || yellow(r, g, b)) continue;
+        shape++;
+        if (changed(i)) hit++;
+      }
+    }
+    expect(shape, `column ${c} has a static shape`).toBeGreaterThan(0.002 * w * still.height);
+    return hit / shape;
+  });
+}
+
+let writeOnceStill: PNG | undefined;
+/** The write-once document without the effects package: every layer static (computed once). */
+async function staticWriteOnce(page: Page): Promise<PNG> {
+  if (!writeOnceStill) {
+    await open(page, WRITE_ONCE, "fx=0");
+    writeOnceStill = await shot(page);
+  }
+  return writeOnceStill;
+}
+
+/** Open doc=write-once with `type` on every layer; assert the three built kinds draw through their backends and the circle is static with one warning. */
+async function drawsEverywhere(page: Page, type: string): Promise<{ live: PNG; still: PNG; warnings: string[] }> {
+  await page.emulateMedia({ reducedMotion: "reduce" }); // animated looks draw their still frame
+  const still = await staticWriteOnce(page);
+  const { errors, warnings } = await guard(page);
+  await open(page, { ...WRITE_ONCE, query: `${WRITE_ONCE.query}&effect=${encodeURIComponent(JSON.stringify({ type }))}` });
+  const state = await page.evaluate(() =>
+    (window as any).__fx.effects().map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, reason: e.reason, backend: e.backend, customLayerId: e.handle?.customLayerId }))
+  );
+  for (const { layerId, backend } of COLUMNS) {
+    const fx = state.find((e: any) => e.layerId === layerId);
+    expect(fx, `${type} attached to ${layerId}`).toBeDefined();
+    expect(fx.active, `${type} on ${layerId}: ${fx.reason}`).toBe(true);
+    expect(fx.backend, `${layerId} is drawn by the backend its type picks`).toBe(backend);
+    expect(fx.type).toBe(type);
+  }
+  const dot = state.find((e: any) => e.layerId === "dot");
+  expect(dot).toMatchObject({ active: false, reason: "effects on circle layers are not available yet" });
+  expect(dot.backend).toBeUndefined();
+  const layerWarnings = warnings.filter((w) => LAYER_WARNING.test(w));
+  expect(layerWarnings, warnings.join("\n")).toEqual([CIRCLE_WARNING(type)]);
+  expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+  expect(errors, errors.join("\n")).toEqual([]);
+  const live = await shot(page);
+  // the circle is its static self in both frames
+  expect(share(live, yellow)).toBeCloseTo(share(still, yellow), 3);
+  return { live, still, warnings };
+}
+
+/** Below the floor (maplibre-gl 4): every built kind declares the uniform absence and the circle its own; the frame is the static one. */
+async function absentEverywhere(page: Page, type: string): Promise<void> {
+  const still = await staticWriteOnce(page);
+  const { errors, warnings } = await guard(page);
+  await open(page, { ...WRITE_ONCE, query: `${WRITE_ONCE.query}&effect=${encodeURIComponent(JSON.stringify({ type }))}` });
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  const state = await fxState(page);
+  expect(state.effects).toHaveLength(4);
+  for (const fx of state.effects) {
+    expect(fx.active).toBe(false);
+    expect(fx.reason).toMatch(fx.layerId === "dot" ? /^effects on circle layers are not available yet$/ : /maplibre-gl 5/);
+  }
+  expect(state.fxLayers, "no effect layer is added").toEqual([]);
+  expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toHaveLength(4);
+  expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+  const live = await shot(page);
+  const changed = (i: number) =>
+    Math.abs(live.data[i]! - still.data[i]!) + Math.abs(live.data[i + 1]! - still.data[i + 1]!) + Math.abs(live.data[i + 2]! - still.data[i + 2]!) > 40;
+  const shares = columnShares(still, changed);
+  console.log(`[write-once] ${type} on ${VENDOR_VERSION} (below 5): changed ${COLUMNS.map((c, k) => `${c.kind} ${fmt(shares[k]!)}`).join(", ")}, the static fallback`);
+  for (const [k, c] of COLUMNS.entries()) expect(shares[k], `${c.kind}: the static fallback`).toBeLessThan(0.01);
+  expect(errors, errors.join("\n")).toEqual([]);
+}
+
+test.describe("write once (ml-3mwb.7 U5)", () => {
+  test("AE1: one definition without backend: shades a fill, a line and an extrusion, each through its own backend; a circle stays static", async ({ page }) => {
+    if (VENDOR_MAJOR < 5) return absentEverywhere(page, "wo-probe");
+    const { live, still } = await drawsEverywhere(page, "wo-probe");
+    const magenta = (i: number) => live.data[i]! > 120 && live.data[i + 2]! > 120 && live.data[i + 1]! < 60;
+    const shares = columnShares(still, magenta);
+    console.log(`[write-once] AE1 wo-probe on ${VENDOR_VERSION}: magenta over ${COLUMNS.map((c, k) => `${c.kind} ${fmt(shares[k]!)}`).join(", ")}`);
+    for (const [k, c] of COLUMNS.entries()) expect(shares[k], `${c.kind}: the probe's magenta covers the shape`).toBeGreaterThan(0.6);
+    expect(share(still, (r, g, b) => r > 120 && b > 120 && g < 60), "the static fallback has no magenta").toBeLessThanOrEqual(0.0005);
+  });
+
+  // The built-ins (unpinned since U5) and one effect per look, registered again without its backend.
+  for (const type of ["tonal-hatch", "blueprint", "wo-datastream", "wo-ink-ruling", "wo-iso-block", "wo-night-windows", "wo-watercolour-wash"]) {
+    test(`${type}, unchanged and without backend:, draws on a fill, a line and an extrusion`, async ({ page }) => {
+      // below the floor: the uniform absence, not a skip (the skipped count stays the pending count)
+      if (VENDOR_MAJOR < 5) return absentEverywhere(page, type);
+      const { live, still } = await drawsEverywhere(page, type);
+      const changed = (i: number) =>
+        Math.abs(live.data[i]! - still.data[i]!) + Math.abs(live.data[i + 1]! - still.data[i + 1]!) + Math.abs(live.data[i + 2]! - still.data[i + 2]!) > 40;
+      const shares = columnShares(still, changed);
+      console.log(`[write-once] ${type} on ${VENDOR_VERSION}: changed ${COLUMNS.map((c, k) => `${c.kind} ${fmt(shares[k]!)}`).join(", ")}`);
+      for (const [k, c] of COLUMNS.entries()) {
+        expect(shares[k], `${type} on the ${c.kind}: most of the shape differs from its static fallback`).toBeGreaterThan(0.3);
+      }
+    });
+  }
+});
+
+/** Below the floor (maplibre-gl 4 for Mercator): one "not drawn" warning per effect or scene, nothing attached, the static fallback on screen. */
+async function absent(page: Page, cell: Cell, probe: Probe) {
+  const { errors, warnings } = await guard(page);
+  await open(page, cell.demo!);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  const state = await fxState(page);
+  const attached = cell.kind === "frame" ? state.scenes : state.effects;
+  expect(attached.length, "the effect declares itself").toBeGreaterThan(0);
+  for (const a of attached) {
+    expect(a.active).toBe(false);
+    expect(a.reason).toMatch(/maplibre-gl 5/);
+  }
+  expect(state.fxLayers, "no effect layer is added").toEqual([]);
+  // one warning for each thing that declares itself (the demo's three layer effects, or its scene)
+  expect(warnings.filter((w) => probe.warning.test(w)), warnings.join("\n")).toHaveLength(attached.length);
+  expect(warnings.find((w) => probe.warning.test(w))).toMatch(/not drawn/);
+  const img = await shot(page);
+  const ink = share(img, probe.ink, probe.region);
+  console.log(`[contract] ${cell.kind} × ${cell.projection} on ${VENDOR_VERSION} (below ${cell.floor}): ink ${fmt(ink)}, the static fallback`);
+  expect(ink, "the static fallback renders (no effect ink)").toBeLessThanOrEqual(probe.max);
+  expect(errors, errors.join("\n")).toEqual([]);
+}
+
+// ---------------------------------------------------------------- the guide's examples
+
+/**
+ * The "Writing effects" guide's examples (ml-3mwb.7 U7, R13): each is a
+ * demo in the matrix's `examples`, and each is asserted here.
+ *
+ * AE1 (doc=contract): `contract-shade`, registered once without `backend:`,
+ * on the park (fill), the zigzag (line) and the block (fill-extrusion), in
+ * contract.yaml's three columns (the write-once columns, COLUMNS), with a
+ * `palette` pass over the scene. Without the pass (`screen=`) each column's
+ * shape is the effect's colours; with it, every pixel is one of the
+ * palette's four inks, and each is the ink nearest to what the layers drew
+ * there — the pass ran over the shaded layers.
+ *
+ * AE2 (doc=neutral): `dash-along` reads i.along. On the line it draws
+ * dashes, each darkening toward its end; on the fill, which has no
+ * along-distance, i.along reads its neutral value 0, so the whole park is
+ * the dash colour undimmed — and no warning says anything about it.
+ */
+const CONTRACT = EXAMPLES.find((e) => e.id === "write-once")!.demo;
+const NEUTRAL = EXAMPLES.find((e) => e.id === "neutral-values")!.demo;
+
+/** contract-shade's colours, its stripes included (pinkish or tealish): no static layer of contract.yaml has them. */
+const contractInk: Rgb = (r, g, b) => r - g > 40 || (g - r > 30 && b - r > 12);
+
+/** The palette colour the pass prints for (r, g, b): the nearest, as palette with dither 0 picks it. */
+function nearestInk(r: number, g: number, b: number): readonly [number, number, number] {
+  let best: readonly [number, number, number] = PALETTE[0];
+  let bestD = Infinity;
+  for (const c of PALETTE) {
+    const d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2;
+    if (d < bestD) [best, bestD] = [c, d];
+  }
+  return best;
+}
+
+const rgbAt = (img: PNG, i: number) => [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!] as const;
+const differs = (a: PNG, b: PNG) => (i: number) =>
+  Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 40;
+
+/** The attached layer effects, with the backend each layer's type picked. */
+const attachedWithBackend = (page: Page) =>
+  page.evaluate(() =>
+    (window as any).__fx.effects().map((e: any) => ({ layerId: e.layerId, type: e.type, active: e.active, reason: e.reason, backend: e.backend, customLayerId: e.handle?.customLayerId }))
+  );
+
+/** Below the floor: every effect (and the scene) declares absence with its warning, and the frame is the static one. */
+async function guideExampleAbsent(
+  page: Page,
+  { errors, warnings }: { errors: string[]; warnings: string[] },
+  demo: { page: string; query: string },
+  still: PNG,
+  layers: number,
+  scenes: number,
+  splits: readonly number[]
+) {
+  await open(page, demo);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  const state = await fxState(page);
+  expect(state.effects).toHaveLength(layers);
+  expect(state.scenes).toHaveLength(scenes);
+  for (const a of [...state.effects, ...state.scenes]) {
+    expect(a.active).toBe(false);
+    expect(a.reason).toMatch(/maplibre-gl 5/);
+  }
+  expect(state.fxLayers, "no effect layer is added").toEqual([]);
+  expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toHaveLength(layers);
+  expect(warnings.filter((w) => w.startsWith("[effects] screen pass not drawn")), warnings.join("\n")).toHaveLength(scenes);
+  expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+  const live = await shot(page);
+  const shares = columnShares(still, differs(live, still), splits);
+  console.log(`[guide] ${demo.query} on ${VENDOR_VERSION} (below 5): changed ${shares.map(fmt).join(", ")}, the static fallback`);
+  for (const s of shares) expect(s, "the static fallback").toBeLessThan(0.01);
+  expect(errors, errors.join("\n")).toEqual([]);
+}
+
+test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
+  test("AE1: one effect shades a fill, a line and an extrusion, and the screen pass runs over them (doc=contract)", async ({ page }) => {
+    const seen = await guard(page);
+    const { errors, warnings } = seen;
+    await open(page, CONTRACT, "fx=0");
+    const still = await shot(page);
+    if (VENDOR_MAJOR < 5) return guideExampleAbsent(page, seen, CONTRACT, still, 3, 1, SPLITS);
+
+    // the layers as the one effect draws them: no pass
+    await open(page, CONTRACT, "screen=");
+    const effects = await attachedWithBackend(page);
+    expect(effects).toHaveLength(3);
+    for (const { layerId, backend } of COLUMNS) {
+      const fx = effects.find((e: any) => e.layerId === layerId);
+      expect(fx, `contract-shade attached to ${layerId}`).toBeDefined();
+      expect(fx.type).toBe("contract-shade");
+      expect(fx.active, `${layerId}: ${fx.reason}`).toBe(true);
+      expect(fx.backend, `${layerId} is drawn by the backend its type picks`).toBe(backend);
+    }
+    const drawn = await shot(page);
+    const shaded = columnShares(still, (i) => contractInk(...rgbAt(drawn, i)));
+    console.log(`[guide] AE1 on ${VENDOR_VERSION}: contract-shade over ${COLUMNS.map((c, k) => `${c.kind} ${fmt(shaded[k]!)}`).join(", ")}`);
+    for (const [k, c] of COLUMNS.entries()) expect(shaded[k], `${c.kind}: the one effect shades the shape`).toBeGreaterThan(0.8);
+    expect(share(still, contractInk), "the static fallback has none of the effect's colours").toBeLessThan(0.0005);
+
+    // the document as written: the palette pass over the scene
+    await open(page, CONTRACT);
+    const state = await fxState(page);
+    expect(state.scenes, "the scene is attached").toHaveLength(1);
+    expect(state.scenes[0]!.active, state.scenes[0]!.reason).toBe(true);
+    expect(state.screen, "the pass is placed").toBe(1);
+    const pass = state.order.findIndex((id) => id.startsWith("::fx-screen"));
+    expect(pass, state.order.join(", ")).toBeGreaterThan(-1);
+    for (const fx of state.effects) {
+      expect(fx.active, `${fx.layerId}: ${fx.reason}`).toBe(true);
+      expect(state.order.indexOf(fx.customLayerId!), `${fx.layerId}'s effect draws before the pass`).toBeLessThan(pass);
+    }
+    const printed = await shot(page);
+    let inks = 0, agree = 0;
+    for (let i = 0; i < printed.data.length; i += 4) {
+      const [r, g, b] = rgbAt(printed, i);
+      if (PALETTE.some((c) => near(c, 1)(r, g, b))) inks++;
+      if (near(nearestInk(...rgbAt(drawn, i)), 2)(r, g, b)) agree++;
+    }
+    const n = printed.width * printed.height;
+    const stripes = columnShares(still, (i) => { const [r, g, b] = rgbAt(printed, i); return near(PALETTE[1])(r, g, b) || near(PALETTE[2])(r, g, b); });
+    console.log(`[guide] AE1 pass on ${VENDOR_VERSION}: ${fmt(inks / n)} of the frame in the palette's inks, ${fmt(agree / n)} the ink nearest the shaded frame; pink or teal over ${stripes.map(fmt).join(", ")}`);
+    expect(inks / n, "every pixel is one of the palette's inks").toBeGreaterThan(0.99);
+    expect(agree / n, "each pixel is the ink nearest what the layers drew there").toBeGreaterThan(0.95);
+    for (const [k, c] of COLUMNS.entries()) expect(stripes[k], `${c.kind}: the effect's stripes survive the pass`).toBeGreaterThan(0.3);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w) || w.startsWith("[effects] screen pass not drawn")), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("AE2: an effect that reads i.along, on a fill, reads along's neutral value 0 and draws without a warning (doc=neutral)", async ({ page }) => {
+    const seen = await guard(page);
+    const { errors, warnings } = seen;
+    await open(page, NEUTRAL, "fx=0");
+    const still = await shot(page);
+    const HALVES = [0, 0.5, 1];
+    if (VENDOR_MAJOR < 5) return guideExampleAbsent(page, seen, NEUTRAL, still, 2, 0, HALVES);
+    await open(page, NEUTRAL);
+    const effects = await attachedWithBackend(page);
+    expect(effects.map((e: any) => [e.layerId, e.type, e.active, e.backend])).toEqual([
+      ["park", "dash-along", true, "fills"],
+      ["path", "dash-along", true, "lines"],
+    ]);
+    const live = await shot(page);
+    // dash-along's dash colour #ffb000, undimmed: what t = fract(along / dash) = 0 draws
+    const undimmed = near([0xff, 0xb0, 0x00], 1);
+    const [fill, line] = columnShares(still, (i) => undimmed(...rgbAt(live, i)), HALVES);
+    const [, gaps] = columnShares(still, (i) => { const [r, , b] = rgbAt(live, i); return b - r > 30; }, HALVES);
+    const [, dashes] = columnShares(still, (i) => { const [r, , b] = rgbAt(live, i); return r - b > 100; }, HALVES);
+    console.log(`[guide] AE2 on ${VENDOR_VERSION}: the fill ${fmt(fill!)} undimmed dash colour (along = 0); the line ${fmt(dashes!)} dash, ${fmt(gaps!)} gap, ${fmt(line!)} undimmed`);
+    expect(fill, "the whole fill is the dash colour at along = 0").toBeGreaterThan(0.95);
+    expect(dashes, "the line shows dashes").toBeGreaterThan(0.15);
+    expect(gaps, "... and the gaps between them").toBeGreaterThan(0.15);
+    expect(line, "along varies on the line, so its dashes darken toward their ends").toBeLessThan(0.3);
+    expect(warnings, "no warning: an absent input is not an error").toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  // Every demo the matrix names — built cells', pending cells' (globe,
+  // terrain: the effects declare absence there) and the examples' — opens
+  // without a console error, and no warning names a bead.
+  const demos = new Map<string, { page: string; query: string }>();
+  for (const d of [...MATRIX.flatMap((c) => (c.demo ? [c.demo] : [])), ...EXAMPLES.map((e) => e.demo)]) demos.set(`${d.page}?${d.query}`, d);
+  for (const [url, demo] of demos) {
+    test(`the demo ${url} loads without a console error`, async ({ page }) => {
+      const { errors, warnings } = await guard(page);
+      await open(page, demo);
+      expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});
+
+// ------------------------------------------- pending globe and terrain demos
+
+/**
+ * The demos the pending globe and terrain cells will use (doc=contract and
+ * doc=write-once with `projection=globe` or `terrain=1`) declare absence
+ * today: every layer effect and screen pass is attached but inactive, with
+ * the shared guard's wording (a pending cell names the capability it lacks,
+ * a projection below its floor names the floor, maplibre-gl 4 the shared
+ * floor, the circle its kind), no `::fx` layer is in the style, and each
+ * effect and scene warns exactly once. Separate from the matrix's cells, so
+ * those stay pure skips and the skip count stays the pending count (AE5).
+ */
+const GUARD_REASON = new RegExp(
+  "^(" +
+    [
+      "effects on (extrusions|fills|lines|the whole frame) are not available on (globe|terrain) yet",
+      "terrain is not available for (extrusions|fills|lines|the whole frame) yet",
+      "(globe|terrain) needs maplibre-gl [0-9.]+ or later \\(running [^)]+\\)",
+      "maplibre-gl 5 or later is required( \\(running [^)]+\\))?",
+      "effects on circle layers are not available yet",
+    ].join("|") +
+    ")$"
+);
+const SCREEN_WARNING = /^\[effects\] screen pass not drawn \(/;
+
+test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", () => {
+  const pending = new Map<string, { page: string; query: string }>();
+  for (const c of MATRIX) {
+    if (c.status === "pending" && c.projection !== "mercator" && c.demo) pending.set(`${c.demo.page}?${c.demo.query}`, c.demo);
+  }
+  test("the pending globe and terrain cells name demos", () => {
+    expect(pending.size, "a globe and a terrain demo at least").toBeGreaterThanOrEqual(2);
+  });
+  for (const [url, demo] of pending) {
+    test(`${url}: every effect and screen pass is inactive with the guard's reason, no ::fx layer, one warning each`, async ({ page }) => {
+      const { errors, warnings } = await guard(page);
+      await open(page, demo);
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+      const state = await fxState(page);
+      const reasons = [...new Set([...state.effects, ...state.scenes].map((x) => x.reason))];
+      console.log(`[contract] ${url} on ${VENDOR_VERSION}: ${state.effects.length} effects, ${state.scenes.length} scenes absent: ${reasons.join("; ")}`);
+      expect(state.effects.length + state.scenes.length, "the demo attaches something to declare absent").toBeGreaterThan(0);
+      for (const fx of state.effects) {
+        expect(fx.active, `${fx.type} on ${fx.layerId} is not drawn`).toBe(false);
+        expect(fx.reason, `${fx.type} on ${fx.layerId}`).toMatch(GUARD_REASON);
+      }
+      for (const scene of state.scenes) {
+        expect(scene.active, "the screen passes are not drawn").toBe(false);
+        expect(scene.reason).toMatch(GUARD_REASON);
+      }
+      expect(state.screen, "no screen pass is placed").toBe(0);
+      expect(state.fxLayers, "no effect layer is in the style").toEqual([]);
+      // one "not drawn" warning per effect, naming its layer and reason; one per scene
+      const layerWarnings = warnings.filter((w) => LAYER_WARNING.test(w));
+      expect(layerWarnings, warnings.join("\n")).toHaveLength(state.effects.length);
+      for (const fx of state.effects) {
+        const mine = layerWarnings.filter((w) => w.includes(` on "${fx.layerId}" is not drawn (${fx.reason})`));
+        expect(mine, `${fx.layerId}: one warning, with its reason`).toHaveLength(1);
+      }
+      expect(warnings.filter((w) => SCREEN_WARNING.test(w)), warnings.join("\n")).toHaveLength(state.scenes.length);
+      expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});

@@ -1,0 +1,62 @@
+# Neutral values (ml-3mwb.7 U7, AE2): an effect that reads a line's
+# along-distance, applied to a fill, reads along's neutral value (0) and
+# draws, without a warning. The "Writing effects" guide's neutral-value
+# example (docs/src/content/docs/guides/writing-effects.mdx).
+#
+# The demo page registers `dash-along` without `backend:` (doc=neutral):
+# dashes u_dash metres long by i.along, each darkening toward its end, so a
+# fragment's colour says where along the dash it is. The line (right)
+# shows the dashes. The fill (left) has no along-distance: it reads 0, the
+# very start of a dash, so the whole park is the dash colour at full
+# strength — any other value would darken it or turn it to the gap colour.
+#
+# Hermetic GeoJSON over the local background style at zoom 16.2, top down.
+# The static layers are the fallback: without the effects package (fx=0) or
+# on maplibre-gl 4 they render as written here.
+type: map
+id: neutral
+config:
+  center: [-74.0039, 40.7056]
+  zoom: 16.2
+  pitch: 0
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[-74.00670, 40.70674], [-74.00470, 40.70674], [-74.00470, 40.70446], [-74.00670, 40.70446], [-74.00670, 40.70674]]]
+  path:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-74.00290, 40.70682], [-74.00160, 40.70560], [-74.00290, 40.70438]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: dash-along
+  - id: path
+    type: line
+    source: path
+    layout:
+      line-join: round
+      line-cap: butt
+    paint:
+      line-color: "#ffffff"
+      line-width: 22
+    effect:
+      type: dash-along

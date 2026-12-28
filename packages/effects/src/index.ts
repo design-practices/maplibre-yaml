@@ -17,16 +17,19 @@
  * Page JavaScript registers effects (documents never carry GLSL):
  *
  * ```ts
- * import { registerEffect, backends, z } from "@maplibre-yaml/effects";
+ * import { registerEffect, z } from "@maplibre-yaml/effects";
  * registerEffect({
  *   type: "my-effect",
- *   backend: backends.extrusions,
  *   params: z.object({ color: z.string().default("#ff0000") }),
  *   uniforms: (p) => ({ u_color: p.color }),
  *   fragment: `vec4 effect_color(EffectInput i) { return vec4(u_color * i.diffuse, 1.0); }`,
  *   fallback: (_p, layer) => layer,
  * });
  * ```
+ *
+ * One definition applies to fill-extrusion, fill and line layers: the
+ * layer's type picks the backend that draws it. (`backend:` still pins an
+ * effect to one backend, but it is deprecated.)
  *
  * A document's `runtime.screen` (v1 `screen:`) runs full-frame passes
  * registered with `backend: backends.screen` over the drawn map.

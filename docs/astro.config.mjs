@@ -9,6 +9,7 @@ import starlightLinksValidator from "starlight-links-validator";
 import { OptionDefaults } from "typedoc";
 import { generateAgentAssets } from "./scripts/generate-agent-assets.mjs";
 import { generateClassicsExport } from "./scripts/classics-export.mjs";
+import { generateEffectsMatrix } from "./scripts/effects-matrix.mjs";
 import rehypeHeadingAnchors, { remarkHeadingAnchorIds } from "./scripts/rehype-heading-anchors.mjs";
 import { emailOff } from "./scripts/email-off.mjs";
 import { PAGE_REDIRECTS } from "./redirects.mjs";
@@ -42,6 +43,23 @@ const classicsExport = {
   hooks: {
     "astro:config:setup": () => {
       generateClassicsExport();
+    },
+  },
+};
+
+/**
+ * Render the Writing effects guide's input table, per-kind neutral values and
+ * support matrix (src/generated/effects/, git-ignored) on every dev start and
+ * build, from the effects contract's data: the built package's
+ * `contract-inputs-doc` subpath and `packages/effects/src/contract-matrix.json`,
+ * the file the matrix's browser spec runs. docs/test/effects-matrix.test.mjs
+ * pins the tables to the data. Same precedent as the agent assets above.
+ */
+const effectsMatrix = {
+  name: "maplibre-yaml-effects-matrix",
+  hooks: {
+    "astro:config:setup": () => {
+      generateEffectsMatrix();
     },
   },
 };
@@ -113,6 +131,7 @@ export default defineConfig({
   integrations: [
     agentAssets,
     classicsExport,
+    effectsMatrix,
     yamlReference,
     // Cloudflare must not rewrite `core@0.8` as an email address (ml-aot.35).
     emailOff,
@@ -288,6 +307,7 @@ export default defineConfig({
             { label: "Export to style.json", link: "/guides/export/" },
             { label: "Export classes", link: "/guides/export-classes/" },
             { label: "Effects (experimental)", link: "/guides/effects/" },
+            { label: "Writing effects", link: "/guides/writing-effects/" },
             { label: "Binding effect attributes", link: "/guides/effect-attributes/" },
             {
               label: "Parsing & validating in your own code",

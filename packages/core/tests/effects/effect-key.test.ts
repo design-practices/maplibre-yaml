@@ -11,6 +11,9 @@ import { describe, it, expect, afterEach } from "vitest";
 import { YAMLParser } from "../../src/parser";
 import { toModel } from "../../src/model";
 import { projectStyle, EmitError } from "../../src/emitter/project";
+import { z } from "zod/v3";
+import { LayerSchema, FillLayerSchema } from "../../src/schemas/layer.schema";
+import { LayerV2Schema } from "../../src/schemas/map-v2.schema";
 import {
   registerEffectsHost,
   getEffectsHost,
@@ -154,6 +157,199 @@ describe("effect: schema (v1 and v2)", () => {
   it("an effect block without a type is an error even without a host", () => {
     const result = YAMLParser.safeParseMapBlock(V1.replace("      type: tonal-hatch\n", ""));
     expect(result.success).toBe(false);
+  });
+});
+
+/**
+ * A host shaped like @maplibre-yaml/effects' after ml-3mwb.7 U5: `pinned`
+ * is registered with a (deprecated) `backend:` that draws fill-extrusion
+ * only, `free` without one. With the layer's type, a pinned effect on
+ * another type is one issue of severity "warning"; everything else as
+ * {@link fakeHost}. `calls` records what core passed.
+ */
+function writeOnceHost(calls: Array<[string, string | undefined]> = []): EffectsHost {
+  return fakeHost({
+    types: () => ["pinned", "free"],
+    validate(effect: EffectBlock, layerType?: string) {
+      calls.push([effect.type, layerType]);
+      if (effect.type !== "pinned" && effect.type !== "free") {
+        return [{ path: ["type"], message: `Unknown effect "${effect.type}"` }];
+      }
+      if (effect["gain"] !== undefined && typeof effect["gain"] !== "number") {
+        return [{ path: ["gain"], message: `${effect.type}: gain must be a number` }];
+      }
+      if (effect.type === "pinned" && layerType !== undefined && layerType !== "fill-extrusion") {
+        return [
+          {
+            path: ["type"],
+            severity: "warning",
+            message: `Effect "pinned" draws only on fill-extrusion layers; on this ${layerType} layer it is not drawn.`,
+          },
+        ];
+      }
+      return [];
+    },
+  });
+}
+
+/** V1/V2 with the effect `type` and the layer `type` swapped in (paint dropped: it is the layer type's own). */
+const onLayer = (doc: string, layerType: string, effectType: string) =>
+  doc
+    .replace("type: fill-extrusion", `type: ${layerType}`)
+    .replace(/^(\s+)paint:\n\s+fill-extrusion-color: .*\n\s+fill-extrusion-height: .*\n/m, "")
+    .replace("type: tonal-hatch", `type: ${effectType}`);
+
+describe("effect: the block validates on its own, the layer type reaches the host for warnings (ml-3mwb.7 U5)", () => {
+  it("core passes the layer's type to the host, in v1 and v2", () => {
+    const calls: Array<[string, string | undefined]> = [];
+    registerEffectsHost(writeOnceHost(calls));
+    expect(YAMLParser.safeParseMapBlock(onLayer(V1, "fill", "free")).success).toBe(true);
+    expect(YAMLParser.safeParseMapBlock(onLayer(V2, "line", "free")).success).toBe(true);
+    // the warning walker passes the layer's type ...
+    expect(calls).toContainEqual(["free", "fill"]);
+    expect(calls).toContainEqual(["free", "line"]);
+    // ... and the block's own refine validates it without one
+    expect(calls).toContainEqual(["free", undefined]);
+  });
+
+  it("v1: a pinned effect on a layer type its backend does not draw parses, with one warning at effect.type", () => {
+    registerEffectsHost(writeOnceHost());
+    const result = YAMLParser.safeParseMapBlock(onLayer(V1, "fill", "pinned"));
+    expect(result.success, JSON.stringify(result.errors)).toBe(true);
+    const fx = result.warnings.filter((w) => w.path.includes("effect"));
+    expect(fx, JSON.stringify(result.warnings)).toHaveLength(1);
+    expect(fx[0]).toMatchObject({ path: "layers.0.effect.type", kind: "deprecation", line: 17 });
+    expect(fx[0]!.message).toMatch(/on this fill layer it is not drawn/);
+  });
+
+  it("v2: the same mismatch warns once under runtime.effect", () => {
+    registerEffectsHost(writeOnceHost());
+    const result = YAMLParser.safeParseMapBlock(onLayer(V2, "fill", "pinned"));
+    expect(result.success, JSON.stringify(result.errors)).toBe(true);
+    const fx = result.warnings.filter((w) => w.path.includes("effect"));
+    expect(fx, JSON.stringify(result.warnings)).toHaveLength(1);
+    expect(fx[0]).toMatchObject({ path: "style.layers.0.runtime.effect.type", kind: "deprecation", line: 19 });
+  });
+
+  it("a pinned effect on the type its backend draws, and an unpinned effect on a circle layer, parse without a warning", () => {
+    registerEffectsHost(writeOnceHost());
+    for (const doc of [V1.replace("tonal-hatch", "pinned"), onLayer(V1, "circle", "free"), onLayer(V2, "circle", "free")]) {
+      const result = YAMLParser.safeParseMapBlock(doc);
+      expect(result.success, JSON.stringify(result.errors)).toBe(true);
+      // the runtime declares the circle effect's absence; parse has nothing to say
+      expect(result.warnings.filter((w) => w.path.includes("effect"))).toEqual([]);
+    }
+  });
+
+  it("the block's errors keep their positions under effect (v1) and runtime.effect (v2)", () => {
+    registerEffectsHost(writeOnceHost());
+    const v1 = YAMLParser.safeParseMapBlock(onLayer(V1, "fill", "free").replace("gain: 0.72", 'gain: "loud"'));
+    expect(v1.success).toBe(false);
+    expect(v1.errors.find((e) => e.path === "layers.0.effect.gain")).toMatchObject({ line: 18 });
+    const v2 = YAMLParser.safeParseMapBlock(onLayer(V2, "fill", "free").replace("gain: 0.72", 'gain: "loud"'));
+    expect(v2.success).toBe(false);
+    expect(v2.errors.find((e) => e.path === "style.layers.0.runtime.effect.gain")).toMatchObject({ line: 20 });
+  });
+
+  it("a story's layers get the same check: errors under layers.N.effect, one warning for a pinned mismatch", () => {
+    registerEffectsHost(writeOnceHost());
+    const story = (effect: string) => `type: scrollytelling
+id: s
+config:
+  center: [-74.01, 40.70]
+  zoom: 15
+  mapStyle: "https://example.com/style.json"
+layers:
+  - id: parks
+    type: fill
+    source: { type: geojson, data: { type: FeatureCollection, features: [] } }
+    effect: ${effect}
+chapters:
+  - { id: a, title: A, center: [-74.01, 40.70], zoom: 15 }
+`;
+    const bad = YAMLParser.safeParseScrollytellingBlock(story('{ type: free, gain: "loud" }'));
+    expect(bad.success).toBe(false);
+    expect(bad.errors.find((e) => e.path === "layers.0.effect.gain"), JSON.stringify(bad.errors)).toMatchObject({ line: 11 });
+    const pinned = YAMLParser.safeParseScrollytellingBlock(story("{ type: pinned }"));
+    expect(pinned.success, JSON.stringify(pinned.errors)).toBe(true);
+    expect(pinned.warnings.filter((w) => w.path.includes("effect"))).toMatchObject([
+      { path: "layers.0.effect.type", kind: "deprecation" },
+    ]);
+  });
+
+  it("LayerSchema and LayerV2Schema stay plain discriminated unions (public API: .options, composition)", () => {
+    for (const schema of [LayerSchema, LayerV2Schema]) {
+      expect(schema).toBeInstanceOf(z.ZodDiscriminatedUnion);
+      const union = schema as unknown as z.ZodDiscriminatedUnion<"type", z.ZodDiscriminatedUnionOption<"type">[]>;
+      expect(union.options).toHaveLength(12);
+      expect([...union.optionsMap.keys()]).toContain("fill-extrusion");
+    }
+    // composable as before: a union containing it, a parse of one layer
+    expect(z.union([LayerSchema, z.null()]).safeParse(null).success).toBe(true);
+    expect(LayerSchema.safeParse({ id: "x", type: "background" }).success).toBe(true);
+  });
+
+  it("a lone layer parsed with LayerSchema / FillLayerSchema reports a bad effect param at effect.<param>", () => {
+    registerEffectsHost(writeOnceHost());
+    const layer = {
+      id: "parks",
+      type: "fill",
+      source: "omt",
+      paint: { "fill-color": "#00ff00" },
+      effect: { type: "free", gain: "loud" },
+    };
+    for (const schema of [LayerSchema, FillLayerSchema]) {
+      const result = schema.safeParse(layer);
+      expect(result.success).toBe(false);
+      const issue = !result.success ? result.error.issues.find((i) => i.path.join(".") === "effect.gain") : undefined;
+      expect(issue, JSON.stringify(!result.success && result.error.issues)).toBeDefined();
+      expect(issue!.message).toMatch(/gain must be a number/);
+    }
+    // v2: the block sits under runtime
+    const v2 = LayerV2Schema.safeParse({ ...layer, effect: undefined, runtime: { effect: layer.effect } });
+    expect(v2.success).toBe(false);
+    expect(!v2.success && v2.error.issues.map((i) => i.path.join("."))).toContain("runtime.effect.gain");
+  });
+
+  it("an invalid sibling layer does not hide a bad effect param: both errors are reported", () => {
+    registerEffectsHost(writeOnceHost());
+    const doc = `type: map
+id: fx
+config:
+  center: [-74.01, 40.70]
+  zoom: 15
+  mapStyle: "https://example.com/style.json"
+sources:
+  omt:
+    type: vector
+    tiles: ["https://example.com/{z}/{x}/{y}.pbf"]
+layers:
+  - id: parks
+    type: fill
+    source: omt
+    source-layer: park
+    effect:
+      type: free
+      gain: "loud"
+  - id: roads
+    type: line
+    source: omt
+    source-layer: road
+    paint:
+      line-width: "wide"
+`;
+    const result = YAMLParser.safeParseMapBlock(doc);
+    expect(result.success).toBe(false);
+    const paths = result.errors.map((e) => e.path);
+    expect(paths, JSON.stringify(result.errors)).toContain("layers.0.effect.gain");
+    expect(paths.some((p) => p.startsWith("layers.1.paint.line-width")), JSON.stringify(result.errors)).toBe(true);
+  });
+
+  it("an older host that ignores the layer type validates as before", () => {
+    registerEffectsHost(fakeHost({ validate: (effect: EffectBlock) => fakeHost().validate(effect) }));
+    const result = YAMLParser.safeParseMapBlock(onLayer(V1, "fill", "tonal-hatch"));
+    expect(result.success, JSON.stringify(result.errors)).toBe(true);
+    expect(result.warnings.filter((w) => w.path.includes("effect"))).toEqual([]);
   });
 });
 

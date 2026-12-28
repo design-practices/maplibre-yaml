@@ -22,6 +22,10 @@
     "./index.browser": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.browser.js"
+    },
+    "./contract-inputs-doc": {
+      "types": "./dist/contract-inputs-doc.d.ts",
+      "import": "./dist/contract-inputs-doc.js"
     }
   },
   "files": [

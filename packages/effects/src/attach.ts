@@ -15,6 +15,8 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import type { AttachOptions, BackendHandle, EffectDefinition } from "./contract";
 import { effectRegistry, type EffectRegistry } from "./registry";
 import { warnOnce } from "./log";
+import { backendFor } from "./backends";
+import { kindUnbuilt, notDrawnWarning } from "./backends/shared/guard";
 
 /** An authored `effect:` block. @experimental */
 export interface EffectBlock {
@@ -26,6 +28,12 @@ export interface EffectBlock {
 export interface EffectIssue {
   path: (string | number)[];
   message: string;
+  /**
+   * `"warning"`: the document is valid and still loads, but this effect is
+   * not drawn on its layer (a deprecated `backend:` pin on a layer type its
+   * backend does not draw). Absent: an error.
+   */
+  severity?: "warning";
 }
 
 /** A layer carrying an effect. @experimental */
@@ -38,8 +46,10 @@ export interface EffectLayerRef {
 export interface AttachedEffect {
   layerId: string;
   type: string;
-  /** The backend's handle; absent when the block itself was invalid. */
+  /** The backend's handle; absent when the block itself was invalid, or no backend draws the layer. */
   handle?: BackendHandle;
+  /** The name of the backend drawing it (`extrusions`, `fills`, `lines`), once one attached. */
+  readonly backend?: string;
   /** Why the effect is not drawing, when it is not. */
   readonly reason?: string;
   readonly active: boolean;
@@ -73,9 +83,20 @@ function nesting(value: unknown, depth = 0): number {
 /**
  * Validate an effect block against the registry: type known, params valid.
  *
+ * With `layerType` (the type of the layer the block sits on), a definition
+ * pinned to a backend (deprecated `backend:`) that does not draw that type
+ * adds one issue of severity `"warning"`: the document still loads, and the
+ * layer renders as its static fallback. An effect without `backend:` gets
+ * no such issue on any type; on one no backend draws yet, it declares
+ * absence at attach.
+ *
  * @experimental
  */
-export function validateEffect(effect: EffectBlock, registry: EffectRegistry = effectRegistry): EffectIssue[] {
+export function validateEffect(
+  effect: EffectBlock,
+  registry: EffectRegistry = effectRegistry,
+  layerType?: string
+): EffectIssue[] {
   const definition = registry.get(effect.type);
   if (!definition && registry.getScreen(effect.type)) {
     return [
@@ -140,6 +161,17 @@ export function validateEffect(effect: EffectBlock, registry: EffectRegistry = e
       issues.push({ path: issue.path, message: `${effect.type}: ${issue.message}` });
     }
   }
+  const pinned = definition.backend;
+  if (layerType !== undefined && pinned && !pinned.layerTypes.includes(layerType)) {
+    issues.push({
+      path: ["type"],
+      severity: "warning",
+      message:
+        `Effect "${effect.type}" draws only on ${pinned.layerTypes.join(", ")} layers ` +
+        `(its registration names backend: ${pinned.name}), so on this ${layerType} layer it is not drawn ` +
+        "and the layer renders as its static fallback.",
+    });
+  }
   return issues;
 }
 
@@ -193,6 +225,7 @@ function attachOne(
   live: Set<AttachedEffect>
 ): AttachedEffect & { ready(): Promise<void> } {
   let handle: BackendHandle | undefined;
+  let drawnBy: string | undefined;
   let failure: string | undefined;
   let detached = false;
   let unsubscribe: (() => void) | undefined;
@@ -207,9 +240,23 @@ function attachOne(
       notDrawn(layerId, failure);
       return;
     }
+    // The backend: the definition's own when it names one (deprecated:
+    // pinned, and its probe reports a layer it does not draw, as before),
+    // else the one that draws this layer's type (write once, KTD4).
+    let backend = definition.backend;
+    if (!backend) {
+      const layer = (map.getLayer?.(layerId) ?? undefined) as { type?: string } | undefined;
+      backend = backendFor(layer?.type);
+      if (!backend) {
+        failure = layer ? kindUnbuilt(String(layer.type)) : `layer "${layerId}" is not in the map`;
+        warnOnce(notDrawnWarning(effect.type, layerId, failure));
+        return;
+      }
+    }
     const { params: raw, bindings } = splitEffectBlock(effect, definition);
     const params = definition.params.parse(raw);
-    handle = definition.backend.attach({ map, layerId, definition, params, options, bindings });
+    drawnBy = backend.name;
+    handle = backend.attach({ map, layerId, definition, params, options, bindings });
   };
 
   if (known()) resolve();
@@ -230,6 +277,9 @@ function attachOne(
     type: effect.type,
     get handle() {
       return handle;
+    },
+    get backend() {
+      return drawnBy;
     },
     get reason() {
       if (handle) return handle.reason;

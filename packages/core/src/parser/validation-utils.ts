@@ -25,6 +25,7 @@ import { ExpressionSchema } from "../schemas/base.schema";
 import { GeoJSONSchema } from "../schemas/geojson.schema";
 import { SPEC_PAINT_KEYS, SPEC_LAYOUT_KEYS, SPEC_EXPRESSION_OPERATORS, SPEC_ZERO_ARG_OPERATORS } from "./spec-keys.generated";
 import { getEffectsHost } from "../effects-host";
+import { checkEffectLayerType } from "./effect-checks";
 import { suggest, spellingVariantOf } from "../utils/suggest";
 import { formatTypeMessage } from "./format-messages";
 
@@ -516,6 +517,9 @@ function walk(
 
       // Schema-accepted fields the engine does not implement yet.
       checkUnimplemented(value, path, ctx);
+
+      // An effect pinned to a backend that does not draw this layer's type.
+      checkEffectLayerType(value, path, ctx);
 
       // v1-lenient GeoJSON check (ml-ldv): warn on malformed inline data.
       checkGeoJSONData(value, shape, path, ctx);

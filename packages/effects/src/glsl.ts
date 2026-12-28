@@ -13,6 +13,13 @@
 
 import type { UniformValue } from "./contract";
 import { TABLE_WIDTH, type AttributeLayout, type AttributeSlot } from "./backends/shared/feature-table";
+import {
+  CONTRACT_INPUTS,
+  CONTRACT_STRUCT_INPUTS,
+  neutralFor,
+  type BuiltKind,
+  type ScalarInputName,
+} from "./contract-inputs";
 
 /** GLSL type of an inferred uniform. @experimental */
 export type UniformType = "float" | "bool" | "vec2" | "vec3" | "vec4";
@@ -266,6 +273,12 @@ function attributeStructs(layout?: AttributeLayout | null): string {
   return `struct EffectAttributes {\n${attr}\n};\nstruct EffectPresence {\n${has}\n};\n`;
 }
 
+/** The struct's fields, one line each, from the contract's data (contract-inputs.ts). */
+const field = ([type, name]: readonly [string, string]) => `  ${type} ${name};\n`;
+const INPUT_FIELDS = CONTRACT_INPUTS.map(field).join("");
+/** `attr` and `has`: only in the struct of a layout that declares attributes. */
+const STRUCT_FIELDS = CONTRACT_STRUCT_INPUTS.map(field).join("");
+
 /**
  * The `EffectInput` struct (with the `EffectAttributes` and `EffectPresence`
  * structs of a layout that declares attributes) and the `fx_*` helpers.
@@ -275,25 +288,7 @@ function attributeStructs(layout?: AttributeLayout | null): string {
 export function fragmentPrelude(layout?: AttributeLayout | null): string {
   const attrs = !!layout && layout.slots.length > 0;
   return `${attributeStructs(layout)}struct EffectInput {
-  vec2 uv;
-  vec2 faceSize;
-  vec3 normal;
-  float diffuse;
-  float height;
-  bool isRoof;
-  vec2 screen;
-  float time;
-  vec3 world;
-  vec3 sun;
-  float lit;
-  float feature;
-  vec3 camera;
-  float edge;
-  float along;
-  float across;
-  float width;
-  float block;
-${attrs ? "  EffectAttributes attr;\n  EffectPresence has;\n" : ""}};
+${INPUT_FIELDS}${attrs ? STRUCT_FIELDS : ""}};
 
 float fx_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -356,14 +351,93 @@ export function uniformDeclaration(u: ResolvedUniform): string {
   return `uniform ${u.type} ${u.name}${u.length !== undefined ? `[${u.length}]` : ""};`;
 }
 
-/** Assemble an effect's full fragment shader. @experimental */
-export function buildFragmentShader(
+/**
+ * What one kind of geometry brings to the shared fragment assembly
+ * ({@link assembleFragment}, ml-3mwb.7 U4, KTD2): the varyings its vertex
+ * stage writes, its own uniforms, the statements `main()` runs before `i`
+ * is built, a GLSL expression for each input it supplies, and the
+ * statements after `effect_color`. Every input it does not supply reads the
+ * kind's neutral value (contract-inputs.ts), so an input a kind lacks is
+ * neutral by construction (R3).
+ *
+ * @internal
+ */
+export interface FragmentKind {
+  /**
+   * The built kinds this assembly draws. An input the kind omits reads the
+   * first one's neutral value; the kinds agree on every omitted input (a
+   * unit test checks it).
+   */
+  kinds: readonly BuiltKind[];
+  /** The `in` declarations of its varyings, one per line (no trailing newline). */
+  varyings: string;
+  /** Its uniforms beyond the frame's (`u_fx_time`, `u_fx_sun`, `u_fx_camera`, `u_fx_block`), each line ending in a newline. */
+  uniforms?: string;
+  /** Statements before `i` is built, each line ending in a newline. */
+  preamble?: string;
+  /** A GLSL expression for each input the kind supplies beyond the frame's. */
+  inputs: Partial<Record<ScalarInputName, string>>;
+  /** Statements after `fx_fragColor = effect_color(i);`, each line ending in a newline. */
+  epilogue?: string;
+}
+
+/**
+ * Extrusion walls and roofs, and fills (a fill is a roof at height 0): one
+ * assembly whose vertex stages (the extrusions stage above, the fills stage
+ * in backends/fills/impl.ts) write the same varyings — on a fill, each
+ * input's fill neutral value as a constant.
+ *
+ * @internal
+ */
+export const SURFACE_FRAGMENT: FragmentKind = {
+  kinds: ["wall", "roof", "fill"],
+  varyings: `in vec2 fx_v_uv;
+in vec2 fx_v_face;
+in vec3 fx_v_normal;
+in float fx_v_diffuse;
+in vec3 fx_v_world;
+in float fx_v_roof;
+in vec3 fx_v_edge;`,
+  inputs: {
+    uv: "fx_v_uv",
+    faceSize: "fx_v_face",
+    normal: "fx_v_normal",
+    diffuse: "fx_v_diffuse",
+    height: "fx_v_world.z",
+    isRoof: "fx_v_roof > 0.5",
+    world: "fx_v_world",
+    lit: "max(dot(fx_v_normal, u_fx_sun), 0.0)",
+    // a roof's distance to its nearest true edge; a wall reads its neutral value
+    edge: `fx_v_roof > 0.5 ? min(min(fx_v_edge.x, fx_v_edge.y), fx_v_edge.z) : ${neutralFor("edge", "wall")}`,
+  },
+};
+
+/**
+ * Assemble an effect's fragment shader for one kind of geometry: the kind's
+ * varyings, the feature table's flat varyings (`texels`), the frame's
+ * uniforms and the kind's, the effect's uniforms and samplers, the
+ * `EffectInput` prelude, and `main()` — the kind's preamble, then every
+ * `i.*` input assigned exactly once in struct order (the frame's inputs, the
+ * kind's, and the neutral value of each the kind omits), the attributes,
+ * `effect_color`, and the kind's epilogue. The effect's source follows
+ * under `#line 1`.
+ *
+ * The frame's inputs are the same on every kind: `time`, `sun`, `camera`
+ * and `block` from their uniforms; `screen` the fragment's position only
+ * when the effect's source reads `.screen` (under ANGLE gl_FragCoord can
+ * cost the early depth test, so the depth prepass stops saving shading);
+ * `feature` the feature table's first channel when the shader has a table.
+ *
+ * @internal
+ */
+export function assembleFragment(
+  kind: FragmentKind,
   fragment: string,
   uniforms: ResolvedUniform[],
   samplers: string[],
-  layout?: AttributeLayout | null
+  layout: AttributeLayout | null | undefined,
+  texels: number
 ): string {
-  const texels = tableTexels(fragment, layout);
   const flats = Array.from({ length: texels }, (_, k) => `flat in vec4 fx_v_t${k};`).join("\n");
   const comp = "xyzw";
   const attrs = (layout?.slots ?? [])
@@ -373,55 +447,50 @@ export function buildFragmentShader(
       return `  i.attr.${a.name} = ${value};\n  i.has.${a.name} = (fx_presence & ${1 << a.bit}) != 0;`;
     })
     .join("\n");
-  const decls = [
-    ...uniforms.map(uniformDeclaration),
-    ...samplers.map((s) => `uniform sampler2D ${s};`),
-  ].join("\n");
-  // gl_FragCoord is read only when the effect uses `screen`: under ANGLE it
-  // can cost the early depth test, so the depth prepass stops saving shading.
-  const usesScreen = /\.screen\b/.test(fragment);
+  const decls = [...uniforms.map(uniformDeclaration), ...samplers.map((s) => `uniform sampler2D ${s};`)].join("\n");
+  const supplied: Partial<Record<ScalarInputName, string>> = {
+    screen: /\.screen\b/.test(fragment) ? "gl_FragCoord.xy" : undefined,
+    time: "u_fx_time",
+    sun: "u_fx_sun",
+    feature: texels ? "fx_v_t0.x" : undefined,
+    camera: "u_fx_camera",
+    block: "max(u_fx_block, 1.0)",
+    ...kind.inputs,
+  };
+  const inputs = CONTRACT_INPUTS.map(([, name]) => `  i.${name} = ${supplied[name] ?? neutralFor(name, kind.kinds[0]!)};\n`).join("");
   return `#version 300 es
 precision highp float;
 precision highp int;
-in vec2 fx_v_uv;
-in vec2 fx_v_face;
-in vec3 fx_v_normal;
-in float fx_v_diffuse;
-in vec3 fx_v_world;
-in float fx_v_roof;
-in vec3 fx_v_edge;
+${kind.varyings}
 ${flats}
 uniform float u_fx_time;
 uniform vec3 u_fx_sun;
 uniform vec3 u_fx_camera;
 uniform float u_fx_block;
-${decls}
+${kind.uniforms ?? ""}${decls}
 ${fragmentPrelude(layout)}
 out vec4 fx_fragColor;
 vec4 effect_color(EffectInput i);
 void main() {
-  EffectInput i;
-  i.uv = fx_v_uv;
-  i.faceSize = fx_v_face;
-  i.normal = fx_v_normal;
-  i.diffuse = fx_v_diffuse;
-  i.height = fx_v_world.z;
-  i.isRoof = fx_v_roof > 0.5;
-  i.screen = ${usesScreen ? "gl_FragCoord.xy" : "vec2(0.0)"};
-  i.time = u_fx_time;
-  i.world = fx_v_world;
-  i.sun = u_fx_sun;
-  i.lit = max(dot(fx_v_normal, u_fx_sun), 0.0);
-  i.feature = ${texels ? "fx_v_t0.x" : "0.0"};
-  i.camera = u_fx_camera;
-  i.edge = fx_v_roof > 0.5 ? min(min(fx_v_edge.x, fx_v_edge.y), fx_v_edge.z) : 0.0;
-  i.along = 0.0;
-  i.across = 0.0;
-  i.width = 0.0;
-  i.block = max(u_fx_block, 1.0);
-${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i);
-}
+${kind.preamble ?? ""}  EffectInput i;
+${inputs}${attrs ? `  int fx_presence = int(fx_v_t0.y);\n${attrs}\n` : ""}  fx_fragColor = effect_color(i);
+${kind.epilogue ?? ""}}
 #line 1
 ${fragment}
 `;
+}
+
+/**
+ * Assemble an effect's full fragment shader on an extrusion or a fill (the
+ * surface assembly: {@link assembleFragment}).
+ *
+ * @experimental
+ */
+export function buildFragmentShader(
+  fragment: string,
+  uniforms: ResolvedUniform[],
+  samplers: string[],
+  layout?: AttributeLayout | null
+): string {
+  return assembleFragment(SURFACE_FRAGMENT, fragment, uniforms, samplers, layout, tableTexels(fragment, layout));
 }

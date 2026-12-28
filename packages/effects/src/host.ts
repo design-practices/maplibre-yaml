@@ -35,7 +35,13 @@ export interface EffectsHostAttachOptions {
 export interface EffectsHostV1 {
   readonly apiVersion: 1;
   types(): string[];
-  validate(effect: EffectBlock): EffectIssue[];
+  /**
+   * `layerType`: the type of the layer the block sits on (ml-3mwb.7 U5).
+   * Optional, so apiVersion 1 holds: an older core passes none. With it, a
+   * deprecated `backend:` pin that does not draw that type is one issue of
+   * severity `"warning"`.
+   */
+  validate(effect: EffectBlock, layerType?: string): EffectIssue[];
   attach(map: MapLibreMap, layers: EffectLayerRef[], options?: EffectsHostAttachOptions): { detach(): void };
   lower(effect: EffectBlock, layer: Record<string, unknown>): Record<string, unknown> | null | undefined;
   /**
@@ -52,7 +58,7 @@ export function createEffectsHost(registry: EffectRegistry = effectRegistry): Ef
   return {
     apiVersion: 1,
     types: () => registry.types(),
-    validate: (effect) => validateEffect(effect, registry),
+    validate: (effect, layerType) => validateEffect(effect, registry, layerType),
     attach: (map, layers, options) =>
       attachEffects(map, layers, options?.refuseUrl ? { refuseUrl: options.refuseUrl } : {}, registry),
     lower(effect, layer) {

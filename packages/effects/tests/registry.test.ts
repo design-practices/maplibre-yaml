@@ -32,10 +32,12 @@ describe("EffectRegistry (house registry pattern)", () => {
     expect(() => r.register(minimal({ fallback: undefined as never }))).toThrow(/no fallback\(\)/);
   });
 
-  it("refuses non-kebab types, missing backend/params, and a fragment without effect_color", () => {
+  it("refuses non-kebab types, a backend that is not one, missing params, and a fragment without effect_color", () => {
     const r = new EffectRegistry();
     expect(() => r.register(minimal({ type: "Bad_Name" }))).toThrow(/kebab-case/);
-    expect(() => r.register(minimal({ backend: undefined as never }))).toThrow(/no backend/);
+    // backend: is optional (write once, ml-3mwb.7 U5), but one that is given must be a backend
+    expect(() => r.register(minimal({ backend: { name: "x" } as never }))).toThrow(/backend must be one of `backends`/);
+    expect(() => r.register(minimal({ backend: null as never }))).toThrow(/backend must be one of `backends`/);
     expect(() => r.register(minimal({ params: undefined as never }))).toThrow(/zod `params`/);
     expect(() => r.register(minimal({ fragment: "void main() {}" }))).toThrow(/effect_color/);
   });
@@ -45,7 +47,8 @@ describe("EffectRegistry (house registry pattern)", () => {
     registerBuiltins(r);
     expect(r.types()).toEqual(["tonal-hatch", "blueprint"]);
     for (const def of [tonalHatch, blueprint]) {
-      expect(def.backend).toBe(backends.extrusions);
+      // unpinned: the layer's type picks the backend (they apply to fills and lines too)
+      expect(def.backend).toBeUndefined();
       expect(def.animated).toBe(false);
       // export: the static layer ships as authored
       const layer = { id: "b", type: "fill-extrusion" };

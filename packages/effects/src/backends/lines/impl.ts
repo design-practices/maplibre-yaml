@@ -248,12 +248,8 @@ class LineEffect {
     this.promoteId = typeof promote === "string" ? promote : promote?.[this.sourceLayer];
     const undrawn = this.undrawn();
     if (undrawn) return undrawn;
-    if (!D.isMercator(map)) return "the map uses a non-mercator projection (globe); effects are mercator-only";
-    if (D.hasTerrain(map)) return "3D terrain is enabled; effects do not drape onto terrain";
-    const canvas = map.getCanvas();
-    if (!(canvas.getContext("webgl2") instanceof WebGL2RenderingContext)) {
-      return "the map is not rendering with WebGL2";
-    }
+    const unsupported = D.effectsUnsupported(map, "line");
+    if (unsupported) return unsupported;
     const probe = D.probeTiles(map, this.sourceId);
     if (!probe.ok) return probe.reason;
     this.tiles = probe.value;
@@ -359,16 +355,13 @@ class LineEffect {
   absent(reason: string): void {
     if (this.status === "absent" || this.status === "detached") return;
     this.reason = reason;
-    D.warnOnce(
-      `[effects] ${this.def.type} on "${this.layerId}" is not drawn (${reason}); ` +
-        "the static layer renders instead — its declared fallback."
-    );
+    D.warnOnce(D.notDrawnWarning(this.def.type, this.layerId, reason));
     this.status = "absent";
     this.teardown();
   }
 
   private onEnvironmentChange(): void {
-    const unsupported = !D.isMercator(this.map) || D.hasTerrain(this.map);
+    const unsupported = D.effectsUnsupported(this.map, "line") !== undefined;
     if (unsupported && this.status === "active") {
       this.status = "suspended";
       this.slot.uninstall();
@@ -426,8 +419,7 @@ class LineEffect {
       this.textures.map((t) => t.name),
       this.layout,
       this.texels,
-      D.fragmentPrelude,
-      D.uniformDeclaration
+      D.assembleFragment
     );
     this.program = D.link(gl, lineVertexShader(this.texels), fs, `effect "${this.def.type}"`);
     this.loc = {};
@@ -540,9 +532,7 @@ class LineEffect {
     const map = this.map;
     const main = D.probeMainMatrix(args);
     if (!main) {
-      setTimeout(() =>
-        this.absent("the custom-layer render arguments carry no defaultProjectionData (maplibre-gl 5 required)")
-      );
+      setTimeout(() => this.absent(D.runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return;
     }
     const zoom = map.getZoom();

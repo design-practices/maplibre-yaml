@@ -20,6 +20,8 @@ docs/public/looks/*/exported/
 # Generated reference docs (generate-on-build from core; see docs/astro.config.mjs)
 docs/src/content/docs/reference/yaml/
 docs/src/content/docs/reference/api/
+# The Writing effects guide's tables (generate-on-build from the effects contract; docs/scripts/effects-matrix.mjs)
+docs/src/generated/
 
 # IDE
 .vscode/

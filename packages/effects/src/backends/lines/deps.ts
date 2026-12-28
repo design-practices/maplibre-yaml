@@ -7,11 +7,12 @@
  * backends, as one object `attachLine(ctx, deps = lineDeps)` reads — so a
  * test can hand the implementation its own (fills/deps.ts is the model).
  */
-import { fragmentPrelude, uniformDeclaration, resolveUniform, checkUniformName } from "../../glsl";
+import { assembleFragment, resolveUniform, checkUniformName } from "../../glsl";
 import { warnOnce } from "../../log";
 import { SunTracker } from "../../light";
 import { AnimationGate } from "../../animation";
-import { probeTiles, probeMainMatrix, isMercator, hasTerrain } from "../shared/adapter";
+import { probeTiles, probeMainMatrix } from "../shared/adapter";
+import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
@@ -24,8 +25,7 @@ import { meshEvictions, cachedBytes } from "../shared/mesh-cache";
 
 /** A plain object, not a module namespace (see fills/deps.ts). */
 export const lineDeps = {
-  fragmentPrelude,
-  uniformDeclaration,
+  assembleFragment,
   resolveUniform,
   checkUniformName,
   warnOnce,
@@ -33,8 +33,9 @@ export const lineDeps = {
   AnimationGate,
   probeTiles,
   probeMainMatrix,
-  isMercator,
-  hasTerrain,
+  effectsUnsupported,
+  runtimeFloor,
+  notDrawnWarning,
   StaticLayer,
   acquirePool,
   releasePool,

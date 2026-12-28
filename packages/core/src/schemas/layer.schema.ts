@@ -681,8 +681,16 @@ export const LayerLegendSchema = z
  *
  * When `@maplibre-yaml/effects` is loaded, the params validate against the
  * registered effect's zod schema here, so a bad param is a positioned parse
- * error like any other. Without it the block is an open object and the
- * validator reports one `unimplemented` warning instead.
+ * error like any other — on a lone layer parsed with {@link LayerSchema} as
+ * much as in a document, and whatever its sibling layers hold. Without it
+ * the block is an open object and the validator reports one `unimplemented`
+ * warning instead.
+ *
+ * The block does not know its layer's type, so it validates without one;
+ * issues of severity `"warning"` are not errors and are skipped here. The
+ * check that needs the type (an effect pinned to a backend that does not
+ * draw this layer type, ml-3mwb.7 U5) is a parse warning the warning walker
+ * reports, once per layer (`parser/effect-checks.ts`).
  *
  * @example
  * ```yaml
@@ -708,6 +716,7 @@ export const EffectConfigSchema = z
     const host = getEffectsHost();
     if (!host) return;
     for (const issue of host.validate(value as EffectBlock)) {
+      if (issue.severity === "warning") continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: issue.path,

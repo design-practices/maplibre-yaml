@@ -17,6 +17,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { Backend, BackendContext, BackendHandle } from "../../contract";
 import { warnOnce } from "../../log";
+import { notDrawnWarning } from "../shared/guard";
 
 type Impl = typeof import("./impl");
 type CasterHandle = ReturnType<Impl["attachShadowCaster"]>;
@@ -66,9 +67,7 @@ export const extrusions: Backend = {
   attach<P>(ctx: BackendContext<P>): BackendHandle {
     const h = new LazyHandle<BackendHandle>(
       (impl) => impl.extrusions.attach(ctx),
-      (reason) =>
-        `[effects] ${ctx.definition.type} on "${ctx.layerId}" is not drawn (${reason}); ` +
-        "the static layer renders instead — its declared fallback."
+      (reason) => notDrawnWarning(ctx.definition.type, ctx.layerId, reason)
     );
     const hook = <T>(name: string, none: T) => () => (h.inner?.debug?.[name]?.() as T | undefined) ?? none;
     return {
