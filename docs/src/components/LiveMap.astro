@@ -21,9 +21,29 @@ interface Props {
    * map needs page JavaScript, which the playground doesn't run.
    */
   playground?: boolean;
+  /**
+   * The embedding page's trust switches, each written to its `<ml-map>`
+   * attribute (prop -> attribute, the shape `@maplibre-yaml/astro`'s `Map`
+   * uses). All default off, so every docs map stays untrusted unless its
+   * page opts in: `trust` (click/hover `emit` fire as `ml-map:emit`),
+   * `allowHtml` (`allow-html`: `!html` popups render as markup) and
+   * `allowedOrigins` (`allowed-origins`: the only origins the document may
+   * fetch from, besides the page's own).
+   */
+  trust?: boolean;
+  allowHtml?: boolean;
+  allowedOrigins?: string[] | string;
+  /**
+   * The page's Protomaps API key (`protomaps-key`), for a document whose
+   * basemap is the Protomaps shorthand with no `key:`. Pass
+   * `import.meta.env.PUBLIC_PROTOMAPS_KEY`, never a literal: an empty or
+   * missing value writes no attribute.
+   */
+  protomapsKey?: string;
 }
 
-const { src, height = '400px', caption, chrome } = Astro.props;
+const { src, height = '400px', caption, chrome, trust, allowHtml, allowedOrigins, protomapsKey } = Astro.props;
+const origins = Array.isArray(allowedOrigins) ? allowedOrigins.join(' ') : allowedOrigins;
 const route = Astro.locals.starlightRoute;
 const entry = route ? galleryEntry(route) : undefined;
 const playground =
@@ -33,7 +53,14 @@ const playground =
 
 <figure class="livemap-container">
   <div class="livemap-wrapper">
-    <ml-map src={src} style={`height: ${height}; display: block;`}>
+    <ml-map
+      src={src}
+      style={`height: ${height}; display: block;`}
+      trust={trust === true ? '' : undefined}
+      allow-html={allowHtml === true ? '' : undefined}
+      allowed-origins={origins || undefined}
+      protomaps-key={protomapsKey || undefined}
+    >
       {chrome && <Fragment set:html={chrome} />}
     </ml-map>
   </div>
