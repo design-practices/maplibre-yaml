@@ -39,6 +39,7 @@ export const UPSTREAM = "https://maplibre.org/maplibre-gl-js/docs/examples/";
 const FIRST_MAP = { label: "Your first map, explained", href: "/getting-started/first-map/" };
 const DATA = { label: "Loading data", href: "/guides/data-sources/" };
 const LARGE = { label: "Large data", href: "/guides/cloud-native-data/" };
+const LARGE_GEOJSON = { label: "Large GeoJSON files", href: "/guides/large-data/#large-geojson" };
 const PMTILES = { label: "PMTiles", href: "/guides/pmtiles/" };
 const FLATGEOBUF = { label: "FlatGeobuf", href: "/guides/flatgeobuf/" };
 const GEOPARQUET = { label: "GeoParquet", href: "/guides/geoparquet/" };
@@ -315,6 +316,7 @@ export const GROUPS = [
       { slug: "add-a-lon-lat-cog", title: "Add a COG in longitude/latitude", kind: "yaml", note: "Imagery and a hillshade from COGs in EPSG:4326, warped to Web Mercator in the browser.", guides: [COG, PROJECTIONS] },
       { slug: "add-a-global-grid-cog", title: "Add a global grid COG", kind: "yaml", note: "A world grid in longitudes 0° to 360°, coloured with `colorRamp:`.", guides: [COG, PROJECTIONS] },
       { slug: "add-a-projected-cog", title: "Add a COG in a projected CRS", kind: "yaml", note: "Imagery and a hillshade from COGs in UTM zone 32N, warped to Web Mercator tile by tile in the browser.", guides: [COG, PROJECTIONS] },
+      { slug: "draw-a-large-geojson-file", title: "Draw a large GeoJSON file", kind: "yaml", note: "A 40 MB GeoJSON file by `url:`, tiled in a worker so the page stays responsive, with `classify:`, hover and popups.", guides: [LARGE_GEOJSON] },
       { slug: "load-data-from-a-stac-catalog", title: "Load data from a STAC catalog", kind: "yaml", note: "`stac:` names a collection or an item; the source type picks the asset, and `fitTo` and the attribution come from the catalog.", guides: [STAC] },
     ],
   },

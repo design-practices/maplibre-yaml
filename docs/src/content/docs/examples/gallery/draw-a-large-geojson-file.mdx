@@ -1,0 +1,26 @@
+---
+title: Draw a large GeoJSON file
+description: "A 40 MB GeoJSON file by url — YAML only: past 16 MB the file is tiled in a worker, and classify, hover and popups work as for a small file"
+---
+
+import LiveMap from '../../../../components/LiveMap.astro';
+import { Code } from '@astrojs/starlight/components';
+import config from '../../../../../public/configs/gallery/draw-a-large-geojson-file.yaml?raw';
+
+Every state and province in the world, from Natural Earth's 1:10m admin-1 layer: 4,596 polygons in one 40 MB GeoJSON file (about 12 MB over the wire, gzipped), loaded by `url:`. A file this size used to be parsed on the page, which froze it for seconds. From 16 MB, maplibre-yaml streams it to a worker instead, which cuts it into vector tiles while the page stays responsive. Scroll and drag while it loads; point at a province to highlight it, and click it for its name.
+
+<LiveMap src="/configs/gallery/draw-a-large-geojson-file.yaml" height="480px" caption="Natural Earth admin-1 states and provinces (40 MB), tiled in a worker. Click a province." />
+
+## The complete document
+
+<Code code={config} lang="yaml" title="draw-a-large-geojson-file.yaml" />
+
+## What to notice
+
+- There is nothing to switch on. This is the document you would write for a 40 KB file; the file's size decides how it is loaded.
+- `classify:` computes its quantile breaks from every province: the worker reads the `latitude` column as it parses and hands the page the values, not the features.
+- `hover.highlight` and the popup work as on a small file. `hover.highlight` turns on `generateId` for the source, and the worker numbers the features as MapLibre's `geojson` source would, so a province lit across a tile boundary lights as one.
+- Page JavaScript sees the difference: `el.getMap().getSource("provinces").type` is `"vector"`, and its layers draw source-layer `_geojsonTileLayer`. To keep every file on the page's thread, set `customElements.get("ml-map").largeGeoJSON = "main"` before the maps render.
+- Data: [Natural Earth](https://www.naturalearthdata.com/) 1:10m Admin 1 – States, Provinces (v5.1.2, public domain), served from the project's GitHub repository, which sends `Access-Control-Allow-Origin: *`.
+
+More: [Large GeoJSON files](/guides/large-data/#large-geojson) — the threshold, which sources stay on the page, and the numbers for a 359 MB file.
