@@ -6,6 +6,7 @@ description: Serve a whole Protomaps basemap from one .pmtiles file next to your
 import LiveMap from "../../../components/LiveMap.astro";
 import { Code } from "@astrojs/starlight/components";
 import brooklyn from "../../../../public/configs/protomaps-basemap-demo.yaml?raw";
+import pageKey from "../../../../public/configs/protomaps-page-key-demo.yaml?raw";
 
 A basemap can be one PMTiles file on your own site, served by the same static
 host as the page, with no tile server and no API key. Point `mapStyle:` at the
@@ -176,6 +177,24 @@ config:
 ```html
 <ml-map src="map.yaml" protomaps-key="YOUR_PROTOMAPS_KEY"></ml-map>
 ```
+
+The map below is a document like that one, with no key in it. This page
+supplies the key: the docs build reads the `PUBLIC_PROTOMAPS_KEY`
+environment variable and writes it as the map's `protomaps-key`. The deployed
+site's key is restricted to this site's domain on the Protomaps dashboard
+([why that matters](#key-exposure)). A build without the variable, such as a
+fork or a local preview, writes no attribute, and the map shows what any page
+without a key shows: a plain background and a notice saying to add `key:`,
+`pmtiles:` or the attribute.
+
+<LiveMap
+  src="/configs/protomaps-page-key-demo.yaml"
+  height="340px"
+  protomapsKey={import.meta.env.PUBLIC_PROTOMAPS_KEY}
+  caption="Protomaps' hosted dark basemap, keyed by the page, not the document. Data © OpenStreetMap contributors."
+/>
+
+<Code code={pageKey} lang="yaml" title="page-key.yaml" />
 
 - **The page's key wins** over a `key:` in the document. A `pmtiles:`
   basemap keeps its file and ignores it.
