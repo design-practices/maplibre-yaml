@@ -7,8 +7,9 @@
   <!--
     The 0.12 release, one row per changeset: what changed, the demo that shows
     it with what to look for, and the automated checks that cover it.
-    Data:   ./checklist.json (rows) and /packages/effects/src/contract-matrix.json
-            (the effects contract's cells). docs/test/release-checklist.test.mjs
+    Data:   ./checklist.json. Each row is tried on the docs site (docs: a public page,
+            ?docs=<origin> to point at another copy of the site); its fixture and specs
+            are the automated check. docs/test/release-checklist.test.mjs
             fails presubmit when a pending changeset has no row, or a row names a
             page, spec or test title that does not exist; e2e/release-checklist.spec.ts
             renders this page and loads every demo it links.
@@ -58,18 +59,17 @@
     .row dd { margin: 0; min-width: 0; }
     .marks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
     .marks input { flex: 1 1 220px; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
-    table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
-    th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
-    td.built { color: var(--pass); } td.pending { color: var(--skip); }
-    .scroll { overflow-x: auto; }
+    details.auto summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+    details.auto dl { font-size: 13.5px; }
     @media (max-width: 560px) { .row dl { grid-template-columns: 1fr; } .row dt { margin-top: 4px; } }
   </style>
 </head>
 <body>
   <main>
     <h1>0.12 acceptance checklist</h1>
-    <p class="lede">One row for each change in the release. Open the demo, check what it says to look for, and mark the row.
-      Run the command to repeat its automated checks. Start the server with <code>pnpm build &amp;&amp; pnpm verify:serve</code>.</p>
+    <p class="lede">One row for each change in the release. Try it on the docs site's real examples, check what the row says to look for, and mark it.
+      Each row's automated check (its specs and the command that runs them) is folded underneath.
+      Serve with <code>pnpm build &amp;&amp; pnpm verify:serve</code> and <code>pnpm --filter @maplibre-yaml/docs preview --host --port 4181</code>.</p>
     <div id="summary" aria-live="polite"></div>
     <div id="sections"><p>Loading…</p></div>
   </main>
@@ -88,11 +88,15 @@
       return n;
     };
 
-    const [checklist, matrix] = await Promise.all([
-      fetch("./checklist.json").then((r) => r.json()),
-      fetch("/packages/effects/src/contract-matrix.json").then((r) => r.json()),
-    ]);
+    const checklist = await fetch("./checklist.json").then((r) => r.json());
     const rows = checklist.rows;
+    // The docs site (pnpm --filter @maplibre-yaml/docs preview --host --port 4181): every row is tried
+    // there, on the public examples. ?docs=<origin> points elsewhere (the deployed site, say).
+    const DOCS = (new URLSearchParams(location.search).get("docs") ?? `${location.protocol}//${location.hostname}:4181`).replace(/\/$/, "");
+
+    function docsLink(path) {
+      return el("a", { href: DOCS + path, target: "_blank", rel: "noopener", "data-docs": path, text: path });
+    }
 
     function demoLink(path) {
       return el("a", { href: path, target: "_blank", rel: "noopener", text: path });
@@ -104,22 +108,33 @@
       box.append(el("header", {},
         el("span", { class: "id", text: row.id }),
         el("span", { class: "pk", text: row.packages.join(", ") }),
-        row.gap && row.gap !== "none" ? el("span", { class: "gap", text: row.gap }) : null));
+        row.docsGap && row.docsGap !== "none" ? el("span", { class: "gap", text: row.docsGap === "non-visual" ? "not visible on a page" : "no docs example yet" }) : null));
       const dl = el("dl");
       const add = (k, v) => { if (v != null) dl.append(el("dt", { text: k }), el("dd", {}, v)); };
       add("Change", row.summary);
+      if (row.docs) {
+        const dd = el("span");
+        dd.append(docsLink(row.docs));
+        for (const alt of row.docsAlt ?? []) dd.append(" · ", docsLink(alt));
+        add("Try it", dd);
+      }
+      add("Look for", row.docsSee ?? row.see);
+      if (row.docsGapNote) add("Note", row.docsGapNote);
+      const auto = el("details", { class: "auto" }, el("summary", { text: "Automated check" }));
+      const adl = el("dl");
+      const aadd = (k, v) => { if (v != null) adl.append(el("dt", { text: k }), el("dd", {}, v)); };
+      if (row.specs?.length) aadd("Specs", el("span", {}, ...row.specs.flatMap((s, i) => [i ? ", " : "", el("code", { text: s.grep ? `${s.file} › ${s.grep}` : s.file })])));
+      if (row.command) aadd("Run", el("pre", { text: row.command }));
       if (row.demo) {
         const dd = el("span");
         dd.append(demoLink(row.demo));
         for (const alt of row.demoAlt ?? []) dd.append(" · ", demoLink(alt));
-        add("Demo", dd);
+        aadd("Fixture", dd);
       }
-      add("Look for", row.see);
-      if (row.specs?.length) {
-        add("Covered by", el("span", {}, ...row.specs.flatMap((s, i) => [i ? ", " : "", el("code", { text: s.grep ? `${s.file} › ${s.grep}` : s.file })])));
-      }
-      if (row.command) add("Run", el("pre", { text: row.command }));
-      if (row.gapNote) add("Note", row.gapNote);
+      if (row.demo && row.docsSee) aadd("On the fixture", row.see);
+      if (row.gapNote) aadd("Note", row.gapNote);
+      auto.append(adl);
+      dl.append(el("dt", { text: "" }), el("dd", {}, auto));
       box.append(dl);
 
       const marks = el("div", { class: "marks" });
@@ -142,30 +157,6 @@
       marks.append(note);
       box.append(marks);
       return box;
-    }
-
-    function renderMatrix() {
-      const kinds = [...new Set(matrix.cells.map((c) => c.kind))];
-      const projections = [...new Set(matrix.cells.map((c) => c.projection))];
-      const table = el("table", { "data-matrix": "" });
-      table.append(el("tr", {}, el("th", { text: "kind" }), ...projections.map((p) => el("th", { text: p }))));
-      for (const k of kinds) {
-        const tr = el("tr", {}, el("th", { text: k }));
-        for (const p of projections) {
-          const c = matrix.cells.find((x) => x.kind === k && x.projection === p);
-          const td = el("td", { class: c?.status ?? "", "data-cell": `${k}/${p}` });
-          if (c) {
-            td.append(c.status === "built" ? "built" : `pending · ${c.bead}`);
-            if (c.demo) td.append(el("br"), el("a", { href: `${c.demo.page}?${c.demo.query}`, target: "_blank", rel: "noopener", text: "demo" }));
-          }
-          tr.append(td);
-        }
-        table.append(tr);
-      }
-      return el("section", {},
-        el("h2", { text: "Effects contract: kind × projection" }),
-        el("p", { class: "lede", text: "From packages/effects/src/contract-matrix.json. A built cell's demo draws the effect; a pending cell's demo shows the static layer with one warning naming why, until its bead is built. Automated: pnpm exec playwright test e2e/effects-contract.spec.ts" }),
-        el("div", { class: "scroll" }, table));
     }
 
     function summarize() {
@@ -205,7 +196,7 @@
       const themed = rows.filter((r) => r.theme === theme.id);
       if (!themed.length) continue;
       sections.append(el("section", { "data-theme-id": theme.id }, el("h2", { text: theme.title }), ...themed.map(renderRow)));
-      if (theme.id === "effects") sections.append(renderMatrix());
+      if (theme.id === "effects") sections.append(el("p", { class: "lede" }, "Which layer kinds and projections effects cover, and what is still to come, is the support matrix in ", el("a", { href: `${DOCS}/guides/writing-effects/`, target: "_blank", rel: "noopener", text: "Writing effects" }), "."));
     }
     summarize();
     document.body.dataset.ready = "1";
