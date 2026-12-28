@@ -483,12 +483,12 @@
       ],
       "summary": "Effects that can't run (maplibre-gl 4, no WebGL2, globe, terrain) now say why in one consistent wording decided at attach, before the first frame, for extrusion, fill, line and screen effects alike.",
       "theme": "effects",
-      "demo": "/examples/verification/effects/index.html?doc=contract&projection=globe",
+      "demo": "/examples/verification/effects/index.html?doc=contract&terrain=1",
       "demoAlt": [
-        "/examples/verification/effects/index.html?doc=contract&terrain=1",
-        "/examples/verification/effects/index.html?doc=write-once&projection=globe"
+        "/examples/verification/effects/index.html?doc=write-once&terrain=1",
+        "/examples/verification/effects/index.html?doc=globe"
       ],
-      "see": "The globe shows the plain static layers: green park, white zigzag, grey block, with no pink or teal stripes and no palette pass. The console has exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (effects on fills are not available on globe yet); the static layer renders instead...', and one 'screen pass not drawn (...)' warning. The terrain demo's reason on the vendored 6.12 reads 'terrain needs maplibre-gl 6.23 or later (running 6.12.0)'. In devtools Network, the globe page fetches no screen backend chunk. No console errors.",
+      "see": "The terrain demo shows the plain static layers: green park, white zigzag, grey block, with no pink or teal stripes and no palette pass. The console has exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (terrain needs maplibre-gl 6.23 or later (running 6.12.0)); the static layer renders instead...' on the vendored 6.12, and one 'screen pass not drawn (...)' warning. In devtools Network, the terrain page fetches no screen backend chunk. doc=globe (the sphere at zoom 4, decided per frame since ml-chh.20): the same static layers under the palette pass, one warning per effect naming the globe, e.g. '(effects on fills are not available on globe yet)'. No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -504,19 +504,64 @@
         },
         {
           "file": "e2e/effects-in-practice.spec.ts",
-          "grep": "on the globe: the effect that draws on Mercator"
+          "grep": "on the globe: at street zoom the effects draw as on Mercator"
         }
       ],
-      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"inactive with the guard's reason\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/guard.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"on the globe: the effect that draws on Mercator\"",
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"inactive with the guard's reason\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/guard.test.ts && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"on the globe: at street zoom\"",
       "gap": "none",
-      "gapNote": "The maplibre-gl 4 wording ('maplibre-gl 5 or later is required (running 4.7.1)') is only checked in a browser on a v4 leg: VERIFY_MAPLIBRE_DIR=<v4>/node_modules/maplibre-gl pnpm exec playwright test e2e/effects.spec.ts -g \"8. maplibre-gl 4\". I didn't confirm that any e2e asserts that globe pages skip the screen-chunk fetch; guard.test.ts 'screen passes' covers the wording only.",
+      "gapNote": "The maplibre-gl 4 wording ('maplibre-gl 5 or later is required (running 4.7.1)') is only checked in a browser on a v4 leg: VERIFY_MAPLIBRE_DIR=<v4>/node_modules/maplibre-gl pnpm exec playwright test e2e/effects.spec.ts -g \"8. maplibre-gl 4\". I didn't confirm that any e2e asserts that terrain pages skip the screen-chunk fetch; guard.test.ts 'screen passes' covers the wording only.",
       "docs": "/examples/effects-in-practice/#on-the-globe",
       "docsAlt": [
         "/guides/writing-effects/#projections-and-terrain",
         "/guides/writing-effects/#support-matrix",
         "/examples/classics/"
       ],
-      "docsSee": "Two maps of the same document but for `projection:`. On Mercator the badge reads 'effect on: blueprint' and the buildings are gridded. On the globe the badge reads 'static fallback: effect not running', the buildings are flat-shaded blue blocks, and the notice and the console carry exactly one warning: '[effects] blueprint on \"buildings\" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead — its declared fallback.' The badge flips before any effect frame draws. No console errors.",
+      "docsSee": "Two maps of one globe document, at two cameras. At zoom 2 (the sphere) the badge reads 'static fallback: effect not running', the region box is flat light blue, and the notice and the console carry one warning per effect: '[effects] blueprint on \"region\" is not drawn (effects on fills are not available on globe yet); the static layer renders instead — its declared fallback.' and the same for \"buildings\" (extrusions). No console errors. (Since ml-chh.20 the street-zoom map above it draws: see the effects-globe-street-zoom row.)",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-globe-street-zoom",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "Effects draw on globe maps at the zooms MapLibre renders flat (about zoom 12 up): an effect decides by the projection variant MapLibre draws, not the document's `projection:`. Extrusion, fill and line effects draw there with the same programs as on Mercator; where the sphere shows they show their static layer with one warning and draw again when the map renders flat. Screen passes draw on the globe at every zoom.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=contract&projection=globe&screen=",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=globe",
+        "/examples/verification/effects/index.html?doc=globe&screen="
+      ],
+      "see": "doc=contract&projection=globe&screen= (a globe map at zoom 16.2): the park, the zigzag and the block draw pink and teal stripes exactly as on Mercator, and `__fx.variant()` in the console returns \"mercator\". Zoom out past about zoom 11 (scroll): the stripes give way to the plain green park, white zigzag and grey block, and the console gains exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (effects on fills are not available on globe yet); the static layer renders instead...'. Zoom back in: the stripes return, with no new warning. doc=globe (the sphere at zoom 4): the palette pass prints the whole frame in its four inks (dark purple ground), the layers static under it, and `__fx.variant()` is not \"mercator\". No console errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "every built kind draws at z16.2; at z4 each suspends with one warning"
+        },
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "MapLibre draws the sphere"
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "on the globe: at street zoom the effects draw as on Mercator"
+        },
+        {
+          "file": "e2e/effects-looks-unchanged.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/projection.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"globe\" && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"on the globe\" && pnpm exec playwright test e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/projection.test.ts tests/guard.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-in-practice/#on-the-globe",
+      "docsAlt": [
+        "/guides/writing-effects/#projections-and-terrain",
+        "/guides/writing-effects/#support-matrix"
+      ],
+      "docsSee": "Two maps of one globe document. At zoom 15.6 the badge reads 'effect on: blueprint, blueprint': the buildings are gridded with glowing wall edges and the land under them carries a wide grid, on a globe map. At zoom 2 the sphere shows: the badge reads 'static fallback: effect not running', the notice gives 'effects on fills are not available on globe yet', and the region box is flat light blue. The console has exactly two [effects] warnings, both from the zoomed-out map (region and buildings), and none from the street-zoom map. Zoom the street-zoom map out past about zoom 11 to watch it suspend, and back in to watch it resume. No console errors.",
       "docsGap": "none"
     },
     {
