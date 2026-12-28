@@ -37,6 +37,13 @@ import { defineConfig } from "tsup";
  *   runtime part it reads (contract-inputs.ts), so that module stays inside
  *   glsl.ts's chunk instead of becoming a shared chunk every main entry
  *   would fetch. npm build only.
+ * - `portable.js`: the portable GLSL subset check, which the registry
+ *   imports after an effect registers (it only warns, so it need not load
+ *   first). A build of its own, unsplit and importing nothing, shared by
+ *   the npm and CDN builds: the registry's `import("./portable.js")` stays
+ *   external in both (`keepPortableExternal`). Were it an entry of the
+ *   split builds, esbuild would move its runtime helpers into a chunk of
+ *   their own, which every CDN closure would then fetch.
  *
  * The ground-shadow pass (ml-3mwb U7) is a stable-named lazy entry in both
  * builds — `backends/extrusions-shadows.js` (npm) and
@@ -46,6 +53,14 @@ import { defineConfig } from "tsup";
  * main entry from their shared chunk (nothing duplicated).
  */
 const banner = { js: "// @maplibre-yaml/effects (EXPERIMENTAL) - shader effects for maplibre-yaml" };
+
+/** The registry's `import("./portable.js")`, left as written: dist/portable.js is its own build. */
+const keepPortableExternal = {
+  name: "keep-portable-external",
+  setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => { path: string; external: boolean }) => void }) {
+    build.onResolve({ filter: /^\.\/portable\.js$/ }, (args) => ({ path: args.path, external: true }));
+  },
+};
 
 export default defineConfig([
   {
@@ -79,6 +94,7 @@ export default defineConfig([
     splitting: true,
     treeshake: true,
     external: ["maplibre-gl", "zod"],
+    esbuildPlugins: [keepPortableExternal],
     esbuildOptions(options) {
       options.banner = banner;
     },
@@ -121,9 +137,24 @@ export default defineConfig([
     minify: true,
     external: ["maplibre-gl"],
     noExternal: ["zod"],
+    esbuildPlugins: [keepPortableExternal],
     esbuildOptions(options) {
       options.banner = banner;
       options.chunkNames = "browser-[name]-[hash]";
+    },
+  },
+  {
+    entry: { portable: "src/portable.ts" },
+    format: ["esm"],
+    platform: "browser",
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    splitting: false,
+    treeshake: true,
+    minify: true,
+    esbuildOptions(options) {
+      options.banner = banner;
     },
   },
   {
