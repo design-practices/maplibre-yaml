@@ -1189,15 +1189,20 @@
         {
           "file": "packages/core/tests/renderer/large-geojson.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Draw a large GeoJSON file (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/large-geojson.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/large-geojson.test.ts",
+      "command": "pnpm verify:browser e2e/large-geojson.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/large-geojson.test.ts && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Draw a large GeoJSON file\"",
       "gap": "none",
-      "docs": "/guides/large-data/#large-geojson",
-      "docsAlt": [],
-      "docsSee": "Prose only: the section describes the 16 MB threshold, `largeGeoJSON = \"main\"` and the `_geojsonTileLayer` source layer. No live map on any docs page loads a GeoJSON file of 16 MB or more, and docs/public has no GeoJSON over 2 MB.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: a gallery page (LiveMap) whose `type: geojson` `url:` points at a public CORS-enabled GeoJSON of 16 MB or more decoded (for example a Natural Earth 10m layer; confirm the size), with `hover.highlight`, a popup and a `classify:` fill. Pass = the map draws while the page stays responsive, and `el.getMap().getSource(id).type === 'vector'` with layers on `_geojsonTileLayer`. Setting `customElements.get('ml-map').largeGeoJSON='main'` before render gives a 'geojson' source and the same look."
+      "docs": "/examples/gallery/draw-a-large-geojson-file/",
+      "docsAlt": [
+        "/guides/large-data/#large-geojson"
+      ],
+      "docsSee": "Natural Earth's 1:10m states and provinces (40 MB GeoJSON, about 12 MB gzipped, from raw.githubusercontent.com) draw coloured by label-point latitude in five quantile classes, and the legend lists five classes. The page scrolls and the map pans while the file downloads. Pointing at a province lights it, and clicking one opens a popup with its name and e.g. 'Province of Argentina'. In DevTools, `(m => m.getSource(m.getLayer('provinces').source).type)(document.querySelector('.livemap-wrapper ml-map').getMap())` is 'vector' and the layer's sourceLayer is '_geojsonTileLayer'. Under the spec (a generated 19 MB file of the same shape), `customElements.get('ml-map').largeGeoJSON = 'main'` set before the map renders gives a 'geojson' source and the same legend.",
+      "docsGap": "none"
     },
     {
       "id": "embedder-trust",
@@ -1232,20 +1237,24 @@
         {
           "file": "packages/astro/tests/components/container-render.test.ts",
           "grep": "trust and allowedOrigins reach the element"
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Trust a map document (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/embedder-trust.spec.ts e2e/allowed-origins.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-trust.test.ts tests/interactions/emit.test.ts && pnpm --filter @maplibre-yaml/astro exec vitest run tests/components/container-render.test.ts -t \"trust\"",
+      "command": "pnpm verify:browser e2e/embedder-trust.spec.ts e2e/allowed-origins.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-trust.test.ts tests/interactions/emit.test.ts && pnpm --filter @maplibre-yaml/astro exec vitest run tests/components/container-render.test.ts -t \"trust\" && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Trust a map document\"",
       "gap": "none",
       "gapNote": "There's no browser check that `hover.emit` on GeoJSON without feature ids gets `generateId: true`, or that `mlym emit` writes `generateId` into the style. I didn't locate the unit test for this; packages/core/tests/emitter/modes.test.ts is the likely place, but I haven't confirmed it.",
-      "docs": "/reference/elements/#trust-and-allowed-origins",
+      "docs": "/examples/gallery/trust-a-map-document/",
       "docsAlt": [
         "/guides/popups/#emit",
+        "/reference/elements/#trust-and-allowed-origins",
         "/reference/elements/#host-events-clickemit-under-ml-map",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYAthwDYC0YA9mAK4oDGxAdgGaoDmUyMMlENwEATrANoEA7ABYAdAAYJANgA0MERLFCAjACYAHAF1WMAF7FicWCom7EYAMqg80GACIcwMAGcoAenfBUtl2NKcdDwQEBb+PIzuLjYQLu54qABGvKD2yHgIILxuugQwGLA0IJS6bKCQsJSoPJS2pTAuxGQ19PVl4HaMEMQAVo00bTDoCMAIsADeMOV2AArEqFzy1MQ86AsjsQLC4lJyCkqqmlowAL71YAgLwBPs1bUQBDwIa2RuMKZLd7YE1HgrsPYAMQQaQAZgAnCJpPZTvUrrwEJRvAA3VpsdHsBKUADWLAxGJI5DAePxGLyxMGpLYeWifBgAEIcPgHAAeRIAPkSxDw6BZ7g5MBZqDgjAaNQAvAAPGC0Xg8FbihC2HjAAAUKgAlOy0kA"
       ],
-      "docsSee": "No live docs map is trusted: LiveMap renders a bare `<ml-map src>`, with no trust, allow-html or allowed-origins passthrough. The reference and popups pages describe the attributes in prose and code blocks. The one public page that shows the policy working is the playground link in docsAlt, which renders untrusted, the default this change formalises. The editor marks the `!html` line with an info note: 'Shown as text on <ml-map>: raw HTML only runs on a page that trusts the document.' Clicking the red circle opens a popup whose text is the literal `<b>bold</b> <img src=x onerror=alert(1)>`, with no bold, no img element and no alert (checked headless).",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: let LiveMap.astro pass `trust`, `allowHtml` and `allowedOrigins` through to `<ml-map>`, then add a live map on /guides/popups/#emit using `<ml-map trust allowed-origins=\"https://earthquake.usgs.gov\">` over the USGS feed with `click.emit` and a small `<output>` that logs each `ml-map:emit` detail. Pass = one log line per click. Then remove `trust` in DevTools and the next click logs nothing. A second source on another origin is refused and named in the map's notice."
+      "docsSee": "The page renders `<ml-map trust allow-html allowed-origins=\"https://earthquake.usgs.gov https://tiles.openfreemap.org\">` over the past week's USGS earthquakes. Clicking an earthquake adds one line to the panel's <output>, e.g. `1. select-quake {\"code\":…,\"place\":…,\"mag\":…}`, and its popup's last line renders as markup (an italic 'Raw HTML' and a code-formatted 'allow-html'). The map's notice says source `plates` (raw.githubusercontent.com/fraxen/tectonicplates…) wasn't requested because its origin isn't in the page's allowedOrigins, and the Network panel has no request to raw.githubusercontent.com. 'Remove trust' drops the attribute: the map rebuilds, a click still opens the popup but logs nothing; 'Restore trust' and the next click logs line 2. Every other docs map renders untrusted (no trust, allow-html or allowed-origins attribute).",
+      "docsGap": "none"
     },
     {
       "id": "schema-page-policy-descriptions",
@@ -1381,9 +1390,13 @@
         {
           "file": "packages/core/tests/formats/protomaps-key.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Keep the key out of the YAML (basemap guide, #page-key)"
         }
       ],
-      "command": "pnpm verify:browser e2e/protomaps-key.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/protomaps-key.test.ts tests/components/ml-map-protomaps-key.test.ts tests/emitter/protomaps-key.test.ts tests/formats/protomaps-key.test.ts && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/protomaps-key.test.ts",
+      "command": "pnpm verify:browser e2e/protomaps-key.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/protomaps-key.test.ts tests/components/ml-map-protomaps-key.test.ts tests/emitter/protomaps-key.test.ts tests/formats/protomaps-key.test.ts && pnpm --filter @maplibre-yaml/cli exec vitest run test/integration/protomaps-key.test.ts && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Keep the key out of the YAML\"",
       "gap": "none",
       "gapNote": "The demo only draws tiles under the spec, which answers api.protomaps.com locally. By hand you need a real key to see tiles. I found no browser check for `<ml-scrollytelling protomaps-key>`; I haven't checked whether a unit test covers it.",
       "demoAlt": [],
@@ -1394,9 +1407,8 @@
         "/cli/reference/#preview",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNZgQcwgWgGsIRkBjAewDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA"
       ],
-      "docsSee": "The guide's only live map uses `pmtiles:`, not a key, so hosted tiles never draw on a public page. What you can see publicly is the keyless path, in the playground link: a document with `mapStyle: { flavor: dark }` and no key validates with no errors ('no problems · 1 problem on the map'). The map draws a plain background, and its notice reads 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>, protomapsKey on the Astro components)…'. Checked headless.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "To show hosted tiles, add a live map to #page-key with `protomaps-key` set to a key restricted to the docs domain (the guide itself says keys reach every browser anyway). LiveMap needs a protomapsKey passthrough. CLI check, run on this tree: emit a doc with `mapStyle: { key: secret-123, flavor: dark }` using `node packages/cli/dist/cli.js emit key.yaml -o out.json`. Pass = out.json contains `tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and the warning `basemap.key: … emit with --include-key to write the document's key`; secret-123 never appears."
+      "docsSee": "The #page-key section's live map is a document with `mapStyle: { flavor: dark }` and no key; the page writes `protomaps-key` from the build's PUBLIC_PROTOMAPS_KEY. On the deployed site (key set, restricted to the docs domain) it draws Protomaps' hosted dark basemap of DUMBO with a red point at Brooklyn Bridge Park and no notice, and the key appears in no notice or console line. On a build without the variable (a fork, a local preview) the element has no protomaps-key and the map draws a plain background with the notice 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>…'. The spec checks both: keyless as built, and with a fake key written into the served page with api.protomaps.com answered locally.",
+      "docsGap": "none"
     },
     {
       "id": "story-set-global-state",
@@ -1419,20 +1431,24 @@
         {
           "file": "packages/core/tests/scrollytelling/engine.test.ts",
           "grep": "setGlobalStateProperty"
+        },
+        {
+          "file": "e2e/docs-core-examples.spec.ts",
+          "grep": "Set the map's state from a story (gallery)"
         }
       ],
-      "command": "pnpm verify:browser e2e/light-sun.spec.ts -g \"setGlobalStateProperty\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/scrollytelling.schema.test.ts tests/scrollytelling/engine.test.ts -t \"setGlobalStateProperty\"",
+      "command": "pnpm verify:browser e2e/light-sun.spec.ts -g \"setGlobalStateProperty\" && pnpm --filter @maplibre-yaml/core exec vitest run tests/schemas/scrollytelling.schema.test.ts tests/scrollytelling/engine.test.ts -t \"setGlobalStateProperty\" && pnpm verify:browser e2e/docs-core-examples.spec.ts -g \"Set the map's state from a story\"",
       "gap": "none",
       "gapNote": "The browser demo only covers a time key driving `light.sun`. A refused key or value (the notice naming the chapter) and a non-time key on maplibre-gl 5.6 or later are covered only by unit tests in engine.test.ts.",
       "demoAlt": [],
-      "docs": "/schema/scrollytelling/#chapter-actions",
+      "docs": "/examples/gallery/set-state-from-a-story/",
       "docsAlt": [
+        "/schema/scrollytelling/#chapter-actions",
         "/examples/gallery/fly-to-a-location-based-on-scroll-position/",
         "/reference/yaml/scrollytelling/"
       ],
-      "docsSee": "Prose and a YAML block only: the actions table lists `setGlobalStateProperty | Set a state: key, as the params panel would | property, value`, with a light.sun `hour` example. No live docs story (earthquake-story.yaml, fly-to-a-location-based-on-scroll-position.yaml) uses the action or declares `state:`.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "Smallest real example: in docs/public/configs/gallery/fly-to-a-location-based-on-scroll-position.yaml, declare `state: { highlight: { default: false } }` and a layer whose paint reads `[\"global-state\",\"highlight\"]`. Give one chapter `onChapterEnter: [{action: setGlobalStateProperty, property: highlight, value: true}]` and a matching onChapterExit. Pass = scrolling into that chapter recolours the layer and scrolling out restores it. Docs run maplibre-gl 6.12, which is 5.6 or later, so non-time keys work. Leave earthquake-story.yaml alone: playground.test.mjs pins it character for character to the schema page."
+      "docsSee": "A story over Lower Manhattan's OpenStreetMap buildings, with `state: { hour: 09:00, towers: false }`. Scrolling into 'Evening' (onChapterEnter: setGlobalStateProperty hour 17:00) relights the buildings from the west and the panel's Time of day shows 17:00. Scrolling into 'The tallest towers' (evening's onChapterExit puts hour back to 09:00; its own onChapterEnter sets towers true) turns every building of 150 m or more red via `[\"global-state\", \"towers\"]`, and the panel's checkbox is ticked. Scrolling past it ('Back to the morning') removes the red and restores the 09:00 light; scrolling back up into the towers chapter turns them red again. `document.querySelector('.scrollytelling-container ml-map').getState()` reads each value.",
+      "docsGap": "none"
     },
     {
       "id": "cli-template-modulepreload",
