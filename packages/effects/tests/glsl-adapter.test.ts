@@ -124,6 +124,19 @@ describe("MapLibre internals adapter (feature check)", () => {
     expect(probe.ok && probe.value.raw(coord)).toBe(null);
   });
 
+  it("coords() leaves out an empty GeoJSON tile (loaded: no bytes, no feature index), not a tile with data but no bytes (ml-6cc.1)", () => {
+    const listed = (tile: object) => {
+      const probe = probeTiles({ style: { tileManagers: { omt: { ...manager, getTileByID: () => tile } } } } as never, "omt");
+      if (!probe.ok) throw new Error("probe failed");
+      return probe.value.coords().length === 1;
+    };
+    expect(listed({ state: "loaded" })).toBe(false);
+    expect(listed({ state: "loaded", latestFeatureIndex: null, buckets: {} })).toBe(false);
+    expect(listed({ state: "loading" })).toBe(true);
+    expect(listed({ state: "loaded", latestRawTileData: new ArrayBuffer(8), latestFeatureIndex: {} })).toBe(true);
+    expect(listed({ state: "loaded", latestFeatureIndex: {} })).toBe(true);
+  });
+
   it("checks the v5 custom-layer render arguments", () => {
     expect(probeMainMatrix({ defaultProjectionData: { mainMatrix: new Float64Array(16) } })).not.toBeNull();
     expect(probeMainMatrix(new Float32Array(16))).toBeNull(); // v4 passed the matrix itself

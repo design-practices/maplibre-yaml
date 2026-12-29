@@ -13,7 +13,12 @@
  *
  * - `map.style.tileManagers[sourceId]` (`sourceCaches` before the 5.x
  *   rename) — `getVisibleCoordinates()` and `getTileByID(key)`;
- * - `tile.latestRawTileData` — the raw PBF MapLibre retains for queries.
+ * - `tile.latestRawTileData` — the raw PBF MapLibre retains for queries;
+ *   a GeoJSON tile holding none of the source's features has none, nor a
+ *   `latestFeatureIndex` (MapLibre's "empty GeoJSON tile"), which
+ *   {@link TileView.coords} leaves out: such a tile has nothing to draw,
+ *   and is no sign the bytes are gone (ml-6cc.1). A backend whose view
+ *   holds only such tiles has nothing to build, so it is ready.
  *
  * Plus the v5 custom-layer render arguments: `defaultProjectionData`'s
  * `mainMatrix`, probed here too, and the types of the rest of it and of
@@ -52,7 +57,12 @@ export interface TileCoord {
 
 /** Read-only view of one source's loaded tiles. */
 export interface TileView {
-  /** Exactly the tiles MapLibre draws this frame. */
+  /**
+   * Exactly the tiles MapLibre draws this frame, less the empty ones: a
+   * loaded GeoJSON tile with none of the source's features (no bytes, no
+   * feature index) has nothing to draw, while a tile with data but no
+   * bytes — the bytes internal gone — still has its feature index.
+   */
   coords(): TileCoord[];
   /** The tile's raw vector-tile bytes, or null while it is loading. */
   raw(coord: TileCoord): ArrayBuffer | null;
@@ -68,7 +78,11 @@ export interface TileView {
 
 export type Probe<T> = { ok: true; value: T } | { ok: false; reason: string };
 
-type InternalTile = { latestRawTileData?: ArrayBuffer | null; state?: string };
+type InternalTile = {
+  latestRawTileData?: ArrayBuffer | null;
+  latestFeatureIndex?: unknown;
+  state?: string;
+};
 type InternalManager = {
   getVisibleCoordinates(): TileCoord[];
   getTileByID(key: string): InternalTile | undefined;
@@ -107,7 +121,11 @@ export function probeTiles(map: MapLibreMap, sourceId: string): Probe<TileView> 
   return {
     ok: true,
     value: {
-      coords: () => tm.getVisibleCoordinates(),
+      coords: () =>
+        tm.getVisibleCoordinates().filter((c) => {
+          const t = tm.getTileByID(c.key);
+          return t?.state !== "loaded" || t.latestRawTileData || t.latestFeatureIndex;
+        }),
       raw: (coord) => tm.getTileByID(coord.key)?.latestRawTileData ?? null,
       loaded: (coord) => tm.getTileByID(coord.key)?.state === "loaded",
       reencoded: (coord) => {

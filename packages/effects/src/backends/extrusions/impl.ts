@@ -1120,7 +1120,7 @@ class ExtrusionEffect implements ShadowCaster {
           this.ready.size === 0 &&
           this.building.size === 0 &&
           map.loaded() &&
-          (this.stats.builds > 0 || !this.slot.visible || zoom < this.minzoom || zoom >= this.maxzoom);
+          (this.stats.builds > 0 || !this.tiles.coords().length || !this.slot.visible || zoom < this.minzoom || zoom >= this.maxzoom);
         if (idleOk) resolve();
         else {
           map.once("idle", poll);
