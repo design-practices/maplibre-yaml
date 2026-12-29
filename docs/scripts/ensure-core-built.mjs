@@ -4,7 +4,8 @@
  * missing or stale.
  *
  * The docs site needs core's dist (and its emitted JSON schemas), the
- * effects package (the classics launch page's live panes), and the CLI
+ * effects package (the classics launch page's live panes), the 3D Tiles
+ * package (the 3D Tiles guide's live maps; private, not on npm), and the CLI
  * (`mlym emit` produces the launch page's exported panes at build time). A
  * docs-only build (`pnpm --filter docs build`, the Cloudflare Pages deploy
  * from a fresh clone) must build them first. But under the workspace build
@@ -13,7 +14,7 @@
  * `clean: true` wipes dist/ while e.g. examples/react is bundling against it
  * ("Rollup failed to resolve import ..." from core/dist/register.js). So:
  * rebuild only when the package's entry is absent or older than any file in
- * its src/. Core first — the other two build against it.
+ * its src/. Core first — the others build against it.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -25,6 +26,7 @@ const packages = join(dirname(fileURLToPath(import.meta.url)), "../../packages")
 const PACKAGES = [
   { name: "@maplibre-yaml/core", dir: "core", entry: "dist/index.js", also: ["schemas"] },
   { name: "@maplibre-yaml/effects", dir: "effects", entry: "dist/index.js", also: [] },
+  { name: "@maplibre-yaml/3d-tiles", dir: "3d-tiles", entry: "dist/index.js", also: [] },
   { name: "@maplibre-yaml/cli", dir: "cli", entry: "dist/cli.js", also: [] },
 ];
 

@@ -47,9 +47,17 @@ interface Props {
    * missing value writes no attribute.
    */
   googleMapsKey?: string;
+  /**
+   * Mount the map only while it is near the viewport, and remove it (its
+   * WebGL context and caches with it) once it scrolls away: for pages with
+   * several heavy maps, such as 3D Tiles, so a phone holds one or two at a
+   * time (the effects gallery's rule). The wrapper keeps the map's height
+   * meanwhile and carries `data-livemap-lazy` with the map's `src`.
+   */
+  lazy?: boolean;
 }
 
-const { src, height = '400px', caption, chrome, trust, allowHtml, allowedOrigins, protomapsKey, googleMapsKey } = Astro.props;
+const { src, height = '400px', caption, chrome, trust, allowHtml, allowedOrigins, protomapsKey, googleMapsKey, lazy } = Astro.props;
 const origins = Array.isArray(allowedOrigins) ? allowedOrigins.join(' ') : allowedOrigins;
 const route = Astro.locals.starlightRoute;
 const entry = route ? galleryEntry(route) : undefined;
@@ -59,19 +67,37 @@ const playground =
 ---
 
 <figure class="livemap-container">
-  <div class="livemap-wrapper">
-    <ml-map
-      src={src}
-      style={`height: ${height}; display: block;`}
-      trust={trust === true ? '' : undefined}
-      allow-html={allowHtml === true ? '' : undefined}
-      allowed-origins={origins || undefined}
-      protomaps-key={protomapsKey || undefined}
-      google-maps-key={googleMapsKey || undefined}
-    >
-      {chrome && <Fragment set:html={chrome} />}
-    </ml-map>
-  </div>
+  {lazy ? (
+    <div class="livemap-wrapper" data-livemap-lazy={src} style={`min-height: ${height};`}>
+      <template>
+        <ml-map
+          src={src}
+          style={`height: ${height}; display: block;`}
+          trust={trust === true ? '' : undefined}
+          allow-html={allowHtml === true ? '' : undefined}
+          allowed-origins={origins || undefined}
+          protomaps-key={protomapsKey || undefined}
+          google-maps-key={googleMapsKey || undefined}
+        >
+          {chrome && <Fragment set:html={chrome} />}
+        </ml-map>
+      </template>
+    </div>
+  ) : (
+    <div class="livemap-wrapper">
+      <ml-map
+        src={src}
+        style={`height: ${height}; display: block;`}
+        trust={trust === true ? '' : undefined}
+        allow-html={allowHtml === true ? '' : undefined}
+        allowed-origins={origins || undefined}
+        protomaps-key={protomapsKey || undefined}
+        google-maps-key={googleMapsKey || undefined}
+      >
+        {chrome && <Fragment set:html={chrome} />}
+      </ml-map>
+    </div>
+  )}
   {caption && <figcaption>{caption}</figcaption>}
   {playground && (
     <p class="livemap-playground">
@@ -84,6 +110,28 @@ const playground =
   import './maplibre-worker'; // first: maplibre-gl 6's worker URL
   import '@maplibre-yaml/core/register';
   import 'maplibre-gl/dist/maplibre-gl.css';
+
+  // Lazy maps (the `lazy` prop): mounted from their <template> while within
+  // a screen of the viewport, removed when they leave it. Removing an
+  // <ml-map> destroys its MapLibre map and WebGL context.
+  const lazy = document.querySelectorAll<HTMLElement>('[data-livemap-lazy]');
+  if (lazy.length) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          const map = target.querySelector(':scope > ml-map');
+          if (isIntersecting && !map) {
+            const template = target.querySelector(':scope > template') as HTMLTemplateElement | null;
+            if (template) target.append(template.content.cloneNode(true));
+          } else if (!isIntersecting && map) {
+            map.remove();
+          }
+        }
+      },
+      { rootMargin: '100% 0px' },
+    );
+    lazy.forEach((el) => observer.observe(el));
+  }
 </script>
 
 <style>
