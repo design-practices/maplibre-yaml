@@ -18,7 +18,8 @@
                                        extrusion, under a palette screen pass; the matrix's demo for every built cell
                                        neutral: dash-along, which reads i.along, on a fill (along reads 0) and a line (AE2)
                                        globe: doc=contract's columns and pass on the sphere (projection: globe, z4): the
-                                       matrix's demo for every globe cell (ml-chh.20); __fx.variant() is the projection
+                                       matrix's demo for every globe cell (ml-chh.20), every kind drawing (the block
+                                       4° wide and 300 km tall, across a tile edge); __fx.variant() is the projection
                                        variant MapLibre drew last ("mercator" once a globe map renders flat, ~z12 up),
                                        __fx.transition() its globe↔Mercator transition (1 sphere … 0 flat)
                                        globe-lines: line effects alone on the sphere (z4, ~60°N): the stroke's width
@@ -52,7 +53,9 @@
       tiles = fixture (default) | live  live = OpenFreeMap vector tiles + glyphs
       z, b, p, lng, lat                 camera overrides
       shadows = <opacity>               ground shadows from the effect layers (ml-3mwb U7; see shadows.html)
-      seams=0, overlap=0                diagnostic A/Bs (see below)
+      only = <layer-id>                 that layer's effect alone, the others static (doc=globe&only=block:
+                                       extrusion effects alone on the sphere, ml-chh.20 U5)
+      seams=0, overlap=0, prepass=0     diagnostic A/Bs (see below; prepass=0: no depth prepass)
       texture=<url>, allow=<origin>     allowedOrigins for an effect's texture (see below)
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
@@ -472,6 +475,9 @@ vec4 effect_color(EffectInput i) {
       for (const l of doc.layers) if (l.effect) l.effect = block;
     }
     if (fx && q.get("portable") === "bad") for (const l of doc.layers) if (l.effect) l.effect = { type: "portable-bad" };
+    // only=<layer id>: that layer's effect alone, every other layer static
+    // (doc=globe&only=block: a page whose only effects are extrusions, ml-chh.20)
+    if (q.has("only")) for (const l of doc.layers) if (l.id !== q.get("only")) delete l.effect;
     // paint=<json>: merged into every effect layer's paint (e.g. a line-dasharray
     // the line backend does not draw: e2e/effects-lines.spec.ts)
     if (q.has("paint")) {
@@ -551,6 +557,7 @@ vec4 effect_color(EffectInput i) {
     const diag = {};
     if (q.get("seams") === "0") diag.seams = false;
     if (q.get("overlap") === "0") diag.dedupeTiles = false;
+    if (q.get("prepass") === "0") diag.prepass = false;
     if (fx && Object.keys(diag).length) {
       const refs = fx.getAttachedEffects(map).map((e) => ({ layerId: e.layerId, effect: doc.layers.find((l) => l.id === e.layerId).effect }));
       for (const e of fx.getAttachedEffects(map)) e.detach();
