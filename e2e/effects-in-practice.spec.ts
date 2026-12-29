@@ -27,11 +27,11 @@
  *    zoom, where MapLibre renders the globe flat, `blueprint` draws the
  *    buildings and the region with no warning; zoomed out to the sphere
  *    (the far map leaves out the buildings, rules the region with the
- *    example `graticule` effect and dashes a great-circle route with its
- *    line companion `route`), the fill and line effects draw, with no
- *    warning; zooming the near map out to the sphere keeps
- *    the region drawing and suspends the buildings' extrusion effect with
- *    one warning naming the globe;
+ *    example `graticule` effect, dashes a great-circle route with its line
+ *    companion `route` and stripes six population towers with its
+ *    extrusion companion `bands`), every effect draws, with no warning;
+ *    zooming the near map out to the sphere keeps the region and the
+ *    buildings' effect drawing, still without a warning;
  *  - texture origins: a refused atlas is never requested, the buildings draw
  *    static with one warning naming the origin; the allowed atlas is
  *    requested and the buildings hatch.
@@ -385,7 +385,7 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(log.errors).toEqual([]);
   });
 
-  test("on the globe: at street zoom the effects draw as on Mercator; on the sphere the fill and line effects draw and the extrusion effect declares absence with one warning naming the globe", async ({ page }) => {
+  test("on the globe: at street zoom the effects draw as on Mercator; on the sphere the fill, line and extrusion effects draw, with no warning", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const log = await guard(page);
     await page.goto(PAGE, { waitUntil: "domcontentloaded" });
@@ -417,20 +417,36 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(near.opacity).toEqual({ region: 0, buildings: 0 });
     expect(near.fxLayers).toEqual(["region::fx-blueprint", "buildings::fx-blueprint"]);
 
-    // zoomed out: the sphere, where the fill and line effects draw (ml-chh.20 U3, U4)
+    // zoomed out: the sphere, where the fill, line and extrusion effects draw (ml-chh.20 U3–U5)
     await show(page, "on-globe-far");
     const far = await stateOf(page, "on-globe-far");
     expect(far.projection).toBe("globe");
     expect(await variant("on-globe-far")).not.toBe("mercator");
     expect(far.badge).toBe("on");
-    expect(far.badgeText).toBe("effect on: graticule, route");
+    expect(far.badgeText).toBe("effect on: graticule, route, bands");
     expect(far.attached).toEqual([
       { type: "graticule", layerId: "region", active: true },
       { type: "route", layerId: "route", active: true },
+      { type: "bands", layerId: "metros", active: true },
     ]);
-    expect(far.opacity).toEqual({ region: 0, route: 0 });
-    expect(far.fxLayers).toEqual(["region::fx-graticule", "route::fx-route"]);
+    expect(far.opacity).toEqual({ region: 0, route: 0, metros: 0 });
+    expect(far.fxLayers).toEqual(["region::fx-graticule", "route::fx-route", "metros::fx-bands"]);
     // the region is the graticule (lines every 250 km), not the static layer's flat light blue (#3a78c9)
+    /** The far map at another camera, settled. */
+    const look = (camera: object) =>
+      page.evaluate(async (c) => {
+        const map = (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live;
+        map.jumpTo(c);
+        await new Promise((r) => map.once("idle", r));
+        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => { map.once("idle", r); map.triggerRepaint(); });
+      }, camera);
+    const tilted = await page.evaluate(() => {
+      const map = (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live;
+      return { center: map.getCenter().toArray(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+    });
+    // the region and the route seen from straight above (the document tilts to show its towers)
+    await look({ center: [-74, 40], zoom: 2, pitch: 0, bearing: 0 });
     const img = await shot(page, "on-globe-far");
     const pts = await page.evaluate(() => {
       const map = (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live;
@@ -457,10 +473,18 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
       const line = (map.getSource("route") as any).serialize().data.geometry.coordinates as Array<[number, number]>;
       const canvas = map.getCanvas();
       const out: Array<{ x: number; y: number }> = [];
+      // along each segment as it is drawn: straight in Mercator (its tile units), so latitude by its Mercator y
+      const my = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+      const lat = (y: number) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
       for (let k = 0; k + 1 < line.length; k++) {
         for (let t = 0; t < 1; t += 0.1) {
-          const p = map.project([line[k]![0] + t * (line[k + 1]![0] - line[k]![0]), line[k]![1] + t * (line[k + 1]![1] - line[k]![1])]);
-          if (p.x > 4 && p.y > 4 && p.x < canvas.clientWidth - 4 && p.y < canvas.clientHeight - 4) out.push({ x: p.x, y: p.y });
+          const y = my(line[k]![1]) + t * (my(line[k + 1]![1]) - my(line[k]![1]));
+          const at = [line[k]![0] + t * (line[k + 1]![0] - line[k]![0]), lat(y)];
+          const p = map.project(at);
+          if (p.x > 4 && p.y > 4 && p.x < canvas.clientWidth - 4 && p.y < canvas.clientHeight - 4) {
+            // not behind a tower
+            if (!map.queryRenderedFeatures([p.x, p.y], { layers: ["metros"] }).length) out.push({ x: p.x, y: p.y });
+          }
         }
       }
       return out;
@@ -475,9 +499,40 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     console.log(`[in-practice] on-globe-far: ${route.length} route samples, ${(100 * bright).toFixed(1)}% bright dashes, ${(100 * dim).toFixed(1)}% dim gaps`);
     expect(bright, "the route's dashes").toBeGreaterThan(0.25);
     expect(dim, "the gaps between them: the effect, not the static amber line").toBeGreaterThan(0.15);
+    // the towers, at the document's own tilted camera: bands (orange #ff8a3d and purple #7a2e8f, shaded) and a pale-yellow roof, not the static grey
+    await look(tilted);
+    const tall = await shot(page, "on-globe-far");
+    const towers = await page.evaluate(() => {
+      const map = (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live;
+      const canvas = map.getCanvas();
+      const out: Array<{ x: number; y: number }> = [];
+      for (let y = 2; y < canvas.clientHeight - 2; y += 2) {
+        for (let x = 2; x < canvas.clientWidth - 2; x += 2) {
+          if (map.queryRenderedFeatures([x, y], { layers: ["metros"] }).length) out.push({ x, y });
+        }
+      }
+      return out;
+    });
+    const grey = towers.filter((p) => {
+      const [r, g, b] = at(tall, p);
+      return Math.abs(r - g) < 10 && Math.abs(g - b) < 10 && r > 60;
+    }).length / Math.max(1, towers.length);
+    const orange = towers.filter((p) => {
+      const [r, g, b] = at(tall, p);
+      return r > g + 40 && g > b;
+    }).length / Math.max(1, towers.length);
+    const purple = towers.filter((p) => {
+      const [r, g, b] = at(tall, p);
+      return b > g + 20 && r > g + 20;
+    }).length / Math.max(1, towers.length);
+    console.log(`[in-practice] on-globe-far: ${towers.length} tower samples, ${(100 * grey).toFixed(1)}% static grey, ${(100 * orange).toFixed(1)}% orange, ${(100 * purple).toFixed(1)}% purple bands`);
+    expect(towers.length, "the towers in view").toBeGreaterThan(40);
+    expect(grey, "the static grey does not show").toBeLessThan(0.05);
+    expect(orange, "the bands' orange").toBeGreaterThan(0.05);
+    expect(purple, "... and purple: bands up the walls").toBeGreaterThan(0.05);
     expect(log.warnings.filter((w) => w.includes("[effects]")), "neither map warns").toEqual([]);
 
-    // the near map zoomed out to the sphere: the region keeps drawing, the buildings' effect suspends with one warning
+    // the near map zoomed out to the sphere: the region and the buildings' effect keep drawing, without a warning
     await page.evaluate(async () => {
       const map = (document.querySelector('section.classic[data-classic="on-globe"]') as Section).__maps!.live;
       map.jumpTo({ zoom: 3, pitch: 0 });
@@ -489,12 +544,10 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     const out = await stateOf(page, "on-globe");
     expect(out.attached).toEqual([
       { type: "blueprint", layerId: "region", active: true },
-      { type: "blueprint", layerId: "buildings", active: false, reason: "effects on extrusions are not available on globe yet" },
+      { type: "blueprint", layerId: "buildings", active: true },
     ]);
-    expect(out.opacity.region).toBe(0);
-    expect(log.warnings.filter((w) => w.includes("[effects]"))).toEqual([
-      '[effects] blueprint on "buildings" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead — its declared fallback.',
-    ]);
+    expect(out.opacity).toEqual({ region: 0, buildings: 0 });
+    expect(log.warnings.filter((w) => w.includes("[effects]")), "no warning on the sphere").toEqual([]);
     expect(log.errors).toEqual([]);
   });
 

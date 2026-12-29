@@ -94,32 +94,45 @@ wall edges. See [Write an effect once](/guides/writing-effects/#write-an-effect-
 
 ## On the globe
 
-An effect on a globe map draws wherever MapLibre renders the map flat.
-With `projection: globe`, MapLibre draws the globe as a sphere when zoomed
-out and as a flat map from about zoom 12 up. Effects decide by what
-MapLibre is drawing, not by the document's `projection:`. At street zoom a
-globe map draws its effects exactly as a Mercator map does.
+Effects work on a globe map at every zoom. With `projection: globe`,
+MapLibre draws the globe as a sphere when zoomed out and as a flat map from
+about zoom 12 up. Effects decide by what MapLibre is drawing, not by the
+document's `projection:`. At street zoom a globe map draws its effects
+exactly as a Mercator map does.
 
-Where the sphere shows, fill and line effects draw too, with the same
-inputs as on Mercator, and so do screen passes. A line keeps the static
-line's width anywhere on the sphere. The page fetches the globe drawing
-code (`backends/globe.js`) the first time the sphere shows, and the static
-layers show until it arrives. Effects on extrusions are still pending on
-the sphere (bead `ml-chh.20` builds them). Each one **declares absence** on
-the first frame that draws the sphere. It logs one console warning that
-names the globe, and its layer renders its static paint. Zoom back in and
-the effect draws again, with no second warning. The
-[support matrix](/guides/writing-effects/#support-matrix) shows each kind's
-state on each projection.
+Where the sphere shows, every kind draws too: fill, line and extrusion
+effects, with the same inputs as on Mercator, and screen passes. A line
+keeps the static line's width anywhere on the sphere, and an extrusion
+stands where the static one would, its height in metres. The page fetches
+the globe drawing code (`backends/globe.js`) the first time the sphere
+shows, and the static layers show until it arrives, with no warning.
+
+Three gaps remain, each tracked:
+
+- Ground shadows (`lighting.shadows`) draw wherever MapLibre renders the
+  map flat, so at every building zoom, but not on the sphere: zoomed out,
+  the buildings draw without them, silently (bead `ml-chh.20.1`).
+- On the sphere a fill stops at about 85° north and south, where
+  MapLibre's own fills reach the poles (bead `ml-chh.20.2`).
+- On maplibre-gl 5.x an effect jumps from the sphere to the flat map at
+  zoom 12 instead of following MapLibre's transition between zoom 11 and
+  12; maplibre-gl 6.4.1 and later draw the transition.
+
+The [support matrix](/guides/writing-effects/#support-matrix) shows each
+kind's state on each projection.
 
 The two maps below are one globe document at two cameras. At zoom 15.6,
-`blueprint` draws the buildings and the land under them. At zoom 2 the
-sphere shows. A fill effect rules the `region` box with lines every 250 km
-of `i.world`, curving with the globe, and a line effect dashes the
-great-circle route from New York to London every 400 km of `i.along`. The
+`blueprint` draws the buildings and the land under them. At zoom 3 the
+sphere shows, and every effect on it draws. A fill effect rules the
+`region` box with lines every 250 km of `i.world`, curving with the globe.
+A line effect dashes the great-circle route from New York to London every
+400 km of `i.along`. An extrusion effect bands six towers every 25 km of
+height: the region's largest metropolitan areas, their heights from their
+populations (US Census 2020 and Statistics Canada 2021), exaggerated to
+15 m per thousand residents so New York stands about 300 km tall. The
 zoomed-out map leaves out the buildings, which start at zoom 13 and so
-never show from that far. It draws the box with `graticule` and the route
-with `route`, two example effects
+never show from that far. It draws the box, the route and the towers with
+`graticule`, `route` and `bands`, three example effects
 ([source](/effects-examples/graticule.js)): `blueprint`'s grid is at most
 1 km, which reads as one blended colour from space.
 
@@ -130,15 +143,16 @@ with `route`, two example effects
 What to look for: neither map logs an `[effects]` warning, and both badges
 read `effect on`. On the zoomed-out map the route's dashes follow the
 curve of the globe, and the stroke is as wide as the plain amber line it
-replaces. Zoom the street-zoom map out past zoom 12: the region's grid
-keeps drawing on the sphere, while the buildings' effect suspends with
-one warning, `[effects] blueprint on "buildings" is not drawn (effects on
-extrusions are not available on globe yet); the static layer renders
-instead`, and resumes when you zoom back in. See
+replaces. The towers rise from the sphere in orange and purple bands under
+pale roofs, where the static layer would draw plain grey towers of the
+same shape. Drag the globe: the towers lean out from it as they near the
+horizon. Zoom the street-zoom map out past zoom 12: the region's grid and
+the buildings' effect keep drawing on the sphere, still without a
+warning. See
 [Projections and terrain](/guides/writing-effects/#projections-and-terrain).
 
 <details>
-<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-globe-far.yaml"><code>on-globe-far.yaml</code></a> differs in its camera, leaves out the buildings, draws the box with <code>graticule</code>, and adds the route, drawn with <code>route</code>)</summary>
+<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-globe-far.yaml"><code>on-globe-far.yaml</code></a> differs in its camera, leaves out the buildings, draws the box with <code>graticule</code>, and adds the route and the towers, drawn with <code>route</code> and <code>bands</code>)</summary>
 
 <Code code={onGlobe} lang="yaml" title="on-globe.yaml" />
 

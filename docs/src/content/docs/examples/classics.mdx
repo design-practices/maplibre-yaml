@@ -60,8 +60,8 @@ layer rather than replacing it:
 
 - Without the effects package, `<ml-map>` renders the static layer as
   written.
-- Where the effect can't run (an extrusion effect on a globe zoomed out
-  to a sphere, 3D terrain, no WebGL2), it
+- Where the effect can't run (3D terrain, a globe on maplibre-gl older
+  than 5.24, no WebGL2), it
   reports that it's unavailable and the static layer renders. The live
   pane's badge shows which of the two you're looking at.
 - `mlym emit` ships the static layer and prints one `lossy` warning, which
