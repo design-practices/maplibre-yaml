@@ -1,6 +1,6 @@
 ---
 title: "Writing effects"
-description: "The effect contract: one registerEffect() definition, without a backend, shades fills, lines and extrusions alike. Every input with its units, frame and neutral value per kind, the portable GLSL subset, parameters, animation, the fallback rule, lighting, projections, the whole frame, and the support matrix."
+description: "The effect contract: one registerEffect() definition, without a backend, shades fills, lines, extrusions and 3D Tiles meshes alike. Every input with its units, frame and neutral value per kind, the portable GLSL subset, parameters, animation, the fallback rule, lighting, projections, the whole frame, and the support matrix."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -10,7 +10,8 @@ import { Content as NeutralTable } from "../../../generated/effects/neutrals.md"
 import { Content as SupportMatrix } from "../../../generated/effects/matrix.md";
 
 An effect is one shader body over one set of inputs, and you write it once:
-the same definition shades a fill, a line and an extruded building, and the
+the same definition shades a fill, a line, an extruded building and a 3D
+Tiles mesh, and the
 same inputs mean the same thing on every kind of geometry. This page is that
 contract. Read it when you write an effect with `registerEffect()`; to put an
 existing effect on a layer, see [Effects](/guides/effects/).
@@ -39,9 +40,9 @@ GitHub.
 
 ## Write an effect once
 
-Register the effect without a `backend:`. It then applies to `fill`, `line`
-and `fill-extrusion` layers, and each layer's type picks the code that
-draws it:
+Register the effect without a `backend:`. It then applies to `fill`, `line`,
+`fill-extrusion` and `3d-tiles` layers, and each layer's type picks the code
+that draws it:
 
 ```js
 import "@maplibre-yaml/core/register";
@@ -391,6 +392,87 @@ On export, `mlym emit` ships the static layer and reports the effect as
 `fallback(params, layer)` can adjust the layer, or return `null` to drop it,
 when you emit with the package loaded.
 
+## 3D Tiles meshes
+
+The same definition shades a `3d-tiles` layer: the mesh that
+`@maplibre-yaml/3d-tiles` draws from an OGC 3D Tiles tileset. Name the
+effect on the layer as on any other:
+
+```yaml
+type: map
+id: shinjuku-effect
+config:
+  center: [139.6932, 35.6875]
+  zoom: 15.8
+  pitch: 60
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+sources:
+  shinjuku:
+    type: 3d-tiles
+    url: https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json
+    attribution: "出典：国土交通省 PLATEAU"
+layers:
+  - id: shinjuku
+    type: 3d-tiles
+    source: shinjuku
+    effect:
+      type: contract-shade
+```
+
+The page loads both packages, and the effect then replaces the mesh's own
+colour, lit by three.js, with the effect's. `3d-tiles-opacity` still
+applies to it; `3d-tiles-color` tints only the unshaded mesh. Where the
+mesh isn't drawn (no `@maplibre-yaml/3d-tiles` on the page, maplibre-gl
+below 5.24), the layer's `fallback:` renders under its id and the same
+effect shades the fallback through the fallback's own type, an extrusion
+say. A page that loads the 3D Tiles package after the map has drawn moves
+the effect from the fallback to the mesh.
+
+What a mesh supplies, in the same frames as every other kind:
+
+- `i.world` and `i.height`: metres from the tileset's centre, fixed when
+  the tileset loads, east, north and up. `i.world.z` is the height above
+  the map's ground, as the layer's `ground:` sets it. A tileset that spans
+  the planet, such as Google's, is measured from the map's centre at the
+  moment the effect attached.
+- `i.normal`: the mesh's normal. A tileset without normals, such as
+  Google's photorealistic tiles, gives each triangle's own flat normal, so
+  the mesh reads faceted. `i.diffuse`, `i.lit` and `i.isRoof`
+  (`i.normal.z > 0.7`) follow from it. On photogrammetry every flat patch is
+  a "roof", roads included.
+- `i.feature`: a hash of the feature's properties, from the tileset's batch
+  table or property table, such as PLATEAU's `gml_id`, so a building reads
+  the same in every tile and level of detail. A tileset with feature IDs
+  but no properties reads each ID's hash, which changes from tile to tile.
+  Without feature IDs (Google) it reads 0.
+- `i.sun`, `i.camera`, `i.time`, `i.screen` and `i.block`, as on every
+  kind.
+
+A mesh has no faces in the contract's sense, so `i.uv` reads (0.5, 0.5),
+`i.faceSize` (0, 0) and `i.edge` 1024, and the line inputs read 0. Of the
+built-ins, `blueprint` draws its metre grid along every wall and roof but
+loses its face outlines, and `tonal-hatch` draws a flat tone with no
+strokes: both read `i.uv` for those. A world-space `i.uv` for meshes is
+issue ml-fug8. `i.attr` and `i.has` read their neutral values, since a
+tileset's features are not bound by style expressions.
+
+On the globe the mesh draws on the sphere and the effect with it. Terrain
+is pending for 3D Tiles (ml-lneb). Shadows between kinds are pending for
+every 3D kind (ml-3mwb.7.18). The 3D Tiles package draws with three.js
+r188 and edits three's own shaders, so it accepts only that three.js minor.
+
+Demos: `/examples/verification/effects/index.html?doc=tiles`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/tiles.yaml)),
+`contract-shade` on a fill, a line, an extrusion and the repository's
+fixture tileset, three towers, under the same palette pass as the first
+example; `host=none` leaves the 3D Tiles package out, and the same effect
+shades the towers' fallback extrusions. On the sphere:
+`/examples/verification/effects/index.html?doc=tiles-globe`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/tiles-globe.yaml)).
+On PLATEAU's Shinjuku buildings (network): `package.html` in
+`examples/verification/3d-tiles/`, with `effect=blueprint`,
+`effect=contract-shade` or `effect=feature-probe` in its query.
+
 ## Lighting and shadows
 
 Every kind is lit by the scene's one sun: the map's own `light`, including
@@ -399,13 +481,16 @@ a [`light.sun`](/schema/map-config/#the-sun). `i.sun` points toward it,
 horizon, the cue for a night look. `i.diffuse` is the library's own fixed
 two-light shading, the same whatever the map's light.
 
+A 3D Tiles mesh is lit by the same sun: three.js lights the unshaded mesh
+from the map's light, and an effect reads it as `i.sun` and `i.lit`.
+
 Shadows come from the document's `lighting.shadows`
 ([ground shadows](/guides/effects/#shadows)). Under the contract, every 3D
 kind casts and receives them, including on the others. Today extrusions
 cast onto the ground; one shadow pass shared by extrusions, glTF models and
 3D Tiles, with shadows falling on other objects, is pending (ml-3mwb.7.18),
-and so are models (ml-3mwb.7.16) and 3D Tiles (ml-3mwb.7.17) themselves.
-Their demo is `/examples/verification/effects/index.html?doc=contract`
+and so are models (ml-3mwb.7.16) themselves. Their demo is
+`/examples/verification/effects/index.html?doc=contract`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)), which they join when they are built.
 
 ## Projections and terrain
@@ -421,6 +506,8 @@ draw custom layers there:
   rest of the map.
 - **Terrain: maplibre-gl 6.23 or later**, whose custom-layer draping and
   terrain sampling MapLibre marks experimental.
+- **3D Tiles: maplibre-gl 5.24 or later** on every projection, the floor of
+  the 3D Tiles layer itself.
 
 On a globe map, an effect decides by what MapLibre draws, not by the
 document's `projection:`. MapLibre draws a globe map flat from about zoom 12
@@ -570,7 +657,9 @@ tests don't.
 A globe cell is about the sphere. MapLibre draws a globe map flat from about
 zoom 12 up, and at those zooms every kind draws as it does on Mercator.
 Each globe cell's demo is the sphere at zoom 4 (`doc=globe`), where walls,
-roofs, fills, lines and the whole frame are all built.
+roofs, fills, lines and the whole frame are all built; a 3D Tiles mesh's is
+the fixture tileset, scaled up, on the sphere at zoom 10.6
+(`doc=tiles-globe`).
 
 <SupportMatrix />
 
