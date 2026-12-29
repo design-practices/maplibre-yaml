@@ -60,6 +60,7 @@ file ([Large data](/guides/cloud-native-data/)).
 | Elevation, for hillshading and 3D terrain | `raster-dem` | [Layers › Imagery and elevation](/guides/layers/#imagery-and-elevation), [Map documents › Terrain, sky & projection](/schema/map-config/#terrain-sky--projection) |
 | Any of the four above, published in a STAC catalog (Portolan) | `geojson`, `vector`, `raster` or `raster-dem` with `stac:` in place of `url:` | [STAC catalogs](/guides/stac/) |
 | A field of values on a latitude/longitude grid (elevation, temperature, density, a wind or current), to colour, animate or read from page code | `grid` | [Grid sources](/guides/grid-sources/), [Flow & field layers](/guides/flow-and-field/) |
+| A 3D mesh of a city or a landscape: OGC 3D Tiles (a `tileset.json`), or Google Photorealistic 3D Tiles | `3d-tiles` | [3D Tiles](#3d-tiles) below (experimental) |
 | A series of files or tile sets, one per time step (forecast hours, days, years) | Any of `grid`, `image`, `raster`, `raster-dem`, `vector`, with `{key}` in `url:` or `tiles:` | [Time & playback](/guides/time/) |
 | One picture or video pinned to four corners | `image`, `video` | [Animate a series of images](/examples/gallery/animate-a-series-of-images/), [Add a video](/examples/gallery/add-a-video/) |
 | Data that changes while the page is open | `geojson` with `refresh:` or `stream:` | [Live data](/guides/live-data/) |
@@ -100,7 +101,8 @@ these keys:
 | `before:` | Draw the layer under one of the basemap's layers | [Layers › Layer order](/guides/layers/#layer-order) |
 | `effect:` | An experimental shader effect drawn over the layer | [Effects](/guides/effects/) |
 
-maplibre-yaml also adds two layer types of its own, drawn over a `grid`
+maplibre-yaml also adds a `3d-tiles` layer type, which draws a `3d-tiles`
+source's mesh ([3D Tiles](#3d-tiles) below), and two layer types of its own, drawn over a `grid`
 source. They take `before:`, `visible:`, `label:`, `minzoom` and `maxzoom`,
 but none of the feature keys (`filter`, `interactive:`, `legend:`,
 `classify:`), and their `paint:` takes only their own keys:
@@ -109,6 +111,106 @@ but none of the feature keys (`filter`, `interactive:`, `legend:`,
 |---|---|---|
 | `field` | Colours a scalar grid through a ramp over `["field-value"]` (`field-color`, `field-opacity`) | [Flow & field layers](/guides/flow-and-field/) (experimental) |
 | `flow` | Animates particles with fading trails over a vector grid (`flow-count`, `flow-speed`, `flow-max-age`, `flow-trail`, `flow-color`, `flow-size`, `flow-opacity`) | [Flow & field layers](/guides/flow-and-field/) (experimental) |
+
+### 3D Tiles \{#3d-tiles}
+
+**Experimental (0.12).** A `3d-tiles` source is an OGC 3D Tiles tileset (a
+`tileset.json`, 1.0 or 1.1), and a `3d-tiles` layer draws its mesh. MapLibre
+has no such type; the names are Navara's, MapLibre's 3D globe engine. The mesh
+is drawn by a separate package, `@maplibre-yaml/3d-tiles` (its name may
+change), which a page loads beside maplibre-yaml. Without it, on maplibre-gl
+older than 5.24, and in `mlym emit`, the layer's `fallback:` is drawn instead,
+under the same id, and the map says so once.
+
+```yaml
+type: map
+id: shinjuku
+config:
+  center: [139.69, 35.69]
+  zoom: 16
+  pitch: 60
+  mapStyle: "https://tiles.openfreemap.org/styles/liberty"
+sources:
+  city:
+    type: 3d-tiles
+    url: "https://example.com/shinjuku/tileset.json"
+    attribution: "PLATEAU (MLIT Japan)"
+  footprints:
+    type: geojson
+    url: "data/footprints.geojson"
+layers:
+  - id: city
+    type: 3d-tiles
+    source: city
+    ground: auto
+    paint:
+      3d-tiles-opacity: 1
+    fallback:
+      type: fill-extrusion
+      source: footprints
+      paint:
+        fill-extrusion-color: "#c8c2b8"
+        fill-extrusion-height: ["get", "height"]
+```
+
+The source takes `url:` or `provider: google`, not both. The layer takes
+`source`, `ground`, `paint`, `visible`, `before`,
+`minzoom`, `maxzoom`, `label`, `toggleable`, `effect` and `fallback`, and
+none of the feature keys (`filter`, `source-layer`, `interactive:`,
+`legend:`, `classify:`):
+
+| Key | What it does |
+|---|---|
+| `ground` | Which height of the tileset, in metres above the ellipsoid, sits on the map's ground. `auto` (the default) is the lowest point of the tileset's outer bounding volume. Tilesets give heights above the ellipsoid, not above sea level, so without it a city floats tens of metres up |
+| `paint.3d-tiles-opacity` | 0 to 1. Default 1 |
+| `paint.3d-tiles-color` | A colour multiplied into the mesh. Default white (the mesh as it is) |
+| `fallback` | A MapLibre layer without `id`: drawn when the mesh can't be, and what `mlym emit` exports. It takes the 3D Tiles layer's id, `before`, zoom range and visibility. Leave it out to draw nothing in its place |
+
+A city tileset and the basemap's own 3D buildings draw on top of each other.
+Hide the basemap's buildings yourself when you add one.
+
+**Google Photorealistic 3D Tiles** are `provider: google`. Google's terms
+don't allow them with or near a non-Google map (Terms of Service 3.2.3(e)), so
+validation refuses a document that has them and a basemap that draws
+anything. Google's mesh is the basemap, and your own data layers go on top:
+
+```yaml
+type: map
+id: photoreal
+config:
+  center: [-75.6, 40.04]
+  zoom: 17
+  pitch: 60
+  mapStyle:
+    version: 8
+    sources: {}
+    layers:
+      - id: bg
+        type: background
+        paint:
+          background-color: "#000"
+sources:
+  photoreal:
+    type: 3d-tiles
+    provider: google
+layers:
+  - id: photoreal
+    type: 3d-tiles
+    source: photoreal
+```
+
+The key comes from the page, so the document can be shared:
+`google-maps-key` on `<ml-map>` (and `<ml-scrollytelling>`), `googleMapsKey`
+on the Astro components, `--google-maps-key` (or `GOOGLE_MAPS_KEY`) for `mlym
+preview`. A `key:` on the source works too, but the page's key wins, and
+`mlym emit` writes `YOUR_GOOGLE_MAPS_KEY` in its place unless you pass
+`--include-key`. Restrict the key to the Map Tiles API and to your site in the
+Google Cloud console. With Google's mesh on the map, a "Google Maps" block and
+the tiles' copyright line sit in the bottom-left corner, below any legend or
+panel there.
+
+`terrain:` with a 3D Tiles layer warns: the mesh is drawn on the map's flat
+ground for now.
 
 ### Popups \{#popups}
 

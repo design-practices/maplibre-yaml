@@ -59,7 +59,7 @@ const CORPUS: Expectation[] = [
     line: 8,
     column: 5,
     messageContains:
-      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background, flow, field. Did you mean "circle"?',
+      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background, flow, field, 3d-tiles. Did you mean "circle"?',
   },
   {
     file: "unknown-source-type.yaml",
@@ -68,7 +68,7 @@ const CORPUS: Expectation[] = [
     line: 9,
     column: 5,
     messageContains:
-      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid. Did you mean "geojson"?',
+      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid, 3d-tiles. Did you mean "geojson"?',
   },
   {
     file: "missing-map-config.yaml",

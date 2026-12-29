@@ -17,7 +17,7 @@ import "./extensions-eager";
 // Schemas
 export * from "./schemas";
 // The grid source's declaration type (grid source, ml-nb1.2), inferred from GridSourceSchema.
-export type { GridSourceConfig } from "./types";
+export type { GridSourceConfig, TilesSourceConfig, TilesLayer } from "./types";
 
 // Parser
 export * from "./parser";
@@ -173,6 +173,17 @@ export type {
 export { lowerEffectLayer, EFFECT_ON_EMIT } from "./emitter/lower-effects";
 export type { EffectLowering } from "./emitter/lower-effects";
 
+// 3D Tiles host hook (experimental, 0.12, ml-3mwb.7.17) — how a 3D Tiles
+// renderer (@maplibre-yaml/3d-tiles) plugs in without core importing three.js.
+export { registerTilesHost, getTilesHost, onTilesHost } from "./tiles-host";
+export type {
+  TilesHost,
+  TilesLayerSpec,
+  TilesSourceSpec,
+  TilesLayerContext,
+  TilesLayerHandle,
+} from "./tiles-host";
+
 // Cloud-native formats (0.9, ml-cnv): detection (shared by validation, the
 // renderer and the emitter), the plain-language error type, and the
 // FlatGeobuf and GeoParquet decoders `mlym emit` converts files with.
@@ -231,6 +242,7 @@ export {
   GLOBE_RUNTIME_FLOOR,
   COLOR_RELIEF_RUNTIME_FLOOR,
   FLOW_RUNTIME_FLOOR,
+  TILES_RUNTIME_FLOOR,
   LAYER_BLEND_RUNTIME_FLOOR,
   SPARSE_SOURCE_RUNTIME_FLOOR,
   GLOBAL_STATE_OPTION_RUNTIME_FLOOR,

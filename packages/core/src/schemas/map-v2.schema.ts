@@ -66,6 +66,7 @@ import {
   ImageSourceSchema,
   VideoSourceSchema,
   GridSourceSchema,
+  TilesSourceSchema,
   RefreshConfigSchema,
   StreamConfigSchema,
   CacheConfigSchema,
@@ -91,6 +92,7 @@ import {
   BackgroundLayerSchema,
   FlowLayerSchema,
   FieldLayerSchema,
+  TilesLayerSchema,
   InteractiveConfigSchema,
   LayerLegendSchema,
   EffectConfigSchema,
@@ -318,6 +320,8 @@ export const SourceV2Schema: z.ZodTypeAny = z.union([
   // geojson's. Its cross-field rules live in parser/grid-checks.ts, which
   // reads `style.sources` and `runtime.format` in a v2 document.
   withSourceRuntime(baseObject(GridSourceSchema).omit({ cache: true, loading: true })),
+  // A 3D Tiles source (ml-3mwb.7.17) has no runtime keys; rules in parser/tiles-checks.ts.
+  withSourceRuntime(baseObject(TilesSourceSchema)),
 ]);
 
 /**
@@ -418,6 +422,9 @@ export const LayerV2Schema: z.ZodTypeAny = z.discriminatedUnion("type", [
   BackgroundLayerSchema.extend(layerV2Extension),
   FlowLayerSchema.extend(gridLayerV2Extension),
   FieldLayerSchema.extend(gridLayerV2Extension),
+  // The plain extension (the CDN entry's budget): `runtime.interactive` and
+  // `runtime.legend`, which a mesh can't use, warn in parser/tiles-checks.ts.
+  TilesLayerSchema.extend(layerV2Extension),
 ]);
 
 /**

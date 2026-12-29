@@ -20,6 +20,7 @@
  *   the checks share) of `type: grid`, with a cloud-native URL, or with
  *   `format`, `load`, `columns`, `stream`, `stac` or `colorRamp` on it or
  *   its `runtime:`; or a `flow` / `field` layer (its source must be a grid);
+ *   or a `3d-tiles` source or layer (ml-3mwb.7.17);
  *   or a `type: time` parameter (its `{key}` templates, ml-nb1.4 U6).
  * - **`sun`**: a `light` (v1 root, v2 `style.light`) with a `sun` key
  *   (ml-3mwb U3).
@@ -107,7 +108,7 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
   if (!isObject(value)) return undefined;
   for (const { source, path, runtime } of sourcesOf(value, version)) {
     const label = () => sourceLabel(value, version, path);
-    if (source["type"] === "grid") return `${label()} (type: grid)`;
+    if (source["type"] === "grid" || source["type"] === "3d-tiles") return `${label()} (type: ${source["type"]})`;
     const format = formatFromUrl(source["url"]);
     if (format !== undefined) return `${label()} (a ${FORMAT_INFO[format].label} URL)`;
     const nested = isObject(source["runtime"]) ? source["runtime"] : undefined;
@@ -129,7 +130,7 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
   const root = version === 2 ? value["style"] : value;
   const layers = isObject(root) ? root["layers"] : undefined;
   for (const layer of Array.isArray(layers) ? layers : []) {
-    if (isObject(layer) && (layer["type"] === "flow" || layer["type"] === "field")) {
+    if (isObject(layer) && (layer["type"] === "flow" || layer["type"] === "field" || layer["type"] === "3d-tiles")) {
       return `layer "${String(layer["id"])}" (type: ${layer["type"]})`;
     }
   }

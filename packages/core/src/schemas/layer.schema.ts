@@ -1559,6 +1559,75 @@ export const FlowLayerSchema = GridLayerBaseSchema.extend({
 export type FlowLayer = z.infer<typeof FlowLayerSchema>;
 
 /**
+ * 3D Tiles layer: draws a `3d-tiles` source's mesh (ml-3mwb.7.17).
+ *
+ * @remarks
+ * Navara's layer type, since MapLibre has none. A registered 3D Tiles
+ * renderer (`@maplibre-yaml/3d-tiles`) draws it as a MapLibre custom layer
+ * under this layer's id, sharing MapLibre's depth with extrusions, under
+ * labels placed after it. Without that package, below maplibre-gl
+ * {@link TILES_RUNTIME_FLOOR | 5.24.0}, and in `mlym emit`, the layer's
+ * `fallback:` renders instead, under the same id, with one notice.
+ *
+ * - `ground`: which height of the tileset (ellipsoidal metres) sits on the
+ *   map's ground. `auto` (the default) is the lowest point of the
+ *   tileset's root bounding volume. No geoid model.
+ * - `paint`: `3d-tiles-opacity` (0 to 1) and `3d-tiles-color` (multiplied
+ *   into the mesh's own colour). Closed: a MapLibre paint key warns.
+ * - `fallback`: a MapLibre layer without `id`: what renders when the mesh
+ *   cannot, and what `mlym emit` exports. It takes this layer's id,
+ *   `before`, zoom range and visibility.
+ *
+ * No `filter`, `source-layer`, `interactive`, `legend` or `classify`: a
+ * mesh has no features here. No `layout`: `visible:` is its visibility, as
+ * on `flow` and `field` layers. Written, they warn as unknown keys.
+ *
+ * @example
+ * ```yaml
+ * - id: city
+ *   type: 3d-tiles
+ *   source: shinjuku
+ *   ground: auto
+ *   paint:
+ *     3d-tiles-opacity: 1
+ *   fallback:
+ *     type: fill-extrusion
+ *     source: buildings
+ *     paint:
+ *       fill-extrusion-color: "#bbb"
+ *       fill-extrusion-height: 20
+ * ```
+ */
+// The grid layers' base (no feature keys) with `effect:` back: an effect
+// shades the mesh (the contract's "tiles" kind, plan 2026-12-29-001 U6).
+export const TilesLayerSchema = GridLayerBaseSchema.extend({
+  type: z.literal("3d-tiles").describe("Layer type: draws a 3d-tiles source's mesh"),
+  effect: EffectConfigSchema.optional(),
+  ground: z
+    .union([z.literal("auto"), z.number()])
+    .optional()
+    .describe(
+      "The tileset height (ellipsoidal metres) that sits on the map's ground, or auto (the root bounding volume's lowest point). Default auto"
+    ),
+  paint: z
+    .object({
+      "3d-tiles-opacity": UnitIntervalSchema.optional().describe("Mesh opacity, 0 to 1. Default 1"),
+      "3d-tiles-color": ColorSchema.optional().describe('A colour multiplied into the mesh. Default "#ffffff"'),
+    })
+    .optional()
+    .describe("3D Tiles paint properties"),
+  fallback: z
+    .record(z.unknown())
+    .optional()
+    .describe(
+      "A MapLibre layer without id, drawn under this layer's id when the mesh is not (no 3D Tiles renderer on the page, an older maplibre-gl) and exported by mlym emit"
+    ),
+}).passthrough();
+
+/** Inferred type for a 3D Tiles layer. */
+export type TilesLayer = z.infer<typeof TilesLayerSchema>;
+
+/**
  * Background layer for solid color backgrounds.
  *
  * @remarks
@@ -1633,6 +1702,7 @@ type LayerUnionMembers = [
   typeof BackgroundLayerSchema,
   typeof FlowLayerSchema,
   typeof FieldLayerSchema,
+  typeof TilesLayerSchema,
 ];
 export const LayerSchema: z.ZodDiscriminatedUnion<"type", LayerUnionMembers> =
   z.discriminatedUnion("type", [
@@ -1648,6 +1718,7 @@ export const LayerSchema: z.ZodDiscriminatedUnion<"type", LayerUnionMembers> =
     BackgroundLayerSchema,
     FlowLayerSchema,
     FieldLayerSchema,
+    TilesLayerSchema,
   ]);
 
 /** Inferred type for any layer. */

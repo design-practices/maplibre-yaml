@@ -5,7 +5,8 @@
  * @description
  * Zod schemas for all MapLibre data source types with runtime-first defaults.
  * Supports GeoJSON, vector, raster, raster-dem, image, and video sources with dynamic data loading,
- * and the grid source (a sampleable raster field maplibre-yaml reads itself).
+ * the grid source (a sampleable raster field maplibre-yaml reads itself), and
+ * the 3D Tiles source (an OGC tileset a registered 3D Tiles renderer draws).
  *
  * This is the stable import path. Each source type lives in its own file
  * under `./sources/` (the helpers they share in `./sources/shared`); this
@@ -27,6 +28,7 @@ import { RasterDEMSourceSchema } from "./sources/raster-dem";
 import { ImageSourceSchema } from "./sources/image";
 import { VideoSourceSchema } from "./sources/video";
 import { GridSourceSchema, type GridSource } from "./sources/grid";
+import { TilesSourceSchema, type TilesSource } from "./sources/3d-tiles";
 
 export {
   SourceFormatSchema,
@@ -53,10 +55,16 @@ export { RasterDEMSourceSchema, type RasterDEMSource } from "./sources/raster-de
 export { ImageSourceSchema, type ImageSource } from "./sources/image";
 export { VideoSourceSchema, type VideoSource } from "./sources/video";
 export { GRID_ENCODINGS, type GridEncoding, GridSourceSchema, type GridSource } from "./sources/grid";
+export { TILES_PROVIDERS, TilesSourceSchema, type TilesSource } from "./sources/3d-tiles";
 
 /** Whether a source spec (named or inline, parsed or raw) declares a grid: `type: "grid"`. */
 export function isGridSource(spec: unknown): spec is GridSource {
   return typeof spec === "object" && spec !== null && (spec as { type?: unknown }).type === "grid";
+}
+
+/** Whether a source spec (named or inline, parsed or raw) declares 3D Tiles: `type: "3d-tiles"`. */
+export function isTilesSource(spec: unknown): spec is TilesSource {
+  return typeof spec === "object" && spec !== null && (spec as { type?: unknown }).type === "3d-tiles";
 }
 
 /**
@@ -86,6 +94,7 @@ export const LayerSourceSchema = z.union([
   ImageSourceSchema,
   VideoSourceSchema,
   GridSourceSchema,
+  TilesSourceSchema,
 ]);
 
 /** Inferred type for any layer source. */
@@ -103,5 +112,5 @@ markOpenSchema(RasterSourceSchema);
 markOpenSchema(RasterDEMSourceSchema);
 markOpenSchema(ImageSourceSchema);
 markOpenSchema(VideoSourceSchema);
-// GridSourceSchema is deliberately NOT open: MapLibre never reads a grid, so
+// GridSourceSchema and TilesSourceSchema are deliberately NOT open: MapLibre never reads a grid, so
 // an unknown key there is a typo to report, not an option to forward.

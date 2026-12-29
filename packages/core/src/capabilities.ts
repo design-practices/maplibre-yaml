@@ -66,6 +66,14 @@ export const COLOR_RELIEF_RUNTIME_FLOOR = "5.6.0";
 export const FLOW_RUNTIME_FLOOR = "5.0.0";
 
 /**
+ * The earliest maplibre-gl a `3d-tiles` layer is drawn on (ml-3mwb.7.17):
+ * custom-layer render arguments (`defaultProjectionData`, `shaderData`) the
+ * renderer decomposes into a camera, and the globe. Below it the layer's
+ * `fallback:` renders with one notice. The effects globe floor too (KTD9).
+ */
+export const TILES_RUNTIME_FLOOR = "5.24.0";
+
+/**
  * The earliest maplibre-gl that knows the `fill-layer-blend`,
  * `line-layer-blend` and `raster-layer-blend` paint properties (style-spec
  * 26.8). Below it the renderer drops the key with one notice per layer —
