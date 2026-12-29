@@ -39,7 +39,7 @@
  *                                  so the color-relief twin shows its ramp
  *  - `/_astro/*`, `/classics/*`, `/examples/classics/`, `/looks/*`,
  *    `/examples/effects-gallery/`, `/effects-examples/*`,
- *    `/examples/effects-in-practice/`, `/fonts/*`  the built docs site (docs/dist): the
+ *    `/examples/effects-in-practice/`, `/guides/3d-tiles/`, `/fonts/*`  the built docs site (docs/dist): the
  *                                  classics launch page, mounted where the
  *                                  site serves it; likewise `/playground/`
  *                                  with the `/configs/`, `/schema/` and
@@ -910,6 +910,12 @@ const server = createServer(async (req, res) => {
       path.startsWith("/examples/gallery/trust-a-map-document/") ||
       path.startsWith("/examples/gallery/set-state-from-a-story/") ||
       path.startsWith("/guides/host-your-own-basemap/") ||
+      // The 3D Tiles docs (ml-3mwb.7.17 U8), driven as built pages by
+      // e2e/docs-3d-tiles.spec.ts: the guide, its Google page and the
+      // gallery page (the docs build bundles @maplibre-yaml/3d-tiles).
+      path.startsWith("/guides/3d-tiles/") ||
+      path.startsWith("/guides/google-photorealistic-3d-tiles/") ||
+      path.startsWith("/examples/gallery/add-3d-tiles-using-threejs/") ||
       path.startsWith("/configs/") ||
       // The playground (ml-vjs.17): its page, the schemas its completion
       // reads, and the site data its classify starters load. Only
