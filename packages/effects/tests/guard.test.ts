@@ -20,6 +20,8 @@ import { variantUnsupported } from "../src/backends/shared/projection";
 import { CONTRACT_MATRIX_RUNTIME } from "../src/contract-matrix-runtime";
 import { attachFill } from "../src/backends/fills/impl";
 import { fillDeps } from "../src/backends/fills/deps";
+import { attachLine } from "../src/backends/lines/impl";
+import { lineDeps } from "../src/backends/lines/deps";
 import { attachScene } from "../src/scene";
 import { EffectRegistry } from "../src/registry";
 import { registerBuiltins } from "../src/builtins";
@@ -114,16 +116,17 @@ describe("effectsUnsupported (backends/shared/guard.ts)", () => {
     }
   });
 
-  it("on the sphere, a kind whose globe cell is pending names the capability it lacks — no bead id; the frame's is built", () => {
+  it("on the sphere, a kind whose globe cell is pending names the capability it lacks — no bead id; the fill's and the frame's are built", () => {
     const sphere = { shaderData: { variantName: "globe" } };
-    for (const k of ["extrusion", "fill", "line"] as const) {
+    for (const k of ["extrusion", "line"] as const) {
       const reason = variantUnsupported(sphere, k)!;
       // the guard's own wording for a pending cell (a Mercator map with the globe's status, as the guard read it before ml-chh.20)
       expect(reason).toBe(`effects on ${LABELS[k]} are not available on globe yet`);
       expect(reason).not.toMatch(/ml-/);
     }
     expect(variantUnsupported(sphere, "frame")).toBeUndefined();
-    expect(variantUnsupported({ shaderData: { variantName: "mercator" } }, "fill")).toBeUndefined();
+    expect(variantUnsupported(sphere, "fill")).toBeUndefined();
+    expect(variantUnsupported({ shaderData: { variantName: "mercator" } }, "line")).toBeUndefined();
     expect(effectsUnsupported(env({ version: "6.23.0", terrain: true }), "fill")).toBe("terrain is not available for fills yet");
   });
 
@@ -243,15 +246,17 @@ describe("the backends ask the guard", () => {
   });
 
   it("on the sphere: the layer warning says which capability is missing, in the same phrasing (ml-chh.20)", async () => {
-    const map = fakeMap("parks", "fill");
+    // lines: their globe cell is still pending (fills draw on the sphere: tests/fills-globe.test.ts)
+    const map = fakeMap("roads", "line");
     map.getProjection = () => ({ type: "globe" });
-    const handle = attach(map);
+    const handle = attachLine({ map: map as never, layerId: "roads", definition: def, params: {}, options: {} }, lineDeps);
+    handles.push(handle);
     await settle();
     expect(handle.active).toBe(true); // nothing is decided before a frame says the variant
     map.custom.get(handle.customLayerId!)!.render(map.gl, { ...frameArgs, shaderData: { variantName: "globe" } });
     await settle();
     expect(handle.active).toBe(false);
-    expect(handle.reason).toBe("effects on fills are not available on globe yet");
+    expect(handle.reason).toBe("effects on lines are not available on globe yet");
     const [line, ...rest] = warnings();
     expect(rest).toEqual([]);
     expect(line).toContain("is not drawn");

@@ -28,7 +28,7 @@ export const CONTRACT_MATRIX_RUNTIME = {
   },
   fill: {
     mercator: { status: "built", floor: "5.0.0" },
-    globe: { status: "pending", floor: "5.24.0" },
+    globe: { status: "built", floor: "5.24.0" },
     terrain: { status: "pending", floor: "6.23.0" },
   },
   line: {

@@ -45,6 +45,18 @@ import { defineConfig } from "tsup";
  *   split builds, esbuild would move its runtime helpers into a chunk of
  *   their own, which every CDN closure would then fetch.
  *
+ * - `backends/globe.js`: the globe projection (ml-chh.20, D5 as amended),
+ *   which a layer backend imports on its first frame of a non-mercator
+ *   projection variant, so a Mercator-only page never fetches it. Like
+ *   portable.js: one unsplit, minified build both the npm and CDN builds
+ *   import (`keepGlobeExternal` leaves each backend's
+ *   `import("../shared/globe")` as `import("./globe.js")`, beside it in
+ *   dist/backends/), importing nothing at run time (its pipeline helpers
+ *   come from the backend: shared/globe.ts `GlobeOps`). As an entry of the
+ *   split builds it would pull its runtime helpers into a chunk of their
+ *   own that every CDN closure then fetches, and re-split the chunks
+ *   around gl.ts and pipeline.ts.
+ *
  * The ground-shadow pass (ml-3mwb U7) is a stable-named lazy entry in both
  * builds — `backends/extrusions-shadows.js` (npm) and
  * `backends/extrusions-shadows.browser.js` (CDN) — that `attachScene`
@@ -59,6 +71,14 @@ const keepPortableExternal = {
   name: "keep-portable-external",
   setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => { path: string; external: boolean }) => void }) {
     build.onResolve({ filter: /^\.\/portable\.js$/ }, (args) => ({ path: args.path, external: true }));
+  },
+};
+
+/** A backend's `import("../shared/globe")`, as `./globe.js` beside it: dist/backends/globe.js is its own build. */
+const keepGlobeExternal = {
+  name: "keep-globe-external",
+  setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => { path: string; external: boolean }) => void }) {
+    build.onResolve({ filter: /^\.\.\/shared\/globe$/ }, () => ({ path: "./globe.js", external: true }));
   },
 };
 
@@ -94,7 +114,7 @@ export default defineConfig([
     splitting: true,
     treeshake: true,
     external: ["maplibre-gl", "zod"],
-    esbuildPlugins: [keepPortableExternal],
+    esbuildPlugins: [keepPortableExternal, keepGlobeExternal],
     esbuildOptions(options) {
       options.banner = banner;
     },
@@ -137,10 +157,24 @@ export default defineConfig([
     minify: true,
     external: ["maplibre-gl"],
     noExternal: ["zod"],
-    esbuildPlugins: [keepPortableExternal],
+    esbuildPlugins: [keepPortableExternal, keepGlobeExternal],
     esbuildOptions(options) {
       options.banner = banner;
       options.chunkNames = "browser-[name]-[hash]";
+    },
+  },
+  {
+    entry: { "backends/globe": "src/backends/shared/globe.ts" },
+    format: ["esm"],
+    platform: "browser",
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    splitting: false,
+    treeshake: true,
+    minify: true,
+    esbuildOptions(options) {
+      options.banner = banner;
     },
   },
   {

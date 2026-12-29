@@ -15,10 +15,12 @@
  *   rename) — `getVisibleCoordinates()` and `getTileByID(key)`;
  * - `tile.latestRawTileData` — the raw PBF MapLibre retains for queries.
  *
- * Plus the v5 custom-layer render arguments: `defaultProjectionData`
- * (its `mainMatrix`, and for a globe variant the rest of it) and
+ * Plus the v5 custom-layer render arguments: `defaultProjectionData`'s
+ * `mainMatrix`, probed here too, and the types of the rest of it and of
  * `shaderData` (the projection variant MapLibre draws this frame, its
- * vertex prelude and define) — public custom-layer API, probed here too.
+ * vertex prelude and define) — public custom-layer API; a globe variant's
+ * are probed where the sphere is drawn (shared/globe.ts `probeProjection`,
+ * kept out of the screen backend's closure).
  *
  * maplibre-gl 6 (verified on 6.12): both internals are unchanged, but by
  * default (`zoomLevelsToOverscale: 4`) a vector tile past the source's
@@ -140,22 +142,6 @@ export interface ProjectionData {
   tileMercatorCoords: ArrayLike<number>;
   clippingPlane: ArrayLike<number>;
   projectionTransition: number;
-}
-
-/**
- * The custom-layer projection arguments (ml-chh.20): the variant's shader
- * data and the projection data, or null when either is missing or
- * malformed (maplibre-gl 4's bare matrix).
- */
-export function probeProjection(renderArgs: unknown): { shaderData: ShaderData; data: ProjectionData } | null {
-  const a = renderArgs as { shaderData?: Partial<ShaderData>; defaultProjectionData?: Partial<ProjectionData> } | null;
-  const s = a?.shaderData;
-  const d = a?.defaultProjectionData;
-  const len = (v: ArrayLike<number> | undefined, n: number) => !!v && v.length === n;
-  if (!s || typeof s.variantName !== "string" || typeof s.vertexShaderPrelude !== "string" || typeof s.define !== "string") return null;
-  if (!d || !len(d.mainMatrix, 16) || !len(d.fallbackMatrix, 16) || !len(d.tileMercatorCoords, 4) || !len(d.clippingPlane, 4)) return null;
-  if (typeof d.projectionTransition !== "number") return null;
-  return { shaderData: s as ShaderData, data: d as ProjectionData };
 }
 
 /** Layer ids in render order (v5 API, with a getStyle() fallback). */

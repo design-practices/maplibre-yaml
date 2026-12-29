@@ -10,14 +10,15 @@ import { vi } from "vitest";
 
 export class FakeWebGL2 {}
 
-/** A WebGL2 context whose every call succeeds; counts program creation. */
+/** A WebGL2 context whose every call succeeds; counts program creation, keeps each shader's source. */
 export function fakeGl() {
-  const counts = { createProgram: 0, deleteBuffer: 0 };
+  const counts = { createProgram: 0, deleteBuffer: 0, sources: [] as string[] };
   const target = Object.create(FakeWebGL2.prototype) as object;
   const gl = new Proxy(target, {
     get(_t, prop) {
       if (prop === "createProgram") return () => (counts.createProgram++, {});
       if (prop === "deleteBuffer") return () => void counts.deleteBuffer++;
+      if (prop === "shaderSource") return (_s: unknown, src: string) => void counts.sources.push(src);
       if (prop === "getShaderParameter" || prop === "getProgramParameter") return () => true;
       if (typeof prop === "string" && /^[A-Z_0-9]+$/.test(prop)) return 0;
       return () => ({});
@@ -142,6 +143,25 @@ export type FakeMap = ReturnType<typeof fakeMap>;
 
 /** The custom-layer render arguments maplibre-gl 5 passes. */
 export const frameArgs = { defaultProjectionData: { mainMatrix: new Float32Array(16) } };
+
+/**
+ * The render arguments of a globe variant (maplibre-gl 5.24 and later, on
+ * the sphere): its shader data and the whole custom-layer projection data.
+ */
+export const globeArgs = {
+  shaderData: {
+    variantName: "globe",
+    vertexShaderPrelude: "uniform mat4 u_projection_matrix;\nvec4 projectTile(vec2 p) { return u_projection_matrix * vec4(p, 0.0, 1.0); }",
+    define: "#define GLOBE",
+  },
+  defaultProjectionData: {
+    mainMatrix: new Float64Array(16),
+    fallbackMatrix: new Float64Array(16),
+    tileMercatorCoords: [0, 0, 1, 1],
+    clippingPlane: [0, 0, 1, 0],
+    projectionTransition: 0,
+  },
+};
 
 /** Stub the browser globals the backends touch (WebGL2, Worker); quiet the absence warnings. */
 export function stubBrowser(onPost?: (msg: unknown, worker: { onmessage: ((e: { data: unknown }) => void) | null }) => void) {
