@@ -100,6 +100,13 @@ installTilesHost({ dracoDecoderPath: "/draco/" }); // instead of the register im
   any layer.
 - **Lighting:** the mesh is lit from the map's `light`, the same sun the
   effects package uses.
+- **Effects:** with `@maplibre-yaml/effects` on the page, an `effect:` on the
+  layer shades the mesh — the same registered effect that shades fills, lines
+  and extrusions ("Writing effects" in the docs: 3D Tiles meshes). The effect
+  is applied to three.js's own tile materials (`onBeforeCompile`), which is
+  why the `three` peer is pinned to one minor. A tileset without normals
+  (Google's) reads faceted normals; `i.feature` hashes a feature's batch-table
+  or property-table row; `i.uv` reads its neutral value.
 - **Globe:** on the globe the mesh is placed on MapLibre's sphere. Near the
   centre it is within a pixel of where MapLibre draws the same point; 100 km
   out, the error is a few pixels. While the map changes between globe and

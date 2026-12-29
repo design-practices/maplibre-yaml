@@ -1,7 +1,7 @@
 /**
  * The pinned peers (DECISION 5): three.js and 3d-tiles-renderer ship
  * breaking changes in minor releases (three's monthly r-numbers), and the
- * effects route (PR C) edits three's own shader chunks through
+ * effects route (src/effect.ts) edits three's own shader chunks through
  * `onBeforeCompile`. So each peer range admits one minor, the versions the
  * package is built, unit-tested and browser-tested with (devDependencies;
  * e2e/server.mjs vendors these same installs) sit inside it, the scene's
@@ -41,8 +41,8 @@ describe("three.js", () => {
     expect(scene).toContain(`export const TESTED_THREE_REVISION = "${REVISION}";`);
   });
 
-  it("has the shader chunks the effect route injects at (onBeforeCompile, PR C)", () => {
-    for (const name of ["common", "project_vertex", "dithering_fragment", "normal_fragment_begin"]) {
+  it("has the shader chunks the effect route injects at and reads from (onBeforeCompile; tests/effect.test.ts has each material's program)", () => {
+    for (const name of ["project_vertex", "dithering_fragment", "begin_vertex"]) {
       expect(typeof (ShaderChunk as Record<string, unknown>)[name], name).toBe("string");
     }
   });
