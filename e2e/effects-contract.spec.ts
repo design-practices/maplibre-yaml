@@ -649,6 +649,8 @@ test.describe("the street-zoom rule: a globe map draws where MapLibre renders fl
   test("doc=contract&projection=globe: every built kind draws at z16.2; at z4, on the sphere, every kind still draws, no warning; back at z16.2 each draws again", async ({ page }) => {
     const GLOBE_FLOOR = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
     test.skip(!atLeast(VENDOR_VERSION, GLOBE_FLOOR), `a globe map needs maplibre-gl ${GLOBE_FLOOR} (running ${VENDOR_VERSION})`);
+    // three camera moves, each waiting for every kind to build and draw (43 s alone on 5.24, past 90 s on a loaded box)
+    test.setTimeout(180_000);
     const { errors, warnings } = await guard(page);
     await open(page, STREET);
     const variant = () => page.evaluate(() => (window as any).__fx.variant());
