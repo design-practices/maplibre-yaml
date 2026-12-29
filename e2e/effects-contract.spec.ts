@@ -49,8 +49,10 @@
  * frame's cell is built (globe) or absent where it is not (terrain). Last,
  * the street-zoom rule (ml-chh.20): on a globe map at z16 — MapLibre's
  * `mercator` variant — every built kind draws; zoomed out to the sphere
- * they suspend with one warning each and their static layers show; zoomed
- * back in they draw again.
+ * the fill and line keep drawing, the extrusion suspends with one warning
+ * and its static layer shows; zoomed back in they all draw again. Then
+ * fills and lines on the sphere: mid-transition, the lazy globe chunk, and
+ * for lines the stroke's width and the tile edges (doc=globe-lines).
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { PNG } from "pngjs";
@@ -572,7 +574,7 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
         },
         [state.effects.map((e) => e.layerId), OPACITY] as const
       );
-      // a kind whose cell is built on this projection draws (fill × globe, ml-chh.20): active, its static layer hidden, no warning
+      // a kind whose cell is built on this projection draws (fill and line × globe, ml-chh.20): active, its static layer hidden, no warning
       const drawn = state.effects.map((_, k) => builtOn(layers[k]!.type, projection));
       if (projection === "globe") expect(drawn.some((d) => !d), "the demo keeps a pending kind to declare absent").toBe(true);
       for (const [k, fx] of state.effects.entries()) {
@@ -629,24 +631,24 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
  * map draws the `mercator` variant from about z12 up, so the guide's first
  * example with `projection=globe` at z16.2 draws every built kind as on
  * Mercator (the same probes as the Mercator cells). Zoomed out to z4 the
- * sphere shows: the fill effect, whose globe cell is built (U3), keeps
- * drawing — active, its static layer hidden, no warning — while the line
- * and extrusion effects, whose globe cells are pending, suspend with one
- * warning each in the guard's globe wording and their static layers show.
+ * sphere shows: the fill and line effects, whose globe cells are built (U3,
+ * U4), keep drawing — active, their static layers hidden, no warning —
+ * while the extrusion effect, whose globe cell is pending, suspends with
+ * one warning in the guard's globe wording and its static layer shows.
  * Zoomed back in, every kind draws again — no second warning.
  */
 /** The matrix's example for R7 at street zoom: doc=contract&projection=globe&screen=. */
 const STREET = EXAMPLES.find((e) => e.id === "globe-street-zoom")!.demo;
 const STREET_KINDS = [
   { layerId: "park", label: "fills", probes: ["fill"], sphere: true },
-  { layerId: "zigzag", label: "lines", probes: ["line"], sphere: false },
+  { layerId: "zigzag", label: "lines", probes: ["line"], sphere: true },
   { layerId: "block", label: "extrusions", probes: ["wall", "roof"], sphere: false },
 ] as const;
 /** The kinds still pending on the sphere: they suspend there. */
 const SUSPENDED = STREET_KINDS.filter((k) => !k.sphere);
 
 test.describe("the street-zoom rule: a globe map draws where MapLibre renders flat (ml-chh.20)", () => {
-  test("doc=contract&projection=globe: every built kind draws at z16.2; at z4 the fill still draws and the others suspend with one warning and their static layers; back at z16.2 each draws again", async ({ page }) => {
+  test("doc=contract&projection=globe: every built kind draws at z16.2; at z4 the fill and the line still draw and the extrusion suspends with one warning and its static layer; back at z16.2 each draws again", async ({ page }) => {
     const GLOBE_FLOOR = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
     test.skip(!atLeast(VENDOR_VERSION, GLOBE_FLOOR), `a globe map needs maplibre-gl ${GLOBE_FLOOR} (running ${VENDOR_VERSION})`);
     const { errors, warnings } = await guard(page);
@@ -831,7 +833,8 @@ test.describe("fills on the sphere: the transition and the lazy globe chunk (ml-
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  for (const demo of [{ page: PAGE_PATH, query: "doc=contract&screen=" }, STREET]) {
+  // doc=lines: a Mercator page with only line effects (U4)
+  for (const demo of [{ page: PAGE_PATH, query: "doc=contract&screen=" }, STREET, { page: PAGE_PATH, query: "doc=lines" }]) {
     test(`${demo.query}: drawn flat (the mercator variant), the page never requests backends/globe*`, async ({ page }) => {
       const { errors } = await guard(page);
       const requests: string[] = [];
@@ -840,7 +843,8 @@ test.describe("fills on the sphere: the transition and the lazy globe chunk (ml-
       });
       await open(page, demo);
       const state = await fxState(page);
-      expect(state.effects.find((e) => e.layerId === "park")?.active, "the fill effect draws").toBe(true);
+      expect(state.effects.length).toBeGreaterThan(0);
+      for (const fx of state.effects) expect(fx.active, `${fx.layerId} draws: ${fx.reason}`).toBe(true);
       // pan and zoom about at street zoom: still flat
       await page.evaluate(async () => {
         const s = (window as any).__fx;
@@ -855,6 +859,202 @@ test.describe("fills on the sphere: the transition and the lazy globe chunk (ml-
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
+});
+
+// ------------------------------------------------ lines on the sphere
+
+/**
+ * Lines on the sphere (ml-chh.20 U4). The line × globe cell above probes
+ * doc=globe at z4. Here:
+ *
+ * - mid-transition (doc=globe at z11.5 on the zigzag), the line effect
+ *   draws;
+ * - doc=globe-lines (globe-lines.yaml: line effects alone, z4 around 58°N):
+ *   the stroke along 60°N is as wide with the effect as the static line
+ *   (fx=0) within ±1 px — on the sphere MapLibre widens a line by
+ *   projectLineThickness and the effect's outset follows it; a translucent
+ *   line across tile edges is never brighter than one coat (each tile draws
+ *   only its own square, its segments cut on the grid sharing their
+ *   corners); and the page, whose only effects are line effects, requests
+ *   the lazy globe chunk once on its first sphere frame, showing the static
+ *   lines without a warning until it arrives.
+ */
+const LINES_SPHERE = { page: PAGE_PATH, query: "doc=globe-lines" };
+/** A pixel's coverage by a white line over the ground (#14181c): 0 ground … 1 white. */
+const coverage = (img: PNG, x: number, y: number) => {
+  const i = (y * img.width + x) * 4;
+  const l = (img.data[i]! + img.data[i + 1]! + img.data[i + 2]!) / 3;
+  return Math.max(0, Math.min(1, (l - 24) / (255 - 24)));
+};
+const white: Rgb = (r, g, b) => r > 200 && g > 200 && b > 200;
+
+test.describe("lines on the sphere: the transition, the stroke's width, tile edges and the lazy chunk (ml-chh.20 U4)", () => {
+  test.beforeEach(() => {
+    const floor = MATRIX.find((c) => c.kind === "line" && c.projection === "globe")!.floor;
+    test.skip(!atLeast(VENDOR_VERSION, floor), `a globe map needs maplibre-gl ${floor} (running ${VENDOR_VERSION})`);
+  });
+
+  test("doc=globe at z11.5, mid-transition: the line effect draws where its static fallback does not", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    const at = async (extra = "") => {
+      await open(page, SPHERE, extra);
+      return page.evaluate(async () => {
+        const s = (window as any).__fx;
+        s.map.jumpTo({ center: [-74, 40], zoom: 11.5 });
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 300));
+        if (s.fx) await s.whenEffectsReady();
+        await s.idle();
+        return { variant: s.variant(), transition: s.transition() };
+      });
+    };
+    const { variant, transition } = await at();
+    console.log(`[sphere] lines z11.5 on ${VENDOR_VERSION}: variant ${variant}, transition ${transition}`);
+    expect(variant, "MapLibre draws the transition, not the flat map").not.toBe("mercator");
+    if (atLeast(VENDOR_VERSION, "6.4.1")) {
+      expect(transition, "mid-transition").toBeGreaterThan(0.05);
+      expect(transition, "mid-transition").toBeLessThan(0.95);
+    } else {
+      expect(transition, "5.x: a custom layer is on the sphere until z12").toBe(1);
+    }
+    const fx = (await fxState(page)).effects.find((e) => e.layerId === "zigzag")!;
+    expect(fx.active, fx.reason).toBe(true);
+    const live = await shot(page);
+    await at("fx=0");
+    const still = await shot(page);
+    const [inkLive, inkStill] = [share(live, pink), share(still, pink)];
+    console.log(`[sphere] lines z11.5 on ${VENDOR_VERSION}: line ink ${fmt(inkLive)} with the effect, ${fmt(inkStill)} static`);
+    expect(inkLive, "the line effect draws mid-transition").toBeGreaterThanOrEqual(PROBES.line!.min);
+    expect(inkStill, "the static fallback draws no ink").toBeLessThanOrEqual(0.0002);
+    expect(warnings.filter((w) => w.includes(`on "zigzag"`)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  /** doc=globe-lines drawn (or `fx=0`), with where its lines are on screen. */
+  async function linesAt(page: Page, extra = "") {
+    await open(page, LINES_SPHERE, extra);
+    const at = await page.evaluate(() => {
+      const s = (window as any).__fx;
+      const p = (lng: number, lat: number) => {
+        const q = s.map.project([lng, lat]);
+        return [Math.round(q.x), Math.round(q.y)] as [number, number];
+      };
+      return {
+        variant: s.variant() as string,
+        parallel: [p(-70, 60), p(-57, 60), p(-44, 60)],
+        edges: [p(-70, 62.5), p(-44, 62.5)],
+        meridian: [p(-57, 53), p(-57, 58.5)],
+      };
+    });
+    return { img: await shot(page), ...at };
+  }
+
+  test("doc=globe-lines at z4, ~60°N: the stroke is as wide with the effect as the static line, within ±1 px", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    const live = await linesAt(page);
+    expect(live.variant, "MapLibre draws the sphere").not.toBe("mercator");
+    const fx = (await fxState(page)).effects.find((e) => e.layerId === "parallel")!;
+    expect(fx.active, fx.reason).toBe(true);
+    const still = await linesAt(page, "fx=0");
+    /** The stroke's width in every third column of the middle half of the parallel: its summed coverage within ±24 px of the centre line there. */
+    const widths = (img: PNG, [[x0, y0], [xm, ym], [x1, y1]]: Array<[number, number]>) => {
+      const out: number[] = [];
+      for (let x = Math.round((x0! + xm!) / 2); x <= Math.round((xm! + x1!) / 2); x += 3) {
+        // the parallel bows on the sphere: its centre between the three points, by a parabola
+        const t = (x - x0!) / (x1! - x0!);
+        const yc = Math.round((1 - t) * (1 - 2 * t) * y0! + 4 * t * (1 - t) * ym! + t * (2 * t - 1) * y1!);
+        let w = 0;
+        for (let y = yc - 24; y <= yc + 24; y++) w += coverage(img, x, y);
+        out.push(w);
+      }
+      return out;
+    };
+    const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!;
+    const [wLive, wStill] = [widths(live.img, live.parallel), widths(still.img, still.parallel)];
+    console.log(`[sphere] stroke at 60°N on ${VENDOR_VERSION}: ${median(wLive).toFixed(2)} px with the effect, ${median(wStill).toFixed(2)} px static (${wLive.length} columns)`);
+    expect(median(wStill), "the static line is about its 6 px").toBeGreaterThan(4);
+    expect(Math.abs(median(wLive) - median(wStill)), "the effect's stroke is the static line's width").toBeLessThanOrEqual(1);
+    // column by column, not just in the middle
+    for (let k = 0; k < wLive.length; k++) expect(Math.abs(wLive[k]! - wStill[k]!), `column ${k}`).toBeLessThanOrEqual(1);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("doc=globe-lines: a translucent line across tile edges is never brighter than one coat (no tile draws its buffer twice)", async ({ page }) => {
+    const { errors } = await guard(page);
+    const live = await linesAt(page);
+    const tiles = await page.evaluate(() => (window as any).__fx.effects().find((e: any) => e.layerId === "edges").handle.debug.drawnTiles());
+    console.log(`[sphere] edges drawn from ${tiles.length} tiles: ${tiles.map((t: any) => `${t.z}/${t.x}/${t.y}`).join(" ")}`);
+    expect(tiles.length, "the translucent line spans several tiles").toBeGreaterThanOrEqual(2);
+    const still = await linesAt(page, "fx=0");
+    /** The brightest coverage along each part, within ±12 px across it. */
+    const brightest = (img: PNG, { edges, meridian }: { edges: Array<[number, number]>; meridian: Array<[number, number]> }) => {
+      let along = 0, down = 0;
+      const [[ex0, ey0], [ex1, ey1]] = edges as [[number, number], [number, number]];
+      // a parallel bows away from the pole between its ends: up to ~48 px below the chord joining them
+      for (let x = ex0 + 6; x <= ex1 - 6; x++) {
+        const yc = Math.round(ey0 + ((ey1 - ey0) * (x - ex0)) / (ex1 - ex0));
+        for (let y = yc - 12; y <= yc + 48; y++) along = Math.max(along, coverage(img, x, y));
+      }
+      const [[mx, my0], [, my1]] = meridian as [[number, number], [number, number]];
+      for (let y = Math.min(my0, my1) + 6; y <= Math.max(my0, my1) - 6; y++) {
+        for (let x = mx - 12; x <= mx + 12; x++) down = Math.max(down, coverage(img, x, y));
+      }
+      return [along, down];
+    };
+    const [live1, live2] = brightest(live.img, live);
+    const [still1, still2] = brightest(still.img, still);
+    console.log(`[sphere] translucent line on ${VENDOR_VERSION}: brightest ${live1.toFixed(3)} / ${live2.toFixed(3)} with the effect, ${still1.toFixed(3)} / ${still2.toFixed(3)} static`);
+    for (const b of [live1, live2]) {
+      expect(b, "the translucent line draws").toBeGreaterThan(0.4);
+      // one coat is 0.5; two would be 0.75
+      expect(b, "no pixel drawn twice").toBeLessThan(0.58);
+    }
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("doc=globe-lines, only line effects: the first sphere frame requests the globe chunk once and shows the static lines, without a warning, until it arrives; then the effect draws", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    const requests: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(GLOBE_CHUNK, async (route) => {
+      requests.push(route.request().url());
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${LINES_SPHERE.page}?${LINES_SPHERE.query}`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 60_000 });
+    await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(1);
+    await page.evaluate(async () => {
+      await (window as any).__fx.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      document.getElementById("hud")?.style.setProperty("display", "none");
+    });
+    const opacity = () => page.evaluate(() => (window as any).__fx.map.getPaintProperty("parallel", "line-opacity"));
+    expect(await opacity(), "the static line shows while the chunk loads").not.toBe(0);
+    const state = await fxState(page);
+    for (const fx of state.effects) expect(fx.active, `${fx.layerId}: ${fx.reason}`).toBe(true);
+    const before = await shot(page);
+    expect(share(before, white), "the static lines draw").toBeGreaterThan(0.0005);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+
+    release();
+    await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      await s.whenEffectsReady();
+      await s.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      await s.idle();
+    });
+    expect(await opacity(), "the effect draws in the static line's place").toBe(0);
+    const after = await shot(page);
+    console.log(`[sphere] lines chunk on ${VENDOR_VERSION}: white ${fmt(share(before, white))} static, ${fmt(share(after, white))} with the effect`);
+    expect(share(after, white), "the effect draws the line once the chunk arrives").toBeGreaterThan(0.0005);
+    expect(requests, "requested once").toHaveLength(1);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
 });
 
 // ------------------------------------------------ the portable GLSL subset

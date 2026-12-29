@@ -5,9 +5,10 @@
 # A globe map renders flat (MapLibre's `mercator` projection variant) from
 # about zoom 12 up, where an effect draws as on a Mercator map (doc=contract
 # with projection=globe, at 16.2, shows that). Here, at zoom 4 with no pitch,
-# the sphere fills the frame: the frame kind (the palette pass) draws; the
-# fill, line and extrusion kinds, whose globe cells are pending, each
-# suspend with one warning and their static layers render.
+# the sphere fills the frame: the frame kind (the palette pass), the fill
+# and the line draw (ml-chh.20 U1, U3, U4); the extrusion kind, whose
+# globe cell is pending, suspends with one warning and its static layer
+# renders.
 #
 # Hermetic GeoJSON over the local background style, in contract.yaml's
 # three columns: a ~6° park (fill) on the left, a ~10° zigzag (line) in the

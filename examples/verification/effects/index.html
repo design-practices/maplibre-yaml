@@ -9,7 +9,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral | globe
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral | globe | globe-lines
                                        write-once: one effect, registered without backend:, on a fill, a line,
                                        an extrusion and a circle (ml-3mwb.7 U5); effect={"type":"wo-datastream"}
                                        and the other wo-* types are the looks' effects registered again unpinned
@@ -21,6 +21,8 @@
                                        matrix's demo for every globe cell (ml-chh.20); __fx.variant() is the projection
                                        variant MapLibre drew last ("mercator" once a globe map renders flat, ~z12 up),
                                        __fx.transition() its globe↔Mercator transition (1 sphere … 0 flat)
+                                       globe-lines: line effects alone on the sphere (z4, ~60°N): the stroke's width
+                                       against the static line's, a translucent line across tile edges (ml-chh.20 U4)
       portable=bad                      (any doc; try doc=contract) every effect layer drawn by portable-bad, an effect
                                        outside the portable GLSL subset (#extension, precision mediump, gl_FragCoord):
                                        it draws, and the console names each construct once with its line
@@ -76,7 +78,7 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral", "globe"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral", "globe", "globe-lines"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";

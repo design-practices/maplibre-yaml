@@ -1,0 +1,69 @@
+# Line effects on the sphere (ml-chh.20 U4): a globe map at zoom 4 around
+# 58°N, where MapLibre draws the globe as a sphere, with only line effects
+# on it (so the page's lazy globe chunk is the line backend's to load).
+#
+#  - `parallel` runs along 60°N, 6 px wide, drawn by `line-solid` in the
+#    static line's white: e2e/effects-contract.spec.ts compares the stroke's
+#    width with the effect against the static line's (fx=0), within ±1 px —
+#    MapLibre widens a line on the sphere by projectLineThickness, and the
+#    effect's outset does the same;
+#  - `edges` is translucent (`line-solid` at alpha 0.5): one part along
+#    62.5°N across the z4 tile edges at 67.5°W and 45°W, one along 57°W
+#    across the edge at about 55.8°N. Where two tiles' buffers overlap, the
+#    tile-square clip keeps one of them, so no pixel of it is brighter than
+#    one coat.
+#
+# Hermetic GeoJSON over the local background style; the effects are
+# registered by the demo page (index.html). The static lines are their
+# fallback: fx=0, maplibre-gl below 5.24, or a page without the package.
+type: map
+id: globe-lines
+config:
+  center: [-57, 58]
+  zoom: 4
+  pitch: 0
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+projection:
+  type: globe
+sources:
+  parallel:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-70, 60], [-44, 60]]
+  edges:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: MultiLineString
+        coordinates:
+          - [[-70, 62.5], [-44, 62.5]]
+          - [[-57, 53], [-57, 58.5]]
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: parallel
+    type: line
+    source: parallel
+    paint:
+      line-color: "#ffffff"
+      line-width: 6
+    effect:
+      type: line-solid
+  - id: edges
+    type: line
+    source: edges
+    paint:
+      line-color: "#ffffff"
+      line-width: 8
+      line-opacity: 0.5
+    effect:
+      type: line-solid
+      alpha: 0.5
