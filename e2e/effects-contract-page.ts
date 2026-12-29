@@ -65,7 +65,7 @@ export function atLeast(version: string, floor: string): boolean {
 }
 
 /** Core's notice for a `3d-tiles` layer below its floor (packages/core/src/renderer/tiles-layers.ts `tilesFloorMessage`). */
-const TILES_FLOOR_NOTICE = /The 3d-tiles layer "[^"]+" is not drawn: it needs maplibre-gl 5\.24\.0 or later \(running [^)]+\)\. Its fallback: layer is shown instead\./;
+const TILES_FLOOR_NOTICE = /The 3d-tiles layer "[^"]+" is not drawn: it needs maplibre-gl 5\.24\.0 or later \(running [^)]+\)\. (Its fallback: layer is shown instead|Nothing is drawn in its place \(it has no fallback:\))\./;
 
 /**
  * Collect page errors, console errors, `[effects]` warnings and off-origin

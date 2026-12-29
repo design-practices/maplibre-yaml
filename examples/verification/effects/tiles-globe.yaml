@@ -7,7 +7,8 @@
 # stripes 300 m apart here) shades it, pink on the towers' tops and teal
 # on their sides, in the right of the frame (where the matrix spec looks
 # for them, as on doc=tiles). Without the effects package (fx=0) the towers draw
-# orange, as the tileset paints them.
+# orange, as the tileset paints them. Below maplibre-gl 5.24 the towers are
+# their fallback: (grey extrusions of the same footprints).
 type: map
 id: contract-tiles-globe
 projection:
@@ -22,6 +23,20 @@ sources:
     type: 3d-tiles
     url: "{{origin}}/e2e/fixtures/3d-tiles/tileset-large.json"
     attribution: "3D: maplibre-yaml test fixture"
+  footprints:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { h: 4800 }
+          geometry: { type: Polygon, coordinates: [[[139.64525, 35.68049], [139.66737, 35.68049], [139.66737, 35.69851], [139.64525, 35.69851], [139.64525, 35.68049]]] }
+        - type: Feature
+          properties: { h: 2800 }
+          geometry: { type: Polygon, coordinates: [[[139.67843, 35.67147], [139.70497, 35.67147], [139.70497, 35.68589], [139.67843, 35.68589], [139.67843, 35.67147]]] }
+        - type: Feature
+          properties: { h: 1600 }
+          geometry: { type: Polygon, coordinates: [[[139.71824, 35.68589], [139.73594, 35.68589], [139.73594, 35.70753], [139.71824, 35.70753], [139.71824, 35.68589]]] }
 layers:
   - id: ground
     type: background
@@ -33,3 +48,9 @@ layers:
     effect:
       type: contract-shade
       period: 300
+    fallback:
+      type: fill-extrusion
+      source: footprints
+      paint:
+        fill-extrusion-color: "#8a8a8a"
+        fill-extrusion-height: ["get", "h"]
