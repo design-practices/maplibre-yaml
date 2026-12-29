@@ -20,8 +20,8 @@ Companion to ADR-002. The ADR decides the cut and the rules; this document says 
 | Astro | `@nolli/astro` | `Map`, `FullPageMap`, `Scrollytelling`, `Chapter`; content-collection loaders | `@nolli/document`, `@nolli/runtime` | framework, lockstep |
 | CLI | `@nolli/cli`, bin `nolli` (alias `mlym` kept) | validate, emit, convert, schema, init, breaks, prepare, bake, preview | `@nolli/document`, formats plugin; `@nolli/runtime` for preview | framework, lockstep |
 | npx entry | `nolli` (bare; replaces the `maplibre-yaml` wrapper) | `npx nolli init` with no install | `@nolli/cli` | framework, lockstep |
-| Formats plugin | descriptive bare name, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
-| Effects plugin | `mapfx` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
+| Formats plugin | `maplibre-gl-*`, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
+| Effects plugin | `maplibre-gl-effects` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
 
 Not a package: `docs/` (site at the new domain), `examples/`, `e2e/`. They stay in this monorepo. The Python package is deferred.
 
@@ -142,7 +142,7 @@ Order: COG first, because it decides how big the formats plugin is; then the ran
 
 ### 5c. Announce: entries and docs
 
-- awesome-maplibre: one entry each for the formats plugin and the effects plugin, under data and rendering; one entry for the framework under "built with". After the rename, not before.
+- awesome-maplibre: one entry each for the formats plugin and `maplibre-gl-effects`, under data and rendering; one entry for the framework under "built with". After the rename, not before.
 - The "Writing effects" guide and the contract matrix are the public face of the effects plugin; the plugin's README points at them.
 - The docs gallery that reproduces MapLibre's examples in a document is the clearest demonstration of the authoring pitch; keep it, link it from the framework entry.
 
@@ -152,7 +152,7 @@ The document format and compiler with plain-language diagnostics; `classify:` wi
 
 ## 6. Naming the formats plugin
 
-Descriptive and bare, so any MapLibre user finds it without knowing the framework. The right name depends on what survives §5a. If geomatico takes the COG work, the plugin is mostly readers and a resolver, and a name like `maplibre-cloud-sources` or `maplibre-static-sources` fits ("sources" is MapLibre's own word for where data comes from). If the COG protocol stays with us, `maplibre-cloud-formats` covers protocols and readers both. Decide after the upstream answer, not before.
+Descriptive and bare, so any MapLibre user finds it without knowing the framework. The right name depends on what survives §5a. If geomatico takes the COG work, the plugin is mostly readers and a resolver, and a name like `maplibre-gl-cloud-sources` or `maplibre-gl-static-sources` fits ("sources" is MapLibre's own word for where data comes from). If the COG protocol stays with us, `maplibre-gl-cloud-formats` covers protocols and readers both. Both plugins share the `maplibre-gl-` prefix (decided 2026-12-29). Decide after the upstream answer, not before.
 
 ## 7. Order of work
 
@@ -246,7 +246,7 @@ Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `
 
 | # | Surface | Today | Change | Count |
 |---|---|---|---|---|
-| 1 | npm package names | `@maplibre-yaml/core`, `astro`, `cli`, `effects`; `maplibre-yaml` wrapper | `@nolli/document`, `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`, bare `nolli`, bare `mapfx`, `maplibre-*` formats; changesets `fixed` group for the four framework packages, plugins outside it | 853 files |
+| 1 | npm package names | `@maplibre-yaml/core`, `astro`, `cli`, `effects`; `maplibre-yaml` wrapper | `@nolli/document`, `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`, bare `nolli`, `maplibre-gl-effects`, `maplibre-gl-*` formats; changesets `fixed` group for the four framework packages, plugins outside it | 853 files |
 | 2 | Element tags | `<ml-map>`, `<ml-scrollytelling>` | `<map-doc>`, `<map-story>`; old tags registered as aliases | 441 / 120 |
 | 3 | Custom events | `ml-map:loading` | dispatch both old and new names during the alias period | few |
 | 4 | CSS classes | `ml-*` prefix | **deliberately unchanged**; say so in the upgrade guide ("ml" reads as map layer; students' stylesheets keep working) | 93 |
@@ -268,7 +268,7 @@ Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `
 3. Rename the repository on GitHub (redirects clones, links and the beads sync ref). Update the references in item 11.
 4. Switch DNS: `nolli.dev` live, old domain redirecting path-for-path, schema files served at both.
 5. Deploy docs; update the student template repository and map-party.
-6. Announce; awesome-maplibre entries for `mapfx`, the formats plugin and the framework.
+6. Announce; awesome-maplibre entries for `maplibre-gl-effects`, the formats plugin and the framework.
 
 Rollback is cheap at every step before the announcement: old packages and the old domain keep working throughout.
 
