@@ -40,7 +40,11 @@ bead: ml-chh.20 (parent ml-6cc; contract plan 2026-12-27-001 R7, AE3, KTD9)
 
 ## Maintainer decisions
 
-**Resolved 2026-12-28: D1–D8 approved as recommended.** D1 floor 5.24; D2 keep the Mercator-plane frames, documented; D3 shadows on the sphere deferred (ml-chh.20.1); D4 pole caps deferred (ml-chh.20.2); D5 size growth approved as listed; D6 approximate joint bisector on the globe; D7 match MapLibre's static extrusions; D8 the four-PR split below. The options considered are kept for the record:
+**Resolved 2026-12-28: D1–D8 approved as recommended.** D1 floor 5.24; D2 keep the Mercator-plane frames, documented; D3 shadows on the sphere deferred (ml-chh.20.1); D4 pole caps deferred (ml-chh.20.2); D5 size growth approved as listed; D6 approximate joint bisector on the globe; D7 match MapLibre's static extrusions; D8 the four-PR split below.
+
+**D5 amended 2026-12-28:** globe code ships as a lazy `backends/globe.js` loaded on the first sphere frame; Mercator-only pages pay the stub and wiring, measured +317 B npm / +248 B CDN on fills; the inline estimate (+0.6–0.9 KB per backend) was low (fills measured +1.8 KB npm inline).
+
+The options considered are kept for the record:
 
 - **D1. Globe floor.** Keep 5.24, which is the matrix value and the lowest tested 5.x leg (recommended). The alternative is 5.0 to match core's flow layers, which would need a 5.0.x CI run.
 - **D2. `i.world` and `i.camera` on the sphere.** Keep the Mercator-plane definition and document it (recommended), or define geodesic metres. Geodesic metres would make the same effect read different values on the same view.
