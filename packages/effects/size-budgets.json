@@ -26,7 +26,9 @@
     "backends/lines.browser.js": 23947,
     "backends/lines.js": 31865,
     "backends/screen.browser.js": 16688,
-    "backends/screen.js": 21288
+    "backends/screen.js": 21288,
+    "backends/tiles.browser.js": 11778,
+    "backends/tiles.js": 15053
   },
   "dts": {
     "total": 61027

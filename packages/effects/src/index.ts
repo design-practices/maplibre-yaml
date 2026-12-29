@@ -27,8 +27,8 @@
  * });
  * ```
  *
- * One definition applies to fill-extrusion, fill and line layers: the
- * layer's type picks the backend that draws it. (`backend:` still pins an
+ * One definition applies to fill-extrusion, fill, line and 3d-tiles layers:
+ * the layer's type picks the backend that draws it. (`backend:` still pins an
  * effect to one backend, but it is deprecated.)
  *
  * A document's `runtime.screen` (v1 `screen:`) runs full-frame passes
@@ -47,7 +47,7 @@ setOnRegister(installEffectsHost);
 
 export { z } from "zod/v3";
 export { registerEffect, effectRegistry, EffectRegistry } from "./registry";
-export { backends, extrusions, screen, fills, lines } from "./backends";
+export { backends, extrusions, screen, fills, lines, tiles } from "./backends";
 export {
   attachEffects,
   validateEffect,

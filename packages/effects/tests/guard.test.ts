@@ -37,7 +37,8 @@ type MatrixCell = { kind: string; projection: string; status: string; floor: str
 const matrix = JSON.parse(readFileSync(MATRIX_FILE, "utf8")) as { cells: MatrixCell[] };
 
 const KINDS: GuardKind[] = ["extrusion", "fill", "line", "frame"];
-const LABELS: Record<GuardKind, string> = { extrusion: "extrusions", fill: "fills", line: "lines", frame: "the whole frame" };
+// tiles (ml-3mwb.7.17): its floor is 5.24 on every projection, so tests/tiles-backend.test.ts has its guard cases
+const LABELS: Record<GuardKind, string> = { extrusion: "extrusions", fill: "fills", line: "lines", frame: "the whole frame", tiles: "3D Tiles meshes" };
 /** Every bead the matrix names: none may reach a reason, a warning or a bundle. */
 const BEADS = [...new Set(matrix.cells.flatMap((c) => [c.bead, ...(c.note?.match(/ml-[\w.]+/g) ?? [])]).filter(Boolean))] as string[];
 

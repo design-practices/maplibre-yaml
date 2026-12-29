@@ -36,6 +36,7 @@ import { FILL_VERTEX_SHADER, fillVertexShader } from "../src/backends/fills/impl
 import { buildLineFragmentShader } from "../src/backends/lines/shader";
 import { expandProjection } from "./helpers";
 import { buildScreenShader } from "../src/backends/screen/shader";
+import { assembleTilesFragment } from "../src/backends/tiles/impl";
 import { attributeLayout } from "../src/backends/shared/feature-table";
 import { packVertices, readVertex, STAGING } from "../src/backends/extrusions/vertex-format";
 import { blueprint, tonalHatch } from "../src/builtins";
@@ -118,7 +119,6 @@ describe("neutral values", () => {
     expect(CONTRACT_KINDS.map((k) => k.id)).toEqual([
       ...BUILT_KINDS,
       "model",
-      "tiles",
       "circle",
       "symbol",
       "heatmap",
@@ -174,6 +174,8 @@ const LINE_FS = buildLineFragmentShader(
 );
 
 // the whole frame: a pass that reads every frame input (ml-3mwb.7.10)
+// the 3D Tiles mesh's function-form assembly (backends/tiles/impl.ts), what three.js's shader calls
+const TILES_FS = assembleTilesFragment("vec4 effect_color(EffectInput i) { return vec4(i.uv, i.screen.x, 1.0); }", [], [], null);
 const FRAME_FS = buildScreenShader("vec4 effect_color(EffectInput i) { return i.color; }", [], false);
 
 type Today = Partial<Record<ScalarInputName, { value: string; evidence: [src: string, line: string][] }>>;
@@ -236,6 +238,7 @@ const TODAY: Record<BuiltKind, Today> = {
   },
   line: {}, // read from the line shader's own main() below
   frame: {}, // and the frame's
+  tiles: {}, // and the 3D Tiles mesh's (ml-3mwb.7.17)
 };
 
 /** Every `i.<name> = <GLSL literal>;` an assembled shader's main() writes. */
@@ -250,6 +253,7 @@ function constants(src: string): Today {
 }
 TODAY.line = constants(LINE_FS);
 TODAY.frame = constants(FRAME_FS);
+TODAY.tiles = constants(TILES_FS);
 
 const same = (type: string, a: string, b: string) => expect(literal(type, a), `${a} vs ${b}`).toEqual(literal(type, b));
 

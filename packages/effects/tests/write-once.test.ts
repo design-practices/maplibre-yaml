@@ -45,9 +45,18 @@ const unpinned = (type: string, over: Partial<EffectDefinition<unknown>> = {}): 
     ...over,
   }) as EffectDefinition<unknown>;
 
-/** A map holding one layer of each type named, id `<type>-layer`. */
+/**
+ * A map holding one layer of each type named, id `<type>-layer`. A
+ * `3d-tiles` layer is what @maplibre-yaml/3d-tiles puts on the map: a
+ * MapLibre custom layer whose implementation names the document's type.
+ */
 function mapOf(...types: string[]): MapLibreMap {
-  const layers = new Map(types.map((type) => [`${type}-layer`, { id: `${type}-layer`, type }]));
+  const layers = new Map(
+    types.map((type) => [
+      `${type}-layer`,
+      type === "3d-tiles" ? { id: `${type}-layer`, type: "custom", implementation: { layerType: "3d-tiles" } } : { id: `${type}-layer`, type },
+    ])
+  );
   return { getLayer: (id: string) => layers.get(id) } as unknown as MapLibreMap;
 }
 
@@ -102,24 +111,25 @@ describe("the layer's type picks the backend", () => {
     expect(backendFor("fill-extrusion")).toBe(backends.extrusions);
     expect(backendFor("fill")).toBe(backends.fills);
     expect(backendFor("line")).toBe(backends.lines);
+    expect(backendFor("3d-tiles")).toBe(backends.tiles);
     for (const type of [...UNBUILT, "background", "custom", undefined]) expect(backendFor(type)).toBeUndefined();
     // the screen backend draws the whole frame, never a layer
     expect(LAYER_BACKENDS).not.toContain(backends.screen as unknown as Backend);
   });
 
-  it("one definition on a fill-extrusion, a fill and a line layer attaches through three backends", () => {
+  it("one definition on a fill-extrusion, a fill, a line and a 3D Tiles layer attaches through four backends", () => {
     const drawn = spyBackends();
     const r = new EffectRegistry();
     r.register(unpinned("wo-everywhere"));
     const fx = attachEffects(
-      mapOf("fill-extrusion", "fill", "line"),
-      ["fill-extrusion-layer", "fill-layer", "line-layer"].map((layerId) => ({ layerId, effect: { type: "wo-everywhere" } })),
+      mapOf("fill-extrusion", "fill", "line", "3d-tiles"),
+      ["fill-extrusion-layer", "fill-layer", "line-layer", "3d-tiles-layer"].map((layerId) => ({ layerId, effect: { type: "wo-everywhere" } })),
       {},
       r
     );
-    expect(drawn).toEqual(["extrusions:fill-extrusion-layer", "fills:fill-layer", "lines:line-layer"]);
-    expect(fx.effects.map((e) => e.active)).toEqual([true, true, true]);
-    expect(fx.effects.map((e) => e.backend)).toEqual(["extrusions", "fills", "lines"]);
+    expect(drawn).toEqual(["extrusions:fill-extrusion-layer", "fills:fill-layer", "lines:line-layer", "tiles:3d-tiles-layer"]);
+    expect(fx.effects.map((e) => e.active)).toEqual([true, true, true, true]);
+    expect(fx.effects.map((e) => e.backend)).toEqual(["extrusions", "fills", "lines", "tiles"]);
     // the same definition and params reached each backend
     for (const backend of LAYER_BACKENDS) {
       const ctx = vi.mocked(backend.attach).mock.calls[0]![0];

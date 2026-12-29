@@ -27,8 +27,8 @@
  * @internal
  */
 
-/** The kinds whose `i.*` assembly is built: extrusion walls and roofs, fills, lines and the whole frame (screen passes). @internal */
-export const BUILT_KINDS = ["wall", "roof", "fill", "line", "frame"] as const;
+/** The kinds whose `i.*` assembly is built: extrusion walls and roofs, fills, lines, the whole frame (screen passes) and 3D Tiles meshes. @internal */
+export const BUILT_KINDS = ["wall", "roof", "fill", "line", "frame", "tiles"] as const;
 
 /** One built kind. @internal */
 export type BuiltKind = (typeof BUILT_KINDS)[number];
@@ -89,7 +89,7 @@ export type EffectInputName = ScalarInputName | (typeof CONTRACT_STRUCT_INPUTS)[
  *
  * @internal
  */
-export type Neutral = string | readonly [wall: string, roof: string, fill: string, line: string, frame: string];
+export type Neutral = string | readonly [wall: string, roof: string, fill: string, line: string, frame: string, tiles: string];
 
 /**
  * Every scalar input's neutral value: what the shared assembly (`glsl.ts`
@@ -113,7 +113,12 @@ export type Neutral = string | readonly [wall: string, roof: string, fill: strin
  *   its flat-kind value (a fill's), and `sun`, `lit` and `camera` their
  *   neutral values: the screen layer uploads no light or camera;
  * - `color`, `frameUv` and `frameSize`, the frame's own inputs, read
- *   (0, 0, 0, 0), (0.5, 0.5) and (1, 1) on every layer kind.
+ *   (0, 0, 0, 0), (0.5, 0.5) and (1, 1) on every layer kind;
+ * - on a 3D Tiles mesh (ml-3mwb.7.17) `uv` and `faceSize` read their
+ *   flat-kind values (a tileset's texture coordinates are not the
+ *   contract's uv), `edge` 1024 (no edge distances), and `along`,
+ *   `across` and `width` 0; `isRoof` is supplied (its neutral, true, is
+ *   never read there).
  *
  * @internal
  */
@@ -123,7 +128,7 @@ export const CONTRACT_NEUTRALS = {
   normal: "vec3(0.0, 0.0, 1.0)",
   diffuse: "0.9196919",
   height: "0.0",
-  isRoof: ["false", "true", "true", "true", "true"],
+  isRoof: ["false", "true", "true", "true", "true", "true"],
   screen: "vec2(0.0)",
   time: "0.0",
   world: "vec3(0.0)",
@@ -131,7 +136,7 @@ export const CONTRACT_NEUTRALS = {
   lit: "1.0",
   feature: "0.0",
   camera: "vec3(0.0)",
-  edge: ["0.0", "1024.0", "1024.0", "1024.0", "1024.0"],
+  edge: ["0.0", "1024.0", "1024.0", "1024.0", "1024.0", "1024.0"],
   along: "0.0",
   across: "0.0",
   width: "0.0",

@@ -12,7 +12,10 @@ import { defineConfig } from "tsup";
  *   stub (which the built-ins import) loads it on the first extrusion
  *   effect or shadow-only caster. `backends/lines.js` is the line backend's
  *   (ml-3mwb U9), loaded by the `backends.lines` stub on the first line
- *   effect.
+ *   effect. `backends/tiles.js` is the 3D Tiles backend's (ml-3mwb.7.17),
+ *   loaded by the `backends.tiles` stub on the first effect on a
+ *   `3d-tiles` layer's mesh; it imports no three.js (the mesh's renderer,
+ *   @maplibre-yaml/3d-tiles, applies the program it assembles).
  * - `mesh-worker.js`: the tile-mesh worker every backend shares (it
  *   dispatches on the request's `kind`), fully self-contained (the tile
  *   decoder, earcut and MapLibre's style-spec expression evaluator all run
@@ -97,6 +100,7 @@ export default defineConfig([
       "backends/screen": "src/backends/screen/impl.ts",
       "backends/fills": "src/backends/fills/impl.ts",
       "backends/lines": "src/backends/lines/impl.ts",
+      "backends/tiles": "src/backends/tiles/impl.ts",
     },
     format: ["esm"],
     // Declarations for the public entries only: the lazy backends' types
@@ -146,6 +150,7 @@ export default defineConfig([
       "backends/screen.browser": "src/backends/screen/impl.ts",
       "backends/fills.browser": "src/backends/fills/impl.ts",
       "backends/lines.browser": "src/backends/lines/impl.ts",
+      "backends/tiles.browser": "src/backends/tiles/impl.ts",
     },
     format: ["esm"],
     platform: "browser",
