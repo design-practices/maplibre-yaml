@@ -179,6 +179,9 @@ test.describe(`light.sun on maplibre-gl ${VENDOR_VERSION}`, () => {
   });
 
   test("the document light survives a WebGL context loss: the restored style is lit by the sun, not the stylesheet's light", async ({ page }) => {
+    // maplibre-gl 5 and 6 rebuild the style on a context restore (the case the fix is for); 4.x keeps
+    // its style and relights the restored extrusions differently from a fresh load, whatever light: says.
+    test.skip(Number(VENDOR_VERSION.split(".")[0]) < 5, `a context restore rebuilds the style from maplibre-gl 5 (vendor is ${VENDOR_VERSION})`);
     const errors = guard(page);
     await page.goto("/examples/verification/light-sun.html", { waitUntil: "domcontentloaded" });
     await settled(page);
