@@ -101,6 +101,16 @@ export interface MapProps {
    */
   protomapsKey?: string;
   /**
+   * The page's Google Maps key, for a `provider: google` 3D Tiles source
+   * (Google Photorealistic 3D Tiles; `<ml-map google-maps-key>`,
+   * ml-3mwb.7.17). It keeps the key out of the document and wins over the
+   * source's own `key:`. The key reaches the browser either way: restrict it
+   * to the Map Tiles API and your site's domains in the Google Cloud
+   * console. Read it from an environment variable
+   * (`import.meta.env.PUBLIC_GOOGLE_MAPS_KEY`) rather than writing it here.
+   */
+  googleMapsKey?: string;
+  /**
    * Show author hints on the page wherever it is served (`<ml-map debug>`).
    * The notice always lists failures; hints — did-you-mean suggestions, a
    * key nested under `config:`, coordinates that look swapped, a string
@@ -238,6 +248,16 @@ export interface ScrollytellingProps {
    * (`import.meta.env.PUBLIC_PROTOMAPS_KEY`) rather than writing it here.
    */
   protomapsKey?: string;
+  /**
+   * The page's Google Maps key, for a `provider: google` 3D Tiles source
+   * (`<ml-scrollytelling google-maps-key>`, which hands it to the story's
+   * map; ml-3mwb.7.17). It keeps the key out of the document and wins over
+   * the source's own `key:`. Restrict it to the Map Tiles API and your
+   * site's domains in the Google Cloud console. Read it from an environment
+   * variable (`import.meta.env.PUBLIC_GOOGLE_MAPS_KEY`) rather than writing
+   * it here.
+   */
+  googleMapsKey?: string;
 }
 
 /**

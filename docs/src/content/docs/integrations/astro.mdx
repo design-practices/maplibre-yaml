@@ -754,6 +754,7 @@ interface MapProps {
   allowHtml?: boolean;    // The document's !html popup values render as markup (default false)
   allowedOrigins?: string[]; // Where the document's URLs may point; your site's own origin always may
   protomapsKey?: string;  // Protomaps API key for a hosted Protomaps basemap (protomaps-key)
+  googleMapsKey?: string; // Google Maps key for Google Photorealistic 3D Tiles (google-maps-key)
 }
 ```
 
@@ -809,8 +810,13 @@ the browser either way.
 <Map src="/configs/map.yaml" protomapsKey={import.meta.env.PUBLIC_PROTOMAPS_KEY} />
 ```
 
+**`googleMapsKey`** does the same for [Google Photorealistic 3D
+Tiles](/schema/sources-and-layers/#3d-tiles) (a `provider: google` source), as
+`google-maps-key`. Read it from `import.meta.env.PUBLIC_GOOGLE_MAPS_KEY`, and
+restrict the key to the Map Tiles API and your site in the Google Cloud console.
+
 `FullPageMap` and `Scrollytelling` take the same `src`, `config`, `base`,
-`quiet`, `debug` and `protomapsKey`; `FullPageMap` takes `id`, `camera`,
+`quiet`, `debug`, `protomapsKey` and `googleMapsKey`; `FullPageMap` takes `id`, `camera`,
 `trust`, `allowHtml` and `allowedOrigins` too.
 
 ### FullPageMap component API

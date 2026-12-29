@@ -100,6 +100,7 @@ export const LAYER_TYPES = [
   "background",
   "flow",
   "field",
+  "3d-tiles",
 ] as const;
 
 /** Valid source `type` values, in the order surfaced to users. */
@@ -111,6 +112,7 @@ export const SOURCE_TYPES = [
   "image",
   "video",
   "grid",
+  "3d-tiles",
 ] as const;
 
 /** Valid top-level block `type` values for the block dispatcher. */

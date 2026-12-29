@@ -321,8 +321,8 @@ export class StoryElement {
       if (mapEl) mapEl.toggleAttribute("debug", newValue !== null);
       return;
     }
-    if (name === "protomaps-key") {
-      // The page's Protomaps key (ml-wvt): the story's map reads only its own.
+    if (name === "protomaps-key" || name === "google-maps-key") {
+      // The page's Protomaps key (ml-wvt), and its Google Maps key (ml-3mwb.7.17): the story's map reads only its own.
       const mapEl = this.el.mapElement;
       if (mapEl) this.syncMapBase(mapEl);
       return;
@@ -665,10 +665,11 @@ export class StoryElement {
 
   /**
    * The story's map resolves its document's paths against the story's base,
-   * and draws Protomaps' hosted tiles with the story's `protomaps-key` (ml-wvt).
+   * and draws Protomaps' hosted tiles with the story's `protomaps-key` (ml-wvt)
+   * and Google's 3D Tiles with its `google-maps-key` (ml-3mwb.7.17).
    */
   private syncMapBase(mapEl: MLMap): void {
-    for (const name of ["base", "protomaps-key"]) {
+    for (const name of ["base", "protomaps-key", "google-maps-key"]) {
       const value = this.el.getAttribute(name);
       if (value === null) mapEl.removeAttribute(name);
       else if (mapEl.getAttribute(name) !== value) mapEl.setAttribute(name, value);

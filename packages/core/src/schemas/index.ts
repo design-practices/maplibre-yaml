@@ -90,6 +90,9 @@ export {
   VideoSourceSchema,
   GridSourceSchema,
   GRID_ENCODINGS,
+  TilesSourceSchema,
+  TILES_PROVIDERS,
+  isTilesSource,
   LayerSourceSchema,
 } from "./source.schema";
 
@@ -132,6 +135,7 @@ export {
   BackgroundLayerSchema,
   FlowLayerSchema,
   FieldLayerSchema,
+  TilesLayerSchema,
   LayerSchema,
   LayerReferenceSchema,
   LayerOrReferenceSchema,

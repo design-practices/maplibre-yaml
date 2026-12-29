@@ -2391,6 +2391,10 @@ function withFormatChecks<T>(
   const time = ext.checkTimeParameters(value, version, positions);
   checks.errors.push(...time.errors);
   checks.warnings.push(...time.warnings);
+  // 3D Tiles sources and layers (ml-3mwb.7.17): url/provider, the Google basemap rule, fallbacks.
+  const tiles = ext.checkTilesSources(value, version, positions);
+  checks.errors.push(...tiles.errors);
+  checks.warnings.push(...tiles.warnings);
   // A specific colorRamp warning, or a grid error (`format:` on a grid), or a
   // stac error, replaces the generic "Unknown key" one at the same key.
   const specific = new Set([...cog.warnings, ...grid.errors, ...stac.errors].map((w) => w.path));

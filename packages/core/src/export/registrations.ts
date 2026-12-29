@@ -29,6 +29,7 @@ import {
   GEOPARQUET_ON_EMIT,
 } from "../emitter/lower-formats";
 import { FLOW_FIELD_ON_EMIT, GRID_ON_EMIT } from "../emitter/lower-grid";
+import { lowerTilesLayer, TILES_LAYER_ON_EMIT, TILES_SOURCE_ON_EMIT } from "../emitter/lower-3d-tiles";
 
 /**
  * The default registry every emit path consults.
@@ -121,6 +122,20 @@ exportClasses.register("layer.effect", {
 // projection words each drop (lower-grid.ts).
 exportClasses.register("layer.flow", { class: "no-export", onEmit: FLOW_FIELD_ON_EMIT });
 exportClasses.register("layer.field", { class: "no-export", onEmit: FLOW_FIELD_ON_EMIT });
+// A 3d-tiles layer (ml-3mwb.7.17): drawn by a 3D Tiles renderer; it exports
+// its `fallback:` under its id, or nothing. The hook and the projection share
+// lowerTilesLayer. ctx.value is the layer's style half.
+exportClasses.register("layer.3d-tiles", {
+  class: "exports-with-fallback",
+  onEmit: TILES_LAYER_ON_EMIT,
+  export: (ctx) => {
+    const lowered = lowerTilesLayer(ctx.value as Record<string, unknown>);
+    return {
+      ...(lowered.layer ? { layers: [lowered.layer] } : {}),
+      warnings: [lowered.warning],
+    };
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Source runtime constructs (SOURCE_RUNTIME_KEYS — the live-data machinery)
@@ -195,6 +210,8 @@ exportClasses.register("source.stac", {
 // no-export, because nothing MapLibre draws depends on it (the flow and field
 // layers that draw it are reported under their own constructs).
 exportClasses.register("source.grid", { class: "no-export", onEmit: GRID_ON_EMIT });
+
+exportClasses.register("source.3d-tiles", { class: "no-export", onEmit: TILES_SOURCE_ON_EMIT });
 
 exportClasses.register("format.pmtiles", { class: "exports", onEmit: PMTILES_ON_EMIT });
 

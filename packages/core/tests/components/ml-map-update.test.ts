@@ -1566,6 +1566,24 @@ describe("a protomaps-key change is a fallback rebuild of the map on the hosted 
     expect(renderers).toHaveLength(count);
   });
 
+  it("a google-maps-key change rebuilds too, with the camera carried across (ml-3mwb.7.17)", async () => {
+    const { el } = await mounted(block({}, { mapStyle: DARK }), { "google-maps-key": "AIza_a" });
+    expect(first().options.googleMapsKey).toBe("AIza_a");
+    first().map.camera = { center: [1, 2], zoom: 7, bearing: 30, pitch: 10 };
+    el.setAttribute("google-maps-key", "AIza_b");
+    await settle();
+    expect(renderers).toHaveLength(2);
+    expect(latest().options.googleMapsKey).toBe("AIza_b");
+    expect(latest().options.initialCamera).toEqual({ center: [1, 2], zoom: 7, bearing: 30, pitch: 10 });
+    latest().load();
+    await settle();
+    // The same key again: no rebuild.
+    const count = renderers.length;
+    el.setAttribute("google-maps-key", "AIza_b");
+    await settle();
+    expect(renderers).toHaveLength(count);
+  });
+
   it("a key and a policy change in one turn rebuild once, with both (one path with trust, ml-1lz)", async () => {
     const { el } = await mounted(block({}, { mapStyle: DARK }), { "protomaps-key": "pk_a" });
     el.setAttribute("protomaps-key", "pk_b");

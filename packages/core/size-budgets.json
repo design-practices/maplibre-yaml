@@ -8,6 +8,7 @@
   },
   "tightenBelowPct": 5,
   "chunks": {
+    "chunks/3d-tiles.js": 2146,
     "chunks/classify.js": 16627,
     "chunks/cog-deflate.js": 8521,
     "chunks/cog-jpeg.js": 4802,
@@ -27,7 +28,7 @@
     "chunks/pmtiles.js": 9333,
     "chunks/proj.js": 41671,
     "chunks/protomaps-basemap.js": 10621,
-    "chunks/source-checks.js": 8767,
+    "chunks/source-checks.js": 10011,
     "chunks/stac.js": 6480,
     "chunks/story.js": 15513,
     "chunks/sun.js": 4265,
@@ -53,6 +54,8 @@
     "index.browser.js": "724601 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2799 over 721802 (#278 on its branch), the one-file tooling bundle with the stack's additions. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "dts.total": "1265066 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +15368 over 1249698 (#278 on its branch) for U7's LightingSchema and scene types and U8's screen-pass types, with #258's EffectsAttachOptions (merged after #278's record). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "chunks/story.js": "15513 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +154 over 15359 (main) for U6's setGlobalStateProperty chapter action. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
-    "chunks/update.js": "5792 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +187 over 5605 (main) for U6's sun state writes and U7/U8's lighting and screen live-update plumbing. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit."
+    "chunks/update.js": "5792 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +187 over 5605 (main) for U6's sun state writes and U7/U8's lighting and screen live-update plumbing. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "chunks/3d-tiles.js": "2146 = the new `3d-tiles` core-code chunk (ml-3mwb.7.17 PR A, plan 2026-12-29-001 U3): the 3D Tiles host hand-off, the fallback and its notices, the Google attribution block; loaded only for a document with a 3d-tiles layer. A new chunk's budget at measured; flagged for the maintainer's review in the PR.",
+    "chunks/source-checks.js": "10011 = 3d-tiles PR A (ml-3mwb.7.17 U1): +1244 over 8767 for parser/tiles-checks.ts (url or provider, the Google basemap rule, the terrain warning, the layer/source pairing, the fallback validated as a layer) and its two worded messages. Loaded by every document whose sources need the checks (grid, cloud-native, 3d-tiles). approved by the maintainer 2026-12-29; the alternative is a slot of its own, which costs the CDN entry ~100 B it does not have."
   }
 }

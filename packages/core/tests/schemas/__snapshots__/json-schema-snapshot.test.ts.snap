@@ -1519,6 +1519,42 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                     "patternProperties": {
                       "^x-": {}
                     }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "3d-tiles",
+                        "description": "Source type"
+                      },
+                      "url": {
+                        "$ref": "#/$defs/any/oneOf/0/properties/sources/additionalProperties/anyOf/0/properties/url",
+                        "description": "URL of the tileset.json (OGC 3D Tiles 1.0 or 1.1); or use provider:"
+                      },
+                      "provider": {
+                        "type": "string",
+                        "enum": [
+                          "google"
+                        ],
+                        "description": "A provider's tileset instead of url: google (Photorealistic 3D Tiles; the document then draws no non-Google basemap)"
+                      },
+                      "key": {
+                        "type": "string",
+                        "description": "The provider's API key. Usually left out: the page's google-maps-key wins, and mlym emit writes a placeholder unless --include-key"
+                      },
+                      "attribution": {
+                        "type": "string",
+                        "description": "Attribution text for the tileset"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "patternProperties": {
+                      "^x-": {}
+                    }
                   }
                 ]
               },
@@ -3699,6 +3735,88 @@ exports[`emitted JSON Schema artifacts > any.schema.json matches snapshot 1`] = 
                             "patternProperties": {
                               "^x-": {}
                             }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "type"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/id"
+                          },
+                          "label": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/label"
+                          },
+                          "source": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/source"
+                          },
+                          "minzoom": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/minzoom"
+                          },
+                          "maxzoom": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/maxzoom"
+                          },
+                          "visible": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/visible"
+                          },
+                          "toggleable": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/toggleable"
+                          },
+                          "before": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/before"
+                          },
+                          "metadata": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/metadata"
+                          },
+                          "type": {
+                            "type": "string",
+                            "const": "3d-tiles",
+                            "description": "Layer type: draws a 3d-tiles source's mesh"
+                          },
+                          "effect": {
+                            "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/effect",
+                            "description": "Experimental: a registered shader effect (\`type\` + flat params) that enhances this layer; the layer itself is the static fallback"
+                          },
+                          "ground": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "auto"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "description": "The tileset height (ellipsoidal metres) that sits on the map's ground, or auto (the root bounding volume's lowest point). Default auto"
+                          },
+                          "paint": {
+                            "type": "object",
+                            "properties": {
+                              "3d-tiles-opacity": {
+                                "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/10/properties/paint/properties/flow-trail",
+                                "description": "Mesh opacity, 0 to 1. Default 1"
+                              },
+                              "3d-tiles-color": {
+                                "$ref": "#/$defs/any/oneOf/0/properties/layers/items/anyOf/0/anyOf/0/properties/classify/properties/categories/anyOf/0/additionalProperties",
+                                "description": "A colour multiplied into the mesh. Default \\"#ffffff\\""
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "3D Tiles paint properties",
+                            "patternProperties": {
+                              "^x-": {}
+                            }
+                          },
+                          "fallback": {
+                            "type": "object",
+                            "additionalProperties": {},
+                            "description": "A MapLibre layer without id, drawn under this layer's id when the mesh is not (no 3D Tiles renderer on the page, an older maplibre-gl) and exported by mlym emit"
                           }
                         },
                         "required": [
@@ -6405,6 +6523,42 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                 "patternProperties": {
                   "^x-": {}
                 }
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "3d-tiles",
+                    "description": "Source type"
+                  },
+                  "url": {
+                    "$ref": "#/$defs/map/properties/sources/additionalProperties/anyOf/0/properties/url",
+                    "description": "URL of the tileset.json (OGC 3D Tiles 1.0 or 1.1); or use provider:"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "google"
+                    ],
+                    "description": "A provider's tileset instead of url: google (Photorealistic 3D Tiles; the document then draws no non-Google basemap)"
+                  },
+                  "key": {
+                    "type": "string",
+                    "description": "The provider's API key. Usually left out: the page's google-maps-key wins, and mlym emit writes a placeholder unless --include-key"
+                  },
+                  "attribution": {
+                    "type": "string",
+                    "description": "Attribution text for the tileset"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^x-": {}
+                }
               }
             ]
           },
@@ -8585,6 +8739,88 @@ exports[`emitted JSON Schema artifacts > map.schema.json matches snapshot 1`] = 
                         "patternProperties": {
                           "^x-": {}
                         }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "source",
+                      "type"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/label"
+                      },
+                      "source": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/source"
+                      },
+                      "minzoom": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/minzoom"
+                      },
+                      "maxzoom": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/maxzoom"
+                      },
+                      "visible": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/visible"
+                      },
+                      "toggleable": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/toggleable"
+                      },
+                      "before": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/before"
+                      },
+                      "metadata": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/metadata"
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "3d-tiles",
+                        "description": "Layer type: draws a 3d-tiles source's mesh"
+                      },
+                      "effect": {
+                        "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/effect",
+                        "description": "Experimental: a registered shader effect (\`type\` + flat params) that enhances this layer; the layer itself is the static fallback"
+                      },
+                      "ground": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "auto"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "description": "The tileset height (ellipsoidal metres) that sits on the map's ground, or auto (the root bounding volume's lowest point). Default auto"
+                      },
+                      "paint": {
+                        "type": "object",
+                        "properties": {
+                          "3d-tiles-opacity": {
+                            "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/10/properties/paint/properties/flow-trail",
+                            "description": "Mesh opacity, 0 to 1. Default 1"
+                          },
+                          "3d-tiles-color": {
+                            "$ref": "#/$defs/map/properties/layers/items/anyOf/0/anyOf/0/properties/classify/properties/categories/anyOf/0/additionalProperties",
+                            "description": "A colour multiplied into the mesh. Default \\"#ffffff\\""
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "3D Tiles paint properties",
+                        "patternProperties": {
+                          "^x-": {}
+                        }
+                      },
+                      "fallback": {
+                        "type": "object",
+                        "additionalProperties": {},
+                        "description": "A MapLibre layer without id, drawn under this layer's id when the mesh is not (no 3D Tiles renderer on the page, an older maplibre-gl) and exported by mlym emit"
                       }
                     },
                     "required": [
@@ -10878,6 +11114,42 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                                 "patternProperties": {
                                   "^x-": {}
                                 }
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "3d-tiles",
+                                    "description": "Source type"
+                                  },
+                                  "url": {
+                                    "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source/anyOf/0/anyOf/0/properties/url",
+                                    "description": "URL of the tileset.json (OGC 3D Tiles 1.0 or 1.1); or use provider:"
+                                  },
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "google"
+                                    ],
+                                    "description": "A provider's tileset instead of url: google (Photorealistic 3D Tiles; the document then draws no non-Google basemap)"
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "description": "The provider's API key. Usually left out: the page's google-maps-key wins, and mlym emit writes a placeholder unless --include-key"
+                                  },
+                                  "attribution": {
+                                    "type": "string",
+                                    "description": "Attribution text for the tileset"
+                                  }
+                                },
+                                "required": [
+                                  "type"
+                                ],
+                                "additionalProperties": false,
+                                "patternProperties": {
+                                  "^x-": {}
+                                }
                               }
                             ]
                           },
@@ -13034,6 +13306,88 @@ exports[`emitted JSON Schema artifacts > scrollytelling.schema.json matches snap
                         "patternProperties": {
                           "^x-": {}
                         }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "source",
+                      "type"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/label"
+                      },
+                      "source": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/source"
+                      },
+                      "minzoom": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/minzoom"
+                      },
+                      "maxzoom": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/maxzoom"
+                      },
+                      "visible": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/visible"
+                      },
+                      "toggleable": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/toggleable"
+                      },
+                      "before": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/before"
+                      },
+                      "metadata": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/metadata"
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "3d-tiles",
+                        "description": "Layer type: draws a 3d-tiles source's mesh"
+                      },
+                      "effect": {
+                        "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/effect",
+                        "description": "Experimental: a registered shader effect (\`type\` + flat params) that enhances this layer; the layer itself is the static fallback"
+                      },
+                      "ground": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "auto"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "description": "The tileset height (ellipsoidal metres) that sits on the map's ground, or auto (the root bounding volume's lowest point). Default auto"
+                      },
+                      "paint": {
+                        "type": "object",
+                        "properties": {
+                          "3d-tiles-opacity": {
+                            "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/10/properties/paint/properties/flow-trail",
+                            "description": "Mesh opacity, 0 to 1. Default 1"
+                          },
+                          "3d-tiles-color": {
+                            "$ref": "#/$defs/scrollytelling/properties/layers/items/anyOf/0/anyOf/0/properties/classify/properties/categories/anyOf/0/additionalProperties",
+                            "description": "A colour multiplied into the mesh. Default \\"#ffffff\\""
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "3D Tiles paint properties",
+                        "patternProperties": {
+                          "^x-": {}
+                        }
+                      },
+                      "fallback": {
+                        "type": "object",
+                        "additionalProperties": {},
+                        "description": "A MapLibre layer without id, drawn under this layer's id when the mesh is not (no 3D Tiles renderer on the page, an older maplibre-gl) and exported by mlym emit"
                       }
                     },
                     "required": [

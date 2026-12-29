@@ -71,7 +71,7 @@ import { withBase } from "../utils/base-url";
 
 interface Props extends ScrollytellingProps {}
 
-const { src, config, class: className, debug = false, base, quiet = false, protomapsKey } = Astro.props;
+const { src, config, class: className, debug = false, base, quiet = false, protomapsKey, googleMapsKey } = Astro.props;
 
 if (!src && !config) {
   throw new Error("Scrollytelling component requires either 'src' or 'config' prop");
@@ -123,6 +123,7 @@ const hasSlot = {
   quiet={quiet ? "" : undefined}
   debug={debug ? "" : undefined}
   protomaps-key={protomapsKey || undefined}
+  google-maps-key={googleMapsKey || undefined}
 >
   {/*
     Corner slots (ml-l4y.3). Astro reads a child's `slot="top-left"` as a
@@ -143,6 +144,7 @@ const hasSlot = {
         quiet={quiet ? "" : undefined}
         debug={debug ? "" : undefined}
         protomaps-key={protomapsKey || undefined}
+        google-maps-key={googleMapsKey || undefined}
       >
         {hasSlot["top-left"] && (
           <div {...{ slot: "top-left" }} class="ml-astro-slot" data-ml-slot="top-left">

@@ -87,6 +87,12 @@ export async function emitStyle(
      * ml-wvt). Default: a placeholder in its place, with a warning.
      */
     includeProtomapsKey?: boolean;
+    /**
+     * Write a `provider: google` 3D Tiles source's `key:` into the style's
+     * metadata (`--include-key` too, ml-3mwb.7.17). Default: the
+     * `YOUR_GOOGLE_MAPS_KEY` placeholder.
+     */
+    includeGoogleMapsKey?: boolean;
   } = {},
 ): Promise<{
   style: Record<string, unknown>;
@@ -150,7 +156,10 @@ export async function emitStyle(
     loweringWarnings = [...loweringWarnings, ...fitted.warnings];
   }
 
-  const keyOptions = { includeProtomapsKey: options.includeProtomapsKey === true };
+  const keyOptions = {
+    includeProtomapsKey: options.includeProtomapsKey === true,
+    includeGoogleMapsKey: options.includeGoogleMapsKey === true,
+  };
   let projected = applyRuntimeGate(projectStyle(model, mode, keyOptions), policy);
   if (loweringAssets.length > 0) {
     projected = attachSpriteAssets(projected, loweringAssets);
@@ -346,8 +355,9 @@ export const emitCommand = defineCommand({
     'include-key': {
       type: 'boolean',
       description:
-        "Write the Protomaps basemap's key: into the style. Without it the " +
-        'style reads key=YOUR_PROTOMAPS_KEY, so a shared style.json never carries the key',
+        "Write every provider key the document has into the style: the Protomaps basemap's key: " +
+        "and a Google 3D Tiles source's key:. Without it the style reads YOUR_PROTOMAPS_KEY / " +
+        'YOUR_GOOGLE_MAPS_KEY, so a shared style.json never carries a key',
     },
   },
   async run({ args, rawArgs }) {
@@ -405,7 +415,9 @@ export const emitCommand = defineCommand({
       ({ style, warnings, assets, images } = await emitStyle(parsed.data, mode, policy, {
         loadData: createDataLoader(filePath),
         documentPath: filePath,
+        // One flag covers every provider's key (ml-3mwb.7.17).
         includeProtomapsKey: args['include-key'] === true,
+        includeGoogleMapsKey: args['include-key'] === true,
       }));
     } catch (err) {
       if (err instanceof EmitError) {

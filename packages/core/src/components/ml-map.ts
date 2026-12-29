@@ -581,8 +581,12 @@ export class MLMap extends BaseElement {
   /** The policy each renderer was built with: a different one is a rebuild (ml-1lz). */
   private rendererPolicies = new WeakMap<MapRenderer, CapabilityPolicy>();
 
-  /** The page's Protomaps key each renderer was built with (ml-wvt): one its basemap draws with differently is a rebuild. */
-  private rendererKeys = new WeakMap<MapRenderer, string | null>();
+  /**
+   * The page's keys each renderer was built with: Protomaps (ml-wvt), where
+   * one its basemap draws with differently is a rebuild, and Google Maps
+   * (ml-3mwb.7.17), where any other is.
+   */
+  private rendererKeys = new WeakMap<MapRenderer, [protomaps: string | null, google: string | null]>();
 
   /** `update()`s waiting on their `stac:` sources: each reads the policy again when it resumes. */
   private stacUpdates = 0;
@@ -798,7 +802,7 @@ export class MLMap extends BaseElement {
    * Observed attributes that trigger attributeChangedCallback
    */
   static get observedAttributes(): string[] {
-    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html", "protomaps-key"];
+    return ["src", "config", "quiet", "base", "debug", "camera", "trust", "allowed-origins", "allow-html", "protomaps-key", "google-maps-key"];
   }
 
   /**
@@ -905,6 +909,31 @@ export class MLMap extends BaseElement {
   }
 
   /**
+   * The page's Google Maps key, for a `provider: google` 3D Tiles source
+   * (Google Photorealistic 3D Tiles, ml-3mwb.7.17). Reflects the
+   * `google-maps-key` attribute; `null` when unset.
+   *
+   * @remarks
+   * The Protomaps key's model: it keeps the key out of the document, and it
+   * wins over the source's own `key:`. Without either, the layer draws its
+   * `fallback:` and the map's notice says what to add. The key is never
+   * logged. A key in a page is visible to its visitors, as every browser key
+   * is: restrict it to the Map Tiles API and your site's domains in the
+   * Google Cloud console. Only this element's own key applies:
+   * `<ml-scrollytelling google-maps-key>` hands its own to its map, and the
+   * Astro components set it from their `googleMapsKey` prop. Changing it
+   * builds the map again (camera and state kept).
+   */
+  get googleMapsKey(): string | null {
+    return this.getAttribute("google-maps-key");
+  }
+
+  set googleMapsKey(value: string | null) {
+    if (!value) this.removeAttribute("google-maps-key");
+    else this.setAttribute("google-maps-key", String(value));
+  }
+
+  /**
    * The capability policy this element's next map is built with: `trust`
    * and `allowed-origins`, read from the attributes — the embedder's, never
    * the document's.
@@ -919,13 +948,16 @@ export class MLMap extends BaseElement {
    * `mapBlock` (the document it shows or is given): the policy (ml-1lz,
    * ml-wzd), and the key its basemap draws Protomaps' hosted tiles with
    * (ml-wvt) — a `pmtiles:` or style-URL basemap has none, so a changed
-   * `protomaps-key` leaves it as built.
+   * `protomaps-key` leaves it as built — and the page's Google Maps key
+   * (ml-3mwb.7.17).
    */
   private builtWithAttributes(renderer: MapRenderer, mapBlock: MapBlock): boolean {
     const basemap = basemapOf(mapBlock);
+    const keys = this.rendererKeys.get(renderer);
     return (
       JSON.stringify(this.rendererPolicies.get(renderer)) === JSON.stringify(this.capabilityPolicy()) &&
-      hostedProtomapsKey(basemap, this.rendererKeys.get(renderer)) === hostedProtomapsKey(basemap, this.protomapsKey)
+      hostedProtomapsKey(basemap, keys?.[0]) === hostedProtomapsKey(basemap, this.protomapsKey) &&
+      (keys?.[1] ?? null) === this.googleMapsKey
     );
   }
 
@@ -1172,7 +1204,7 @@ export class MLMap extends BaseElement {
     // element class was registered) is an own data property that shadows the
     // accessor and would be silently ignored. Re-route it through the setter
     // (the standard custom-element `_upgradeProperty` pattern).
-    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "config"] as const) this.upgradeProperty(name);
+    for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "googleMapsKey", "config"] as const) this.upgradeProperty(name);
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
@@ -1194,7 +1226,7 @@ export class MLMap extends BaseElement {
    * Re-apply an own property set on the element before it was upgraded, so
    * it reaches the class accessor instead of shadowing it.
    */
-  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins" | "protomapsKey"): void {
+  private upgradeProperty(name: "config" | "base" | "camera" | "trust" | "allowHtml" | "allowedOrigins" | "protomapsKey" | "googleMapsKey"): void {
     if (Object.prototype.hasOwnProperty.call(this, name)) {
       const self = this as unknown as Record<string, unknown>;
       const value = self[name];
@@ -1237,7 +1269,7 @@ export class MLMap extends BaseElement {
       return;
     }
 
-    if (name === "trust" || name === "allowed-origins" || name === "allow-html" || name === "protomaps-key") {
+    if (name === "trust" || name === "allowed-origins" || name === "allow-html" || name === "protomaps-key" || name === "google-maps-key") {
       // The map is rebuilt with the new policy or Protomaps key, once, at the end of the turn.
       if (this.initialized) this.schedulePolicyChange(name === "protomaps-key" ? oldValue : undefined);
       return;
@@ -2200,6 +2232,8 @@ export class MLMap extends BaseElement {
     // The page's Protomaps key (ml-wvt): this element's own `protomaps-key`
     // (a story hands its own to its map).
     const pageKey = this.protomapsKey;
+    // The page's Google Maps key (ml-3mwb.7.17), the same way.
+    const googleKey = this.googleMapsKey;
     const renderer: MapRenderer = new MapRenderer(
       container,
       denormalizeConfig(model),
@@ -2208,6 +2242,7 @@ export class MLMap extends BaseElement {
         ...denormalizeOptions(model),
         // The page's Protomaps key (ml-wvt): the renderer applies it.
         ...(pageKey ? { protomapsKey: pageKey } : {}),
+        googleMapsKey: googleKey || undefined,
         chrome: slots.chrome,
         legendElement: slots.legendElement,
         ...(sourceData ? { sourceData } : {}),
@@ -2314,7 +2349,7 @@ export class MLMap extends BaseElement {
     );
     built = renderer;
     this.rendererPolicies.set(renderer, policy);
-    this.rendererKeys.set(renderer, pageKey);
+    this.rendererKeys.set(renderer, [pageKey, googleKey]);
 
     // Set up event forwarding
     this.setupEventForwarding(renderer, swapping);

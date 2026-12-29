@@ -226,6 +226,7 @@ npx maplibre-yaml@latest preview <file> [options]
 | `--no-open` | boolean |         | Don't open a browser tab (by default `preview` opens one) |
 | `--debug`   | boolean | `false` | Show a panel with the parsed document as JSON. Maps only |
 | `--protomaps-key` | string | | A Protomaps API key for a document whose [hosted Protomaps basemap](/guides/host-your-own-basemap/#page-key) leaves the key to the page (`mapStyle: { flavor: dark }`). Without the flag, the `PROTOMAPS_KEY` environment variable — which keeps the key out of your shell history; the flag wins |
+| `--google-maps-key` | string | | A Google Maps key for a document whose [Google 3D Tiles source](/schema/sources-and-layers/#3d-tiles) (`provider: google`) leaves the key to the page. Without the flag, the `GOOGLE_MAPS_KEY` environment variable; the flag wins |
 
 A mistake in the file shows as an overlay with the field path and message,
 in place of the map. A status bar at the bottom shows whether the server is
@@ -268,7 +269,7 @@ npx maplibre-yaml@latest emit <file> [options]
 | `--target` | | string | | The maplibre-gl version the style is for, e.g. `5.6.0`. Features that version lacks (such as `state:` below its minimum, or `color-relief` below 5.6) are reported |
 | `--trust` | | string | | Deprecated, and has no effect: it is no longer listed in `--help`, and passing it prints a note. Trust gates raw `!html` in popups and `click.emit` host events, and neither is part of a `style.json`, so it never changed the exported file. A later release will remove it |
 | `--sprite-base` | | string | | Absolute URL where the folder holding the style will be served. Required, with `--out`, when the document generates sprite images (markers, `images:`), because MapLibre rejects relative sprite URLs |
-| `--include-key` | | boolean | off | Write a [hosted Protomaps basemap](/guides/host-your-own-basemap/#hosted-export)'s `key:` into the style. Without it the style reads `key=YOUR_PROTOMAPS_KEY`, with a warning, so a shared `style.json` never carries the key. An error when the document has no `key:` (the page supplies it) |
+| `--include-key` | | boolean | off | Write every provider key the document has into the style: a [hosted Protomaps basemap](/guides/host-your-own-basemap/#hosted-export)'s `key:`, and a [Google 3D Tiles source](/schema/sources-and-layers/#3d-tiles)'s `key:` (in the style's `metadata`). Without it the style reads `key=YOUR_PROTOMAPS_KEY` and `YOUR_GOOGLE_MAPS_KEY`, with a warning, so a shared `style.json` never carries a key. An error when the document has no Protomaps `key:` (the page supplies it) |
 
 Warnings go to stderr, so `npx maplibre-yaml@latest emit map.yaml > style.json`
 keeps the JSON clean. A part of the document with no style.json form prints

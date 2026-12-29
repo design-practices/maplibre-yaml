@@ -281,7 +281,7 @@ chapters:
     for (const schema of [LayerSchema, LayerV2Schema]) {
       expect(schema).toBeInstanceOf(z.ZodDiscriminatedUnion);
       const union = schema as unknown as z.ZodDiscriminatedUnion<"type", z.ZodDiscriminatedUnionOption<"type">[]>;
-      expect(union.options).toHaveLength(12);
+      expect(union.options).toHaveLength(13);
       expect([...union.optionsMap.keys()]).toContain("fill-extrusion");
     }
     // composable as before: a union containing it, a parse of one layer

@@ -58,6 +58,7 @@ import type { StartedOpen, StartedTail } from "./cloud-host";
 import { GridSourceManager } from "./grid-sources";
 import type { GridField } from "./grid-host";
 import { isGridSource } from "../schemas/source.schema";
+import type { TilesPageOptions } from "./tiles-layers";
 // The `flow` and `field` layers are the `flow` chunk's (flow and field layers
 // U5, KTD1), kept by their own manager.
 import { FlowLayerManager } from "./flow-layers";
@@ -375,6 +376,11 @@ export interface LayerManagerDataOptions {
    */
   capabilities?: CapabilityPolicy;
   /**
+   * The page's Google Maps key and the map's corner system, for `3d-tiles`
+   * layers (ml-3mwb.7.17): handed to the `3d-tiles` chunk.
+   */
+  tiles?: TilesPageOptions;
+  /**
    * A `type: time` parameter's current value by key (ml-nb1.4 U6), which
    * fills `{key}` in a source's `url` / `tiles` as the spec enters this
    * manager; `undefined` for any other word. Absent: nothing is filled.
@@ -423,8 +429,14 @@ function preloadImage(url: string): Promise<boolean> {
  * Manages map layers and their data sources
  */
 export class LayerManager {
-  private map: MapLibreMap;
-  private callbacks: LayerManagerCallbacks;
+  // `map`, `callbacks`, `destroyed`, `claimedLayerIds`, `namedSources`,
+  // `policy`, `tilesPage`, `refused`, `addClaimedLayer` and `resolveBefore`
+  // are what the `3d-tiles` chunk uses of this manager
+  // (renderer/tiles-layers.ts, `TilesManagerSide`): internal, not API.
+  /** @internal */
+  map: MapLibreMap;
+  /** @internal */
+  callbacks: LayerManagerCallbacks;
   private dataFetcher: DataFetcher;
   /**
    * The live-data managers (polling, streaming, merging), null until a
@@ -434,7 +446,8 @@ export class LayerManager {
    */
   private live: LiveData | null = null;
   /** `destroy()` ran: a pipeline whose chunk arrives afterwards never starts. */
-  private destroyed = false;
+  /** @internal */
+  destroyed = false;
   /** Aborted by `destroy()`: the GeoJSON `url:` downloads still in flight stop (ml-r89). */
   private readonly teardown = new AbortController();
   /** `pause()` ran and `resume()` has not: a pipeline that starts meanwhile starts paused. */
@@ -460,9 +473,10 @@ export class LayerManager {
   private sourceData: Map<string, FeatureCollection>;
   private layerToSource: Map<string, string>;
   /** Layer ids this manager has added (or is adding): a repeat is refused. */
-  private claimedLayerIds = new Set<string>();
-  /** Block-level `sources:` specs, kept for their YAML-only refresh config. */
-  private namedSources: Map<string, Record<string, unknown>>;
+  /** @internal */
+  claimedLayerIds = new Set<string>();
+  /** Block-level `sources:` specs, kept for their YAML-only refresh config. @internal */
+  namedSources: Map<string, Record<string, unknown>>;
   /** How many live layers reference each named source. */
   private sourceRefCounts: Map<string, number>;
   /** Named sources with a refresh/stream pipeline currently running. */
@@ -562,8 +576,10 @@ export class LayerManager {
    * anchor) lands in the same slot.
    */
   private parkedAnchors = new Map<string, string | undefined>();
-  /** The renderer's capability policy (see LayerManagerDataOptions). */
-  private policy: CapabilityPolicy | undefined;
+  /** The renderer's capability policy (see LayerManagerDataOptions). @internal */
+  policy: CapabilityPolicy | undefined;
+  /** What the page gives `3d-tiles` layers (see LayerManagerDataOptions). @internal */
+  tilesPage: TilesPageOptions | undefined;
   /** `source\0url` refusals already reported by `registerSources` (once each, until the source goes). */
   private reportedRefusals = new Set<string>();
   /** Sources that are now the empty stand-in of a refusal (see {@link standIn}). */
@@ -594,6 +610,7 @@ export class LayerManager {
     this.columnsFor = data.columnsFor ?? (() => undefined);
     this.namedSourcesNeedingIds = data.namedSourcesNeedingIds ?? new Set();
     this.policy = data.capabilities;
+    this.tilesPage = data.tiles;
     this.large = data.largeGeoJSON;
     this.timeValue = data.timeValue ?? (() => undefined);
     this.time = timeSources(
@@ -660,6 +677,8 @@ export class LayerManager {
       const spec = this.time.fill(id, authored);
       this.namedSources.set(id, spec as Record<string, unknown>);
       this.sourceSpecs.set(id, spec as Record<string, unknown>);
+      // 3D Tiles are never MapLibre's: the `3d-tiles` chunk reads them, refusal included (ml-3mwb.7.17).
+      if ((spec as { type?: unknown }).type === "3d-tiles") continue;
       // A URL the page's allowedOrigins refuse (ml-k8l): never fetched.
       // Checked even when the map has a source of this id already (a
       // basemap's): a grid is never on the map, so it would still be read.
@@ -707,7 +726,8 @@ export class LayerManager {
    * re-targeted source as it was — its previous data stays — and stands an
    * empty one in for a new source ({@link standIn}), so its layers still add.
    */
-  private refused(sourceId: string, spec: Record<string, unknown>, once = false): boolean {
+  /** @internal */
+  refused(sourceId: string, spec: Record<string, unknown>, once = false): boolean {
     const error = originRefusal(this.policy, sourceUrls(spec), containerUrls(spec));
     if (!error) return false;
     this.failed.add(sourceId);
@@ -1738,14 +1758,18 @@ export class LayerManager {
   }
 
   /** `beforeId` when the map has it, else the layer's own `before:` handling. */
-  private resolveBefore(layer: Layer, beforeId: string | undefined): string | undefined {
+  /** @internal */
+  resolveBefore(layer: Layer, beforeId: string | undefined): string | undefined {
     if (beforeId !== undefined && typeof this.map.getLayer === "function" && this.map.getLayer(beforeId)) return beforeId;
     return this.beforeOrTop(layer);
   }
 
-  private async addClaimedLayer(layer: Layer, beforeId: string | undefined, awaitData: boolean): Promise<void> {
+  /** @internal */
+  async addClaimedLayer(layer: Layer, beforeId: string | undefined, awaitData: boolean): Promise<void> {
     // A flow or field layer is a custom layer over a grid, never over a MapLibre source (U5).
     if (isFlowLayerType(layer.type)) return this.addFlowLayer(layer, layer.type, beforeId, awaitData);
+    // A 3d-tiles layer: a registered host's custom layer, else its fallback (the `3d-tiles` chunk, ml-3mwb.7.17).
+    if (layer.type === "3d-tiles") return (await getDecoder("3d-tiles")).addTilesLayer(this, layer, beforeId, awaitData);
     // Background layers are sourceless by spec — resolving a source for one
     // dereferenced `layer.source.type` on undefined and threw, so a
     // schema-valid background layer killed the whole document (ml-chf).

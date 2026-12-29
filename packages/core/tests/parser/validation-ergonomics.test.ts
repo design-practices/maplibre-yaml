@@ -96,7 +96,7 @@ describe("discriminated-union messages (product surface — snapshot)", () => {
     );
     expect(result.success).toBe(false);
     expect(result.errors[0].message).toBe(
-      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background, flow, field. Did you mean "circle"?'
+      'Unknown layer type "circl". Valid types: circle, line, fill, symbol, raster, fill-extrusion, heatmap, hillshade, color-relief, background, flow, field, 3d-tiles. Did you mean "circle"?'
     );
   });
 
@@ -108,7 +108,7 @@ describe("discriminated-union messages (product surface — snapshot)", () => {
     );
     expect(result.success).toBe(false);
     expect(result.errors[0].message).toBe(
-      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid. Did you mean "geojson"?'
+      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid, 3d-tiles. Did you mean "geojson"?'
     );
   });
 
@@ -122,7 +122,7 @@ describe("discriminated-union messages (product surface — snapshot)", () => {
     const err = result.errors.find((e) => e.message.includes("source type"));
     expect(err).toBeDefined();
     expect(err!.message).toBe(
-      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid. Did you mean "geojson"?'
+      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid, 3d-tiles. Did you mean "geojson"?'
     );
   });
 
@@ -246,7 +246,7 @@ describe("valid source type failing for another reason (not 'unknown type')", ()
     expect(result.success).toBe(false);
     const err = result.errors.find((e) => e.message.includes("source type"));
     expect(err!.message).toBe(
-      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid. Did you mean "geojson"?'
+      'Unknown source type "geojsn". Valid types: geojson, vector, raster, raster-dem, image, video, grid, 3d-tiles. Did you mean "geojson"?'
     );
   });
 });

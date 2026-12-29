@@ -34,6 +34,7 @@ import type {
   ImageSourceSchema,
   VideoSourceSchema,
   GridSourceSchema,
+  TilesSourceSchema,
   LayerSourceSchema,
 
   // Layer types
@@ -48,6 +49,7 @@ import type {
   FillExtrusionLayerSchema,
   BackgroundLayerSchema,
   FlowLayerSchema,
+  TilesLayerSchema,
   FieldLayerSchema,
 
   // Map types
@@ -78,6 +80,7 @@ export type RasterDEMSourceConfig = z.infer<typeof RasterDEMSourceSchema>;
 export type ImageSourceConfig = z.infer<typeof ImageSourceSchema>;
 export type VideoSourceConfig = z.infer<typeof VideoSourceSchema>;
 export type GridSourceConfig = z.infer<typeof GridSourceSchema>;
+export type TilesSourceConfig = z.infer<typeof TilesSourceSchema>;
 export type LayerSource = z.infer<typeof LayerSourceSchema>;
 
 // Layer types
@@ -92,6 +95,7 @@ export type HeatmapLayer = z.infer<typeof HeatmapLayerSchema>;
 export type FillExtrusionLayer = z.infer<typeof FillExtrusionLayerSchema>;
 export type BackgroundLayer = z.infer<typeof BackgroundLayerSchema>;
 export type FlowLayer = z.infer<typeof FlowLayerSchema>;
+export type TilesLayer = z.infer<typeof TilesLayerSchema>;
 export type FieldLayer = z.infer<typeof FieldLayerSchema>;
 
 // Map types
@@ -117,4 +121,5 @@ export type AnyLayer =
   | FillExtrusionLayer
   | BackgroundLayer
   | FlowLayer
-  | FieldLayer;
+  | FieldLayer
+  | TilesLayer;

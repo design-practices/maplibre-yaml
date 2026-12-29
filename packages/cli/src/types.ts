@@ -38,6 +38,8 @@ export interface PreviewOptions {
   debug?: boolean;
   /** The page's Protomaps key (`--protomaps-key`, ml-wvt), as `protomaps-key` on the map's container. */
   protomapsKey?: string;
+  /** The page's Google Maps key (`--google-maps-key`, ml-3mwb.7.17), as `google-maps-key` on the map's container. */
+  googleMapsKey?: string;
 }
 
 export type ExitCode = 0 | 1 | 2 | 3 | 4;

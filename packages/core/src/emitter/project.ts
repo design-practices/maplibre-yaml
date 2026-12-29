@@ -43,6 +43,8 @@ import {
   layerOverGridWarning,
   lowerGridSource,
 } from "./lower-grid";
+import { lowerTilesLayer, lowerTilesSource, TILES_SOURCES_METADATA_KEY } from "./lower-3d-tiles";
+import { isTilesSource } from "../schemas/source.schema";
 import { isProtomapsBasemap, PROTOMAPS_KEY_PLACEHOLDER, PROTOMAPS_TILEJSON } from "../schemas/basemap.schema";
 import { needsFeatureIds, withGeneratedIds } from "../interactions/feature-ids";
 
@@ -126,6 +128,12 @@ export interface ProjectStyleOptions {
    * placeholder's warning.
    */
   includeProtomapsKey?: boolean;
+  /**
+   * Write a `provider: google` 3D Tiles source's `key:` into the style's
+   * metadata (`mlym emit --include-key`, which covers every provider's key;
+   * ml-3mwb.7.17). Default: the `YOUR_GOOGLE_MAPS_KEY` placeholder.
+   */
+  includeGoogleMapsKey?: boolean;
 }
 
 export interface EmitResult {
@@ -560,6 +568,9 @@ export function projectStyle(
   // Grid sources (ml-nb1.2): not MapLibre sources, so never copied into
   // `sources`; their declarations ride the style's root `metadata` instead.
   const gridSources: Record<string, unknown> = {};
+  // 3D Tiles sources (ml-3mwb.7.17): not MapLibre sources either; their
+  // declarations ride `metadata` under their own key (lower-3d-tiles.ts).
+  const tilesSources: Record<string, unknown> = {};
   // Named GeoJSON sources a `hover.highlight` / `hover.emit` layer draws
   // from need feature ids, as at render time (ml-o30): the emitted source
   // gets `generateId: true` unless its author chose an id strategy.
@@ -571,6 +582,13 @@ export function projectStyle(
 
   for (const [name, source] of Object.entries(model.style.sources)) {
     let spec: unknown = isPlainObject(source.spec) ? { ...source.spec } : source.spec;
+    if (isTilesSource(spec)) {
+      requireExportClass("source.3d-tiles");
+      const lowered = lowerTilesSource(name, spec, `sources.${name}`, options.includeGoogleMapsKey === true);
+      tilesSources[name] = lowered.declaration;
+      warnings.push(...lowered.warnings);
+      continue;
+    }
     if (isGridSource(spec)) {
       requireExportClass("source.grid");
       const lowered = lowerGridSource(name, spec, `sources.${name}`);
@@ -691,6 +709,22 @@ export function projectStyle(
       requireExportClass("source.grid");
       warnings.push(layerOverGridWarning(id, overNamedGrid ? (layerSource as string) : undefined));
       return { id, spec, dropped: true };
+    }
+    // A 3d-tiles layer (ml-3mwb.7.17, KTD9): its fallback under its id, or
+    // dropped; lossy either way. An inline 3D Tiles source is stashed as a
+    // named one is, under the id a renderer gives it.
+    if (layerType === "3d-tiles") {
+      requireExportClass("layer.3d-tiles");
+      if (isTilesSource(layerSource)) {
+        requireExportClass("source.3d-tiles");
+        const lowered = lowerTilesSource(`${id}-source`, layerSource, `layers.${id}.source`, options.includeGoogleMapsKey === true);
+        tilesSources[`${id}-source`] = lowered.declaration;
+        warnings.push(...lowered.warnings);
+      }
+      const lowered = lowerTilesLayer(spec);
+      warnings.push(lowered.warning);
+      if (lowered.layer === null) return { id, spec, dropped: true };
+      spec = lowered.layer;
     }
 
     // Captured before the hoist below replaces the inline object with a
@@ -952,6 +986,19 @@ export function projectStyle(
   // Attribution is sanitized the way emitted sources' is: a renderer shows
   // it as HTML. The compiled stash wins over an authored key of its name —
   // it is derived from this document's sources, not prose.
+  // 3D Tiles declarations (ml-3mwb.7.17) the same way, keys already replaced.
+  if (Object.keys(tilesSources).length > 0) {
+    const metadata = isPlainObject(style["metadata"]) ? style["metadata"] : {};
+    style["metadata"] = {
+      ...metadata,
+      [TILES_SOURCES_METADATA_KEY]: sanitizeEmittedAttribution(
+        tilesSources,
+        warnings,
+        "grid",
+        `metadata.${TILES_SOURCES_METADATA_KEY}`
+      ),
+    };
+  }
   if (Object.keys(gridSources).length > 0) {
     const metadata = isPlainObject(style["metadata"]) ? style["metadata"] : {};
     style["metadata"] = {

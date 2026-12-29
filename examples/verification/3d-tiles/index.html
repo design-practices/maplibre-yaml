@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Tiles spike — OGC 3D Tiles in a lazy MapLibre custom layer (ml-u5np)</title>
+  <!--
+    SPIKE page (ml-u5np; report: docs/brainstorms/2026-12-29-3d-tiles-spike.md).
+    Build first:  pnpm build
+    Serve:        VERIFY_PORT=4321 pnpm verify:serve   (bind is all interfaces: open it over the tailnet)
+    Open:         /examples/verification/3d-tiles/index.html
+    Needs the network: three.js, 3d-tiles-renderer, deck.gl and loaders.gl come
+    from cdn.jsdelivr.net / esm.sh through the import map (not package.json),
+    the live basemap is OpenFreeMap, the default tileset is PLATEAU's.
+
+    Query params:
+      tileset   = plateau (default: PLATEAU Shinjuku LOD2 buildings, textured, Draco, batch table)
+                | agi     (AGI HQ photogrammetry, the tileset MapLibre's own three.js 3D Tiles example uses)
+                | fixture (e2e/fixtures/3d-tiles: three boxes, a few KB; the smoke test's)
+                | <url>   any tileset.json with CORS
+      google    = <Map Tiles API key>   Google Photorealistic 3D Tiles (or paste it in the HUD box; the
+                  key stays in sessionStorage, never in the repo). Google mode turns the OSM basemap OFF:
+                  the Map Tiles API terms forbid Google content "with or near a non-Google map" (report §3).
+      renderer  = three (default: 3DTilesRendererJS) | deck (deck.gl Tile3DLayer, interleaved overlay)
+      deck      = 9 (default: deck.gl 9.4.3, MapboxOverlay) | 10 (deck.gl 10.0.0, MapLibreOverlay)
+      projection= mercator (default) | globe
+      effect    = off (default) | blueprint | tonal-hatch | lit-probe | normal-probe | feature-probe | height-probe
+                  (three renderer only: the effect contract's i.* on the mesh)
+      cache     = <MB>  3DTilesRendererJS's tile cache cap (lruCache.maxBytesSize; default 400 MB, minBytes 75% of it)
+      tileset=none          no tiles: the basemap-only frame-time baseline
+      basemap   = live (default: OpenFreeMap liberty) | fixture (the suite's local background-only style)
+      ground    = <metres>  ellipsoidal height drawn at MapLibre's ground (default: the tileset's lowest bound)
+      z, lng, lat, p, b     camera
+      hud=0                 hide the HUD (screenshots)
+    window.__tiles: { layer, stats(), attributions(), ready } for the smoke test.
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #dfe3e8; font: 13px/1.45 system-ui, sans-serif; }
+    ml-map { display: block; height: 100%; }
+    #hud {
+      position: fixed; z-index: 10; top: 10px; left: 10px; width: 330px; max-height: calc(100% - 80px); overflow: auto;
+      padding: 10px 12px; background: rgba(255, 255, 255, 0.94); color: #1d1f23; border-radius: 8px;
+      box-shadow: 0 1px 8px rgba(0, 0, 0, .3);
+    }
+    #hud h1 { font-size: 14px; margin: 0 0 6px; }
+    #hud .row { margin: 4px 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    #hud a { color: #1d4ed8; }
+    #hud a.on { font-weight: 700; color: #111; text-decoration: none; }
+    #hud .k { color: #555; min-width: 72px; }
+    #hud pre { margin: 6px 0 0; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; background: #f3f4f6; padding: 6px; border-radius: 4px; }
+    #hud input[type=text] { width: 150px; font: inherit; }
+    #hud .note { color: #92400e; font-size: 12px; }
+    #google-attr {
+      position: fixed; z-index: 11; left: 10px; bottom: 10px; display: none;
+      padding: 10px 10px 5px; /* the Google Maps logo's clear space: 10dp left/right/top, 5dp bottom */
+      color: #fff; text-shadow: 0 0 2px #000, 0 0 4px #000; pointer-events: auto;
+    }
+    #google-attr .logo { font: 500 17px/19px "Google Sans", Roboto, Arial, sans-serif; letter-spacing: .2px; }
+    #google-attr .data { font: 11px/1.3 Roboto, Arial, sans-serif; margin-top: 4px; max-width: 70vw; }
+    #errors { position: fixed; z-index: 20; bottom: 40px; right: 8px; max-width: 50vw; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; display: none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "maplibre-gl": "/vendor/maplibre-gl.esm.js",
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+        "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.three.js",
+        "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.plugins.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud"></div>
+  <div id="google-attr" role="contentinfo">
+    <div class="logo" aria-label="Google Maps">Google Maps</div>
+    <div class="data" id="google-data"></div>
+  </div>
+  <div id="errors"></div>
+  <script type="module">
+    import "/packages/core/register.js";
+    import { MercatorCoordinate } from "maplibre-gl";
+
+    const errors = document.getElementById("errors");
+    const fail = (e) => { errors.style.display = "block"; errors.textContent += `${e?.stack ?? e}\n`; console.error(e); };
+    addEventListener("error", (e) => fail(e.error ?? e.message));
+    addEventListener("unhandledrejection", (e) => fail(e.reason));
+
+    const q = new URLSearchParams(location.search);
+    // Google key: ?google=<key>, or the HUD box (sessionStorage). Never written to the page or the repo.
+    let googleKey = q.get("google") && q.get("google") !== "1" ? q.get("google") : null;
+    try { if (!googleKey && q.get("google") === "1") googleKey = sessionStorage.getItem("spike-3d-tiles-google-key"); } catch {}
+    const TILESETS = {
+      plateau: {
+        url: "https://assets.cms.plateau.reearth.io/assets/ad/52340f-3f7f-470e-918e-38eb9c27e2db/13104_shinjuku-ku_pref_2023_citygml_2_op_bldg_3dtiles_13104_shinjuku-ku_lod2/tileset.json",
+        center: [139.6935, 35.6905], zoom: 16.2, pitch: 62, bearing: -35,
+        attribution: '3D buildings: <a href="https://www.mlit.go.jp/plateau/">PLATEAU</a> (MLIT Japan, CC BY 4.0-compatible)',
+      },
+      agi: {
+        url: "https://pelican-public.s3.amazonaws.com/3dtiles/agi-hq/tileset.json",
+        center: [-75.5966, 40.0386], zoom: 17, pitch: 60, bearing: -20,
+        attribution: "3D: AGI HQ photogrammetry (Cesium sample data; licence unstated)",
+      },
+      fixture: {
+        url: "/e2e/fixtures/3d-tiles/tileset.json",
+        center: [139.6917, 35.6895], zoom: 16.5, pitch: 55, bearing: -20,
+        attribution: "3D: maplibre-yaml test fixture",
+      },
+    };
+    const tsName = googleKey ? "google" : (q.get("tileset") ?? "plateau");
+    const tileset = googleKey
+      ? { url: "https://tile.googleapis.com/v1/3dtiles/root.json", center: [139.6935, 35.6905], zoom: 16.2, pitch: 62, bearing: -35 }
+      : tsName === "none" ? { ...TILESETS.plateau, attribution: null }
+      : TILESETS[tsName] ?? { url: tsName, center: [Number(q.get("lng") ?? 0), Number(q.get("lat") ?? 0)], zoom: 15, pitch: 55, bearing: 0, attribution: "3D: custom tileset" };
+    const rendererName = q.get("renderer") === "deck" ? "deck" : "three";
+    const projection = q.get("projection") === "globe" ? "globe" : "mercator";
+    const basemap = googleKey ? "none" : q.get("basemap") === "fixture" ? "fixture" : "live";
+    const effectName = q.get("effect") ?? "off";
+    const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+
+    // --- the maplibre-yaml document: basemap + data drawn ON TOP of the tiles ---
+    const origin = location.origin;
+    const center = [num("lng", tileset.center[0]), num("lat", tileset.center[1])];
+    const off = (dx, dy) => [center[0] + dx, center[1] + dy];
+    const square = (cx, cy, r) => [[off(cx - r, cy - r), off(cx + r, cy - r), off(cx + r, cy + r), off(cx - r, cy + r), off(cx - r, cy - r)]];
+    const mapStyle =
+      basemap === "live" ? "https://tiles.openfreemap.org/styles/liberty"
+      : basemap === "fixture" ? `${origin}/examples/verification/configs/local-style.json`
+      : { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#d9dde3" } }] };
+    const doc = {
+      type: "map",
+      id: "spike-3d-tiles",
+      config: {
+        center, zoom: num("z", tileset.zoom), pitch: num("p", tileset.pitch), bearing: num("b", tileset.bearing),
+        maxPitch: 85, mapStyle,
+      },
+      sources: {
+        probe: { type: "geojson", data: { type: "FeatureCollection", features: [
+          { type: "Feature", properties: { h: 150 }, geometry: { type: "Polygon", coordinates: square(-0.0012, 0.0004, 0.00018) } },
+        ] } },
+        route: { type: "geojson", attribution: "Route and stops: spike data", data: { type: "FeatureCollection", features: [
+          { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [off(0.0045, 0.0004), off(0.0015, 0.0003), off(-0.0002, -0.0002), off(-0.0020, 0.0002), off(-0.0035, 0.0012)] } },
+        ] } },
+        stops: { type: "geojson", data: { type: "FeatureCollection", features: [off(0.0045, 0.0004), off(-0.0002, -0.0002), off(-0.0035, 0.0012)].map((c) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } })) } },
+      },
+      layers: [
+        // A MapLibre fill-extrusion standing among the tiles: the depth proof (toggle depth test in the HUD).
+        { id: "probe-tower", type: "fill-extrusion", source: "probe", paint: { "fill-extrusion-color": "#e11d48", "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 1 } },
+        // One data layer on top of everything (flat layers draw after the 3D pass, no depth test).
+        { id: "route", type: "line", source: "route", paint: { "line-color": "#2563eb", "line-width": 5, "line-opacity": 0.9 } },
+        { id: "stops", type: "circle", source: "stops", paint: { "circle-color": "#fff", "circle-radius": 6, "circle-stroke-color": "#2563eb", "circle-stroke-width": 3 } },
+      ],
+    };
+
+    const el = document.createElement("ml-map");
+    el.config = doc;
+    document.body.prepend(el);
+    const map = await el.mapReady();
+    const t0 = performance.now();
+    if (projection === "globe") map.setProjection({ type: "globe" });
+
+    // The tiles go under the basemap's labels and above its fills/roads; a style
+    // that carries 3D tiles would normally drop its own buildings (toggle).
+    const styleLayers = map.getStyle().layers;
+    const basemapIds = new Set(styleLayers.map((l) => l.id).filter((id) => !doc.layers.some((d) => d.id === id)));
+    const firstLabel = styleLayers.find((l) => l.type === "symbol" && l.layout?.["text-field"] && basemapIds.has(l.id))?.id;
+    const beforeId = firstLabel ?? "probe-tower";
+    const setBasemapExtrusions = (on) => {
+      for (const l of styleLayers) if (l.type === "fill-extrusion" && basemapIds.has(l.id)) map.setLayoutProperty(l.id, "visibility", on ? "visible" : "none");
+    };
+    setBasemapExtrusions(false);
+
+    // The tileset's attribution on MapLibre's own control (a 3d-tiles source would carry `attribution:` like any source).
+    if (!googleKey && tileset.attribution) {
+      map.addSource("3d-tiles-attribution", { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: tileset.attribution });
+      map.addLayer({ id: "3d-tiles-attribution", type: "circle", source: "3d-tiles-attribution" });
+    }
+
+    // --- transfer accounting: modules (Resource Timing) and tile bytes (fetch) ---
+    const bytes = { tiles: 0, tileCount: 0 };
+    const realFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await realFetch(input, init);
+      const url = typeof input === "string" ? input : input.url;
+      if (/\.(b3dm|glb|gltf|i3dm|pnts|cmpt|subtree)(\?|$)|tile\.googleapis\.com\/v1\/3dtiles\/datasets|\/tileset\.json|root\.json/.test(url)) {
+        const n = Number(res.headers.get("content-length") ?? 0);
+        bytes.tiles += n; bytes.tileCount += 1;
+      }
+      return res;
+    };
+    const moduleBytes = () => {
+      const groups = { three: 0, "3d-tiles-renderer": 0, decoders: 0, deck: 0, other: 0 };
+      for (const e of performance.getEntriesByType("resource")) {
+        const u = e.name, n = e.transferSize || e.encodedBodySize || 0;
+        if (/draco|basis|meshopt/.test(u)) groups.decoders += n;
+        else if (/3d-tiles-renderer/.test(u)) groups["3d-tiles-renderer"] += n;
+        else if (/\/three@/.test(u)) groups.three += n;
+        else if (/@deck\.gl|@loaders\.gl|@luma\.gl|@math\.gl|@probe\.gl|h3-js|esm\.sh/.test(u)) groups.deck += n;
+      }
+      return groups;
+    };
+
+    // --- the lazy chunk: imported only now that a tileset is on the map ---
+    window.__fx = await import("/packages/effects/dist/index.browser.js");
+    const modStart = performance.now();
+    let tiles;
+    if (tsName === "none") {
+      tiles = { state: {}, stats: () => ({ variant: "-", renderMs: 0, tilesVisible: 0, tilesLoaded: 0 }), attributions: () => [], setEffect() {}, setDepthTest() {}, setGround() {}, groundHere() {} };
+    } else if (rendererName === "three") {
+      const { createThreeTilesLayer } = await import("./three-layer.js");
+      tiles = createThreeTilesLayer({ url: tileset.url, googleKey, ground: q.has("ground") ? num("ground") : googleKey ? 0 : null, MercatorCoordinate });
+      if (q.has("cache")) { tiles.tiles.lruCache.maxBytesSize = num("cache") * 2 ** 20; tiles.tiles.lruCache.minBytesSize = 0.75 * num("cache") * 2 ** 20; }
+      map.addLayer(tiles.layer, beforeId);
+    } else {
+      const { createDeckTilesLayer } = await import("./deck-layer.js");
+      tiles = await createDeckTilesLayer({ deckMajor: q.get("deck") === "10" ? 10 : 9, url: tileset.url, googleKey, ground: q.has("ground") ? num("ground") : googleKey ? 0 : null, beforeId });
+      await tiles.addTo(map);
+    }
+    const moduleMs = performance.now() - modStart;
+
+    // --- effects on the mesh (three route) ---
+    async function effectFor(name) {
+      if (name === "off") return null;
+      const { PROBES } = await import("./tiles-effect.js");
+      if (PROBES[name]) return { def: { type: name, fragment: PROBES[name] }, params: {} };
+      const def = name === "tonal-hatch" ? window.__fx.tonalHatch : window.__fx.blueprint;
+      if (name === "tonal-hatch" && !window.__fxTextures) {
+        const { TextureLoader, LinearMipmapLinearFilter, RepeatWrapping } = await import("three");
+        const t = await new TextureLoader().loadAsync("/examples/verification/effects/crosshatch/hatch-atlas.png");
+        t.minFilter = LinearMipmapLinearFilter; t.wrapS = t.wrapT = RepeatWrapping;
+        window.__fxTextures = { "hatch-atlas": t };
+      }
+      return { def, params: def.params.parse({}) };
+    }
+    async function applyEffect(name) { tiles.setEffect(await effectFor(name)); }
+    if (rendererName === "three" && effectName !== "off") await applyEffect(effectName);
+
+    // --- frame time: rAF intervals while the map renders ---
+    const frames = [];
+    let last = performance.now();
+    map.on("render", () => { const t = performance.now(); frames.push(t - last); last = t; if (frames.length > 120) frames.shift(); });
+    const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+
+    // --- HUD ---
+    const link = (k, v, label = v) => {
+      const p = new URLSearchParams(location.search);
+      if (v === null) p.delete(k); else p.set(k, v);
+      const on = (q.get(k) ?? null) === v || (!q.has(k) && v === null);
+      return `<a href="?${p}" class="${on ? "on" : ""}">${label}</a>`;
+    };
+    const hud = document.getElementById("hud");
+    if (q.get("hud") === "0") hud.style.display = "none";
+    hud.innerHTML = `
+      <h1>3D Tiles spike (ml-u5np)</h1>
+      <div class="row"><span class="k">tileset</span>${link("tileset", null, "plateau")}${link("tileset", "agi")}${link("tileset", "fixture")}</div>
+      <div class="row"><span class="k">renderer</span>${link("renderer", null, "3DTilesRendererJS")}${link("renderer", "deck", "deck.gl")}</div>
+      <div class="row"><span class="k">projection</span><a href="#" id="proj">${projection}</a> <span id="variant"></span></div>
+      <div class="row"><span class="k">effect</span><select id="effect" ${rendererName === "deck" ? "disabled" : ""}>
+        ${["off", "blueprint", "tonal-hatch", "lit-probe", "normal-probe", "feature-probe", "height-probe"].map((e) => `<option ${e === effectName ? "selected" : ""}>${e}</option>`).join("")}
+      </select><label><input type="checkbox" id="fxon" ${effectName !== "off" ? "checked" : ""}> on</label></div>
+      <div class="row"><span class="k">depth</span><label><input type="checkbox" id="depth" checked ${rendererName === "deck" ? "disabled" : ""}> tiles depth-tested</label>
+        <label><input type="checkbox" id="tower" checked> red extrusion</label></div>
+      <div class="row"><span class="k">basemap</span><label><input type="checkbox" id="bx" ${googleKey ? "disabled" : ""}> its 3D buildings</label></div>
+      <div class="row"><span class="k">ground</span><input type="range" id="ground" min="-50" max="400" step="1" style="width:140px"><span id="gv"></span>
+        <button id="gh" ${rendererName === "deck" ? "disabled" : ""}>ground at centre</button></div>
+      <div class="row"><span class="k">Google</span><input type="text" id="gkey" placeholder="Map Tiles API key" autocomplete="off"><button id="gload">load</button>${googleKey ? ' <a href="?">off</a>' : ""}</div>
+      ${googleKey ? '<div class="note">Google mode: OSM basemap off (Map Tiles API ToS 3.2.3(e)).</div>' : ""}
+      <pre id="stats"></pre>`;
+    document.getElementById("proj").onclick = (e) => {
+      e.preventDefault();
+      const next = map.getProjection?.()?.type === "globe" ? "mercator" : "globe";
+      map.setProjection({ type: next });
+      e.target.textContent = next;
+    };
+    document.getElementById("effect").onchange = async (e) => { document.getElementById("fxon").checked = e.target.value !== "off"; await applyEffect(e.target.value); };
+    document.getElementById("fxon").onchange = (e) => { tiles.state.effectOn = e.target.checked && !!tiles.state.effect; map.triggerRepaint(); };
+    document.getElementById("depth").onchange = (e) => tiles.setDepthTest(e.target.checked);
+    document.getElementById("tower").onchange = (e) => map.setLayoutProperty("probe-tower", "visibility", e.target.checked ? "visible" : "none");
+    document.getElementById("bx").onchange = (e) => setBasemapExtrusions(e.target.checked);
+    const groundEl = document.getElementById("ground");
+    groundEl.oninput = () => tiles.setGround(Number(groundEl.value));
+    document.getElementById("gh").onclick = () => tiles.groundHere();
+    document.getElementById("gload").onclick = () => {
+      const k = document.getElementById("gkey").value.trim();
+      if (!k) return;
+      try { sessionStorage.setItem("spike-3d-tiles-google-key", k); } catch {}
+      const p = new URLSearchParams(location.search); p.set("google", "1"); location.search = p;
+    };
+
+    const gAttr = document.getElementById("google-attr");
+    const kb = (n) => (n == null ? "–" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(0)} KB`);
+    let firstPixels = null;
+    function tick() {
+      const s = tiles.stats();
+      const mb = moduleBytes();
+      const mem = performance.memory ? performance.memory.usedJSHeapSize : null;
+      if (s.ground != null && document.activeElement !== groundEl) { groundEl.value = Math.round(s.ground); }
+      document.getElementById("gv").textContent = s.ground == null ? "auto" : `${Math.round(s.ground)} m`;
+      document.getElementById("variant").textContent = `(drawing: ${s.variant}${s.transition ? `, transition ${s.transition.toFixed(2)}` : ""})`;
+      const credits = tiles.attributions();
+      if (googleKey) { gAttr.style.display = "block"; document.getElementById("google-data").textContent = credits.join("; "); }
+      if (firstPixels === null && (s.tilesVisible > 0)) firstPixels = performance.now() - t0;
+      document.getElementById("stats").textContent = [
+        `frame (median of ${frames.length} renders): ${median(frames).toFixed(1)} ms`,
+        `tiles layer render (CPU): ${s.renderMs?.toFixed(2)} ms`,
+        `tiles visible ${s.tilesVisible}  loaded ${s.tilesLoaded}${s.downloading != null ? `  downloading ${s.downloading}  parsing ${s.parsing}` : ""}`,
+        s.triangles != null ? `triangles ${s.triangles}  draw calls ${s.calls}  geometries ${s.geometries}  textures ${s.textures}` : "",
+        `tile cache ${kb(s.cachedBytes)}  JS heap ${kb(mem)}`,
+        `transfer — three ${kb(mb.three)}  3d-tiles-renderer ${kb(mb["3d-tiles-renderer"])}  decoders ${kb(mb.decoders)}  deck/loaders ${kb(mb.deck)}`,
+        `tile content ${kb(bytes.tiles)} in ${bytes.tileCount} responses`,
+        `chunk import ${moduleMs.toFixed(0)} ms  first tiles ${firstPixels ? `${(firstPixels / 1000).toFixed(1)} s` : "…"}`,
+        credits.length ? `credits: ${credits.join("; ")}` : "",
+        s.error ? `error: ${s.error}` : "",
+      ].filter(Boolean).join("\n");
+    }
+    setInterval(tick, 500);
+    window.__tiles = { map, tiles, stats: () => tiles.stats(), attributions: () => tiles.attributions(), moduleBytes, bytes, frames, ready: true };
+  </script>
+</body>
+</html>
