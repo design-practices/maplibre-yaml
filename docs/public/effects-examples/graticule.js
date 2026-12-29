@@ -1,5 +1,5 @@
 /*! @license
- * graticule — a docs example effect for maplibre-yaml (MIT).
+ * graticule and route — docs example effects for maplibre-yaml (MIT).
  */
 
 /**
@@ -14,7 +14,13 @@
  * apart is what reads from that far out (the built-in `blueprint` caps its
  * grid at 1 km, which a sphere shows as one blended colour).
  *
- * A page registers it before its documents parse:
+ * `route` is its line companion (the same page's great-circle route): dashes
+ * every `dash` metres of `i.along`, brighter along the stroke's centre by
+ * `i.across`. `i.along` is metres in the same Mercator-plane frame, and the
+ * line's segments are cut on MapLibre's own line grid, so the dashes keep
+ * their spacing and the stroke its width as it curves over the sphere.
+ *
+ * A page registers both before its documents parse:
  *
  *   import { registerEffect, backends, z } from "@maplibre-yaml/effects";
  *   import { register } from "/effects-examples/graticule.js";
@@ -23,10 +29,11 @@
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-/** The effect's type, as a document names it. */
+/** The effects' types, as a document names them. */
 export const TYPE = "graticule";
+export const ROUTE = "route";
 
-/** Register the effect through the public API. */
+/** Register the effects through the public API. */
 export function register({ registerEffect, z }) {
   const hex = (fallback) => z.string().regex(HEX, "expected a hex color like #14498f").default(fallback);
   registerEffect({
@@ -53,6 +60,28 @@ vec4 effect_color(EffectInput i) {
   vec2 g = abs(fract(p - 0.5) - 0.5) / (1.5 * w);
   float line = 1.0 - clamp(min(g.x, g.y), 0.0, 1.0);
   return vec4(mix(u_ground, u_line, line), 1.0);
+}
+`,
+  });
+  registerEffect({
+    type: ROUTE,
+    description: "Dashes along a line every few hundred kilometres, bright along the stroke's centre.",
+    animated: false,
+    params: z
+      .object({
+        /** The dashes. */
+        color: hex("#ffd166"),
+        /** Metres from one dash's start to the next's. */
+        dash: z.number().positive().default(400000),
+      })
+      .strict(),
+    uniforms: (p) => ({ u_color: p.color, u_dash: p.dash }),
+    fallback: (_p, layer) => layer,
+    fragment: /* glsl */ `
+vec4 effect_color(EffectInput i) {
+  float on = step(0.45, fract(i.along / u_dash));
+  float core = 1.0 - 0.5 * abs(i.across);
+  return vec4(u_color * mix(0.25, 1.0, on) * core, 1.0);
 }
 `,
   });

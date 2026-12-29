@@ -6,6 +6,8 @@
  * Every runtime module the lazy `backends/lines.js` shares with the other
  * backends, as one object `attachLine(ctx, deps = lineDeps)` reads — so a
  * test can hand the implementation its own (fills/deps.ts is the model).
+ * `loadGlobe` imports the lazy globe chunk (backends/globe.js, ml-chh.20)
+ * on the first globe-variant frame.
  */
 import { assembleFragment, resolveUniform, checkUniformName } from "../../glsl";
 import { warnOnce } from "../../log";
@@ -14,7 +16,7 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix } from "../shared/adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
-import { VariantGate } from "../shared/projection";
+import { VariantGate, isMercatorVariant } from "../shared/projection";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
@@ -39,6 +41,8 @@ export const lineDeps = {
   notDrawnWarning,
   StaticLayer,
   VariantGate,
+  isMercatorVariant,
+  loadGlobe: () => import("../shared/globe"),
   acquirePool,
   releasePool,
   WorkerUnavailableError,

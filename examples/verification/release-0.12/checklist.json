@@ -488,7 +488,7 @@
         "/examples/verification/effects/index.html?doc=write-once&terrain=1",
         "/examples/verification/effects/index.html?doc=globe"
       ],
-      "see": "The terrain demo shows the plain static layers: green park, white zigzag, grey block, with no pink or teal stripes and no palette pass. The console has exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (terrain needs maplibre-gl 6.23 or later (running 6.12.0)); the static layer renders instead...' on the vendored 6.12, and one 'screen pass not drawn (...)' warning. In devtools Network, the terrain page fetches no screen backend chunk. doc=globe (the sphere at zoom 4, decided per frame since ml-chh.20): under the palette pass the zigzag and the block are static, with one warning each naming the globe, e.g. '(effects on lines are not available on globe yet)'; the park's effect draws there (fills on the sphere: the effects-globe-fills row). No console errors.",
+      "see": "The terrain demo shows the plain static layers: green park, white zigzag, grey block, with no pink or teal stripes and no palette pass. The console has exactly one warning per effect, e.g. '[effects] contract-shade on \"park\" is not drawn (terrain needs maplibre-gl 6.23 or later (running 6.12.0)); the static layer renders instead...' on the vendored 6.12, and one 'screen pass not drawn (...)' warning. In devtools Network, the terrain page fetches no screen backend chunk. doc=globe (the sphere at zoom 4, decided per frame since ml-chh.20): under the palette pass the block is static, with one warning naming the globe, '(effects on extrusions are not available on globe yet)'; the park's and the zigzag's effects draw there (fills and lines on the sphere: the effects-globe-fills and effects-globe-lines rows). No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -531,11 +531,11 @@
         "/examples/verification/effects/index.html?doc=globe",
         "/examples/verification/effects/index.html?doc=globe&screen="
       ],
-      "see": "doc=contract&projection=globe&screen= (a globe map at zoom 16.2): the park, the zigzag and the block draw pink and teal stripes exactly as on Mercator, and `__fx.variant()` in the console returns \"mercator\". Zoom out past about zoom 11 (scroll): the park keeps its pink stripes (fills draw on the sphere since the effects-globe-fills row), while the zigzag and the block give way to the plain white zigzag and grey block, and the console gains exactly one warning for each of those two, e.g. '[effects] contract-shade on \"zigzag\" is not drawn (effects on lines are not available on globe yet); the static layer renders instead...'. Zoom back in: every stripe returns, with no new warning. doc=globe (the sphere at zoom 4): the palette pass prints the whole frame in its four inks (dark purple ground), and `__fx.variant()` is not \"mercator\". No console errors.",
+      "see": "doc=contract&projection=globe&screen= (a globe map at zoom 16.2): the park, the zigzag and the block draw pink and teal stripes exactly as on Mercator, and `__fx.variant()` in the console returns \"mercator\". Zoom out past about zoom 11 (scroll): the park and the zigzag keep their pink stripes (fills and lines draw on the sphere since the effects-globe-fills and effects-globe-lines rows), while the block gives way to the plain grey block, and the console gains exactly one warning for it: '[effects] contract-shade on \"block\" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead...'. Zoom back in: every stripe returns, with no new warning. doc=globe (the sphere at zoom 4): the palette pass prints the whole frame in its four inks (dark purple ground), and `__fx.variant()` is not \"mercator\". No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "every built kind draws at z16.2; at z4 the fill still draws"
+          "grep": "every built kind draws at z16.2; at z4 the fill and the line still draw"
         },
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -569,13 +569,13 @@
       "packages": [
         "@maplibre-yaml/effects: minor"
       ],
-      "summary": "Fill effects draw on the globe where MapLibre shows the sphere and through its transition to the flat map, with the same inputs as on Mercator and no warning: the program is MapLibre's globe variant, and the mesh is cut on MapLibre's own fill grid so it curves with the sphere. The globe code is a lazy backends/globe.js the page fetches on the first sphere frame (the static layer shows meanwhile); a Mercator map never fetches it. Line and extrusion effects still show their static layer on the sphere with one warning.",
+      "summary": "Fill effects draw on the globe where MapLibre shows the sphere and through its transition to the flat map, with the same inputs as on Mercator and no warning: the program is MapLibre's globe variant, and the mesh is cut on MapLibre's own fill grid so it curves with the sphere. The globe code is a lazy backends/globe.js the page fetches on the first sphere frame (the static layer shows meanwhile); a Mercator map never fetches it. Extrusion effects still show their static layer on the sphere with one warning (line effects draw there too since the effects-globe-lines row).",
       "theme": "effects",
       "demo": "/examples/verification/effects/index.html?doc=globe",
       "demoAlt": [
         "/examples/verification/effects/index.html?doc=globe&screen="
       ],
-      "see": "doc=globe (the sphere at zoom 4): the park on the left draws the effect's stripes under the palette pass, curving with the globe, while the zigzag and the block are static; `__fx.variant()` in the console is not \"mercator\". The console has exactly two [effects] warnings, for \"zigzag\" (lines) and \"block\" (extrusions), none for \"park\". In devtools Network, packages/effects/dist/backends/globe.js is requested once. doc=globe&screen=: the park's stripes are pink and cream; run __fx.map.jumpTo({center:[-85,40],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the stripes fill the frame. doc=contract&screen= (Mercator) never requests backends/globe.js. No console errors.",
+      "see": "doc=globe (the sphere at zoom 4): the park on the left draws the effect's stripes under the palette pass, curving with the globe, the zigzag's effect draws too (the effects-globe-lines row) while the block is static; `__fx.variant()` in the console is not \"mercator\". The console has exactly one [effects] warning, for \"block\" (extrusions), none for \"park\". In devtools Network, packages/effects/dist/backends/globe.js is requested once. doc=globe&screen=: the park's stripes are pink and cream; run __fx.map.jumpTo({center:[-85,40],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the stripes fill the frame. doc=contract&screen= (Mercator) never requests backends/globe.js. No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -587,11 +587,11 @@
         },
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "at z4 the fill still draws"
+          "grep": "at z4 the fill and the line still draw"
         },
         {
           "file": "e2e/effects-in-practice.spec.ts",
-          "grep": "on the sphere the fill effect draws"
+          "grep": "on the sphere the fill and line effects draw"
         },
         {
           "file": "e2e/effects-looks-unchanged.spec.ts",
@@ -613,7 +613,64 @@
         "/guides/writing-effects/#projections-and-terrain",
         "/guides/writing-effects/#support-matrix"
       ],
-      "docsSee": "The zoomed-out map (zoom 2, the sphere): the badge reads 'effect on: graticule', and the region box off the US east coast is ruled with pale lines every 250 km over a dark blue ground, the lines bowing with the globe, where the static fallback is a flat light-blue box. Neither map logs an [effects] warning. Drag the globe: the grid stays on the box. In the support matrix, fill × globe reads built, with the note that a fill stops at about ±85° latitude (ml-chh.20.2). No console errors.",
+      "docsSee": "The zoomed-out map (zoom 2, the sphere): the badge reads 'effect on: graticule, route', and the region box off the US east coast is ruled with pale lines every 250 km over a dark blue ground, the lines bowing with the globe, where the static fallback is a flat light-blue box. Neither map logs an [effects] warning. Drag the globe: the grid stays on the box. In the support matrix, fill × globe reads built, with the note that a fill stops at about ±85° latitude (ml-chh.20.2). No console errors.",
+      "docsGap": "none"
+    },
+    {
+      "id": "effects-globe-lines",
+      "packages": [
+        "@maplibre-yaml/effects: minor"
+      ],
+      "summary": "Line effects draw on the globe where MapLibre shows the sphere and through its transition to the flat map, with the same inputs as on Mercator and no warning: the program is MapLibre's globe variant, the segments are cut on MapLibre's own line grid so they follow the sphere, and the stroke keeps the static line's width in pixels anywhere on the globe. i.along still runs on unbroken across tile seams. On the sphere a translucent joint can show one pixel drawn twice along its bisector. A page with only line effects fetches the lazy backends/globe.js on its first sphere frame (the static line shows meanwhile); a Mercator map never fetches it.",
+      "theme": "effects",
+      "demo": "/examples/verification/effects/index.html?doc=globe-lines",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=globe",
+        "/examples/verification/effects/index.html?doc=globe&screen="
+      ],
+      "see": "doc=globe-lines (the sphere at zoom 4, around 58°N, line effects only): a white line along 60°N, as wide as with ?fx=0 (the static line: about 6 px), and two translucent grey lines, one along 62.5°N and one down 57°W, each one even grey along its whole length, with no brighter band where it crosses a tile edge; `__fx.variant()` in the console is not \"mercator\". In devtools Network, packages/effects/dist/backends/globe.js is requested once. Add &effect={\"type\":\"line-along\",\"period\":200000}: the red ramp along each line repeats evenly, unbroken at the tile edges. doc=globe: the zigzag in the middle draws pink and cream stripes under the palette pass, and only the block warns. doc=globe&screen=: run __fx.map.jumpTo({center:[-74,40],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the zigzag's stripes draw. doc=lines (Mercator) never requests backends/globe.js. No console errors.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "line × globe"
+        },
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "lines on the sphere: the transition, the stroke's width, tile edges and the lazy chunk"
+        },
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "at z4 the fill and the line still draw"
+        },
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "the page never requests backends/globe"
+        },
+        {
+          "file": "e2e/effects-in-practice.spec.ts",
+          "grep": "on the sphere the fill and line effects draw"
+        },
+        {
+          "file": "e2e/effects-looks-unchanged.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/lines-subdivide.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/lines-globe.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/effects-contract.spec.ts -g \"globe|sphere\" && pnpm exec playwright test e2e/effects-in-practice.spec.ts -g \"on the globe\" && pnpm exec playwright test e2e/effects-lines.spec.ts e2e/effects-looks-unchanged.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/lines-subdivide.test.ts tests/lines-globe.test.ts tests/contract-inputs.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-in-practice/#on-the-globe",
+      "docsAlt": [
+        "/guides/writing-effects/#projections-and-terrain",
+        "/guides/writing-effects/#support-matrix"
+      ],
+      "docsSee": "The zoomed-out map (zoom 2, the sphere): the badge reads 'effect on: graticule, route', and an amber route from New York to London is dashed every few hundred kilometres, the dashes following the curve of the globe, where the static fallback is a plain amber line of the same width. Neither map logs an [effects] warning. Drag the globe: the dashes stay on the route and the stroke keeps its width. In the support matrix, line × globe reads built, with the note about a translucent joint's one pixel. No console errors.",
       "docsGap": "none"
     },
     {

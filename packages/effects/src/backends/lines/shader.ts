@@ -22,6 +22,8 @@
  * The effect's own `effect_color` runs first, unconditionally (its
  * derivatives stay defined); its premultiplied result is scaled by the
  * coverage and only then are the fragments outside the stroke discarded.
+ * On the sphere, the globe chunk edits both stages (shared/globe.ts
+ * `lineStages`, ml-chh.20 U4).
  */
 
 import type { assembleFragment, FragmentKind, ResolvedUniform } from "../../glsl";

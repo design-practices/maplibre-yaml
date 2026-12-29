@@ -426,20 +426,28 @@ On a globe map, an effect decides by what MapLibre draws, not by the
 document's `projection:`. MapLibre draws a globe map flat from about zoom 12
 up (its `mercator` projection variant), and at those zooms every kind draws
 exactly as it does on Mercator. Where the sphere shows, and through the
-transition between the sphere and the flat map, fills and the whole frame's
-screen passes draw too. A fill reads the same inputs there as on Mercator:
-`i.world` is still metres from the anchor in the Mercator plane, scaled at
-the anchor's latitude, and `i.camera` is in that frame, so one effect reads
-the same values for the same view on either projection. Its geometry follows
-the sphere: the mesh is cut on MapLibre's own fill grid, as MapLibre cuts its
-fills. Unlike MapLibre's own fills, a fill effect stops at about ±85°
-latitude rather than reaching the poles (ml-chh.20.2). The globe code is a
-separate file that a page fetches the first time a sphere frame needs it,
-so a map that never shows the sphere never loads it; until it arrives the
-fill's static layer shows, without a warning. Lines and extrusions are still
-pending on the sphere (ml-chh.20): on the first frame that draws it, each
-shows its static layer with one warning, and draws again once the map
-renders flat. Terrain is pending for every kind. The
+transition between the sphere and the flat map, fills, lines and the whole
+frame's screen passes draw too. Fills and lines read the same inputs there
+as on Mercator: `i.world` is still metres from the anchor in the Mercator
+plane, scaled at the anchor's latitude, and `i.camera` is in that frame, so
+one effect reads the same values for the same view on either projection;
+`i.along`, `i.across`, `i.width`, `i.uv` and `i.faceSize` are a line's
+Mercator values. The geometry follows the sphere: a fill's mesh is cut on
+MapLibre's own fill grid and a line's segments on its line grid, as
+MapLibre cuts its own. A line keeps the static line's width in pixels
+anywhere on the sphere, as MapLibre widens its own lines there. Unlike
+MapLibre's own fills, a fill effect stops at about ±85° latitude rather
+than reaching the poles (ml-chh.20.2). At a line's joint, a bend between
+two segments, Mercator decides exactly which segment draws each pixel. On
+the sphere there is no exact answer, so a translucent joint can show a
+single pixel drawn twice, or left out, along the line that splits it; an
+opaque line looks the same either way. The globe code is a separate file
+that a page fetches the first time a sphere frame needs it, so a map that
+never shows the sphere never loads it; until it arrives the static layers
+show, without a warning. Extrusions are still pending on the sphere
+(ml-chh.20): on the first frame that draws it, each shows its static layer
+with one warning, and draws again once the map renders flat. Terrain is
+pending for every kind. The
 [support matrix](#support-matrix) names the issue that builds each cell.
 
 Below a projection's floor, every effect shows its static layer with one
@@ -450,8 +458,10 @@ and the sphere show that kind's static layers with one warning each. Demos:
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)), a globe map at street zoom where every
 kind draws;
 `/examples/verification/effects/index.html?doc=globe`
-([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe.yaml)), the sphere at zoom 4, where the fill and
-the screen pass draw and the line and the block show their static layers; and
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe.yaml)), the sphere at zoom 4, where the fill, the
+line and the screen pass draw and the block shows its static layer;
+`/examples/verification/effects/index.html?doc=globe-lines`
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe-lines.yaml)), line effects alone on the sphere near 60°N; and
 `/examples/verification/effects/index.html?doc=contract&terrain=1`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
 
@@ -553,10 +563,10 @@ tests don't.
 
 A globe cell is about the sphere. MapLibre draws a globe map flat from about
 zoom 12 up, and at those zooms every kind draws as it does on Mercator. So
-a pending globe cell for walls, roofs or lines still draws at the zooms
-MapLibre renders flat. Only where the sphere shows does it draw its static
-layer with one warning. Each globe cell's demo is the sphere at zoom 4
-(`doc=globe`); fills and the whole frame are built there.
+a pending globe cell for walls or roofs still draws at the zooms MapLibre
+renders flat. Only where the sphere shows does it draw its static layer
+with one warning. Each globe cell's demo is the sphere at zoom 4
+(`doc=globe`); fills, lines and the whole frame are built there.
 
 <SupportMatrix />
 
