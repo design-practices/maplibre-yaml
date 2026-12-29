@@ -134,6 +134,29 @@ describe("no host registered", () => {
     expect(side.callbacks.onLayerWarning).toHaveBeenCalledTimes(2);
   });
 
+  it("a host registered later re-attaches the element's effects when the layer has an effect: it moves from the fallback to the mesh (ml-3mwb.7.17 U6)", async () => {
+    for (const [effect, times] of [[{ type: "contract-shade" }, 1], [undefined, 0]] as const) {
+      const { side, map, place } = fakeSide({ sources: { city: CITY } });
+      const reattachEffects = vi.fn();
+      const el = { withdrawNotices: vi.fn(), reattachEffects };
+      (map as Obj)["getContainer"] = () => ({ closest: (sel: string) => (sel === "ml-map" ? el : null) });
+      side.claimedLayerIds.add("city");
+      await addTilesLayer(side, layer(effect ? { effect } : {}), undefined, true);
+      expect(reattachEffects).not.toHaveBeenCalled();
+      const { host } = fakeHost(place);
+      registerTilesHost(host);
+      expect(reattachEffects, effect ? "with an effect" : "without one").toHaveBeenCalledTimes(times);
+      resetTilesHostForTests();
+    }
+  });
+
+  it("the element's reattachEffects is the one the chunk calls (ml-map keeps the method)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const source = readFileSync(join(__dirname, "../../src/components/ml-map.ts"), "utf8");
+    expect(source).toMatch(/private reattachEffects\(\): void \{/);
+  });
+
   it("the element's withdrawNotices is the one the chunk calls (ml-map keeps the method)", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
