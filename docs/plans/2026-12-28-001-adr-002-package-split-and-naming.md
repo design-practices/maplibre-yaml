@@ -220,6 +220,18 @@ The file-level package map, where the in-flight work lands, and the upstream lis
 
 **Open:** which name, and how much of the Calvino scheme to use. Four directions are on the table; they can be combined.
 
+**Package names decided (maintainer, 2026-12-29).** The rule that settled them: *does it work without a nolli document?* If yes it is ecosystem, gets a bare name and may not depend on anything in the scope; if it only means something inside a document it is nolli and gets the scope.
+
+| Piece | Name | Why |
+|---|---|---|
+| Document package | `@nolli/document` | the document's grammar is nolli's; `mapspec` was set aside because it would be a second coined word for students and because "spec" means the style spec in this ecosystem |
+| Runtime, Astro, CLI | `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`; bin `nolli`, alias `mlym`; bare `nolli` for npx | framework pieces, scope + plain word |
+| Effects plugin | `mapfx` (bare) | works on plain maplibre-gl; the unified contract aims at renderer portability, which a `maplibre-` name would contradict; discoverability through keywords and awesome-maplibre |
+| Formats plugin | `maplibre-*`, chosen after geomatico answers | genuinely MapLibre-coupled (`addProtocol`, sources); the convention does the discovery work |
+| Element tags | `<map-doc>`, `<map-story>` | see question 4 |
+
+**The style block is the one honest edge case, and the seam is made real without a spin-out.** A v2 document is a `style:` block that lowers to plain `style.json` and a `runtime:` block that only a renderer of nolli's vocabulary can act on. The style block is general to MapLibre and could stand alone; the runtime block never can. Inside `@nolli/document` the style side gets its own directory and subpath (`@nolli/document/style`), imports nothing from the runtime side (lint-enforced, like every other boundary here), and keeps its messages in a separable catalogue. It is spun out as its own package only when a consumer outside nolli exists (Python bindings, a text-authoring editor, a second renderer); by the coupling rule that package would carry a descriptive `maplibre-` name, with `mapspec` as the brandable alternative. Until then students learn one word: they write a nolli document, and "MapLibre style as YAML" is documented as a use case.
+
 ### Direction A: one Calvino city as the brand, descriptive package names under it
 
 Pick one city from *Invisible Cities* as the umbrella: the docs site, the npm scope, the element-tag prefix and the CLI. Packages under it are plain words: `document` (or `spec`-free equivalents below), `runtime`, `astro`, `cli`. Other cities are reserved for things with personality: release codenames, gallery looks, effect built-ins. This is how Vega, Altair and kepler.gl work: an evocative umbrella and plain module names.
@@ -330,8 +342,8 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 ## Open questions
 
 1. ~~The framework name.~~ Decided 2026-12-28: `nolli`, scope `@nolli` (reserved). The repository stays under `design-practices` and is renamed at the release (companion §9).
-2. **The document package's name.** `document`, `mapspec`, or another word that avoids "spec".
-3. **Plugin names.** Whether effects publishes as `mapfx`, `maplibre-fx` or similar, and what the formats plugin is called.
+2. ~~The document package's name.~~ Decided 2026-12-29: `@nolli/document`, with a lint-enforced style/runtime seam and a `/style` subpath; a future spin-out of the style block is a named option with its trigger (see Naming).
+3. ~~Plugin names.~~ Decided 2026-12-29: effects publishes as bare `mapfx`; the formats plugin takes a descriptive `maplibre-*` name once the geomatico answer fixes its scope.
 4. ~~The element tag.~~ Decided 2026-12-29: **`<map-doc>`** for the map element and **`<map-story>`** for the scrollytelling element. The reasoning: a bare `<map>` is impossible (custom elements must contain a hyphen, and `<map>` is HTML's image-map element); `<nolli-map>` was set aside because "a Nolli map" already names a specific historical artefact, so the tag would misdescribe every map it draws; short prefixes (`n-`, `nl-`) collide with nmap and with country or newline readings. `map-doc` says what the element is, a map document being shown, and ties to the document package by name. `<story-doc>` was considered and rejected as too generic. Astro and React keep `<Map />` and the story components, since components are not custom elements. `<ml-map>` and `<ml-scrollytelling>` stay registered as aliases for a stated period. Known cost: an unprefixed tag is global to the page, so another library defining `map-doc` would throw on the second definition; a GitHub code search on 2026-12-29 found no definition of either name, and the risk was accepted for readability.
 5. ~~The reader interface's exact shape, and which checks run offline when no reader is supplied.~~ Resolved by the RFC `docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md`, accepted 2026-12-28.
 6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.

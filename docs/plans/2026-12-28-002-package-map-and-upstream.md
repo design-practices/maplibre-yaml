@@ -9,19 +9,19 @@ measured_on: main at fce47ca6
 
 # Package map for the split, and the upstream list
 
-Companion to ADR-002. The ADR decides the cut and the rules; this document says where every file in the tree goes, where the work in flight lands, and what is offered upstream. Package names use the `@nolli` scope, reserved on npm on 2026-12-28, as working names. The scope is reserved, not decided.
+Companion to ADR-002. The ADR decides the cut and the rules; this document says where every file in the tree goes, where the work in flight lands, and what is offered upstream. Package names use the `@nolli` scope, reserved on npm on 2026-12-28. Name decisions of 2026-12-28 and 2026-12-29 are recorded in ADR-002 (Naming) and reflected below.
 
 ## 1. The packages
 
 | Package | Working name | What it is | Depends on | Version group |
 |---|---|---|---|---|
-| Document | `@nolli/document` (alt. `@nolli/mapspec`) | parse, validate, diagnose, normalize, compile, emit, convert; JSON Schemas; document versions and migrations; the plugin slot and the reader interface | `yaml`, `zod`; `toml-eslint-parser` lazy; nothing in this repo | framework, lockstep |
-| Runtime | `@nolli/runtime` (alt. `@nolli/web`) | `<ml-map>`, `<ml-scrollytelling>`, renderer, interactions, data loading, live documents, legends, React entry | `@nolli/document`; `maplibre-gl` peer; formats plugin as an optional peer loaded on demand | framework, lockstep |
+| Document | `@nolli/document` (decided 2026-12-29) | parse, validate, diagnose, normalize, compile, emit, convert; JSON Schemas; document versions and migrations; the plugin slot and the reader interface. Subpath `@nolli/document/style`: the style block alone (schema, sugar lowering, emitter), lint-separated from the runtime-block code so it can be spun out later | `yaml`, `zod`; `toml-eslint-parser` lazy; nothing in this repo | framework, lockstep |
+| Runtime | `@nolli/runtime` (decided) | `<ml-map>`, `<ml-scrollytelling>`, renderer, interactions, data loading, live documents, legends, React entry | `@nolli/document`; `maplibre-gl` peer; formats plugin as an optional peer loaded on demand | framework, lockstep |
 | Astro | `@nolli/astro` | `Map`, `FullPageMap`, `Scrollytelling`, `Chapter`; content-collection loaders | `@nolli/document`, `@nolli/runtime` | framework, lockstep |
 | CLI | `@nolli/cli`, bin `nolli` (alias `mlym` kept) | validate, emit, convert, schema, init, breaks, prepare, bake, preview | `@nolli/document`, formats plugin; `@nolli/runtime` for preview | framework, lockstep |
 | npx entry | `nolli` (bare; replaces the `maplibre-yaml` wrapper) | `npx nolli init` with no install | `@nolli/cli` | framework, lockstep |
 | Formats plugin | descriptive bare name, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
-| Effects plugin | `mapfx` (bare, free) or `maplibre-effects` | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
+| Effects plugin | `mapfx` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
 
 Not a package: `docs/` (site at the new domain), `examples/`, `e2e/`. They stay in this monorepo. The Python package is deferred.
 
@@ -95,6 +95,7 @@ Corrections of 2026-12-28 from the import-graph baseline (`2026-12-28-004-import
 2. **The reader interface** (D declares, F implements, R and CLI supply). Capabilities rather than bytes: `probe(url, hint) → { format, header, crs, columns, size }`, `readFeatures(url, { columns, limits, callbacks })`, `resolveStac(ref, options)`, `decodeGrid(...)`. Validation without a reader runs the offline subset and says so.
 3. **Error codes, not words, across the boundary.** F throws `FormatError { code, detail }`; D maps codes to the student-facing catalogue and i18n. `describe-failure.ts` splits along that line.
 4. **Boundary lint.** `eslint-plugin-boundaries` or `no-restricted-imports` with the ADR's dependency rules, warn first, error before extraction. Add the subpath entries `core/document`, `core/runtime`, `core/formats` so the rules can be checked before any package exists.
+5. **The style/runtime seam inside the document package.** The style block's schema, sugar lowering and emitter live in their own directory with the subpath `@nolli/document/style` and import nothing from the runtime-block code (chapters, popups, legends, live, effects params, state). Its student messages and i18n keys sit in a separable catalogue. The import-graph script gains this edge class (ml-0vdf.5). This keeps the spin-out of a standalone style-authoring package a week of extraction rather than a redesign, and it is triggered only by a consumer outside nolli.
 
 ## 4. Where the work in flight lands
 
@@ -228,3 +229,53 @@ Maintainer question, 2026-12-28: prepare the rename as a v2 on a `nolli` branch,
 - `.changeset/config.json` has an empty `fixed` group. Lockstep for the framework packages needs the group added, with the two plugins left out of it, in the same PR that creates the new package names.
 
 **Rename the repository, do not create a new one.** GitHub redirects the old repository URL, clone URL and links after a rename, so `design-practices/maplibre-yaml` becoming `design-practices/nolli` keeps the stars, issues, history, the Cloudflare Pages project and the beads sync ref (`refs/dolt/data`) intact. A fresh repository would lose all of that and break every link in the vault and the ledger. Do the rename at the release, from the integration branch's merge, in the same hour as `npm deprecate`.
+
+## 10. Rename checklist
+
+Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `main` at the time of the inventory (2026-12-29). Items marked **(maintainer)** need an account only the maintainer has; nothing below is done by an agent without that.
+
+### Before the integration branch is cut
+
+- [ ] **(maintainer)** Register `nolli.dev` (unregistered 2026-12-28). Keep the old domain registered for years.
+- [ ] **(maintainer)** Reserve `nolli` on PyPI with a placeholder (free 2026-12-28; names there cannot be recovered).
+- [ ] **(maintainer)** Verify the GitHub handle plan: repository stays `design-practices/…` and is renamed at release; no new organization.
+- [ ] Read the MapLibre trademark policy once; confirm "built on MapLibre" in the tagline, no logo, and the `maplibre-*` plugin name is descriptive use.
+- [ ] Decide the formats plugin name after geomatico answers (ml-0vdf.1).
+
+### In the integration branch (`release/nolli`, publishes prereleases)
+
+| # | Surface | Today | Change | Count |
+|---|---|---|---|---|
+| 1 | npm package names | `@maplibre-yaml/core`, `astro`, `cli`, `effects`; `maplibre-yaml` wrapper | `@nolli/document`, `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`, bare `nolli`, bare `mapfx`, `maplibre-*` formats; changesets `fixed` group for the four framework packages, plugins outside it | 853 files |
+| 2 | Element tags | `<ml-map>`, `<ml-scrollytelling>` | `<map-doc>`, `<map-story>`; old tags registered as aliases | 441 / 120 |
+| 3 | Custom events | `ml-map:loading` | dispatch both old and new names during the alias period | few |
+| 4 | CSS classes | `ml-*` prefix | **deliberately unchanged**; say so in the upgrade guide ("ml" reads as map layer; students' stylesheets keep working) | 93 |
+| 5 | CLI | bins `maplibre-yaml`, `mlym`; `npx maplibre-yaml` in docs | bin `nolli`, `mlym` kept as alias; `npx nolli` in docs | 302 / 42 |
+| 6 | Console prefix | `[maplibre-yaml]` | `[nolli]` | 105 |
+| 7 | Internal keys | effects-host symbol, host-link key, story-impl symbol | per the RFC: plugin-slot key with one-minor fallback; host link follows the version; story-impl follows the slot pattern | 78 files |
+| 8 | `$schema` URLs | `docs.maplibre-yaml.org/schema/...` | new documents get `nolli.dev/schema/...`; **serve the schema files at both domains**, not just a redirect; old URLs valid indefinitely | 27 + 10 docs |
+| 9 | Docs site | `docs.maplibre-yaml.org`, title "maplibre-yaml" | `nolli.dev` at the root; path-for-path 301 from the old domain; title, README, front page, social cards | 256 |
+| 10 | CDN pins in docs and examples | `unpkg.com/@maplibre-yaml/core@0.11` | new scope and version; the student template repository the same day | 36 |
+| 11 | Repository references | `design-practices/maplibre-yaml` | updated after the rename: `.changeset/config.json` repo, `scripts/release.sh` dist-tag probe, 13 workflow lines, badges, CLAUDE.md | 42 |
+| 12 | map-party | scope and tags | one scope and one tag per file; coordinate with that repo's owner | 63 |
+| 13 | Beads | `ml-` prefix | **unchanged** |  |
+| 14 | Vault | compiled pages name both | one raw note linking old and new names for the nightly ingest |  |
+
+### Release day, in order
+
+1. Publish the final versions from the integration branch (prereleases smoked first).
+2. `npm deprecate` every `@maplibre-yaml/*` package and the `maplibre-yaml` wrapper, each message naming its replacement. Deprecate only; no shim release.
+3. Rename the repository on GitHub (redirects clones, links and the beads sync ref). Update the references in item 11.
+4. Switch DNS: `nolli.dev` live, old domain redirecting path-for-path, schema files served at both.
+5. Deploy docs; update the student template repository and map-party.
+6. Announce; awesome-maplibre entries for `mapfx`, the formats plugin and the framework.
+
+Rollback is cheap at every step before the announcement: old packages and the old domain keep working throughout.
+
+### Alias period
+
+At least through 2027 and never removed mid-term, stated in the upgrade guide. Covers `<ml-map>`, `<ml-scrollytelling>`, the old event name, the `mlym` bin, the old plugin-slot key (one minor only, per the RFC) and the old `$schema` URLs (indefinitely).
+
+### Deliberately not renamed
+
+Beads prefix; CSS classes; git history; the document `version:`; the `maplibre-` names on the formats plugin; every existing `$schema` URL.
