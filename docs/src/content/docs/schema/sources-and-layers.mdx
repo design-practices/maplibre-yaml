@@ -60,7 +60,7 @@ file ([Large data](/guides/cloud-native-data/)).
 | Elevation, for hillshading and 3D terrain | `raster-dem` | [Layers › Imagery and elevation](/guides/layers/#imagery-and-elevation), [Map documents › Terrain, sky & projection](/schema/map-config/#terrain-sky--projection) |
 | Any of the four above, published in a STAC catalog (Portolan) | `geojson`, `vector`, `raster` or `raster-dem` with `stac:` in place of `url:` | [STAC catalogs](/guides/stac/) |
 | A field of values on a latitude/longitude grid (elevation, temperature, density, a wind or current), to colour, animate or read from page code | `grid` | [Grid sources](/guides/grid-sources/), [Flow & field layers](/guides/flow-and-field/) |
-| A 3D mesh of a city or a landscape: OGC 3D Tiles (a `tileset.json`), or Google Photorealistic 3D Tiles | `3d-tiles` | [3D Tiles](#3d-tiles) below (experimental) |
+| A 3D mesh of a city or a landscape: OGC 3D Tiles (a `tileset.json`), or Google Photorealistic 3D Tiles | `3d-tiles` | [3D Tiles](#3d-tiles) below and the [3D Tiles guide](/guides/3d-tiles/) (experimental) |
 | A series of files or tile sets, one per time step (forecast hours, days, years) | Any of `grid`, `image`, `raster`, `raster-dem`, `vector`, with `{key}` in `url:` or `tiles:` | [Time & playback](/guides/time/) |
 | One picture or video pinned to four corners | `image`, `video` | [Animate a series of images](/examples/gallery/animate-a-series-of-images/), [Add a video](/examples/gallery/add-a-video/) |
 | Data that changes while the page is open | `geojson` with `refresh:` or `stream:` | [Live data](/guides/live-data/) |
@@ -121,6 +121,11 @@ is drawn by a separate package, `@maplibre-yaml/3d-tiles` (its name may
 change), which a page loads beside maplibre-yaml. Without it, on maplibre-gl
 older than 5.24, and in `mlym emit`, the layer's `fallback:` is drawn instead,
 under the same id, and the map says so once.
+
+The [3D Tiles guide](/guides/3d-tiles/) has live maps of all of this: a
+city tileset with data layers and extrusions, an effect on the mesh, the
+globe, and Google Photorealistic 3D Tiles. It also says how a page loads the
+package, which is not on npm yet.
 
 ```yaml
 type: map
@@ -208,6 +213,9 @@ preview`. A `key:` on the source works too, but the page's key wins, and
 Google Cloud console. With Google's mesh on the map, a "Google Maps" block and
 the tiles' copyright line sit in the bottom-left corner, below any legend or
 panel there.
+The terms in plain words are in
+[3D Tiles › Google Photorealistic 3D Tiles](/guides/3d-tiles/#google-photorealistic-3d-tiles),
+and a live Google map on [a page of its own](/guides/google-photorealistic-3d-tiles/).
 
 `terrain:` with a 3D Tiles layer warns: the mesh is drawn on the map's flat
 ground for now.

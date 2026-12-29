@@ -247,6 +247,14 @@ export default defineConfig({
             },
             { label: "Grid sources", link: "/guides/grid-sources/" },
             { label: "Flow & field layers (experimental)", link: "/guides/flow-and-field/" },
+            {
+              label: "3D Tiles",
+              collapsed: true,
+              items: [
+                { label: "3D Tiles (experimental)", link: "/guides/3d-tiles/" },
+                { label: "Google Photorealistic 3D Tiles", link: "/guides/google-photorealistic-3d-tiles/" },
+              ],
+            },
             { label: "Time & playback", link: "/guides/time/" },
             { label: "Host your own basemap", link: "/guides/host-your-own-basemap/" },
             { label: "Live data & streaming", link: "/guides/live-data/" },

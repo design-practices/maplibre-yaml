@@ -564,6 +564,13 @@ ${htmlPage(version)}
   (\`field-color\` ramp over \`["field-value"]\`) and \`flow\` animates
   particles over a vector one (wind, currents). Documents never carry shader
   code. ${SITE}/guides/grid-sources/, ${SITE}/guides/flow-and-field/
+- 3D Tiles (experimental): a \`type: 3d-tiles\` source (\`url:\` a
+  tileset.json, or \`provider: google\`) drawn by a \`type: 3d-tiles\` layer
+  (\`ground\`, \`paint\` \`3d-tiles-opacity\` / \`3d-tiles-color\`, \`fallback:\`).
+  The page loads @maplibre-yaml/3d-tiles (not on npm yet); without it the
+  \`fallback:\` layer draws. Google is the basemap: no other basemap with
+  \`provider: google\`, and its key goes on the page (\`google-maps-key\`).
+  ${SITE}/guides/3d-tiles/
 - Time series: a \`type: time\` parameter lists frames, a source's \`url:\` or
   \`tiles:\` names it as \`{key}\`, and \`controls.playback\` plays it.
   ${SITE}/guides/time/

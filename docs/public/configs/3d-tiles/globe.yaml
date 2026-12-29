@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+type: map
+id: shinjuku-globe
+config:
+  center: [139.6925, 35.6895]
+  zoom: 11.6
+  pitch: 50
+  bearing: -25
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+projection:
+  type: globe
+sources:
+  shinjuku:
+    type: 3d-tiles
+    url: https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json
+    attribution: '<a href="https://www.mlit.go.jp/plateau/site-policy/">出典：国土交通省 PLATEAU</a>'
+layers:
+  - id: shinjuku
+    type: 3d-tiles
+    source: shinjuku

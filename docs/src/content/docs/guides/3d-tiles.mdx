@@ -1,0 +1,383 @@
+---
+title: "3D Tiles (experimental)"
+description: "Draw OGC 3D Tiles, a city model or a landscape mesh streamed from a tileset.json, in a map document: a 3d-tiles source and layer, drawn by @maplibre-yaml/3d-tiles in MapLibre's own depth buffer, with your data layers, extrusions and effects, on Mercator and the globe."
+---
+
+import LiveMap from "../../../components/LiveMap.astro";
+import TilesPackage from "../../../components/TilesPackage.astro";
+import EffectsPackage from "../../../components/EffectsPackage.astro";
+import { Code } from "@astrojs/starlight/components";
+import shinjuku from "../../../../public/configs/3d-tiles/shinjuku.yaml?raw";
+import effect from "../../../../public/configs/3d-tiles/effect.yaml?raw";
+import globe from "../../../../public/configs/3d-tiles/globe.yaml?raw";
+
+<TilesPackage />
+<EffectsPackage />
+
+:::caution[Experimental, and not on npm yet]
+The `3d-tiles` source and layer are **experimental** in 0.12: their keys
+and defaults may change in a minor release. The package that draws them,
+`@maplibre-yaml/3d-tiles`, is **not published to npm**. It will be
+published, possibly under another name, when the packages move to their new
+namespace. Until then, build it from the
+[repository](https://github.com/design-practices/maplibre-yaml/tree/main/packages/3d-tiles)
+([how](#load-the-package)). The maps on this page run that build.
+:::
+
+[OGC 3D Tiles](https://www.ogc.org/standards/3dtiles/) is the open format
+for streaming large 3D meshes: a city's buildings, a scanned landscape,
+Google's photorealistic globe. A tileset is one `tileset.json` that names
+its tiles (glTF meshes) and their levels of detail; a viewer loads only the
+tiles in view, coarse ones far away and fine ones close up.
+
+A map document declares a tileset as a `type: 3d-tiles` source and draws
+it with a `type: 3d-tiles` layer. The page loads `@maplibre-yaml/3d-tiles`,
+which draws the mesh with [three.js](https://threejs.org) and
+[3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) inside
+MapLibre's own WebGL context and depth buffer. The mesh sits under the
+basemap's labels and your data layers, and hides your extrusions (and is
+hidden by them) as a building would.
+
+The map below is PLATEAU's model of the buildings of Shinjuku, Tokyo, from
+Japan's Ministry of Land, Infrastructure, Transport and Tourism, on
+OpenFreeMap's positron basemap. A blue line of ours runs from the station to
+the city hall, and a red column of ours, 260 m tall, stands in Shinjuku
+Central Park among the towers.
+
+<LiveMap
+  src="/configs/3d-tiles/shinjuku.yaml"
+  height="460px"
+  lazy
+  caption="PLATEAU's Shinjuku buildings (出典：国土交通省 PLATEAU, CC BY 4.0) with a line and an extrusion of ours. Right-drag (or Ctrl-drag) to orbit."
+/>
+
+<Code code={shinjuku} lang="yaml" title="shinjuku.yaml" />
+
+What to look for: grey buildings standing on the streets, the basemap's
+street and place names drawn over them, and the blue line over them too.
+Orbit around the red column: the towers in front of it hide its foot, and
+it hides the buildings behind it. The attribution in the bottom-right
+corner reads 出典：国土交通省 PLATEAU.
+
+The tileset is PLATEAU's untextured (`no_texture`) one. Its textured
+twin moves over 150 MB for one view of Shinjuku, more than a phone can
+hold; the untextured one is a fraction of that. Prefer an untextured or
+otherwise moderate tileset for a page people open on phones.
+
+## Load the package
+
+The document is the same wherever it runs. The page decides whether the
+mesh is drawn, by loading `@maplibre-yaml/3d-tiles` beside maplibre-yaml.
+Without it, the layer's `fallback:` is drawn
+([below](#without-the-package-or-on-an-older-maplibre-gl)).
+
+Build the package from a clone of the repository:
+
+```bash
+pnpm install
+pnpm --filter @maplibre-yaml/3d-tiles build
+```
+
+**With a bundler** (Vite, Astro), add the built package to your project as
+a local dependency (a `file:` or workspace path to `packages/3d-tiles`),
+with its two peers, three.js and 3d-tiles-renderer, at the versions it
+pins (`three@~0.188.0`, `3d-tiles-renderer@~0.5.5`), and import it once,
+beside maplibre-yaml:
+
+```js
+import "@maplibre-yaml/core/register";
+import "@maplibre-yaml/3d-tiles/register"; // draws every <ml-map>'s 3d-tiles layers
+```
+
+These docs do exactly that: the docs build bundles the package from the
+repository's workspace. In Astro, import it in a `<script>`, as you import
+maplibre-yaml.
+
+**Without a bundler**, copy the package's `dist/` folder to your site and
+load its `register.browser.js` from there. Add three.js and
+3d-tiles-renderer to the page's import map, next to maplibre-gl:
+
+```html
+<script type="importmap">
+  {
+    "imports": {
+      "maplibre-gl": "https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs",
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+      "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.js",
+      "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.plugins.js"
+    }
+  }
+</script>
+<script type="module" src="https://unpkg.com/@maplibre-yaml/core@0.11/register.js"></script>
+<!-- your copy of packages/3d-tiles/dist/ -->
+<script type="module" src="/js/3d-tiles/register.browser.js"></script>
+```
+
+The `3d-tiles` source and layer need maplibre-yaml 0.12 or later; the
+release that brings them moves the pin above to it. The package's own code
+is about 4 KB gzip. three.js and 3d-tiles-renderer
+download the first time a map draws a tileset, not when the page loads.
+Draco-compressed tilesets, such as PLATEAU's, also load three.js's Draco
+decoder: from beside the `three` your import map names, or, with a bundler,
+from jsDelivr's copy of your three.js version. `installTilesHost({
+dracoDecoderPath })` serves it from your own site instead (the package's
+[README](https://github.com/design-practices/maplibre-yaml/tree/main/packages/3d-tiles#readme)).
+
+## The document
+
+The names follow MapLibre and, where MapLibre has no word, Navara, the 3D
+globe engine of the MapLibre project: `3d-tiles` is Navara's source and
+layer type, and the paint keys are MapLibre-shaped, prefixed with the
+layer's type, as `fill-extrusion-color` is.
+
+**The source** is a tileset:
+
+| Key | What it does |
+|---|---|
+| `url` | The tileset's `tileset.json` (OGC 3D Tiles 1.0 or 1.1), on any host that allows cross-origin requests |
+| `provider: google` | Google Photorealistic 3D Tiles instead of a `url` ([below](#google-photorealistic-3d-tiles)) |
+| `key` | Google's API key, for `provider: google` only. Better on the page than in the document ([below](#keys)) |
+| `attribution` | The tileset's credit, in MapLibre's attribution control, as on any source |
+
+Write `url:` or `provider: google`, not both. A source can also be written
+inline on the layer, as any source can.
+
+**The layer** draws the source's mesh:
+
+| Key | What it does |
+|---|---|
+| `source` | A `3d-tiles` source. A `3d-tiles` source is drawn only by a `3d-tiles` layer |
+| `ground` | Which height of the tileset sits on the map's ground ([below](#ground)). `auto` (the default) or a number of metres |
+| `paint` | `3d-tiles-opacity` (0 to 1, default 1) and `3d-tiles-color` (a colour multiplied into the mesh, default white: the mesh as it is) |
+| `visible`, `minzoom`, `maxzoom`, `before`, `label`, `toggleable` | As on any layer: hidden at first, a zoom range, drawn under a basemap layer, its name in the layer control |
+| `effect` | A shader effect on the mesh ([below](#an-effect-on-the-mesh)) |
+| `fallback` | A MapLibre layer, without `id`, drawn in the mesh's place where the mesh can't be drawn, and what `mlym emit` exports |
+
+A mesh has no features in 0.12, so the layer takes none of the feature
+keys: no `filter`, `source-layer`, `interactive:`, `legend:` or
+`classify:`. Every key is in the reference:
+[Sources & layers › 3D Tiles](/schema/sources-and-layers/#3d-tiles), and
+the generated [sources](/reference/yaml/sources/) and
+[layers](/reference/yaml/layers/) pages.
+
+## Your data on top, and depth
+
+Layers listed after the `3d-tiles` layer draw over the mesh, as the blue
+line does; `before:` puts the mesh under one of the basemap's layers. The
+mesh writes MapLibre's depth buffer, so a `fill-extrusion` of yours and the
+buildings hide each other where they stand in front of each other, whatever
+their order in the list, as the red column shows.
+
+A city tileset and a basemap's own 3D buildings draw into each other. The
+maps on this page use positron, which draws buildings flat. On a basemap
+with extruded buildings (OpenFreeMap's liberty, say), hide its building
+layer in your style: the package doesn't hide it for you.
+
+## Ground
+
+3D Tiles measure heights from the ellipsoid, the mathematical shape of the
+Earth, while MapLibre's ground is height 0. Drawn as given, Shinjuku would
+float about 75 m up: the geoid (sea level) is 37 m above the ellipsoid
+there, and the ground is higher still.
+
+- `ground: auto` (the default) puts the tileset's lowest bounding height on
+  MapLibre's ground. For a tileset that spans the planet (Google's), it
+  uses the mesh height under the map's centre, and measures again after
+  the centre moves 10 km.
+- `ground: <metres>` names the ellipsoidal height to put on MapLibre's
+  ground, when you know it: a survey's ground level, say.
+
+There is no geoid model: a mesh that covers a whole region sits right in
+the middle and may sit a little high or low at its edges. `ground: terrain`
+is reserved for meshes that follow MapLibre's 3D terrain, which is not
+built yet ([limitations](#limitations)).
+
+## An effect on the mesh
+
+An `effect:` on a `3d-tiles` layer shades the mesh with an effect from
+`@maplibre-yaml/effects`, the same registered effect that shades fills,
+lines and extrusions. The page loads both packages. Here the built-in
+`blueprint` draws its metre grid on every wall and roof of Shinjuku:
+
+<LiveMap
+  src="/configs/3d-tiles/effect.yaml"
+  height="420px"
+  lazy
+  caption="The built-in blueprint effect on PLATEAU's Shinjuku buildings (出典：国土交通省 PLATEAU, CC BY 4.0)."
+/>
+
+<Code code={effect} lang="yaml" title="effect.yaml" />
+
+What to look for: blue buildings with a light grid along their walls and
+roofs, where the first map's buildings are grey. Where the mesh isn't
+drawn, the same effect shades the `fallback:` extrusion. What a mesh gives
+an effect (its world position, normal, a per-building `i.feature`) and what
+reads neutral (`i.uv`, so `blueprint` loses its face outlines) is in
+[Writing effects › 3D Tiles meshes](/guides/writing-effects/#3d-tiles-meshes).
+
+## Without the package, or on an older maplibre-gl
+
+The layer's `fallback:` is drawn instead of the mesh, under the layer's id,
+when:
+
+- the page doesn't load `@maplibre-yaml/3d-tiles`;
+- the page runs maplibre-gl older than 5.24 (the package needs its custom
+  layers' render arguments, which maplibre-gl 4 doesn't give);
+- a `provider: google` source has no key ([below](#keys)).
+
+The map shows one notice saying why, such as: *The 3d-tiles layer
+"shinjuku" is not drawn: load @maplibre-yaml/3d-tiles on the page to draw
+it. Its fallback: layer is shown instead.* The rest of the document draws as
+usual. Because the fallback takes the layer's id, `before:`, its zoom range
+and its visibility, everything that names the layer (the layer control, a
+story chapter's `layers:`, a live update) works on whichever one is drawn.
+Without a `fallback:`, nothing is drawn in its place, and the notice says
+so.
+
+In the shinjuku document, the fallback extrudes the basemap's own
+buildings (`source: openmaptiles`, OpenMapTiles' `building` layer). The
+[playground](/playground/?src=/configs/3d-tiles/shinjuku.yaml) doesn't load
+the 3D Tiles package, so it shows exactly that: the "Edit this map in the
+playground" link under each map opens the fallback and its notice. A
+package loaded after the map has drawn swaps the fallback for the mesh, and
+the notice's line goes.
+
+## On the globe
+
+With `projection: globe` the mesh is drawn on MapLibre's sphere:
+
+<LiveMap
+  src="/configs/3d-tiles/globe.yaml"
+  height="420px"
+  lazy
+  caption="Shinjuku on the globe at zoom 11.6 (出典：国土交通省 PLATEAU, CC BY 4.0). Zoom out to see the sphere."
+/>
+
+<Code code={globe} lang="yaml" title="globe.yaml" />
+
+MapLibre draws a globe map flat from about zoom 12 up, and the mesh with
+it. While the map changes between the sphere and the flat map, around zoom
+12, the mesh slides slightly against the basemap until the change finishes.
+Near the map's centre the mesh is within a pixel of where MapLibre draws
+the same point; 100 km out, a few pixels off. A tileset that spans the
+planet (Google's, below about zoom 6) is drawn from the view's centre, with
+that error growing toward the edges.
+
+## Google Photorealistic 3D Tiles
+
+`provider: google` draws Google's photorealistic mesh of the world, from
+Google's Map Tiles API, with an API key from your Google Cloud project.
+Google's terms of service shape what a map with it may show, and
+maplibre-yaml holds the document to them. In plain words (a reading of the
+terms, not legal advice):
+
+- **Google is the basemap.** Google's content may not be shown with or
+  near a map that isn't Google's (Terms of Service 3.2.3(e); the Map Tiles
+  API has no exception). Validation refuses a document with
+  `provider: google` and a basemap that draws anything: a style URL, a
+  Protomaps basemap, an inline style with sources. Write no basemap, or an
+  inline style with only a background colour. Your own data layers on top
+  are allowed, and keep their own attribution.
+- **Attribution stays visible.** The map shows "Google Maps" and the
+  copyright line of the tiles in view, sorted by how often each appears, in
+  their own block in the bottom-left corner. Legends and panels in that
+  corner stack above it, never over it, and MapLibre's attribution control
+  doesn't cover it. Don't hide or cover it with page chrome of your own.
+- **No caching, prefetching or export.** Tiles are cached only as their
+  response headers allow, and nothing is prefetched or stored for offline
+  use. 3DTilesRendererJS's Google plugin handles Google's session and
+  requests a new root tileset when one ends. `mlym emit` never downloads
+  tile content, and the mesh may not be extracted or traced.
+- **The key is yours.** Restrict it to the Map Tiles API and to your site in
+  the Google Cloud console, and set a quota. Google bills each root tileset
+  request. Photorealistic 3D Tiles are not available to projects billed in
+  the European Economic Area.
+
+```yaml
+type: map
+id: photoreal
+config:
+  center: [139.6925, 35.6895]
+  zoom: 16.2
+  pitch: 60
+  # Google is the basemap: a style with no sources, only a colour.
+  mapStyle:
+    version: 8
+    sources: {}
+    layers:
+      - id: background
+        type: background
+        paint:
+          background-color: "#1b1f24"
+sources:
+  photoreal:
+    type: 3d-tiles
+    provider: google
+layers:
+  - id: photoreal
+    type: 3d-tiles
+    source: photoreal
+```
+
+A live Google map is on a page of its own,
+[Google Photorealistic 3D Tiles](/guides/google-photorealistic-3d-tiles/),
+so that it is never near this page's other basemaps.
+
+### Keys
+
+Give the key to the page, not the document, so the document can be shared
+and committed without it:
+
+- **`<ml-map google-maps-key="…">`**, and `<ml-scrollytelling
+  google-maps-key>`, which hands it to the story's map. Each element reads
+  only its own attribute.
+- **Astro**: `googleMapsKey` on `Map`, `FullPageMap` and `Scrollytelling`,
+  read from an environment variable:
+  `<Map src="/configs/map.yaml" googleMapsKey={import.meta.env.PUBLIC_GOOGLE_MAPS_KEY} />`.
+- **`mlym preview --google-maps-key <key>`**, or the `GOOGLE_MAPS_KEY`
+  environment variable (the flag wins).
+
+The page's key wins over a `key:` in the document. The key is never
+written into a notice or the console. A Google source with no key on the
+page or in the document draws its `fallback:` (or nothing) with a notice
+that says where the key goes.
+
+## Export
+
+`mlym emit` exports a `3d-tiles` layer as its `fallback:`, under the
+layer's id, or leaves it out when it has none. Either way it warns
+(`lossy`, so `--strict` refuses), because the exported style draws
+something other than the mesh. A 3D Tiles source is not a MapLibre source:
+its declaration is kept in the style's
+`metadata["maplibre-yaml:3d-tiles-sources"]`, with a Google key written as
+`YOUR_GOOGLE_MAPS_KEY` unless you pass `--include-key`, and a Google source
+adds a warning naming what a page showing it must keep (Google as the
+basemap, its attribution). `mlym emit` never fetches a tileset. See
+[Export classes](/guides/export-classes/).
+
+## Limitations
+
+- **Not on npm yet.** Build `@maplibre-yaml/3d-tiles` from the repository
+  ([Load the package](#load-the-package)). Its name may change when it is
+  published.
+- **maplibre-gl 5.24 or later**, with WebGL2. Older versions draw the
+  fallback.
+- **No terrain.** With `terrain:` the mesh draws on the flat ground, and
+  validation warns (ml-lneb).
+- **`i.uv` reads neutral** for an effect on a mesh, so face-based effects
+  draw flat (ml-fug8).
+- **`i.feature`** hashes a feature's whole property row; choosing the
+  property it hashes, as `promoteId` does for vector tiles, is pending
+  (ml-rxmu).
+- **A live update** that changes a `3d-tiles` source isn't applied in place;
+  change the layer to rebuild it (ml-abf0).
+- **No features.** A mesh can't be clicked, hovered, filtered or
+  classified.
+- **Memory.** Phones and tablets get a smaller tile cache (160 MB) and
+  coarser tiles; desktops 3DTilesRendererJS's defaults (400 MB). The maps on
+  this page are mounted only while they are near the screen.
+- **three.js r188 only.** The package edits three.js's own shaders for
+  effects, so its `three` peer is pinned to one minor.
+
+For problems not listed here, see [Troubleshooting](/troubleshooting/).
