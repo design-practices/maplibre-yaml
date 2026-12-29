@@ -179,8 +179,23 @@ Enforce with a lint rule (`eslint-plugin-boundaries` or `no-restricted-imports`)
 
 - The framework packages (document, runtime, astro, cli) version in lockstep below 1.0 (a changesets fixed group).
 - The two plugins version **independently from day one**. Independence is their point, and effects is experimental 0.x. The plugin slot's integer protocol version is the only coupling.
-- Everything stays in this monorepo. The effects demos run inside `<ml-map>` pages and the e2e suite; separate repositories make sense when a plugin has outside contributors, not before.
+- Everything stays in this monorepo for now; see "Ecosystem structure" for the spin-out triggers and the docs rule.
 - Python bindings are **deferred** and out of this record's scope. They would depend on the document package and its JSON Schemas only. Settle the names before Python ships so it is named once.
+
+## Ecosystem structure: repositories and docs
+
+Decided 2026-12-29, after looking at how Vega, vis.gl, Astro, MapLibre, D3 and PMTiles draw the same lines.
+
+**What the examples do.** Vega keeps one repository and one docs site per product (vega, vega-lite, vega-embed, altair). vis.gl keeps one repository per framework, each a monorepo of its modules including the mapbox, maplibre and google-maps integrations, and one docs site per framework (deck.gl, luma.gl and loaders.gl are three sites). Astro keeps core and sixteen official integrations in one monorepo with docs in a separate repo. MapLibre keeps the engine in one repository and each plugin in its own, documented by a README and an example page, with community plugins found through awesome-maplibre. D3 is fifty-four repositories and one site. PMTiles keeps the spec and every implementation in one repository.
+
+**The rules that fall out.** The repository boundary follows release cadence and reviewers: things that version together and are reviewed by the same people share a repository, and integrations live with the framework they break with. The docs boundary follows audience: a thing with its own audience gets its own site or README, even inside one organization. MapLibre plugins are README-documented by convention.
+
+**Applied here.**
+- The framework (`document`, `runtime`, `astro`, `cli`, bare `nolli`) is one monorepo with one docs site at `nolli.dev`. The Astro package is an integration and lives with the framework, as deck.gl's maplibre module does.
+- Both plugins stay in the monorepo for now. Their demos run in the framework's e2e harness, the 0.12 work cuts across core schemas and the effects package in single PRs, and there is one maintainer. Independent versioning (changesets outside the fixed group) is already decided. **Spin-out triggers**, any one of which starts the extraction: a contributor from outside sends a plugin PR; the plugin's tests stop needing the framework harness; plugin issues start getting lost among framework issues. History survives extraction (`git filter-repo`), so waiting costs nothing.
+- The plugins do **not** share the framework's docs, even while they share its repository. Each plugin has a complete README in its package folder and example pages published at a neutral URL that is not under `nolli.dev` (the repository's GitHub Pages until a spin-out gives each plugin its own). The "Writing effects" guide and the contract matrix move to the effects package's own docs folder. The framework docs gain an Ecosystem page that links out, as deck.gl and Vega do.
+- Issues inside the one repository carry package labels so plugin issues are findable; beads already carry the package in their titles.
+- Python, when it returns, is a separate repository with its own docs, following Vega and Altair: its own community, package index and cadence.
 
 ## Prerequisite: cut the current import knots
 
@@ -219,6 +234,18 @@ The file-level package map, where the in-flight work lands, and the upstream lis
 **Decided (maintainer, 2026-12-28): the framework is `nolli`.** The `@nolli` npm scope is reserved. The docs site, the CLI binary and the element-tag prefix follow the name. Package names under the scope, the plugin names and the element tag are still open (questions 2 to 4 below). The directions below are kept as the record of how the choice was made.
 
 **Open:** which name, and how much of the Calvino scheme to use. Four directions are on the table; they can be combined.
+
+**Package names decided (maintainer, 2026-12-29).** The rule that settled them: *does it work without a nolli document?* If yes it is ecosystem, gets a bare name and may not depend on anything in the scope; if it only means something inside a document it is nolli and gets the scope.
+
+| Piece | Name | Why |
+|---|---|---|
+| Document package | `@nolli/document` | the document's grammar is nolli's; `mapspec` was set aside because it would be a second coined word for students and because "spec" means the style spec in this ecosystem |
+| Runtime, Astro, CLI | `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`; bin `nolli`, alias `mlym`; bare `nolli` for npx | framework pieces, scope + plain word |
+| Effects plugin | `maplibre-gl-effects` (bare) | the most MapLibre-coupled piece in the repo: custom layers over MapLibre's tile selection and tile bytes, maplibre-gl 5 and WebGL2. `mapfx` was considered and set aside on 2026-12-29 as inconsistent with the coupling rule; the "other renderer" in the unified contract is Navara, MapLibre's own engine, so a `maplibre-` name still covers it. `mapfx` stays in reserve for a renderer-neutral contract if one ever exists on its own |
+| Formats plugin | `maplibre-gl-*` (for example `maplibre-gl-cloud-sources`), chosen after geomatico answers | MapLibre-coupled through `addProtocol` and sources; same prefix shape as effects; the convention does the discovery work |
+| Element tags | `<map-doc>`, `<map-story>` | see question 4 |
+
+**The style block is the one honest edge case, and the seam is made real without a spin-out.** A v2 document is a `style:` block that lowers to plain `style.json` and a `runtime:` block that only a renderer of nolli's vocabulary can act on. The style block is general to MapLibre and could stand alone; the runtime block never can. Inside `@nolli/document` the style side gets its own directory and subpath (`@nolli/document/style`), imports nothing from the runtime side (lint-enforced, like every other boundary here), and keeps its messages in a separable catalogue. It is spun out as its own package only when a consumer outside nolli exists (Python bindings, a text-authoring editor, a second renderer); by the coupling rule that package would carry a descriptive `maplibre-` name, with `mapspec` as the brandable alternative. Until then students learn one word: they write a nolli document, and "MapLibre style as YAML" is documented as a use case.
 
 ### Direction A: one Calvino city as the brand, descriptive package names under it
 
@@ -330,8 +357,8 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 ## Open questions
 
 1. ~~The framework name.~~ Decided 2026-12-28: `nolli`, scope `@nolli` (reserved). The repository stays under `design-practices` and is renamed at the release (companion §9).
-2. **The document package's name.** `document`, `mapspec`, or another word that avoids "spec".
-3. **Plugin names.** Whether effects publishes as `mapfx`, `maplibre-fx` or similar, and what the formats plugin is called.
+2. ~~The document package's name.~~ Decided 2026-12-29: `@nolli/document`, with a lint-enforced style/runtime seam and a `/style` subpath; a future spin-out of the style block is a named option with its trigger (see Naming).
+3. ~~Plugin names.~~ Decided 2026-12-29: both plugins take the `maplibre-gl-` prefix, the ecosystem's most common shape and the precise one (MapLibre GL JS, not Native). Effects is `maplibre-gl-effects`; the formats plugin's full name follows the geomatico answer.
 4. ~~The element tag.~~ Decided 2026-12-29: **`<map-doc>`** for the map element and **`<map-story>`** for the scrollytelling element. The reasoning: a bare `<map>` is impossible (custom elements must contain a hyphen, and `<map>` is HTML's image-map element); `<nolli-map>` was set aside because "a Nolli map" already names a specific historical artefact, so the tag would misdescribe every map it draws; short prefixes (`n-`, `nl-`) collide with nmap and with country or newline readings. `map-doc` says what the element is, a map document being shown, and ties to the document package by name. `<story-doc>` was considered and rejected as too generic. Astro and React keep `<Map />` and the story components, since components are not custom elements. `<ml-map>` and `<ml-scrollytelling>` stay registered as aliases for a stated period. Known cost: an unprefixed tag is global to the page, so another library defining `map-doc` would throw on the second definition; a GitHub code search on 2026-12-29 found no definition of either name, and the risk was accepted for readability.
 5. ~~The reader interface's exact shape, and which checks run offline when no reader is supplied.~~ Resolved by the RFC `docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md`, accepted 2026-12-28.
 6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.
