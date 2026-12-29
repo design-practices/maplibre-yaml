@@ -23,11 +23,14 @@
  *   own and nothing beyond `args.defaultProjectionData`.
  *
  * - **One backend's globe programs** ({@link GlobePrograms}): what a layer
- *   backend draws a globe variant with — fills (U3) and lines (U4) today,
- *   extrusions (U5) next;
+ *   backend draws a globe variant with — fills (U3), lines (U4) and
+ *   extrusions (U5: one for the colour pass, one for the depth prepass,
+ *   whose `invariant gl_Position` then agree as on Mercator);
  * - **The line stages on the sphere** ({@link lineStages}, U4): the line
  *   backend's Mercator stages edited for the sphere, here so the line
- *   chunk carries none of it.
+ *   chunk carries none of it;
+ * - **A seam patch on a subdivided extrusion mesh** ({@link patchSplits},
+ *   U5): the patched wall's grid cuts follow its four vertices.
  *
  * A stable-named lazy entry, `backends/globe.js` / `backends/globe.browser.js`
  * (D5 as amended): a backend imports it (its deps' `loadGlobe`) on the first
@@ -134,6 +137,28 @@ export function lineStages(vs: string, fs: string): [string, string] {
     st[i] = st[i]!.replace(find, () => replace);
   }
   return st as [string, string];
+}
+
+/**
+ * A seam patch (extrusions/seams.ts) of the cut wall whose first vertex is
+ * `vi` — `verts`, its four packed vertices (A bottom, B bottom, B top, A
+ * top; 24 bytes each, extrusions/vertex-format.ts) — carried to the wall's
+ * grid cuts on a subdivided mesh (`splits`: extrusions/mesh-build.ts
+ * `MeshData.splits`): each cut's bottom and top take A's bytes 8–19 (`a_uv`,
+ * `a_fh`, `a_nrm`, the patched `a_facew`) with `u` at the cut's share of
+ * the patched span. Writes into the bound `ARRAY_BUFFER` (the mesh's).
+ */
+export function patchSplits(gl: WebGL2RenderingContext, vi: number, verts: Uint8Array, splits: Float64Array): void {
+  const dv = new DataView(verts.buffer, verts.byteOffset, verts.byteLength);
+  const uA = dv.getUint16(8, true), uB = dv.getUint16(32, true);
+  for (let i = 0; i < splits.length; i += 3) {
+    if (splits[i] !== vi) continue;
+    for (let k = 0; k < 2; k++) {
+      const b = verts.slice(k * 72 + 8, k * 72 + 20);
+      new DataView(b.buffer).setUint16(0, Math.round(uA + (uB - uA) * splits[i + 2]!), true);
+      gl.bufferSubData(gl.ARRAY_BUFFER, (splits[i + 1]! + k) * 24 + 8, b);
+    }
+  }
 }
 
 /** The projection prelude's uniforms, in the order {@link setProjectionUniforms} sets them. */

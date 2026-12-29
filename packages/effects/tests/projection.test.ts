@@ -11,11 +11,12 @@
  * - each tile's projection uniforms: the fallback matrix composed as
  *   `placeTile` composes the main one, the mercator coords the same
  *   offset and scale, the rest copied;
- * - the street-zoom rule (Finding 1), on the layer backend whose globe
- *   cell is pending (extrusions): a globe map draws on MapLibre's
- *   `mercator` variant, suspends on the sphere with one warning and its
- *   static layer shown, and resumes. Fills and lines draw on the sphere
- *   (U3, U4): tests/fills-globe.test.ts, tests/lines-globe.test.ts.
+ * - the street-zoom rule (Finding 1): every layer backend on a globe map
+ *   draws on MapLibre's `mercator` variant with today's program, and on
+ *   the sphere through the globe chunk, never suspended and with no
+ *   warning (every layer kind's globe cell is built, U3–U5; each kind's
+ *   details: tests/fills-globe.test.ts, tests/lines-globe.test.ts,
+ *   tests/extrusions-globe.test.ts).
  *
  * The browser half: e2e/effects-contract.spec.ts (frame × globe at z4 on
  * doc=globe, and the street-zoom test on doc=contract&projection=globe).
@@ -26,7 +27,7 @@ import { buildVertexShader } from "../src/glsl";
 import { DEPTH_VERTEX_SHADER } from "../src/backends/extrusions/depth-stage";
 import { fillVertexShader } from "../src/backends/fills/impl";
 import { lineVertexShader } from "../src/backends/lines/shader";
-import { VariantGate, isMercatorVariant, variantUnsupported } from "../src/backends/shared/projection";
+import { isMercatorVariant } from "../src/backends/shared/projection";
 import { PROJECTION_UNIFORMS, probeProjection, setProjectionUniforms, tileProjection, variantSource } from "../src/backends/shared/globe";
 import type { ProjectionData } from "../src/backends/shared/adapter";
 import { placeTile } from "../src/backends/shared/pipeline";
@@ -37,7 +38,7 @@ import { attachLine } from "../src/backends/lines/impl";
 import { lineDeps } from "../src/backends/lines/deps";
 import { resetWarnings } from "../src/log";
 import type { BackendContext, BackendHandle, EffectDefinition } from "../src/contract";
-import { fakeMap, frameArgs, stubBrowser } from "./fake-map";
+import { fakeMap, frameArgs, globeArgs, stubBrowser } from "./fake-map";
 import { FX_PROJECT_DEFAULT, expandProjection } from "./helpers";
 
 const STAGES: Record<string, { src: string; was: string }> = {
@@ -172,56 +173,26 @@ describe("probeProjection (adapter.ts): the custom-layer projection arguments", 
   });
 });
 
-describe("VariantGate: the street-zoom rule (Finding 1)", () => {
-  const globe = { shaderData: { variantName: "globe" } };
-  const flat = { shaderData: { variantName: "mercator" } };
-  const settle = () => new Promise((r) => setTimeout(r, 0));
-
-  it("the variant decides, not the map's projection type: mercator (or no shader data) draws, the sphere does not while the cell is pending", () => {
-    expect(isMercatorVariant(flat)).toBe(true);
+describe("isMercatorVariant: the street-zoom rule (Finding 1)", () => {
+  it("the variant decides, not the map's projection type: mercator (or no shader data) draws today's program, any other the globe chunk's", () => {
+    expect(isMercatorVariant({ shaderData: { variantName: "mercator" } })).toBe(true);
     expect(isMercatorVariant(frameArgs)).toBe(true);
-    expect(isMercatorVariant(globe)).toBe(false);
-    expect(variantUnsupported(flat, "extrusion")).toBeUndefined();
-    expect(variantUnsupported(globe, "extrusion")).toBe("effects on extrusions are not available on globe yet");
-    expect(variantUnsupported({ shaderData: { variantName: "vertical-perspective" } }, "extrusion")).toBe("effects on extrusions are not available on globe yet");
-    // the frame's, the fill's and the line's globe cells are built (ml-chh.20 U1, U3, U4): screen passes, fills and lines draw on the sphere
-    expect(variantUnsupported(globe, "frame")).toBeUndefined();
-    expect(variantUnsupported(globe, "fill")).toBeUndefined();
-    expect(variantUnsupported(globe, "line")).toBeUndefined();
-  });
-
-  it("a change applies one task after the frame that saw it, once; frames in between draw nothing", async () => {
-    const applied: Array<string | undefined> = [];
-    const gate = new VariantGate("extrusion", (r) => applied.push(r));
-    expect(gate.draws(flat)).toBe(true);
-    expect(gate.draws(globe)).toBe(false);
-    expect(gate.draws(globe)).toBe(false);
-    expect(applied).toEqual([]);
-    await settle();
-    expect(applied).toEqual(["effects on extrusions are not available on globe yet"]);
-    expect(gate.reason).toBe("effects on extrusions are not available on globe yet");
-    expect(gate.draws(flat)).toBe(false); // still applying: the static layer shows this frame
-    await settle();
-    expect(applied).toEqual(["effects on extrusions are not available on globe yet", undefined]);
-    expect(gate.draws(flat)).toBe(true);
-    // a flicker within one task applies nothing
-    gate.draws(globe);
-    gate.draws(flat);
-    await settle();
-    expect(applied).toHaveLength(2);
+    expect(isMercatorVariant(null)).toBe(true);
+    expect(isMercatorVariant({ shaderData: { variantName: "globe" } })).toBe(false);
+    expect(isMercatorVariant({ shaderData: { variantName: "vertical-perspective" } })).toBe(false);
   });
 });
 
 // ------------------------------------------------------------ the backends
 
 const BACKENDS = [
-  { name: "extrusions", layerType: "fill-extrusion", opacity: "fill-extrusion-opacity", label: "extrusions", attach: (ctx: BackendContext<unknown>) => extrusions.attach(ctx) },
-  { name: "fills", layerType: "fill", opacity: "fill-opacity", label: "fills", attach: (ctx: BackendContext<unknown>) => attachFill(ctx, fillDeps) },
-  { name: "lines", layerType: "line", opacity: "line-opacity", label: "lines", attach: (ctx: BackendContext<unknown>) => attachLine(ctx, lineDeps) },
+  { name: "extrusions", layerType: "fill-extrusion", opacity: "fill-extrusion-opacity", attach: (ctx: BackendContext<unknown>) => extrusions.attach(ctx) },
+  { name: "fills", layerType: "fill", opacity: "fill-opacity", attach: (ctx: BackendContext<unknown>) => attachFill(ctx, fillDeps) },
+  { name: "lines", layerType: "line", opacity: "line-opacity", attach: (ctx: BackendContext<unknown>) => attachLine(ctx, lineDeps) },
 ] as const;
 
-// fills and lines draw on the sphere (their globe cells are built, U3, U4): tests/fills-globe.test.ts, tests/lines-globe.test.ts
-describe.each(BACKENDS.filter((b) => b.name === "extrusions"))("$name on a globe map: draws on the mercator variant, suspends on the sphere, resumes", (b) => {
+// every layer kind's globe cell is built (U3–U5): no variant suspends one
+describe.each(BACKENDS)("$name on a globe map: draws on the mercator variant and on the sphere, never suspended", (b) => {
   const def = {
     type: "flat",
     params: z.object({}),
@@ -230,7 +201,7 @@ describe.each(BACKENDS.filter((b) => b.name === "extrusions"))("$name on a globe
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const handles: BackendHandle[] = [];
   const warnings = () => (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
-  const at = (variantName: string) => ({ ...frameArgs, shaderData: { variantName, vertexShaderPrelude: "", define: "" } });
+  const at = (variantName: string) => (variantName === "mercator" ? { ...frameArgs, shaderData: { variantName, vertexShaderPrelude: "", define: "" } } : globeArgs);
 
   beforeEach(() => {
     resetWarnings();
@@ -251,14 +222,16 @@ describe.each(BACKENDS.filter((b) => b.name === "extrusions"))("$name on a globe
     handles.push(handle);
     await settle();
     const fxId = handle.customLayerId!;
-    const render = (variant: string) => map.custom.get(fxId)!.render(map.gl, at(variant));
+    const render = async (variant: string) => {
+      map.custom.get(fxId)!.render(map.gl, at(variant));
+      for (let i = 0; i < 3; i++) await settle(); // the globe chunk's import, on the first sphere frame
+    };
     return { map, handle, fxId, render };
   }
 
   it("attaches on a globe map and draws on the mercator variant: its layer in the slot, the static layer hidden, no warning", async () => {
     const { map, handle, fxId, render } = await attached();
-    render("mercator");
-    await settle();
+    await render("mercator");
     expect(handle.active).toBe(true);
     expect(handle.reason).toBeUndefined();
     expect(map.getLayersOrder()).toEqual(["static", fxId, "labels"]);
@@ -266,57 +239,21 @@ describe.each(BACKENDS.filter((b) => b.name === "extrusions"))("$name on a globe
     expect(warnings()).toEqual([]);
   });
 
-  it("on the sphere: suspended with one warning in the guard's globe wording, the static layer shown; back on mercator it draws again", async () => {
+  it("on the sphere and back: active throughout, no warning, the static layer hidden once the globe chunk is in", async () => {
     const { map, handle, fxId, render } = await attached();
-    render("mercator");
-    render("globe");
-    await settle();
-    const reason = `effects on ${b.label} are not available on globe yet`;
-    expect(handle.active).toBe(false);
-    expect(handle.reason).toBe(reason);
-    expect(map.getPaintProperty("static", b.opacity)).toBe(0.7); // the static layer, as authored
-    expect(map.getLayersOrder()).toEqual(["static", fxId, "labels"]); // kept installed: the next frame says the variant
-    expect(warnings()).toEqual([`[effects] flat on "static" is not drawn (${reason}); the static layer renders instead — its declared fallback.`]);
-    await expect(handle.ready()).resolves.toBeUndefined();
-
-    render("mercator");
-    await settle();
-    expect(handle.active).toBe(true);
-    expect(handle.reason).toBeUndefined();
-    expect(map.getPaintProperty("static", b.opacity)).toBe(0);
-
-    render("globe");
-    await settle();
-    expect(handle.active).toBe(false);
-    expect(warnings()).toHaveLength(1); // one warning, however often the sphere comes back
-    render("mercator");
-    await settle();
-    expect(handle.active).toBe(true);
-  });
-
-  it("a context restore while on the sphere keeps the static layer shown; the mercator variant then hides it and draws", async () => {
-    const { map, handle, fxId, render } = await attached();
-    render("globe");
-    await settle();
-    expect(map.getPaintProperty("static", b.opacity)).toBe(0.7);
-
-    map.loseContext()();
-    expect(map.getLayersOrder()).toEqual(["static", fxId, "labels"]);
-    render("globe");
-    await settle();
-    expect(map.getPaintProperty("static", b.opacity)).toBe(0.7);
-    expect(handle.active).toBe(false);
-
-    render("mercator");
-    await settle();
-    expect(handle.active).toBe(true);
-    expect(map.getPaintProperty("static", b.opacity)).toBe(0);
+    for (const variant of ["mercator", "globe", "mercator", "globe"]) {
+      await render(variant);
+      expect(handle.active, variant).toBe(true);
+      expect(handle.reason).toBeUndefined();
+      expect(map.getPaintProperty("static", b.opacity), variant).toBe(0);
+      expect(map.getLayersOrder()).toEqual(["static", fxId, "labels"]);
+    }
+    expect(warnings()).toEqual([]);
   });
 
   it("detach on the sphere leaves the static layer as authored", async () => {
     const { map, handle, render } = await attached();
-    render("globe");
-    await settle();
+    await render("globe");
     handle.detach();
     expect(map.getPaintProperty("static", b.opacity)).toBe(0.7);
     expect(map.getLayersOrder()).toEqual(["static", "labels"]);

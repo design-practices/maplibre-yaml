@@ -61,7 +61,6 @@ import type { ResolvedUniform } from "../../glsl";
 import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
-import type { VariantGate } from "../shared/projection";
 import type { GlobePrograms } from "../shared/globe";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
@@ -158,7 +157,6 @@ class LineEffect {
   private textures: Texture[] = [];
   private pool: MeshWorkerPool<LineBuildInput, LineMeshData> | null = null;
   private readonly slot: StaticLayer;
-  private readonly variant: VariantGate = new D.VariantGate("line", (reason) => this.onVariant(reason));
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   private camera: [number, number, number] = [0, 0, 0];
   /** The map's CSS height, read on attach and on each resize (not every frame). */
@@ -366,18 +364,14 @@ class LineEffect {
   }
 
   private install(): void {
-    this.variant.reset();
     this.reason = undefined;
     this.slot.install();
   }
 
-  private onVariant(reason: string | undefined): void {
+  /** The globe chunk arrived: hide the static layer shown meanwhile, and draw. */
+  private onGlobe(): void {
     if (this.status !== "active") return;
-    this.reason = reason;
-    if (reason) {
-      D.warnOnce(D.notDrawnWarning(this.def.type, this.layerId, reason));
-      this.slot.show();
-    } else this.slot.hide();
+    this.slot.hide();
     this.map.triggerRepaint();
   }
 
@@ -576,7 +570,6 @@ class LineEffect {
       setTimeout(() => this.absent(D.runtimeFloor())); // maplibre-gl 4's bare matrix, on a map that did not say its version
       return;
     }
-    if (!this.variant.draws(args)) return;
     const zoom = map.getZoom();
     if (zoom < this.minzoom || zoom >= this.maxzoom) return;
     this.gl = gl;
@@ -588,7 +581,7 @@ class LineEffect {
         D.loadGlobe().then(
           (m) => {
             this.globe = new m.GlobePrograms(D, (message) => this.absent(message));
-            this.onVariant(undefined);
+            this.onGlobe();
           },
           (err: unknown) => this.absent(`the globe projection could not load (${String(err)})`)
         );
@@ -806,7 +799,7 @@ class LineEffect {
   readyPromise(): Promise<void> {
     return new Promise<void>((resolve) => {
       const poll = () => {
-        if (this.status === "absent" || this.status === "detached" || this.status === "suspended" || this.variant.reason) return resolve();
+        if (this.status === "absent" || this.status === "detached" || this.status === "suspended") return resolve();
         const map = this.map;
         const zoom = map.getZoom();
         const idleOk =
