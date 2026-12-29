@@ -5,12 +5,14 @@
 # start at zoom 13, so none would show from this far out) and with a grid
 # that reads from space.
 #
-# At zoom 2 MapLibre draws the globe as a sphere, and the fill effect draws
-# there: the example `graticule` effect (/effects-examples/graticule.js)
+# At zoom 2 MapLibre draws the globe as a sphere, and fill and line effects
+# draw there: the example `graticule` effect (/effects-examples/graticule.js)
 # rules the `region` box every 250 km of `i.world`, its mesh cut on
-# MapLibre's own fill grid, so the lines curve with the globe. (Line and
-# extrusion effects are still pending on the sphere, bead ml-chh.20: they
-# show their static layers there with one warning each.)
+# MapLibre's own fill grid, so the lines curve with the globe; its line
+# companion `route` dashes the great-circle route from New York to London
+# every 400 km of `i.along`, the stroke as wide as its static line anywhere
+# on the sphere. (Extrusion effects are still pending on the sphere, bead
+# ml-chh.20: they show their static layers there with one warning.)
 type: map
 id: on-globe-far
 config:
@@ -39,6 +41,15 @@ sources:
       geometry:
         type: Polygon
         coordinates: [[[-86, 47], [-64, 47], [-64, 35], [-86, 35], [-86, 47]]]
+  # JFK to Heathrow along the great circle, every 1/16 of the way.
+  route:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[-73.78, 40.64], [-70.48, 42.54], [-66.98, 44.34], [-63.26, 46.02], [-59.32, 47.58], [-55.15, 48.99], [-50.75, 50.25], [-46.13, 51.33], [-41.3, 52.22], [-36.3, 52.9], [-31.17, 53.37], [-25.95, 53.62], [-20.7, 53.64], [-15.47, 53.42], [-10.32, 52.99], [-5.3, 52.33], [-0.45, 51.47]]
 layers:
   - id: ground
     type: background
@@ -70,3 +81,17 @@ layers:
       line-color: "#d8f0ff"
       line-opacity: 0.8
       line-width: 1.5
+  - id: route
+    type: line
+    source: route
+    layout:
+      line-cap: round
+      line-join: round
+    paint:
+      # The static fallback: a plain amber line.
+      line-color: "#ffd166"
+      line-width: 4
+    effect:
+      type: route
+      color: "#ffd166"
+      dash: 400000

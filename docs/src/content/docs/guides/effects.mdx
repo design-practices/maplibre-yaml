@@ -16,8 +16,8 @@ carry GLSL. The layer the effect sits on stays a complete static layer, and
 that layer **is** the effect's fallback:
 
 - without the effects package, the layer renders as authored;
-- where an effect cannot run (a line or extrusion effect on a globe zoomed
-  out to a sphere, 3D terrain, no WebGL2, maplibre-gl 4), it declares absence — one console warning —
+- where an effect cannot run (an extrusion effect on a globe zoomed out
+  to a sphere, 3D terrain, no WebGL2, maplibre-gl 4), it declares absence — one console warning —
   and the layer renders as authored;
 - on `mlym emit`, the layer ships as authored, with one `lossy` warning per
   effect ([export classes](/guides/export-classes/)).
@@ -800,7 +800,7 @@ only extrusions, so the static fill has no lit equivalent.
   so a translucent fill shows no seam line.
 - The effect draws in the static layer's slot; layers above it, labels
   included, stay on top.
-- The same limits as the extrusions backend below apply: mercator only,
+- Mercator and the globe (maplibre-gl 5.24 or later for the sphere),
   maplibre-gl 5 or 6 with WebGL2, MVT or GeoJSON sources. Elsewhere the
   effect declares absence with one warning and the static fill renders.
 - **`i.feature` on a polygon split across tiles.** A building is small, so
@@ -909,8 +909,9 @@ page sets one of them later.
   the source's `maxzoom` the effect's strokes can sit that far from where
   the static line would. `zoomLevelsToOverscale` set past the source's
   levels (MapLibre overscales instead) removes the drift.
-- The same limits as the other backends: mercator only, maplibre-gl 5 or 6
-  with WebGL2, MVT or GeoJSON sources. Elsewhere the effect declares absence
+- Mercator and the globe (maplibre-gl 5.24 or later for the sphere, where
+  the stroke keeps the static line's width), maplibre-gl 5 or 6 with
+  WebGL2, MVT or GeoJSON sources. Elsewhere the effect declares absence
   with one warning and the static line renders.
 
 ### Editing the static layer while an effect draws \{#static-edits}
@@ -941,10 +942,10 @@ Where each kind runs, by projection and maplibre-gl version, is in the
 the browser tests' own matrix.
 
 - **The globe.** On a globe map an effect draws wherever MapLibre renders
-  the map flat, from about zoom 12 up. Where the sphere shows, fill effects
-  and screen passes draw too (a fill stops at about ±85° latitude); line and
-  extrusion effects declare absence there and their static layers render,
-  coming back when the map renders flat again. With 3D terrain on, every
+  the map flat, from about zoom 12 up. Where the sphere shows, fill and
+  line effects and screen passes draw too (a fill stops at about ±85°
+  latitude); extrusion effects declare absence there and their static
+  layers render, coming back when the map renders flat again. With 3D terrain on, every
   effect declares absence.
 - **maplibre-gl 5 or 6, WebGL2.** On maplibre-gl 4 every effect declares absence.
 - **Vector tiles (MVT) or GeoJSON sources.** The backend draws from the tile

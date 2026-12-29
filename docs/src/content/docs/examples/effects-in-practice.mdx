@@ -100,23 +100,26 @@ out and as a flat map from about zoom 12 up. Effects decide by what
 MapLibre is drawing, not by the document's `projection:`. At street zoom a
 globe map draws its effects exactly as a Mercator map does.
 
-Where the sphere shows, fill effects draw too, with the same inputs as on
-Mercator, and so do screen passes. The page fetches the globe drawing code
-(`backends/globe.js`) the first time the sphere shows, and the fill's static
-layer shows until it arrives. Effects on lines and extrusions are still
-pending on the sphere (bead `ml-chh.20` builds them). Each one **declares
-absence** on the first frame that draws the sphere. It logs one console
-warning that names the globe, and its layer renders its static paint. Zoom
-back in and the effect draws again, with no second warning. The
+Where the sphere shows, fill and line effects draw too, with the same
+inputs as on Mercator, and so do screen passes. A line keeps the static
+line's width anywhere on the sphere. The page fetches the globe drawing
+code (`backends/globe.js`) the first time the sphere shows, and the static
+layers show until it arrives. Effects on extrusions are still pending on
+the sphere (bead `ml-chh.20` builds them). Each one **declares absence** on
+the first frame that draws the sphere. It logs one console warning that
+names the globe, and its layer renders its static paint. Zoom back in and
+the effect draws again, with no second warning. The
 [support matrix](/guides/writing-effects/#support-matrix) shows each kind's
 state on each projection.
 
 The two maps below are one globe document at two cameras. At zoom 15.6,
 `blueprint` draws the buildings and the land under them. At zoom 2 the
-sphere shows, and a fill effect rules the `region` box with lines every
-250 km of `i.world`, curving with the globe. The zoomed-out map leaves out
-the buildings, which start at zoom 13 and so never show from that far, and
-draws the box with `graticule`, an example effect
+sphere shows. A fill effect rules the `region` box with lines every 250 km
+of `i.world`, curving with the globe, and a line effect dashes the
+great-circle route from New York to London every 400 km of `i.along`. The
+zoomed-out map leaves out the buildings, which start at zoom 13 and so
+never show from that far. It draws the box with `graticule` and the route
+with `route`, two example effects
 ([source](/effects-examples/graticule.js)): `blueprint`'s grid is at most
 1 km, which reads as one blended colour from space.
 
@@ -125,15 +128,17 @@ draws the box with `graticule`, an example effect
 <ClassicViewer name="on-globe-far" effect="graticule" dir="effects-examples" exported={false} height="380px" register="/effects-examples/graticule.js" />
 
 What to look for: neither map logs an `[effects]` warning, and both badges
-read `effect on`. Zoom the street-zoom map out past zoom 12: the region's
-grid keeps drawing on the sphere, while the buildings' effect suspends with
+read `effect on`. On the zoomed-out map the route's dashes follow the
+curve of the globe, and the stroke is as wide as the plain amber line it
+replaces. Zoom the street-zoom map out past zoom 12: the region's grid
+keeps drawing on the sphere, while the buildings' effect suspends with
 one warning, `[effects] blueprint on "buildings" is not drawn (effects on
 extrusions are not available on globe yet); the static layer renders
 instead`, and resumes when you zoom back in. See
 [Projections and terrain](/guides/writing-effects/#projections-and-terrain).
 
 <details>
-<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-globe-far.yaml"><code>on-globe-far.yaml</code></a> differs in its camera, leaves out the buildings, and draws the box with <code>graticule</code>)</summary>
+<summary><code>on-globe.yaml</code> (<a href="/effects-examples/on-globe-far.yaml"><code>on-globe-far.yaml</code></a> differs in its camera, leaves out the buildings, draws the box with <code>graticule</code>, and adds the route, drawn with <code>route</code>)</summary>
 
 <Code code={onGlobe} lang="yaml" title="on-globe.yaml" />
 
