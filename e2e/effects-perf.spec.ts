@@ -59,9 +59,9 @@
  * without bloom rendered at 60 fps on CI, so the ratio measured bloom's
  * headroom under the cap, which the runner's CPU decided (1.00 on fast
  * runners, 0.715 on the slowest seen). Uncapped (ml-3mwb.4) it is bloom's
- * cost (~0.66 on a quiet 12-core box, where capped it read 1.00); its
- * baseline is provisional, from local runs with a wide tolerance, until CI
- * data accrues (ml-vw4.10).
+ * cost (~0.66 on a quiet 12-core box, where capped it read 1.00; ~0.62-0.64
+ * on CI), and its baseline is a CI distribution per maplibre-gl major like
+ * the effects' (ml-vw4.10).
  */
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

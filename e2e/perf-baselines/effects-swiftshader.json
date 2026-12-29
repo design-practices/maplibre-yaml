@@ -1,5 +1,5 @@
 {
-  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire for e2e/effects-perf.spec.ts. A case fails CI when its ratio (effect fps / the same document without it, median of 5 paired samples in one run) drops more than its `tolerance` (else the default `tolerance` below) under its baseline: `byMajor[<installed maplibre-gl major>].ratio` where the entry has one per major, else its pooled `ratio`. The GitHub ubuntu-latest runner (4 vCPU) is the reference, and a baseline is a DISTRIBUTION of CI runs, not one run (ml-vw4.10, ml-u2vt, ml-3mwb.3): the baseline ratio is the median of the per-run ratios over `ciCollection` (per major where the legs differ systematically: tonal-hatch reads ~5% and blueprint ~3% apart between 5.x and 6.x; pooled across legs where they do not), and `tolerance` is twice the worst observed spread below that median ((median - min) / median, over the groups), rounded up to a whole percent, so CI's own noise stays inside half the margin and a regression of at least twice the runner noise trips. Each entry's `ci` holds the data (n, min, median, max per group and per leg). Re-collect after an intended performance change, and say why in the PR: gh run list --repo design-practices/maplibre-yaml --workflow ci.yml --limit 60; for each run's browser-verification (^5.24.0, ^6.12.0, ^6.19.0) jobs, gh api repos/design-practices/maplibre-yaml/actions/jobs/<job-id>/logs, and take the JSON after the `[effects-perf]` and `[effects-perf shadows]` prefixes (include runs that failed for other reasons and earlier attempts of re-run runs; the ^4.7.1 leg skips). Use runs of the code being baselined, and enough of them (~20 per leg) that the minimum means something. EFFECTS_PERF_RECORD=1 writes one local run into byMajor for the installed major and keeps the rest: a stopgap, not a baseline. Local recordings are kept as context only; a loaded developer box is noisier and shifted (shadows measured 0.856 locally at load ~17 against 0.949 on CI). Frame cap (ml-3mwb.4, 2026-12-26): the spec samples with Chromium's frame cap OFF (--disable-gpu-vsync --disable-frame-rate-limit, in its own browser launch), so neither side of a ratio can sit at 60 fps. That changes only screen-bloom, whose reference ran at the cap on CI: the effects' and shadows' references run at 2-40 fps, far under it, and on a quiet local box (load <= 1.5 at each start) capped and uncapped read the same (`frameCapCheck`), so their CI baselines stand. screen-bloom's baseline is PROVISIONAL: the median of 5 local uncapped runs, with a deliberately wide 15% tolerance until CI data exists; re-derive it from CI by the method above after ~20 uncapped runs per leg (ml-vw4.10), and drop the margin to the spread rule.",
+  "$comment": "KTD7 per Amendment A1 D-A2: SwiftShader regression tripwire for e2e/effects-perf.spec.ts. A case fails CI when its ratio (effect fps / the same document without it, median of 5 paired samples in one run) drops more than its `tolerance` (else the default `tolerance` below) under its baseline: `byMajor[<installed maplibre-gl major>].ratio` where the entry has one per major, else its pooled `ratio`. The GitHub ubuntu-latest runner (4 vCPU) is the reference, and a baseline is a DISTRIBUTION of CI runs, not one run (ml-vw4.10, ml-u2vt, ml-3mwb.3): the baseline ratio is the median of the per-run ratios over `ciCollection` (per major where the legs differ systematically: tonal-hatch reads ~5% and blueprint ~3% apart between 5.x and 6.x; pooled across legs where they do not), and `tolerance` is twice the worst observed spread below that median ((median - min) / median, over the groups), rounded up to a whole percent, so CI's own noise stays inside half the margin and a regression of at least twice the runner noise trips. Each entry's `ci` holds the data (n, min, median, max per group and per leg). Re-collect after an intended performance change, and say why in the PR: gh run list --repo design-practices/maplibre-yaml --workflow ci.yml --limit 100; for each run's browser-verification (^5.24.0, ^6.12.0, ^6.19.0) jobs, gh api repos/design-practices/maplibre-yaml/actions/jobs/<job-id>/logs, and take the JSON after the `[effects-perf]` and `[effects-perf shadows]` prefixes (include runs that failed for other reasons and earlier attempts of re-run runs; the ^4.7.1 leg skips). Use runs of the code being baselined, and enough of them (~20 per leg) that the minimum means something. EFFECTS_PERF_RECORD=1 writes one local run into byMajor for the installed major and keeps the rest: a stopgap, not a baseline. Local recordings are kept as context only; a loaded developer box is noisier and shifted (shadows measured 0.856 locally at load ~17 against 0.949 on CI). Frame cap (ml-3mwb.4, 2026-12-26): the spec samples with Chromium's frame cap OFF (--disable-gpu-vsync --disable-frame-rate-limit, in its own browser launch), so neither side of a ratio can sit at 60 fps. That changes only screen-bloom, whose reference ran at the cap on CI: the effects' and shadows' references run at 2-40 fps, far under it, and on a quiet local box (load <= 1.5 at each start) capped and uncapped read the same (`frameCapCheck`), so their CI baselines stand. screen-bloom's baseline was provisional (5 local uncapped runs, 15%) until the first uncapped CI collection (2026-12-26 .. 29, 50 runs per leg, ml-vw4.10); it is now a CI distribution per major like the others. That collection also re-derived shadows (its earlier one had 7 runs per leg) and re-checked tonal-hatch and blueprint, whose baselines stand from the 2026-12-18 .. 25 collection (`previousCollection`; each entry's `ciRecheck` holds the newer data).",
   "tolerance": 0.1,
   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "viewport": {
@@ -7,21 +7,27 @@
     "height": 400
   },
   "method": "per run: median of 5 paired 6 s samples, frame cap off (case fps / reference fps, fresh browser context per sample); baseline: median over CI runs; tolerance: ceil%(2 x max over groups of (median - min) / median)",
-  "recorded": "2026-12-25",
+  "recorded": "2026-12-29",
   "ciCollection": {
     "source": "design-practices/maplibre-yaml CI (ci.yml), browser-verification jobs, main and PR runs, every completed run in the window (green and red, plus earlier attempts of re-run runs)",
-    "window": "2026-12-18 .. 2026-12-25 (shadows and screen-bloom exist from 2026-12-25: PR #284's runs and PR #285's)",
-    "runs": 66,
+    "window": "2026-12-26 07:46 .. 2026-12-29 05:28 UTC (every completed run whose head includes 9c2db32, the frame-cap-off commit (PR #293): from PR #293's own run through the main run of PR #318; earlier runs in the window sampled capped (off fps 59.5-59.9) and are excluded). 18 of the runs carry the globe work (PR #311 merged 2026-12-28 23:03, #314, #317, #318 and their PR branches), 2 of them #318's extrusions on the globe",
+    "runs": 50,
     "legs": {
       "^5.24.0": "5.24.2",
       "^6.12.0": "6.12.0",
       "^6.19.0": "6.23.1"
     },
-    "failures": "tripwire failures in the window: one, run 51506823664 attempt 1 (^6.12.0), tonal-hatch 0.129 against the old single baseline 0.144 (floor 0.1296), on a PR that did not touch effects (ml-u2vt); 0.129 is the 6.x minimum, inside the 6.x floor below. Red runs otherwise failed elsewhere (e.g. main 51798641583 ^5.24.0: effects-fills.spec.ts), and their effects-perf numbers are included"
+    "failures": "tripwire failures in the window: none. 35 of the 50 runs are red, none from effects-perf: 34 failed on the ^4.7.1 leg, which skips effects-perf (red there from 2026-12-28 04:47, main from 18:04); of those, 52385441877 also failed ^6.19.0 (effects-in-practice.spec.ts) and 52371183337 the Astro example sites; 51982409222 failed only ^6.19.0 (large-geojson.spec.ts). All their effects-perf numbers are included. No run in the window was re-run (every run is attempt 1)",
+    "derives": "screen-bloom and shadows from this collection; tonal-hatch and blueprint from `previousCollection` (re-checked here, unchanged: see their `ciRecheck`)",
+    "previousCollection": {
+      "window": "2026-12-18 .. 2026-12-25 (shadows and screen-bloom exist from 2026-12-25: PR #284's runs and PR #285's)",
+      "runs": 66,
+      "failures": "tripwire failures in the window: one, run 51506823664 attempt 1 (^6.12.0), tonal-hatch 0.129 against the old single baseline 0.144 (floor 0.1296), on a PR that did not touch effects (ml-u2vt); 0.129 is the 6.x minimum, inside the 6.x floor below. Red runs otherwise failed elsewhere (e.g. main 51798641583 ^5.24.0: effects-fills.spec.ts), and their effects-perf numbers are included"
+    }
   },
   "effects": {
     "tonal-hatch": {
-      "$comment": "Per major: 6.x reads ~4% lower than 5.x (0.137 vs 0.143 over ~61 runs per leg), which is what tripped the old single 0.144 baseline (recorded on the ^5.24.0 leg) at a 10% tolerance on the 6.x legs (ml-u2vt). With the 6.x baseline 0.137 the worst 6.x run (0.129) is 5.8% under it; 2 x 5.8% -> 12%.",
+      "$comment": "Per major: 6.x reads ~4% lower than 5.x (0.137 vs 0.143 over ~61 runs per leg), which is what tripped the old single 0.144 baseline (recorded on the ^5.24.0 leg) at a 10% tolerance on the 6.x legs (ml-u2vt). With the 6.x baseline 0.137 the worst 6.x run (0.129) is 5.8% under it; 2 x 5.8% -> 12%. Re-checked 2026-12-29 over the uncapped collection (50 runs per leg, ml-vw4.10): 5.x median 0.140 (min 0.137), 6.x 0.137 (min 0.130), inside the baselines' spread, so they stand. The globe work (PRs #311/#314/#317/#318) did not move it: 5.x 0.140 before, 0.141 with; 6.x 0.137 before, 0.136 with.",
       "tolerance": 0.12,
       "byMajor": {
         "5": {
@@ -169,10 +175,83 @@
             ]
           }
         ]
+      },
+      "ciRecheck": {
+        "window": "2026-12-26 07:46 .. 2026-12-29 05:28 UTC",
+        "byMajor": {
+          "5": {
+            "n": 50,
+            "min": 0.137,
+            "median": 0.14,
+            "max": 0.153,
+            "spreadBelowMedian": 0.021,
+            "legs": {
+              "^5.24.0 (5.24.2)": {
+                "n": 50,
+                "min": 0.137,
+                "median": 0.14,
+                "max": 0.153
+              }
+            }
+          },
+          "6": {
+            "n": 100,
+            "min": 0.13,
+            "median": 0.137,
+            "max": 0.149,
+            "spreadBelowMedian": 0.051,
+            "legs": {
+              "^6.12.0 (6.12.0)": {
+                "n": 50,
+                "min": 0.13,
+                "median": 0.136,
+                "max": 0.146
+              },
+              "^6.19.0 (6.23.1)": {
+                "n": 50,
+                "min": 0.133,
+                "median": 0.138,
+                "max": 0.149
+              }
+            }
+          }
+        },
+        "beforeGlobe": {
+          "5": {
+            "n": 32,
+            "min": 0.137,
+            "median": 0.14,
+            "max": 0.153,
+            "spreadBelowMedian": 0.021
+          },
+          "6": {
+            "n": 64,
+            "min": 0.132,
+            "median": 0.137,
+            "max": 0.149,
+            "spreadBelowMedian": 0.036
+          }
+        },
+        "withGlobe": {
+          "5": {
+            "n": 18,
+            "min": 0.137,
+            "median": 0.141,
+            "max": 0.151,
+            "spreadBelowMedian": 0.028
+          },
+          "6": {
+            "n": 36,
+            "min": 0.13,
+            "median": 0.136,
+            "max": 0.144,
+            "spreadBelowMedian": 0.044
+          }
+        }
       }
     },
     "blueprint": {
-      "$comment": "Per major: 5.x 0.557, 6.x 0.574 (6.12 0.570, 6.19 0.576). Worst spread 4.7% (6.x: 0.547, main 51798641583 on the slowest runner seen) -> 10%, the old default. Note a small drift: from 2026-12-25 07:45 (PR #285 and #284, now on main) blueprint reads ~2-3% lower on every leg (5.x 0.533-0.551 against 0.545-0.568 before; 6.x 0.547-0.577 against 0.556-0.588), below the tripwire's resolution and inside its margin (current runs sit 7-8% above the floors). If main stays there, re-collect.",
+      "$comment": "Per major: 5.x 0.557, 6.x 0.574 (6.12 0.570, 6.19 0.576). Worst spread 4.7% (6.x: 0.547, main 51798641583 on the slowest runner seen) -> 10%, the old default. Note a small drift: from 2026-12-25 07:45 (PR #285 and #284, now on main) blueprint reads ~2-3% lower on every leg (5.x 0.533-0.551 against 0.545-0.568 before; 6.x 0.547-0.577 against 0.556-0.588), below the tripwire's resolution and inside its margin (current runs sit 7-8% above the floors). If main stays there, re-collect. Re-checked 2026-12-29 over the uncapped collection (50 runs per leg, ml-vw4.10): the drift has persisted on main: 5.x median 0.542 (min 0.529, 2.7% under 0.557), 6.x 0.564 (min 0.552, 1.7% under 0.574). Both medians sit inside the baselines' own spread (5.x 0.533-0.568, 6.x 0.547-0.588) and the minima 5.5% (5.x) and 6.8% (6.x) above the floors (0.501, 0.517), so the baselines stand: re-deriving from this window alone would tighten the margin to 5% on three days of runs, which is churn, not a finding. The globe work did not move it (5.x 0.542 before and with; 6.x 0.563 before, 0.564 with). If a later collection still reads here, re-baseline from it.",
       "tolerance": 0.1,
       "byMajor": {
         "5": {
@@ -304,46 +383,171 @@
             ]
           }
         ]
+      },
+      "ciRecheck": {
+        "window": "2026-12-26 07:46 .. 2026-12-29 05:28 UTC",
+        "byMajor": {
+          "5": {
+            "n": 50,
+            "min": 0.529,
+            "median": 0.542,
+            "max": 0.559,
+            "spreadBelowMedian": 0.024,
+            "legs": {
+              "^5.24.0 (5.24.2)": {
+                "n": 50,
+                "min": 0.529,
+                "median": 0.542,
+                "max": 0.559
+              }
+            }
+          },
+          "6": {
+            "n": 100,
+            "min": 0.552,
+            "median": 0.564,
+            "max": 0.582,
+            "spreadBelowMedian": 0.021,
+            "legs": {
+              "^6.12.0 (6.12.0)": {
+                "n": 50,
+                "min": 0.552,
+                "median": 0.561,
+                "max": 0.572
+              },
+              "^6.19.0 (6.23.1)": {
+                "n": 50,
+                "min": 0.554,
+                "median": 0.566,
+                "max": 0.582
+              }
+            }
+          }
+        },
+        "beforeGlobe": {
+          "5": {
+            "n": 32,
+            "min": 0.529,
+            "median": 0.542,
+            "max": 0.551,
+            "spreadBelowMedian": 0.024
+          },
+          "6": {
+            "n": 64,
+            "min": 0.552,
+            "median": 0.563,
+            "max": 0.576,
+            "spreadBelowMedian": 0.02
+          }
+        },
+        "withGlobe": {
+          "5": {
+            "n": 18,
+            "min": 0.537,
+            "median": 0.542,
+            "max": 0.559,
+            "spreadBelowMedian": 0.009
+          },
+          "6": {
+            "n": 36,
+            "min": 0.552,
+            "median": 0.564,
+            "max": 0.582,
+            "spreadBelowMedian": 0.021
+          }
+        }
       }
     }
   },
   "shadows": {
-    "$comment": "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences; context, not asserted). SwiftShader tripwire only; the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85). Re-recorded from CI (ml-3mwb.3): pooled across legs, since they agree within 1% (5.x 0.944, 6.12 0.951, 6.19 0.950); the ratio holds while the runners' absolute speed varies ~1.8x (effect-only 2.2-4.3 fps). Worst spread 2.4% -> 5%. The sample is small (7 runs per leg, one day): re-check once ~20 runs per leg exist.",
-    "ratio": 0.949,
-    "tolerance": 0.05,
+    "$comment": "ml-3mwb U7: shadows / effect-only fps (crosshatch + tonal-hatch, lighting.shadows opacity 0.45), median of paired samples, and the fenced shadow-pass time (mask + composite, 1-px readPixels fences; context, not asserted). SwiftShader tripwire only; the go/no-go is the maintainer's EFFECTS_PERF_GPU=1 run at 1920x1200 (>= 0.85). Re-derived from CI 2026-12-29 (ml-vw4.10, ml-3mwb.3) over 50 uncapped runs per leg: pooled across legs, since they agree within 0.2% (5.x 0.948, 6.12 0.950, 6.19 0.948); the ratio holds while the runners' absolute speed varies ~2.2x (effect-only 1.95-4.3 fps). Worst spread 2.7% (5.x 0.922, main 52354163277) -> 6% (was 0.949 at 5% from 7 runs per leg, `previousCi`; the median is unchanged, the larger sample found a lower minimum). The globe work did not move it (0.948 before and with; the two runs with #318's extrusions on the globe read 0.946).",
+    "ratio": 0.948,
+    "tolerance": 0.06,
     "ci": {
-      "n": 21,
-      "min": 0.926,
-      "median": 0.949,
-      "max": 0.957,
-      "spreadBelowMedian": 0.024,
+      "n": 150,
+      "min": 0.922,
+      "median": 0.948,
+      "max": 0.971,
+      "spreadBelowMedian": 0.027,
       "legs": {
         "^5.24.0 (5.24.2)": {
-          "n": 7,
-          "min": 0.926,
-          "median": 0.944,
-          "max": 0.957
+          "n": 50,
+          "min": 0.922,
+          "median": 0.948,
+          "max": 0.963
         },
         "^6.12.0 (6.12.0)": {
-          "n": 7,
-          "min": 0.943,
-          "median": 0.951,
-          "max": 0.956
+          "n": 50,
+          "min": 0.932,
+          "median": 0.95,
+          "max": 0.963
         },
         "^6.19.0 (6.23.1)": {
-          "n": 7,
-          "min": 0.947,
-          "median": 0.95,
-          "max": 0.953
+          "n": 50,
+          "min": 0.931,
+          "median": 0.948,
+          "max": 0.971
         }
       }
     },
+    "beforeGlobe": {
+      "n": 96,
+      "min": 0.922,
+      "median": 0.948,
+      "max": 0.971,
+      "spreadBelowMedian": 0.027
+    },
+    "withGlobe": {
+      "n": 54,
+      "min": 0.927,
+      "median": 0.948,
+      "max": 0.963,
+      "spreadBelowMedian": 0.022
+    },
     "fencedPassMs": {
-      "n": 21,
-      "min": 14.55,
-      "median": 23.36,
-      "max": 35.44,
-      "$comment": "per-run fenced shadow-pass ms on CI; tracks runner speed (14.6-35.4 ms), so it is context, not a tripwire"
+      "n": 150,
+      "min": 14.52,
+      "median": 24.09,
+      "max": 36.98,
+      "$comment": "per-run fenced shadow-pass ms on CI; tracks runner speed (14.5-37.0 ms), so it is context, not a tripwire"
+    },
+    "previousCi": {
+      "window": "2026-12-25",
+      "ratio": 0.949,
+      "tolerance": 0.05,
+      "ci": {
+        "n": 21,
+        "min": 0.926,
+        "median": 0.949,
+        "max": 0.957,
+        "spreadBelowMedian": 0.024,
+        "legs": {
+          "^5.24.0 (5.24.2)": {
+            "n": 7,
+            "min": 0.926,
+            "median": 0.944,
+            "max": 0.957
+          },
+          "^6.12.0 (6.12.0)": {
+            "n": 7,
+            "min": 0.943,
+            "median": 0.951,
+            "max": 0.956
+          },
+          "^6.19.0 (6.23.1)": {
+            "n": 7,
+            "min": 0.947,
+            "median": 0.95,
+            "max": 0.953
+          }
+        }
+      },
+      "fencedPassMs": {
+        "n": 21,
+        "min": 14.55,
+        "median": 23.36,
+        "max": 35.44
+      }
     },
     "previous": {
       "ratio": 0.856,
@@ -381,9 +585,110 @@
   "screen": {
     "$comment": "ml-3mwb U8: the screen backend's bloom over examples/verification/effects/screen.yaml; ratio = fps with screen=bloom / fps of the same document without screen passes.",
     "screen-bloom": {
-      "$comment": "PROVISIONAL, uncapped (ml-3mwb.4): ratio = median of 5 local uncapped runs on a quiet box (maplibre-gl 6.12.0; per-run 0.657-0.661, off ~111 fps, bloom ~73.5 fps, fenced pass 5.44-5.47 ms). Capped, the same box read 1.001 (both sides at the 60 fps cap), which is why the CI ratio tracked runner speed (`cappedCi`). The local spread is 0.2%, but how far CI's 4-vCPU runners sit from this box is not known yet (tonal-hatch reads ~18% apart; blueprint and shadows ~1%), so the tolerance is a deliberately wide 15% (floor 0.559) rather than the spread rule. It still trips a real regression: with every screen-pass draw doubled (scratch edit of the built backend, not committed) the same box read 0.536 (`regressionCheck`). Pooled, not per major: only 6.x was measured, and the capped CI legs did not differ systematically. Re-derive from CI after ~20 uncapped runs per leg (ml-vw4.10); if the first CI runs fall under the floor without a regression, re-derive from them then.",
-      "ratio": 0.658,
-      "tolerance": 0.15,
+      "$comment": "Uncapped (ml-3mwb.4), from CI 2026-12-29 (ml-vw4.10) over 50 runs per leg, replacing the provisional local baseline (0.658 at 15%, `provisional`). Per major: 5.x reads ~2.4% lower than 6.x (0.622 against 6.12 0.639, 6.19 0.635), and the gap holds at every runner speed, so it is the vendor, not the runners. Worst spread 5.9% (5.x 0.585, run 52231310233) -> 12%: floors 0.547 (5.x) and 0.561 (6.x; the provisional floor was 0.559). Unlike the other ratios this one is not fully runner-independent: faster runners read lower (r = -0.60 against off-document fps, 60-160 fps on CI; runners above 120 fps read ~2-3% under their leg's median), and the leg minima come from the fastest runners. CI 6.x reads ~3% under the quiet local box (0.658, maplibre-gl 6.12). The regression check (every screen-pass draw doubled) read 0.536 locally, 18.5% under that box's 0.658: scaled to CI that is ~0.51-0.52, under both floors. The globe work (PR #311's screen passes on the globe) did not move it: 5.x 0.623 before, 0.620 with; 6.x 0.637 before, 0.635 with.",
+      "tolerance": 0.12,
+      "byMajor": {
+        "5": {
+          "ratio": 0.622,
+          "ci": {
+            "n": 50,
+            "min": 0.585,
+            "median": 0.622,
+            "max": 0.638,
+            "spreadBelowMedian": 0.059,
+            "legs": {
+              "^5.24.0 (5.24.2)": {
+                "n": 50,
+                "min": 0.585,
+                "median": 0.622,
+                "max": 0.638
+              }
+            }
+          }
+        },
+        "6": {
+          "ratio": 0.637,
+          "ci": {
+            "n": 100,
+            "min": 0.61,
+            "median": 0.637,
+            "max": 0.674,
+            "spreadBelowMedian": 0.042,
+            "legs": {
+              "^6.12.0 (6.12.0)": {
+                "n": 50,
+                "min": 0.612,
+                "median": 0.639,
+                "max": 0.674
+              },
+              "^6.19.0 (6.23.1)": {
+                "n": 50,
+                "min": 0.61,
+                "median": 0.635,
+                "max": 0.662
+              }
+            }
+          }
+        }
+      },
+      "ciContext": {
+        "offFpsMedian": {
+          "n": 150,
+          "min": 59.99,
+          "median": 93.27,
+          "max": 160.46
+        },
+        "bloomFpsMedian": {
+          "n": 150,
+          "min": 39.21,
+          "median": 60.375,
+          "max": 95.39
+        },
+        "fencedMsMedian": {
+          "n": 150,
+          "min": 4.18,
+          "median": 6.33,
+          "max": 9.49
+        },
+        "beforeGlobe": {
+          "5": {
+            "n": 32,
+            "min": 0.585,
+            "median": 0.623,
+            "max": 0.632,
+            "spreadBelowMedian": 0.061
+          },
+          "6": {
+            "n": 64,
+            "min": 0.61,
+            "median": 0.637,
+            "max": 0.663,
+            "spreadBelowMedian": 0.042
+          }
+        },
+        "withGlobe": {
+          "5": {
+            "n": 18,
+            "min": 0.586,
+            "median": 0.62,
+            "max": 0.638,
+            "spreadBelowMedian": 0.055
+          },
+          "6": {
+            "n": 36,
+            "min": 0.612,
+            "median": 0.635,
+            "max": 0.674,
+            "spreadBelowMedian": 0.036
+          }
+        }
+      },
+      "provisional": {
+        "$comment": "the provisional baseline this replaces: median of `local` (5 uncapped runs on a quiet 12-core box), with a deliberately wide 15% tolerance until CI data existed",
+        "ratio": 0.658,
+        "tolerance": 0.15,
+        "recorded": "2026-12-26"
+      },
       "local": {
         "n": 5,
         "ratios": [
@@ -439,7 +744,7 @@
         ],
         "ratio": 0.536,
         "fencedMsMedian": 8.45,
-        "result": "0.536 < floor 0.559: trips",
+        "result": "0.536 < the provisional floor 0.559: trips; 18.5% under the local baseline, past the 12% CI tolerance",
         "loadAtStart": 1.34,
         "recorded": "2026-12-26"
       },
