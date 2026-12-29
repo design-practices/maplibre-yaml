@@ -879,7 +879,8 @@ test.describe("fills on the sphere: the transition and the lazy globe chunk (ml-
  *   the lazy globe chunk once on its first sphere frame, showing the static
  *   lines without a warning until it arrives.
  */
-const LINES_SPHERE = { page: PAGE_PATH, query: "doc=globe-lines" };
+/** The matrix's example for line effects alone on the sphere: doc=globe-lines. */
+const LINES_SPHERE = EXAMPLES.find((e) => e.id === "globe-lines")!.demo;
 /** A pixel's coverage by a white line over the ground (#14181c): 0 ground … 1 white. */
 const coverage = (img: PNG, x: number, y: number) => {
   const i = (y * img.width + x) * 4;

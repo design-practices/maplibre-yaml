@@ -44,6 +44,7 @@
     {"id":"built-ins","covers":"R1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&effect={\"type\":\"tonal-hatch\"}"}},
     {"id":"screen-migration","covers":"R18","demo":{"page":"/examples/verification/effects/index.html","query":"doc=screen&legacy=1&screen=legacy-probe"}},
     {"id":"portable-subset","covers":"R5","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&portable=bad"}},
-    {"id":"globe-street-zoom","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe&screen="}}
+    {"id":"globe-street-zoom","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe&screen="}},
+    {"id":"globe-lines","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=globe-lines"}}
   ]
 }
