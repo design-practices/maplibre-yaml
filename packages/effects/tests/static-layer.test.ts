@@ -11,6 +11,9 @@ import { z } from "zod";
 import { extrusions } from "../src/backends/extrusions/impl";
 import { attachFill } from "../src/backends/fills/impl";
 import { fillDeps } from "../src/backends/fills/deps";
+import { attachLine } from "../src/backends/lines/impl";
+import { lineDeps } from "../src/backends/lines/deps";
+import { resetWarnings } from "../src/log";
 import type { BackendContext, BackendHandle, EffectDefinition } from "../src/contract";
 import { fakeMap, frameArgs, stubBrowser, type FakeMap } from "./fake-map";
 
@@ -65,11 +68,13 @@ describe.each(BACKENDS)("$name backend: the static layer's lifecycle", (b) => {
     fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }",
   } as unknown as EffectDefinition<unknown>;
 
-  /** One loaded tile, with bytes unless `bytes` is false. */
+  /** One loaded tile, with bytes unless `bytes` is false (then a tile with data whose bytes MapLibre no longer exposes). */
   function withTile(map: FakeMap, bytes = true) {
     const tm = map.style.tileManagers["bld"]!;
     tm.getVisibleCoordinates.mockImplementation(() => [coord]);
-    tm.getTileByID.mockImplementation(() => ({ state: "loaded", latestRawTileData: bytes ? new ArrayBuffer(8) : null }));
+    tm.getTileByID.mockImplementation(() =>
+      bytes ? { state: "loaded", latestRawTileData: new ArrayBuffer(8) } : { state: "loaded", latestRawTileData: null, latestFeatureIndex: {} }
+    );
     return tm;
   }
 
@@ -224,6 +229,81 @@ describe.each(BACKENDS)("$name backend: the static layer's lifecycle", (b) => {
     map.fire("styledata"); // an unrelated style change: no rebuild
     render();
     expect(posts).toEqual([]);
+  });
+});
+
+/**
+ * The no-raw-bytes guard (ml-6cc.1), under all three tile backends: loaded
+ * tiles that hold data (a feature index) but never expose
+ * `tile.latestRawTileData` for 30 frames mean the internal is gone — the
+ * effect declares absence. A GeoJSON tile with none of the source's
+ * features is loaded with no bytes and no feature index: empty, nothing to
+ * draw, and the effect stays active (and ready) however long it is in view.
+ */
+describe.each([
+  ...BACKENDS,
+  {
+    name: "lines",
+    layerType: "line",
+    opacity: "line-opacity",
+    attach: (ctx: BackendContext<unknown>) => attachLine(ctx, lineDeps),
+  },
+] as const)("$name backend: the no-raw-bytes guard", (b) => {
+  let posts: unknown[] = [];
+  const handles: BackendHandle[] = [];
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  beforeEach(() => {
+    posts = [];
+    resetWarnings();
+    stubBrowser((msg) => posts.push(msg));
+  });
+  afterEach(() => {
+    for (const h of handles.splice(0)) h.detach();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const def = {
+    type: "flat",
+    params: z.object({}),
+    fragment: "vec4 effect_color(EffectInput i) { return vec4(1.0); }",
+  } as unknown as EffectDefinition<unknown>;
+
+  /** Attach, show `tile` in view for `frames` frames, and let a deferred absence land. */
+  async function inView(tile: Record<string, unknown>, frames: number) {
+    const map = fakeMap("static", b.layerType);
+    const handle = b.attach({ map: map as never, layerId: "static", definition: def, params: {}, options: {} });
+    handles.push(handle);
+    await settle();
+    expect(handle.active).toBe(true);
+    const tm = map.style.tileManagers["bld"]!;
+    tm.getVisibleCoordinates.mockImplementation(() => [coord]);
+    tm.getTileByID.mockImplementation(() => tile);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // one task per frame, as MapLibre runs them (extrusions prepare a frame once per task)
+    for (let i = 0; i < frames; i++) {
+      const fx = map.custom.get(handle.customLayerId!);
+      if (!fx) break; // absent: its layer removed
+      fx.render(map.gl, frameArgs);
+      await settle();
+    }
+    return { handle, warn };
+  }
+
+  it("declares absence once loaded tiles with a feature index expose no bytes for 30 frames (the internal gone)", async () => {
+    const { handle, warn } = await inView({ state: "loaded", latestRawTileData: null, latestFeatureIndex: {} }, 40);
+    expect(handle.active).toBe(false);
+    expect(handle.reason).toMatch(/expose no raw bytes \(tile\.latestRawTileData\)/);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("an empty GeoJSON tile (no bytes, no feature index) is nothing to draw: active after 60 frames, no warning, no build", async () => {
+    const { handle, warn } = await inView({ state: "loaded", latestRawTileData: undefined, buckets: {} }, 60);
+    expect(handle.active).toBe(true);
+    expect(handle.reason).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
+    // nothing to build: the visible tiles are built
+    await expect(handle.ready()).resolves.toBeUndefined();
   });
 });
 

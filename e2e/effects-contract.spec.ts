@@ -716,6 +716,104 @@ test.describe("the street-zoom rule: a globe map draws where MapLibre renders fl
   });
 });
 
+// ------------------------------------------------ no feature in view
+
+/**
+ * A GeoJSON effect with no feature in view (ml-6cc.1). MapLibre keeps no
+ * bytes for a GeoJSON tile that holds none of the source's features, the
+ * same as it would for every tile if `tile.latestRawTileData` went away —
+ * the internal the backends guard by declaring absence after 30 frames of
+ * loaded tiles without bytes. An empty tile is not that: it has nothing to
+ * draw. So doc=contract opened over open water (z14 at 70°W 40°N, every
+ * tile in view empty) and held there for 60 frames keeps the park, the
+ * zigzag and the block effects active, with no warning; panned back to the
+ * features, each draws. The same on doc=globe, on the sphere's edge of the
+ * transition (z11.5 at 60.97°W 39.5°N) and back over the features at z4.
+ * Below a kind's floor (maplibre-gl 4) the effects declare absence for the
+ * floor, which the matrix cells cover: skipped.
+ */
+const EMPTY_KINDS = ["park", "zigzag", "block"] as const;
+
+test.describe("a GeoJSON effect with no feature in view stays active (ml-6cc.1)", () => {
+  /** Hold the view for `frames` rendered frames, then let the guard's deferred absence (a timeout) land. */
+  const hold = (page: Page, frames: number) =>
+    page.evaluate(async (n) => {
+      const s = (window as any).__fx;
+      for (let i = 0; i < n; i++) {
+        s.map.triggerRepaint();
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
+      }
+      await new Promise((r) => setTimeout(r, 100));
+      await s.idle();
+    }, frames);
+  const active = async (page: Page, when: string) => {
+    const state = await fxState(page);
+    for (const layerId of EMPTY_KINDS) {
+      const fx = state.effects.find((e) => e.layerId === layerId);
+      expect(fx, `${when}: an effect on ${layerId}`).toBeDefined();
+      expect(fx!.active, `${when}: ${layerId}: ${fx!.reason}`).toBe(true);
+    }
+  };
+  const moveTo = (page: Page, center: [number, number], zoom: number) =>
+    page.evaluate(
+      async ({ center, zoom }) => {
+        const s = (window as any).__fx;
+        s.map.jumpTo({ center, zoom });
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 300)); // the globe chunk's import, on the first sphere frame
+        await s.idle();
+        await s.whenEffectsReady();
+        await s.idle();
+      },
+      { center, zoom }
+    );
+
+  test("doc=contract opened where no feature is in view: every effect stays active for 60 frames, no warning; panned to the features each draws", async ({ page }) => {
+    const floor = MATRIX.find((c) => c.kind === "fill" && c.projection === "mercator")!.floor;
+    test.skip(!atLeast(VENDOR_VERSION, floor), `below the floor (maplibre-gl ${floor}, running ${VENDOR_VERSION}) the effects declare absence for it`);
+    test.setTimeout(150_000);
+    const { errors, warnings } = await guard(page);
+    await open(page, { page: PAGE_PATH, query: "doc=contract&screen=" }, "z=14&lng=-70&lat=40");
+    await hold(page, 60);
+    await active(page, "no feature in view");
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+
+    await moveTo(page, [-74.0039, 40.7056], 16.2);
+    await active(page, "panned to the features");
+    const live = await shot(page);
+    for (const kind of ["fill", "line", "wall", "roof"]) {
+      const probe = PROBES[kind]!;
+      const ink = share(live, probe.ink, probe.region);
+      console.log(`[empty tiles] doc=contract back over the features on ${VENDOR_VERSION}: ${kind} ink ${fmt(ink)}`);
+      expect(ink, `the ${kind} effect draws`).toBeGreaterThanOrEqual(probe.min);
+    }
+    expect(warnings.filter((w) => w.startsWith("[effects]")), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("doc=globe opened where no feature is in view (z11.5): every effect stays active for 60 frames, no warning; back over the features at z4 each draws its tiles", async ({ page }) => {
+    const floor = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
+    test.skip(!atLeast(VENDOR_VERSION, floor), `a globe map needs maplibre-gl ${floor} (running ${VENDOR_VERSION})`);
+    test.setTimeout(150_000);
+    const { errors, warnings } = await guard(page);
+    await open(page, SPHERE, "z=11.5&lng=-60.97&lat=39.5");
+    await hold(page, 60);
+    await active(page, "no feature in view");
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+
+    await moveTo(page, [-74, 40], 4);
+    await active(page, "back over the features");
+    const drawn = await page.evaluate(
+      (ids) => ids.map((id) => (window as any).__fx.effects().find((e: any) => e.layerId === id)?.handle?.stats?.tilesDrawn ?? 0),
+      [...EMPTY_KINDS]
+    );
+    console.log(`[empty tiles] doc=globe back over the features on ${VENDOR_VERSION}: tiles drawn ${drawn.join(", ")}`);
+    for (const [k, layerId] of EMPTY_KINDS.entries()) expect(drawn[k], `${layerId} draws its tiles`).toBeGreaterThan(0);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});
+
 
 // ------------------------------------------------ fills on the sphere
 

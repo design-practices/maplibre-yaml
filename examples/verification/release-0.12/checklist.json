@@ -144,7 +144,7 @@
         "/examples/effects-gallery/#night",
         "/examples/classics/"
       ],
-      "docsSee": "Part 2 (late registration) shows on the page itself. The looks register their effects after the package installs, so every look's badge must read 'effect on: …' and none 'static fallback'. Night's built-in grain and vignette screen passes draw, and the console has no 'Unknown effect' warning. Part 1 (context loss) needs a devtools trigger, see the gap note.",
+      "docsSee": "Part 2 (late registration) shows on the page itself. The looks register their effects after the package installs, so every look's badge must read 'effect on: \u2026' and none 'static fallback'. Night's built-in grain and vignette screen passes draw, and the console has no 'Unknown effect' warning. Part 1 (context loss) needs a devtools trigger, see the gap note.",
       "docsGap": "non-visual",
       "docsGapNote": "Context loss cannot be triggered from the page. Devtools step on /examples/effects-gallery/#ink: `const m = await document.querySelector('section[data-classic=ink] ml-map').mapReady(); const x = m.painter.context.gl.getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 1000)`. Pass: the ink-elevation buildings come back looking the same as before the loss. They must not vanish, and the static pale blocks must not stay hidden."
     },
@@ -176,7 +176,7 @@
         "/guides/writing-effects/#what-each-input-reads-on-each-kind",
         "/guides/writing-effects/#neutral-values"
       ],
-      "docsSee": "The docs build generates three tables from @maplibre-yaml/effects/contract-inputs-doc. 'The inputs' gives each i.* (i.uv, i.along, i.feature, …) with its type, units and frame. 'What each input reads on each kind' and 'Neutral values' show, for example, edge as 0 on walls and 1024 on fills and lines. The tables must be present and not empty. No look changes how it draws.",
+      "docsSee": "The docs build generates three tables from @maplibre-yaml/effects/contract-inputs-doc. 'The inputs' gives each i.* (i.uv, i.along, i.feature, \u2026) with its type, units and frame. 'What each input reads on each kind' and 'Neutral values' show, for example, edge as 0 on walls and 1024 on fills and lines. The tables must be present and not empty. No look changes how it draws.",
       "docsGap": "none"
     },
     {
@@ -276,7 +276,7 @@
         "/examples/effects-gallery/#watercolour",
         "/examples/effects-gallery/#isometric"
       ],
-      "docsSee": "Ink: the water fills with east–west ruled lines and the parks with a stipple of dots (ink-ruling via the fills backend). They are not the flat cream fill. Watercolour: lawns and water are blotchy washes. Isometric: lawns and woods carry round dithered tree canopies, and the water has one-pixel glints. In the devtools Network tab, the fills backend chunk is fetched only when a look with a fill effect mounts.",
+      "docsSee": "Ink: the water fills with east\u2013west ruled lines and the parks with a stipple of dots (ink-ruling via the fills backend). They are not the flat cream fill. Watercolour: lawns and water are blotchy washes. Isometric: lawns and woods carry round dithered tree canopies, and the water has one-pixel glints. In the devtools Network tab, the fills backend chunk is fetched only when a look with a fill effect mounts.",
       "docsGap": "none",
       "docsGapNote": "Following edits to the static layer (filter, height and base changes) has no page UI to drive it, so the spec covers that part."
     },
@@ -359,7 +359,7 @@
       ],
       "docsSee": "Nothing visible changes. Watercolour, with its screen pass and ground shadows, must look the same at DPR 3 as at DPR 2.",
       "docsGap": "non-visual",
-      "docsGapNote": "Devtools step on the real page. In the device toolbar, pick a DPR 3 phone (390×844) and open /examples/effects-gallery/#watercolour. The paper, grain and shadows must still draw at full size. Then pan for a long while and run `document.querySelector('section[data-classic=watercolour]').__effects().filter(e=>e.backend==='extrusions').map(e=>e.handle.stats.meshBytes)`. The value must level off and not grow without bound. The 4/9 render-target saving can only be measured in a spec or a GPU profiler."
+      "docsGapNote": "Devtools step on the real page. In the device toolbar, pick a DPR 3 phone (390\u00d7844) and open /examples/effects-gallery/#watercolour. The paper, grain and shadows must still draw at full size. Then pan for a long while and run `document.querySelector('section[data-classic=watercolour]').__effects().filter(e=>e.backend==='extrusions').map(e=>e.handle.stats.meshBytes)`. The value must level off and not grow without bound. The 4/9 render-target saving can only be measured in a spec or a GPU profiler."
     },
     {
       "id": "effects-mesh-budget-fills-lines",
@@ -579,7 +579,7 @@
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "fill × globe"
+          "grep": "fill \u00d7 globe"
         },
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -613,7 +613,7 @@
         "/guides/writing-effects/#projections-and-terrain",
         "/guides/writing-effects/#support-matrix"
       ],
-      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and the region box off the US east coast is ruled with pale lines every 250 km over a dark blue ground, the lines bowing with the globe, where the static fallback is a flat light-blue box. Neither map logs an [effects] warning. Drag the globe: the grid stays on the box. In the support matrix, fill × globe reads built, with the note that a fill stops at about ±85° latitude (ml-chh.20.2). No console errors.",
+      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and the region box off the US east coast is ruled with pale lines every 250 km over a dark blue ground, the lines bowing with the globe, where the static fallback is a flat light-blue box. Neither map logs an [effects] warning. Drag the globe: the grid stays on the box. In the support matrix, fill \u00d7 globe reads built, with the note that a fill stops at about \u00b185\u00b0 latitude (ml-chh.20.2). No console errors.",
       "docsGap": "none"
     },
     {
@@ -628,11 +628,11 @@
         "/examples/verification/effects/index.html?doc=globe",
         "/examples/verification/effects/index.html?doc=globe&screen="
       ],
-      "see": "doc=globe-lines (the sphere at zoom 4, around 58°N, line effects only): a white line along 60°N, as wide as with ?fx=0 (the static line: about 6 px), and two translucent grey lines, one along 62.5°N and one down 57°W, each one even grey along its whole length, with no brighter band where it crosses a tile edge; `__fx.variant()` in the console is not \"mercator\". In devtools Network, packages/effects/dist/backends/globe.js is requested once. Add &effect={\"type\":\"line-along\",\"period\":200000}: the red ramp along each line repeats evenly, unbroken at the tile edges. doc=globe: the zigzag in the middle draws pink and cream stripes under the palette pass, with no [effects] warning. doc=globe&screen=: run __fx.map.jumpTo({center:[-74,40],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the zigzag's stripes draw. doc=lines (Mercator) never requests backends/globe.js. No console errors.",
+      "see": "doc=globe-lines (the sphere at zoom 4, around 58\u00b0N, line effects only): a white line along 60\u00b0N, as wide as with ?fx=0 (the static line: about 6 px), and two translucent grey lines, one along 62.5\u00b0N and one down 57\u00b0W, each one even grey along its whole length, with no brighter band where it crosses a tile edge; `__fx.variant()` in the console is not \"mercator\". In devtools Network, packages/effects/dist/backends/globe.js is requested once. Add &effect={\"type\":\"line-along\",\"period\":200000}: the red ramp along each line repeats evenly, unbroken at the tile edges. doc=globe: the zigzag in the middle draws pink and cream stripes under the palette pass, with no [effects] warning. doc=globe&screen=: run __fx.map.jumpTo({center:[-74,40],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the zigzag's stripes draw. doc=lines (Mercator) never requests backends/globe.js. No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "line × globe"
+          "grep": "line \u00d7 globe"
         },
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -670,7 +670,7 @@
         "/guides/writing-effects/#projections-and-terrain",
         "/guides/writing-effects/#support-matrix"
       ],
-      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and an amber route from New York to London is dashed every few hundred kilometres, the dashes following the curve of the globe, where the static fallback is a plain amber line of the same width. Neither map logs an [effects] warning. Drag the globe: the dashes stay on the route and the stroke keeps its width. In the support matrix, line × globe reads built, with the note about a translucent joint's one pixel. No console errors.",
+      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and an amber route from New York to London is dashed every few hundred kilometres, the dashes following the curve of the globe, where the static fallback is a plain amber line of the same width. Neither map logs an [effects] warning. Drag the globe: the dashes stay on the route and the stroke keeps its width. In the support matrix, line \u00d7 globe reads built, with the note about a translucent joint's one pixel. No console errors.",
       "docsGap": "none"
     },
     {
@@ -686,15 +686,15 @@
         "/examples/verification/effects/index.html?doc=globe&screen=&only=block&z=1.6&lng=25&lat=39.5",
         "/examples/verification/effects/shadows.html?projection=globe"
       ],
-      "see": "doc=globe (the sphere at zoom 4): the block on the right, 4° wide and 300 km tall, draws teal stripes on its west wall and pink ones on its roof under the palette pass, the same shape as with ?fx=0 (the static grey block); `__fx.variant()` in the console is not \"mercator\", and the console has no [effects] warning. doc=globe&screen=&only=block: in devtools Network, packages/effects/dist/backends/globe.js is requested once. Add &z=1.6&lng=25&lat=39.5: the block stands on the globe's limb, its foot behind the planet, the same silhouette as with &fx=0. Run __fx.map.jumpTo({center:[-60.97,39.5],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the block's east wall fills the left of the frame with teal stripes. doc=crosshatch (Mercator) never requests backends/globe.js. shadows.html?projection=globe: the blocks cast their blue-grey shadows at street zoom on a globe map; run __sh.map.jumpTo({zoom:4}): no shadows and no warning; zoom back in: they return. No console errors.",
+      "see": "doc=globe (the sphere at zoom 4): the block on the right, 4\u00b0 wide and 300 km tall, draws teal stripes on its west wall and pink ones on its roof under the palette pass, the same shape as with ?fx=0 (the static grey block); `__fx.variant()` in the console is not \"mercator\", and the console has no [effects] warning. doc=globe&screen=&only=block: in devtools Network, packages/effects/dist/backends/globe.js is requested once. Add &z=1.6&lng=25&lat=39.5: the block stands on the globe's limb, its foot behind the planet, the same silhouette as with &fx=0. Run __fx.map.jumpTo({center:[-60.97,39.5],zoom:11.5}): mid-transition (`__fx.transition()` about 0.5) the block's east wall fills the left of the frame with teal stripes. doc=crosshatch (Mercator) never requests backends/globe.js. shadows.html?projection=globe: the blocks cast their blue-grey shadows at street zoom on a globe map; run __sh.map.jumpTo({zoom:4}): no shadows and no warning; zoom back in: they return. No console errors.",
       "specs": [
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "wall × globe"
+          "grep": "wall \u00d7 globe"
         },
         {
           "file": "e2e/effects-contract.spec.ts",
-          "grep": "roof × globe"
+          "grep": "roof \u00d7 globe"
         },
         {
           "file": "e2e/effects-contract.spec.ts",
@@ -737,7 +737,7 @@
         "/guides/writing-effects/#support-matrix",
         "/guides/effects/#shadows"
       ],
-      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and six towers rise from the US Northeast and southern Canada, New York's the tallest (about 300 km), banded orange and purple every 25 km under pale-yellow roofs, where the static fallback is plain grey towers of the same shape. Neither map logs an [effects] warning. Drag the globe: the towers lean out from it as they near the horizon. In the support matrix, wall × globe and roof × globe read built, with the note that ground shadows don't draw on the sphere (ml-chh.20.1). No console errors.",
+      "docsSee": "The zoomed-out map (zoom 3, the sphere, tilted): the badge reads 'effect on: graticule, route, bands', and six towers rise from the US Northeast and southern Canada, New York's the tallest (about 300 km), banded orange and purple every 25 km under pale-yellow roofs, where the static fallback is plain grey towers of the same shape. Neither map logs an [effects] warning. Drag the globe: the towers lean out from it as they near the horizon. In the support matrix, wall \u00d7 globe and roof \u00d7 globe read built, with the note that ground shadows don't draw on the sphere (ml-chh.20.1). No console errors.",
       "docsGap": "none"
     },
     {
@@ -970,7 +970,7 @@
       "gap": "none",
       "docs": "/examples/effects-gallery/#ink",
       "docsAlt": [],
-      "docsSee": "Ink places the `edges` pass before: parks, and both parks and water carry their own fill effect (ink-ruling). With the devtools console open, scroll to Ink. There must be no '[effects] screen pass before \"parks\": \"parks\", \"water\" … are opaque fills or backgrounds …' warning, and the parks and water show their stipple and rulings without edge lines drawn over them.",
+      "docsSee": "Ink places the `edges` pass before: parks, and both parks and water carry their own fill effect (ink-ruling). With the devtools console open, scroll to Ink. There must be no '[effects] screen pass before \"parks\": \"parks\", \"water\" \u2026 are opaque fills or backgrounds \u2026' warning, and the parks and water show their stipple and rulings without edge lines drawn over them.",
       "docsGap": "none"
     },
     {
@@ -1051,7 +1051,7 @@
         "/examples/effects-gallery/"
       ],
       "docsGap": "none",
-      "docsSee": "Under \"The portable GLSL subset\", the \"What registration checks\" section lists what the check flags (#extension/#version/#pragma, precision and its qualifiers, gl_ built-ins, u_fx_/fx_v_ names, unknown EffectInput fields, unknown fx_ calls), says it warns and never refuses, and shows an example message: [effects] effect \"my-effect\" leaves the portable GLSL subset: gl_FragCoord (line 4) — read i.screen instead. On /examples/effects-gallery/, run each look: no portable warnings in the console (no line containing \"leaves the portable GLSL subset\")."
+      "docsSee": "Under \"The portable GLSL subset\", the \"What registration checks\" section lists what the check flags (#extension/#version/#pragma, precision and its qualifiers, gl_ built-ins, u_fx_/fx_v_ names, unknown EffectInput fields, unknown fx_ calls), says it warns and never refuses, and shows an example message: [effects] effect \"my-effect\" leaves the portable GLSL subset: gl_FragCoord (line 4) \u2014 read i.screen instead. On /examples/effects-gallery/, run each look: no portable warnings in the console (no line containing \"leaves the portable GLSL subset\")."
     },
     {
       "id": "effects-shadows",
@@ -1141,7 +1141,7 @@
         "/examples/effects-gallery/#ink",
         "/examples/effects-gallery/#gridrunner"
       ],
-      "docsSee": "Watercolour: step the hour. The faces the sun falls on turn warm ochre or sienna and the others take a cool mauve glaze (i.lit), and at 20:00 the city turns to dusk with more windows lit (i.sun.z). Animation rule: on Gridrunner, use devtools Rendering → 'Emulate prefers-reduced-motion: reduce' and reload. The datastream pulses and Night's grain must hold still. Switch tabs and come back: the pulses resume.",
+      "docsSee": "Watercolour: step the hour. The faces the sun falls on turn warm ochre or sienna and the others take a cool mauve glaze (i.lit), and at 20:00 the city turns to dusk with more windows lit (i.sun.z). Animation rule: on Gridrunner, use devtools Rendering \u2192 'Emulate prefers-reduced-motion: reduce' and reload. The datastream pulses and Night's grain must hold still. Switch tabs and come back: the pulses resume.",
       "docsGap": "none"
     },
     {
@@ -1179,7 +1179,7 @@
         "/schema/map-config/#the-sun",
         "/guides/time/#the-sun"
       ],
-      "docsSee": "Watercolour's `light.sun` is 2026-06-21 in New York, with time: \"{hour}\" from a `type: time` parameter. Press play, or choose an hour from 06:00 to 20:00 in the 'Time of day' panel. The light crosses the sky: lit faces and shadow directions move east to west, high in the south around 13:00. Each step relights without a rebuild. The `mlym emit` half is a CLI check: run it on /looks/watercolour.yaml and the exported light must be anchor: map, position [1.15, az, 90−alt].",
+      "docsSee": "Watercolour's `light.sun` is 2026-06-21 in New York, with time: \"{hour}\" from a `type: time` parameter. Press play, or choose an hour from 06:00 to 20:00 in the 'Time of day' panel. The light crosses the sky: lit faces and shadow directions move east to west, high in the south around 13:00. Each step relights without a rebuild. The `mlym emit` half is a CLI check: run it on /looks/watercolour.yaml and the exported light must be anchor: map, position [1.15, az, 90\u2212alt].",
       "docsGap": "none"
     },
     {
@@ -1228,13 +1228,13 @@
       "packages": [
         "@maplibre-yaml/core: minor"
       ],
-      "summary": "Documents can set the camera's vertical field of view with `config.verticalFieldOfView` (0.1° to 150°; in v2, `runtime.map.verticalFieldOfView`). A narrow value gives a near-isometric view, and a live update changes it without a rebuild.",
+      "summary": "Documents can set the camera's vertical field of view with `config.verticalFieldOfView` (0.1\u00b0 to 150\u00b0; in v2, `runtime.map.verticalFieldOfView`). A narrow value gives a near-isometric view, and a live update changes it without a rebuild.",
       "theme": "lighting",
       "demo": "/examples/verification/map-options-6x.html",
       "demoAlt": [
         "/examples/verification/looks/index.html?look=isometric"
       ],
-      "see": "The bottom 'lens' map shows a grid at pitch 60 seen through a 10° lens, with its receding lines nearly parallel. Moving the slider widens the perspective live without the map reloading, and choosing 'default' restores MapLibre's 36.87°. In the console, `document.getElementById('lens').getMap().getVerticalFieldOfView()` returns the slider value. There is no error card on any of the three maps. On maplibre-gl 4 the lens keeps the default and the console has one verticalFieldOfView warning.",
+      "see": "The bottom 'lens' map shows a grid at pitch 60 seen through a 10\u00b0 lens, with its receding lines nearly parallel. Moving the slider widens the perspective live without the map reloading, and choosing 'default' restores MapLibre's 36.87\u00b0. In the console, `document.getElementById('lens').getMap().getVerticalFieldOfView()` returns the slider value. There is no error card on any of the three maps. On maplibre-gl 4 the lens keeps the default and the console has one verticalFieldOfView warning.",
       "specs": [
         {
           "file": "e2e/map-options-6x.spec.ts",
@@ -1274,7 +1274,7 @@
       "demoAlt": [
         "/examples/verification/grid-sources.html"
       ],
-      "see": "A globe with a temperature colour overlay under the coastlines and moving wind-particle trails on top, drawn with no page layer code. The top-left panel has \"Temperature\" and \"Wind\" checkboxes, both checked, and unchecking each hides its layer. Rotating the globe to look at the north pole shows the cap above 85° coloured, with no hole. The globe/Mercator toggle (top-right) keeps the overlay drawn during the transition and in Mercator. The pointer readout shows wind speed and direction and a temperature in °C. The console has no errors. On a maplibre-gl 4 leg (`VERIFY_MAPLIBRE_DIR=…/maplibre-gl@4`), the console shows one warning per layer, \"The flow|field layer \\\"…\\\" is not drawn: it needs maplibre-gl 5.0.0 or later\", and the coastlines still render.",
+      "see": "A globe with a temperature colour overlay under the coastlines and moving wind-particle trails on top, drawn with no page layer code. The top-left panel has \"Temperature\" and \"Wind\" checkboxes, both checked, and unchecking each hides its layer. Rotating the globe to look at the north pole shows the cap above 85\u00b0 coloured, with no hole. The globe/Mercator toggle (top-right) keeps the overlay drawn during the transition and in Mercator. The pointer readout shows wind speed and direction and a temperature in \u00b0C. The console has no errors. On a maplibre-gl 4 leg (`VERIFY_MAPLIBRE_DIR=\u2026/maplibre-gl@4`), the console shows one warning per layer, \"The flow|field layer \\\"\u2026\\\" is not drawn: it needs maplibre-gl 5.0.0 or later\", and the coastlines still render.",
       "specs": [
         {
           "file": "e2e/null-earth.spec.ts",
@@ -1286,7 +1286,7 @@
         },
         {
           "file": "e2e/null-earth.spec.ts",
-          "grep": "the cap above 85° is coloured"
+          "grep": "the cap above 85\u00b0 is coloured"
         },
         {
           "file": "e2e/null-earth.spec.ts",
@@ -1416,9 +1416,9 @@
         "/guides/time/#playback",
         "/guides/time/#no-flicker-between-frames"
       ],
-      "docsSee": "Bottom-left of the globe is the playback bar: step back, play, step forward, a speed menu (0.5× 1× 2× 4×, starting at 1×) and a value menu showing '14 Nov 00:00Z (+0 h)'. Step forward changes it to '14 Nov 03:00Z (+3 h)', and the temperature colours and particle pattern both change for the new hour with no blank or flashing frame. Choosing '+6 h' in the menu jumps there and leaves playback paused. Play advances every 1.5 s (`interval: 1500`) and wraps from +6 h back to +0 h (`loop: true`). The top-left panel has no 'Forecast hour' dropdown, only the two layer checkboxes. In DevTools Network, the next hour's *-wind-10m.png and *-temp-2m.png load before you step to it. Only `grid` sources are shown: no docs page steps an `image`, `geojson` or raster/vector `tiles` source with a time key.",
+      "docsSee": "Bottom-left of the globe is the playback bar: step back, play, step forward, a speed menu (0.5\u00d7 1\u00d7 2\u00d7 4\u00d7, starting at 1\u00d7) and a value menu showing '14 Nov 00:00Z (+0 h)'. Step forward changes it to '14 Nov 03:00Z (+3 h)', and the temperature colours and particle pattern both change for the new hour with no blank or flashing frame. Choosing '+6 h' in the menu jumps there and leaves playback paused. Play advances every 1.5 s (`interval: 1500`) and wraps from +6 h back to +0 h (`loop: true`). The top-left panel has no 'Forecast hour' dropdown, only the two layer checkboxes. In DevTools Network, the next hour's *-wind-10m.png and *-temp-2m.png load before you step to it. Only `grid` sources are shown: no docs page steps an `image`, `geojson` or raster/vector `tiles` source with a time key.",
       "docsGap": "none",
-      "docsGapNote": "Partial: the image, GeoJSON and tile frame swaps have no public example. /guides/time/ is prose only, with no live map. A gallery page with a templated GeoJSON `url: …{time}…` under `controls.playback` would cover the rest."
+      "docsGapNote": "Partial: the image, GeoJSON and tile frame swaps have no public example. /guides/time/ is prose only, with no live map. A gallery page with a templated GeoJSON `url: \u2026{time}\u2026` under `controls.playback` would cover the rest."
     },
     {
       "id": "decode-worker-bundlers",
@@ -1450,7 +1450,7 @@
       "docsAlt": [
         "/examples/gallery/geoparquet-source/"
       ],
-      "docsSee": "The docs site is itself a Vite production build of the workspace @maplibre-yaml/core, which is exactly the case this fix covers. The districts map draws with its 'District plan' legend. DevTools > Sources > Threads (or Application > Workers) lists a `blob:http://localhost:4181/…` worker next to the maplibre-gl worker. The console has no '[maplibre-yaml] FlatGeobuf files are decoded on the page, not in a background worker…' warning (on the GeoParquet page, '…GeoParquet files…'). Checked headless: each page starts one blob: worker, with no warnings.",
+      "docsSee": "The docs site is itself a Vite production build of the workspace @maplibre-yaml/core, which is exactly the case this fix covers. The districts map draws with its 'District plan' legend. DevTools > Sources > Threads (or Application > Workers) lists a `blob:http://localhost:4181/\u2026` worker next to the maplibre-gl worker. The console has no '[maplibre-yaml] FlatGeobuf files are decoded on the page, not in a background worker\u2026' warning (on the GeoParquet page, '\u2026GeoParquet files\u2026'). Checked headless: each page starts one blob: worker, with no warnings.",
       "docsGap": "none",
       "docsGapNote": "Covers Vite only. No public page uses webpack 5."
     },
@@ -1490,7 +1490,7 @@
         "/guides/cloud-native-data/",
         "/guides/large-data/#decoding-off-the-page"
       ],
-      "docsSee": "The districts fill, coloured by category, draws and a click opens a popup with the name, category and population. Zoom past 11 and the stations appear, read by view. Threads shows a blob: decode worker, and there is no map notice or 'decoded on the page' warning. The YAML in the Code block is the same as before. The GeoParquet page also colours districts by computed population classes. The files are small (12–60 KB), so the smoother panning isn't noticeable here: the worker's presence is the check.",
+      "docsSee": "The districts fill, coloured by category, draws and a click opens a popup with the name, category and population. Zoom past 11 and the stations appear, read by view. Threads shows a blob: decode worker, and there is no map notice or 'decoded on the page' warning. The YAML in the Code block is the same as before. The GeoParquet page also colours districts by computed population classes. The files are small (12\u201360 KB), so the smoother panning isn't noticeable here: the worker's presence is the check.",
       "docsGap": "none",
       "docsGapNote": "To feel the panning benefit you need a large indexed FGB read by view. No public docs page has one."
     },
@@ -1581,7 +1581,7 @@
         "/reference/elements/#host-events-clickemit-under-ml-map",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYAthwDYC0YA9mAK4oDGxAdgGaoDmUyMMlENwEATrANoEA7ABYAdAAYJANgA0MERLFCAjACYAHAF1WMAF7FicWCom7EYAMqg80GACIcwMAGcoAenfBUtl2NKcdDwQEBb+PIzuLjYQLu54qABGvKD2yHgIILxuugQwGLA0IJS6bKCQsJSoPJS2pTAuxGQ19PVl4HaMEMQAVo00bTDoCMAIsADeMOV2AArEqFzy1MQ86AsjsQLC4lJyCkqqmlowAL71YAgLwBPs1bUQBDwIa2RuMKZLd7YE1HgrsPYAMQQaQAZgAnCJpPZTvUrrwEJRvAA3VpsdHsBKUADWLAxGJI5DAePxGLyxMGpLYeWifBgAEIcPgHAAeRIAPkSxDw6BZ7g5MBZqDgjAaNQAvAAPGC0Xg8FbihC2HjAAAUKgAlOy0kA"
       ],
-      "docsSee": "The page renders `<ml-map trust allow-html allowed-origins=\"https://earthquake.usgs.gov https://tiles.openfreemap.org\">` over the past week's USGS earthquakes. Clicking an earthquake adds one line to the panel's <output>, e.g. `1. select-quake {\"code\":…,\"place\":…,\"mag\":…}`, and its popup's last line renders as markup (an italic 'Raw HTML' and a code-formatted 'allow-html'). The map's notice says source `plates` (raw.githubusercontent.com/fraxen/tectonicplates…) wasn't requested because its origin isn't in the page's allowedOrigins, and the Network panel has no request to raw.githubusercontent.com. 'Remove trust' drops the attribute: the map rebuilds, a click still opens the popup but logs nothing; 'Restore trust' and the next click logs line 2. Every other docs map renders untrusted (no trust, allow-html or allowed-origins attribute).",
+      "docsSee": "The page renders `<ml-map trust allow-html allowed-origins=\"https://earthquake.usgs.gov https://tiles.openfreemap.org\">` over the past week's USGS earthquakes. Clicking an earthquake adds one line to the panel's <output>, e.g. `1. select-quake {\"code\":\u2026,\"place\":\u2026,\"mag\":\u2026}`, and its popup's last line renders as markup (an italic 'Raw HTML' and a code-formatted 'allow-html'). The map's notice says source `plates` (raw.githubusercontent.com/fraxen/tectonicplates\u2026) wasn't requested because its origin isn't in the page's allowedOrigins, and the Network panel has no request to raw.githubusercontent.com. 'Remove trust' drops the attribute: the map rebuilds, a click still opens the popup but logs nothing; 'Restore trust' and the next click logs line 2. Every other docs map renders untrusted (no trust, allow-html or allowed-origins attribute).",
       "docsGap": "none"
     },
     {
@@ -1593,7 +1593,7 @@
       "theme": "embedding-trust",
       "demo": null,
       "demoAlt": [],
-      "see": "Run `node packages/cli/dist/cli.js schema map | grep -c 'Inert unless the embedding page sets'`; pass = 2 (click.emit and hover.emit). The root description starts \"A single `type: map` block … The embedding page, not the document, decides what a document may do\". The popup `str` mentions `allow-html`, and the Protomaps `key` mentions `protomaps-key` and `--include-key`. The scrollytelling schema's root names `<ml-scrollytelling src>`.",
+      "see": "Run `node packages/cli/dist/cli.js schema map | grep -c 'Inert unless the embedding page sets'`; pass = 2 (click.emit and hover.emit). The root description starts \"A single `type: map` block \u2026 The embedding page, not the document, decides what a document may do\". The popup `str` mentions `allow-html`, and the Protomaps `key` mentions `protomaps-key` and `--include-key`. The scrollytelling schema's root names `<ml-scrollytelling src>`.",
       "specs": [
         {
           "file": "docs/test/agent-assets.test.mjs",
@@ -1614,7 +1614,7 @@
         "/schema/latest/map.schema.json",
         "/schema/latest/scrollytelling.schema.json"
       ],
-      "docsSee": "The generated reference, built from the schema `.describe()` text, says under `click.emit` and `hover.emit`: 'Inert unless the embedding page sets `trust` (`<ml-map trust>`, Astro `trust`): then the page receives an `ml-map:emit` event…'. A popup's static text says `!html` renders only with `allow-html`. A popup image says the page's `allowed-origins` can stop it being requested. /reference/yaml/map/#config-mapstyle-key says the page's `protomaps-key` wins and names `--include-key`. The hosted /schema/latest/map.schema.json root description begins 'A single `type: map` block … The embedding page, not the document, decides what a document may do'. The scrollytelling schema root names `<ml-scrollytelling src>`. All of this checked with curl on :4181.",
+      "docsSee": "The generated reference, built from the schema `.describe()` text, says under `click.emit` and `hover.emit`: 'Inert unless the embedding page sets `trust` (`<ml-map trust>`, Astro `trust`): then the page receives an `ml-map:emit` event\u2026'. A popup's static text says `!html` renders only with `allow-html`. A popup image says the page's `allowed-origins` can stop it being requested. /reference/yaml/map/#config-mapstyle-key says the page's `protomaps-key` wins and names `--include-key`. The hosted /schema/latest/map.schema.json root description begins 'A single `type: map` block \u2026 The embedding page, not the document, decides what a document may do'. The scrollytelling schema root names `<ml-scrollytelling src>`. All of this checked with curl on :4181.",
       "docsGap": "none"
     },
     {
@@ -1681,7 +1681,7 @@
       ],
       "docsSee": "The link opens the public playground with a one-marker map whose `size: 0` is underlined. The status reads '1 error', and the problem says 'Value must be greater than 0', not 'Value must be >= 0'. The map pane holds back the map while the error stands. Checked headless. Changing `size` to 1 clears it.",
       "docsGap": "none",
-      "docsGapNote": "CLI equivalent, checked: a map YAML with `markers: [{ at: [0,0], size: 0 }]` → `node packages/cli/dist/cli.js validate m.yaml` prints `error markers.0.size: Value must be greater than 0 at line 9, column 11` and exits 1."
+      "docsGapNote": "CLI equivalent, checked: a map YAML with `markers: [{ at: [0,0], size: 0 }]` \u2192 `node packages/cli/dist/cli.js validate m.yaml` prints `error markers.0.size: Value must be greater than 0 at line 9, column 11` and exits 1."
     },
     {
       "id": "protomaps-key",
@@ -1693,7 +1693,7 @@
       "summary": "The Protomaps basemap shorthand takes `key:` to use Protomaps' hosted tiles, and the page can supply the key instead: `protomaps-key` on the element, the Astro prop, or `mlym preview --protomaps-key`. The key is never printed, and `mlym emit` writes a placeholder unless you pass `--include-key`.",
       "theme": "authoring",
       "demo": "/my-repo/blog/protomaps-hosted.html",
-      "see": "Opened by hand, the hosted API refuses the page's placeholder keys, so maps 1–3 show a refused-key notice that never contains \"demo-document-key\" or \"demo-page-key\". Swap in a real key to see a light basemap (document key), a dark one (page key) and the page key winning. Map 4 (bottom right) shows a plain background and a notice telling you to add `key:` or the `protomaps-key` attribute. CLI check: `mlym emit` on a doc with `mapStyle: { key: secret-123 }` writes `api.protomaps.com/tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and warns `basemap.key: … emit with --include-key to write the document's key` (checked on this tree).",
+      "see": "Opened by hand, the hosted API refuses the page's placeholder keys, so maps 1\u20133 show a refused-key notice that never contains \"demo-document-key\" or \"demo-page-key\". Swap in a real key to see a light basemap (document key), a dark one (page key) and the page key winning. Map 4 (bottom right) shows a plain background and a notice telling you to add `key:` or the `protomaps-key` attribute. CLI check: `mlym emit` on a doc with `mapStyle: { key: secret-123 }` writes `api.protomaps.com/tiles/v4.json?key=YOUR_PROTOMAPS_KEY` and warns `basemap.key: \u2026 emit with --include-key to write the document's key` (checked on this tree).",
       "specs": [
         {
           "file": "e2e/protomaps-key.spec.ts",
@@ -1735,7 +1735,7 @@
         "/cli/reference/#preview",
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNZgQcwgWgGsIRkBjAewDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA"
       ],
-      "docsSee": "The #page-key section's live map is a document with `mapStyle: { flavor: dark }` and no key; the page writes `protomaps-key` from the build's PUBLIC_PROTOMAPS_KEY. On the deployed site (key set, restricted to the docs domain) it draws Protomaps' hosted dark basemap of DUMBO with a red point at Brooklyn Bridge Park and no notice, and the key appears in no notice or console line. On a build without the variable (a fork, a local preview) the element has no protomaps-key and the map draws a plain background with the notice 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>…'. The spec checks both: keyless as built, and with a fake key written into the served page with api.protomaps.com answered locally.",
+      "docsSee": "The #page-key section's live map is a document with `mapStyle: { flavor: dark }` and no key; the page writes `protomaps-key` from the build's PUBLIC_PROTOMAPS_KEY. On the deployed site (key set, restricted to the docs domain) it draws Protomaps' hosted dark basemap of DUMBO with a red point at Brooklyn Bridge Park and no notice, and the key appears in no notice or console line. On a build without the variable (a fork, a local preview) the element has no protomaps-key and the map draws a plain background with the notice 'This Protomaps basemap has neither key: nor pmtiles:, so it needs the page's key (protomaps-key on <ml-map>\u2026'. The spec checks both: keyless as built, and with a fake key written into the served page with api.protomaps.com answered locally.",
       "docsGap": "none"
     },
     {
@@ -1808,7 +1808,7 @@
       ],
       "docsSee": "The init reference documents `--template basic|story`. /integrations/web-components/ Quick start shows the same two optional lines a scaffolded page now gets: `<link rel=\"modulepreload\" href=\"https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs\" />` and `<link rel=\"preload\" href=\"map.yaml\" as=\"fetch\" crossorigin />`. The init table itself doesn't mention the preload lines.",
       "docsGap": "non-visual",
-      "docsGapNote": "Checked on this tree: `cd \"$(mktemp -d)\" && node <repo>/packages/cli/dist/cli.js init b --template basic && node <repo>/packages/cli/dist/cli.js init s --template story && grep -n preload b/index.html s/index.html`. Pass = two lines per page, on lines 18 and 19 right after the import map: modulepreload for the import map's exact maplibre-gl.mjs URL, and `preload … as=\"fetch\" crossorigin` for map.yaml (story.yaml for story). The speedup is only visible with Fast 3G throttling in DevTools on the served folder."
+      "docsGapNote": "Checked on this tree: `cd \"$(mktemp -d)\" && node <repo>/packages/cli/dist/cli.js init b --template basic && node <repo>/packages/cli/dist/cli.js init s --template story && grep -n preload b/index.html s/index.html`. Pass = two lines per page, on lines 18 and 19 right after the import map: modulepreload for the import map's exact maplibre-gl.mjs URL, and `preload \u2026 as=\"fetch\" crossorigin` for map.yaml (story.yaml for story). The speedup is only visible with Fast 3G throttling in DevTools on the served folder."
     },
     {
       "id": "open-longitude-maxbounds-older-maplibre",
@@ -1818,7 +1818,7 @@
       "summary": "An open-longitude `maxBounds` (`[-.inf, s, .inf, n]`) now renders on maplibre-gl before 6.16 instead of showing an error card, and a whole-world `[-180, s, 180, n]` span renders on maplibre-gl before 6.19.",
       "theme": "fixes",
       "demo": "/examples/verification/map-options-6x.html",
-      "see": "Three maps and no error card (before the fix, \"Failed to create map: Cannot read properties of null (reading '0')\"). The right-hand band map opens at its document camera and can't be panned past 75°N or 60°S. On the repo's default maplibre-gl 6.12 the console has exactly one warning naming maxBounds that contains \"needs maplibre-gl 6.16.0 or later\" and \"the latitude limits hold with longitude closed at ±180\". On 6.16 or later there is no warning and the longitude pans freely.",
+      "see": "Three maps and no error card (before the fix, \"Failed to create map: Cannot read properties of null (reading '0')\"). The right-hand band map opens at its document camera and can't be panned past 75\u00b0N or 60\u00b0S. On the repo's default maplibre-gl 6.12 the console has exactly one warning naming maxBounds that contains \"needs maplibre-gl 6.16.0 or later\" and \"the latitude limits hold with longitude closed at \u00b1180\". On 6.16 or later there is no warning and the longitude pans freely.",
       "specs": [
         {
           "file": "e2e/map-options-6x.spec.ts",
@@ -1850,7 +1850,7 @@
         "/playground/#code/C4TwDgpgXABAtgQzAKAJYBNYHcAWB7AGwgFos8AnA9ZAYzwDsAzVHKZGGMiK4CAJ1gG18B2AMwA6AJyiANDAAsABmH9ZAXSYwAXhQpxYARgBMqxGADKoADbQYAbxg0zCAG4VuMdAk6EYAX2RA",
         "/schema/map-config/#constraints"
       ],
-      "docsSee": "The docs site ships maplibre-gl 6.12.0 (dist/_astro: `var z1=\"6.12.0\"`), which is older than both 6.16 and 6.19, so the public playground runs the exact runtime this fix targets. The first link (`maxBounds: [-.inf, -60, .inf, 75]`) shows a world map at center [0,30] zoom 2 with status 'Map updated · no problems'. There is no 'Failed to create map: Cannot read properties of null' card. The console has one warning: '…needs maplibre-gl 6.16.0 or later (running 6.12.0); the latitude limits hold with longitude closed at ±180.' Panning stops at 75°N and 60°S. The second link (`[-180, -60, 180, 75]`) also renders the whole-world map, with no warning. Both checked headless. The #constraints section shows the same YAML as prose only.",
+      "docsSee": "The docs site ships maplibre-gl 6.12.0 (dist/_astro: `var z1=\"6.12.0\"`), which is older than both 6.16 and 6.19, so the public playground runs the exact runtime this fix targets. The first link (`maxBounds: [-.inf, -60, .inf, 75]`) shows a world map at center [0,30] zoom 2 with status 'Map updated \u00b7 no problems'. There is no 'Failed to create map: Cannot read properties of null' card. The console has one warning: '\u2026needs maplibre-gl 6.16.0 or later (running 6.12.0); the latitude limits hold with longitude closed at \u00b1180.' Panning stops at 75\u00b0N and 60\u00b0S. The second link (`[-180, -60, 180, 75]`) also renders the whole-world map, with no warning. Both checked headless. The #constraints section shows the same YAML as prose only.",
       "docsGap": "none",
       "docsGapNote": "No permanent docs page draws an open-longitude maxBounds. Making the #constraints YAML a LiveMap would put it on a page for good, and it would also catch the day docs move past 6.16."
     },
@@ -1906,7 +1906,7 @@
       "demoAlt": [],
       "docs": "/guides/data-sources/#remote-url",
       "docsAlt": [],
-      "docsSee": "Nothing to see: this is a destroy race. The nearest real page is /guides/data-sources/#remote-url, whose live map is a first-render layer with an inline `source: { type: geojson, url: …usgs…/all_week.geojson }`, the path this fix covers.",
+      "docsSee": "Nothing to see: this is a destroy race. The nearest real page is /guides/data-sources/#remote-url, whose live map is a first-render layer with an inline `source: { type: geojson, url: \u2026usgs\u2026/all_week.geojson }`, the path this fix covers.",
       "docsGap": "non-visual",
       "docsGapNote": "Run `pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/layer-manager.test.ts -t \"still downloading\"`. Optional DevTools check (not tried): on /guides/data-sources/ throttle to Slow 3G and run `document.querySelectorAll('ml-map').forEach(e=>e.remove())` before all_week.geojson finishes. Pass = that request shows (canceled) and the console has no error."
     },
@@ -1969,6 +1969,39 @@
       "docsSee": "Internal fetch-retry behaviour with nothing to see on a page. The DataFetcher API page is not served (/reference/api/@maplibre-yaml/core/classes/datafetcher/ returns 404).",
       "docsGap": "non-visual",
       "docsGapNote": "Use the row's node one-liner. Pass = `rejected: aborted` then `fetch calls: 1`. Also run `pnpm --filter @maplibre-yaml/core exec vitest run tests/data/data-fetcher.test.ts -t \"external abort signal\"`."
+    },
+    {
+      "id": "effects-empty-geojson-tiles",
+      "packages": [
+        "@maplibre-yaml/effects: patch"
+      ],
+      "summary": "A fill, line or extrusion effect on a GeoJSON layer keeps drawing after the view holds none of its features: an empty GeoJSON tile is nothing to draw, no longer taken for MapLibre's tile bytes having gone away (which made the effect declare absence for good after 30 frames).",
+      "theme": "fixes",
+      "demo": "/examples/verification/effects/index.html?doc=contract&screen=&z=14&lng=-70&lat=40",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=globe&screen=&z=11.5&lng=-60.97&lat=39.5"
+      ],
+      "see": "The map opens over open water with nothing drawn (no feature of the park, the zigzag or the block is in view). Wait a few seconds: the console has no [effects] warning (before the fix, three: '\u2026 is not drawn (MapLibre's tiles expose no raw bytes (tile.latestRawTileData)) \u2026'), and __fx.effects() in devtools lists park, zigzag and block all active: true. Run __fx.map.jumpTo({center: [-74.0039, 40.7056], zoom: 16.2}): the park, the zigzag and the block draw in pink stripes (the block's walls teal), not their static green, white and grey. The globe demo is the same: at z11.5 over the ocean every effect stays active with no warning, and after __fx.map.jumpTo({center: [-74, 40], zoom: 4}) each draws on the sphere.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "a GeoJSON effect with no feature in view stays active"
+        },
+        {
+          "file": "packages/effects/tests/static-layer.test.ts",
+          "grep": "the no-raw-bytes guard"
+        },
+        {
+          "file": "packages/effects/tests/glsl-adapter.test.ts",
+          "grep": "coords() leaves out an empty GeoJSON tile"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-contract.spec.ts -g \"no feature in view\" && pnpm --filter @maplibre-yaml/effects exec vitest run tests/static-layer.test.ts tests/glsl-adapter.test.ts",
+      "gap": "none",
+      "docs": "/examples/effects-in-practice/#on-the-globe",
+      "docsAlt": [],
+      "docsSee": "On the zoomed-out globe map (on-globe-far: the region box, the New York-London route and the towers are GeoJSON), the badge reads 'effect on: graticule, route, bands'. Zoom in over open ocean well south-east of the box and off the route (around 30\u00b0N 55\u00b0W, to about zoom 8) and wait a few seconds: the badge still reads 'effect on: graticule, route, bands' and the console has no [effects] warning. Before the fix, within a second the badge turned to 'static fallback: effect not running' with three warnings '... is not drawn (MapLibre's tiles expose no raw bytes (tile.latestRawTileData)) ...', and stayed that way. Zoom back out: the box's 250 km grid, the dashed route and the banded towers draw again. Checked headless against the built page (fixture tiles), before and after the fix.",
+      "docsGap": "none"
     }
   ]
 }
