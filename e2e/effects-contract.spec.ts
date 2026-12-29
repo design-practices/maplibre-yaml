@@ -1056,8 +1056,8 @@ test.describe("lines on the sphere: the transition, the stroke's width, tile edg
 // ------------------------------------------------ extrusions on the sphere
 
 /**
- * Extrusions on the sphere (ml-chh.20 U5). The wall × globe and roof ×
- * globe cells above probe doc=globe at z4. Here, on the same document
+ * Extrusions on the sphere (ml-chh.20 U5). The wall × globe and the
+ * roof × globe cells above probe doc=globe at z4. Here, on the same document
  * without its palette pass (the block 4° wide and 300 km tall, across the
  * z4 tile edge at 40.98°N):
  *
