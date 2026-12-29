@@ -414,19 +414,33 @@ Every kind draws on Mercator, on the globe and over 3D terrain with the
 same inputs and no notice of its own. Each needs a maplibre-gl that can
 draw custom layers there:
 
-- **Globe: maplibre-gl 5.24 or later.**
+- **Globe: maplibre-gl 5.24 or later.** On maplibre-gl 5.x, MapLibre hands
+  custom layers the sphere until the map renders flat, so through the
+  transition between zoom 11 and 12 an effect stays on the sphere and pops
+  to the flat map at zoom 12; maplibre-gl 6.4.1 and later blend it with the
+  rest of the map.
 - **Terrain: maplibre-gl 6.23 or later**, whose custom-layer draping and
   terrain sampling MapLibre marks experimental.
 
 On a globe map, an effect decides by what MapLibre draws, not by the
 document's `projection:`. MapLibre draws a globe map flat from about zoom 12
 up (its `mercator` projection variant), and at those zooms every kind draws
-exactly as it does on Mercator. Where the sphere shows, the whole frame's
-screen passes draw. Fills, lines and extrusions are pending there
-(ml-chh.20): on the first frame that draws the sphere, each one shows its
-static layer with one warning, and it draws again once the map renders flat.
-Terrain is pending for every kind. The [support matrix](#support-matrix)
-names the issue that builds each cell.
+exactly as it does on Mercator. Where the sphere shows, and through the
+transition between the sphere and the flat map, fills and the whole frame's
+screen passes draw too. A fill reads the same inputs there as on Mercator:
+`i.world` is still metres from the anchor in the Mercator plane, scaled at
+the anchor's latitude, and `i.camera` is in that frame, so one effect reads
+the same values for the same view on either projection. Its geometry follows
+the sphere: the mesh is cut on MapLibre's own fill grid, as MapLibre cuts its
+fills. Unlike MapLibre's own fills, a fill effect stops at about ±85°
+latitude rather than reaching the poles (ml-chh.20.2). The globe code is a
+separate file that a page fetches the first time a sphere frame needs it,
+so a map that never shows the sphere never loads it; until it arrives the
+fill's static layer shows, without a warning. Lines and extrusions are still
+pending on the sphere (ml-chh.20): on the first frame that draws it, each
+shows its static layer with one warning, and draws again once the map
+renders flat. Terrain is pending for every kind. The
+[support matrix](#support-matrix) names the issue that builds each cell.
 
 Below a projection's floor, every effect shows its static layer with one
 warning naming the floor, such as `terrain needs maplibre-gl 6.23 or later`,
@@ -436,7 +450,8 @@ and the sphere show that kind's static layers with one warning each. Demos:
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)), a globe map at street zoom where every
 kind draws;
 `/examples/verification/effects/index.html?doc=globe`
-([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe.yaml)), the sphere at zoom 4; and
+([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/globe.yaml)), the sphere at zoom 4, where the fill and
+the screen pass draw and the line and the block show their static layers; and
 `/examples/verification/effects/index.html?doc=contract&terrain=1`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/contract.yaml)).
 
@@ -538,10 +553,10 @@ tests don't.
 
 A globe cell is about the sphere. MapLibre draws a globe map flat from about
 zoom 12 up, and at those zooms every kind draws as it does on Mercator. So
-a pending globe cell for walls, roofs, fills or lines still draws at the
-zooms MapLibre renders flat. Only where the sphere shows does it draw its
-static layer with one warning. Each globe cell's demo is the sphere at zoom
-4 (`doc=globe`).
+a pending globe cell for walls, roofs or lines still draws at the zooms
+MapLibre renders flat. Only where the sphere shows does it draw its static
+layer with one warning. Each globe cell's demo is the sphere at zoom 4
+(`doc=globe`); fills and the whole frame are built there.
 
 <SupportMatrix />
 

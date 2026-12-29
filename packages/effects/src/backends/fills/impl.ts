@@ -44,14 +44,22 @@
  * texture that never arrives (or whose URL the host's `refuseUrl` refuses,
  * never requested).
  *
- * On a globe map (ml-chh.20, the street-zoom rule): the backend decides by
- * the projection variant MapLibre draws each frame (`args.shaderData`), not
- * the projection type. On the `mercator` variant — a globe map from about
- * z12 up — it draws with the same program as on a Mercator map. On the
- * sphere, while this kind's globe cell is pending, it suspends one task
- * after the frame that saw it (`onVariant`): the static layer shows, one
- * warning in the guard's wording, the custom layer stays to see the variant
- * return, and the next flat frame hides the static layer and draws again.
+ * On a globe map (ml-chh.20): the backend decides by the projection variant
+ * MapLibre draws each frame (`args.shaderData`), not the projection type. On
+ * the `mercator` variant — a Mercator map, and a globe map from about z12
+ * up — it draws with today's program and meshes, unchanged. On the sphere
+ * and through the transition (U3) it draws through the lazy globe chunk
+ * (backends/globe.js, shared/globe.ts `GlobePrograms`: the variant's
+ * program, `FX_PROJECT` as `projectTile`, each tile's projection uniforms),
+ * fetched on the first such frame — the static layer shows until it
+ * arrives, without a warning (deps' `loadGlobe`) — and with meshes subdivided on
+ * MapLibre's fill grid (the request's `granularity`, 128 / 2^z and at least
+ * 2; U2). A subdivided mesh is cached apart (`…~granularity`); while a
+ * tile's mesh for this variant builds, `drawFallback` draws the same
+ * canonical tile's mesh of the other granularity first, so crossing z12
+ * shows no hole. The `i.*` inputs are the Mercator ones
+ * (KTD5). The variant gate (`onVariant`) still suspends the effect on a
+ * variant whose cell is not built.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -62,6 +70,7 @@ import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
 import type { VariantGate } from "../shared/projection";
+import type { GlobePrograms } from "../shared/globe";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
 import { fillDeps, type FillDeps } from "./deps";
@@ -213,6 +222,8 @@ class FillEffect {
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
+  private globe?: GlobePrograms | 0;
+  private fs = "";
   private readonly meshes = new Map<string, GpuMesh | null>();
   private readonly byCanonical = new Map<string, GpuMesh>();
   /** Tile key → the generation its in-flight build was posted under. */
@@ -431,6 +442,7 @@ class FillEffect {
 
   private onContextLost(): void {
     this.program = null;
+    if (this.globe) this.globe.dispose();
     for (const t of this.textures) t.tex = null;
     this.meshes.clear();
     this.meshGen.clear();
@@ -450,7 +462,7 @@ class FillEffect {
   // ------------------------------------------------------------------ GL
 
   private initGl(gl: WebGL2RenderingContext): void {
-    const fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name), this.layout);
+    const fs = (this.fs = D.buildFragmentShader(this.def.fragment, this.uniforms, this.textures.map((t) => t.name), this.layout));
     this.program = D.link(gl, fillVertexShader(D.tableFetch(this.texels, 1)), fs, `effect "${this.def.type}"`);
     this.loc = {};
     for (const n of [
@@ -519,6 +531,7 @@ class FillEffect {
     if (gl) {
       for (const m of this.meshes.values()) this.free(m);
       if (this.program) gl.deleteProgram(this.program);
+      if (this.globe) this.globe.dispose(gl);
       for (const t of this.textures) if (t.tex) gl.deleteTexture(t.tex);
     }
     for (const t of this.textures) t.tex = null;
@@ -546,6 +559,21 @@ class FillEffect {
     const zoom = map.getZoom();
     if (zoom < this.minzoom || zoom >= this.maxzoom) return;
     this.gl = gl;
+    const sphere = !D.isMercatorVariant(args);
+    if (sphere && !this.globe) {
+      if (this.globe === undefined) {
+        this.globe = 0;
+        setTimeout(() => this.globe || this.slot.show());
+        D.loadGlobe().then(
+          (m) => {
+            this.globe = new m.GlobePrograms(D, (message) => this.absent(message));
+            this.onVariant(undefined);
+          },
+          (err: unknown) => this.absent(`the globe projection could not load (${String(err)})`)
+        );
+      }
+      return;
+    }
     if (!this.program) {
       try {
         this.initGl(gl);
@@ -555,6 +583,9 @@ class FillEffect {
         return;
       }
     }
+    const v = sphere && (this.globe as GlobePrograms).frame(gl, args, fillVertexShader(D.tableFetch(this.texels, 1)), this.fs, this.loc, false, this.def.type);
+    if (v === null) return;
+    const loc = v ? v.loc : this.loc;
 
     const t0 = performance.now();
     let pending = 0;
@@ -590,7 +621,8 @@ class FillEffect {
     let loadedTiles = 0;
     for (const coord of this.tiles.coords()) {
       const { z, x, y } = coord.canonical;
-      const key = `${coord.overscaledZ}/${z}/${x}/${y}`;
+      const g = sphere ? Math.max((128 / 2 ** z) | 0, 2) : 0;
+      const key = `${coord.overscaledZ}/${z}/${x}/${y}${g ? `~${g}` : ""}`;
       const raw = this.tiles.raw(coord);
       if (this.tiles.loaded(coord)) {
         loadedTiles++;
@@ -614,6 +646,7 @@ class FillEffect {
             rootKey: `layers.${this.layerId}`,
             z, x, y,
             zoom: coord.overscaledZ,
+            granularity: g,
             // an effect that reads no table: no hashes, no bindings evaluated, 4-byte vertices
             ...(this.texels > 0
               ? {
@@ -656,33 +689,34 @@ class FillEffect {
     this.lastDrawn = chosen;
 
     gl.disable(gl.CULL_FACE);
-    gl.useProgram(this.program);
-    gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
+    gl.useProgram(v ? v.program : this.program);
+    gl.uniform1f(loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
-    gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
-    gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
+    gl.uniform3f(loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    gl.uniform1f(loc["u_fx_block"]!, D.sceneBlock(map));
     // i.camera: only for a shader that reads it (the compiler drops the uniform otherwise)
-    if (this.loc["u_fx_camera"]) {
+    if (loc["u_fx_camera"]) {
       this.camera = D.cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = D.viewHeight(map))) ?? this.camera;
-      gl.uniform3f(this.loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
+      gl.uniform3f(loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
     }
-    D.setUniforms(gl, this.loc, this.uniforms);
+    D.setUniforms(gl, loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      const l = this.loc[t.name];
+      const l = loc[t.name];
       if (l) gl.uniform1i(l, unit);
     });
     if (this.texels > 0) {
       gl.activeTexture(gl.TEXTURE0 + this.textures.length);
-      gl.uniform1i(this.loc["u_fx_table"]!, this.textures.length);
+      gl.uniform1i(loc["u_fx_table"]!, this.textures.length);
     }
     for (const c of chosen) {
       const p = D.placeTile(main, c, c.mesh.extent, 1, this.anchor, this.T, this.M);
-      gl.uniformMatrix4fv(this.loc["u_fx_matrix"]!, false, p.matrix);
-      gl.uniform1f(this.loc["u_fx_unit"]!, c.mesh.unit);
-      gl.uniform1f(this.loc["u_fx_mpu"]!, p.mpu);
-      gl.uniform2f(this.loc["u_fx_origin"]!, p.origin[0], p.origin[1]);
+      gl.uniformMatrix4fv(loc["u_fx_matrix"]!, false, p.matrix);
+      gl.uniform1f(loc["u_fx_unit"]!, c.mesh.unit);
+      gl.uniform1f(loc["u_fx_mpu"]!, p.mpu);
+      gl.uniform2f(loc["u_fx_origin"]!, p.origin[0], p.origin[1]);
+      if (v) v.place(c, c.mesh.extent, 1);
       if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, c.mesh.table?.tex ?? null);
       gl.bindVertexArray(c.mesh.vao);
       gl.drawElements(gl.TRIANGLES, c.mesh.count, gl.UNSIGNED_INT, 0);
@@ -704,7 +738,7 @@ class FillEffect {
       this.meshes.delete(k);
       this.meshGen.delete(k);
       if (m) {
-        const c = k.split("/").slice(1).join("/");
+        const c = k.split(/[/~]/).slice(1, 4).join("/");
         if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
       }
     }
@@ -732,7 +766,7 @@ class FillEffect {
     const out = [];
     for (const [key, m] of this.meshes) {
       if (!m?.table) continue;
-      const [, z, x, y] = key.split("/").map(Number);
+      const [, z, x, y] = key.split(/[/~]/).map(Number);
       const hashes: number[] = [];
       for (let i = 0; i < m.rows; i++) hashes.push(m.table.hash(i));
       out.push({ meshKey: key, z: z!, x: x!, y: y!, hashes });

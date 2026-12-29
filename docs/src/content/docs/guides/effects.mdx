@@ -16,8 +16,8 @@ carry GLSL. The layer the effect sits on stays a complete static layer, and
 that layer **is** the effect's fallback:
 
 - without the effects package, the layer renders as authored;
-- where an effect cannot run (a globe zoomed out to a sphere, 3D terrain,
-  no WebGL2, maplibre-gl 4), it declares absence — one console warning —
+- where an effect cannot run (a line or extrusion effect on a globe zoomed
+  out to a sphere, 3D terrain, no WebGL2, maplibre-gl 4), it declares absence — one console warning —
   and the layer renders as authored;
 - on `mlym emit`, the layer ships as authored, with one `lossy` warning per
   effect ([export classes](/guides/export-classes/)).
@@ -94,9 +94,9 @@ in a worker, `mesh-worker.js` (also published under its old name,
 the CDN serves it, and bundlers that understand
 `new Worker(new URL(…, import.meta.url))` (Vite, webpack 5) emit it for you.
 Each backend's drawing code is its own file too (`backends/extrusions.js`,
-`backends/fills.js`, `backends/screen.js`, and `backends/extrusions-shadows.js`
-for ground shadows), fetched beside the bundle on the first effect that
-needs it — the effects bundle a page loads up front is the part that checks
+`backends/fills.js`, `backends/screen.js`, `backends/extrusions-shadows.js`
+for ground shadows, and `backends/globe.js` for drawing on the sphere),
+fetched beside the bundle on the first effect that needs it — the effects bundle a page loads up front is the part that checks
 a document.
 
 ## Authoring `effect:` in YAML
@@ -940,11 +940,12 @@ Where each kind runs, by projection and maplibre-gl version, is in the
 [support matrix](/guides/writing-effects/#support-matrix), generated from
 the browser tests' own matrix.
 
-- **Flat maps.** On a globe map an effect draws wherever MapLibre renders
-  the map flat, from about zoom 12 up. Where the sphere shows (or with 3D
-  terrain on) the effect declares absence and the static layer renders; it
-  comes back when the map renders flat again. Screen passes draw on the
-  sphere too.
+- **The globe.** On a globe map an effect draws wherever MapLibre renders
+  the map flat, from about zoom 12 up. Where the sphere shows, fill effects
+  and screen passes draw too (a fill stops at about ±85° latitude); line and
+  extrusion effects declare absence there and their static layers render,
+  coming back when the map renders flat again. With 3D terrain on, every
+  effect declares absence.
 - **maplibre-gl 5 or 6, WebGL2.** On maplibre-gl 4 every effect declares absence.
 - **Vector tiles (MVT) or GeoJSON sources.** The backend draws from the tile
   bytes MapLibre already loaded — no second fetch, exactly MapLibre's tile

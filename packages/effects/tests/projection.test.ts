@@ -11,9 +11,11 @@
  * - each tile's projection uniforms: the fallback matrix composed as
  *   `placeTile` composes the main one, the mercator coords the same
  *   offset and scale, the rest copied;
- * - the street-zoom rule (Finding 1), on all three layer backends: a globe
- *   map draws on MapLibre's `mercator` variant, suspends on the sphere with
- *   one warning and its static layer shown, and resumes.
+ * - the street-zoom rule (Finding 1), on the layer backends whose globe
+ *   cell is pending (extrusions, lines): a globe map draws on MapLibre's
+ *   `mercator` variant, suspends on the sphere with one warning and its
+ *   static layer shown, and resumes. Fills draw on the sphere (U3):
+ *   tests/fills-globe.test.ts.
  *
  * The browser half: e2e/effects-contract.spec.ts (frame × globe at z4 on
  * doc=globe, and the street-zoom test on doc=contract&projection=globe).
@@ -24,16 +26,9 @@ import { buildVertexShader } from "../src/glsl";
 import { DEPTH_VERTEX_SHADER } from "../src/backends/extrusions/depth-stage";
 import { fillVertexShader } from "../src/backends/fills/impl";
 import { lineVertexShader } from "../src/backends/lines/shader";
-import {
-  PROJECTION_UNIFORMS,
-  VariantGate,
-  isMercatorVariant,
-  setProjectionUniforms,
-  tileProjection,
-  variantSource,
-  variantUnsupported,
-} from "../src/backends/shared/projection";
-import { probeProjection, type ProjectionData } from "../src/backends/shared/adapter";
+import { VariantGate, isMercatorVariant, variantUnsupported } from "../src/backends/shared/projection";
+import { PROJECTION_UNIFORMS, probeProjection, setProjectionUniforms, tileProjection, variantSource } from "../src/backends/shared/globe";
+import type { ProjectionData } from "../src/backends/shared/adapter";
 import { placeTile } from "../src/backends/shared/pipeline";
 import { extrusions } from "../src/backends/extrusions/impl";
 import { attachFill } from "../src/backends/fills/impl";
@@ -186,27 +181,28 @@ describe("VariantGate: the street-zoom rule (Finding 1)", () => {
     expect(isMercatorVariant(flat)).toBe(true);
     expect(isMercatorVariant(frameArgs)).toBe(true);
     expect(isMercatorVariant(globe)).toBe(false);
-    expect(variantUnsupported(flat, "fill")).toBeUndefined();
-    expect(variantUnsupported(globe, "fill")).toBe("effects on fills are not available on globe yet");
+    expect(variantUnsupported(flat, "line")).toBeUndefined();
+    expect(variantUnsupported(globe, "line")).toBe("effects on lines are not available on globe yet");
     expect(variantUnsupported(globe, "extrusion")).toBe("effects on extrusions are not available on globe yet");
     expect(variantUnsupported({ shaderData: { variantName: "vertical-perspective" } }, "line")).toBe("effects on lines are not available on globe yet");
-    // the frame's globe cell is built: screen passes draw on the sphere
+    // the frame's and the fill's globe cells are built (ml-chh.20 U1, U3): screen passes and fills draw on the sphere
     expect(variantUnsupported(globe, "frame")).toBeUndefined();
+    expect(variantUnsupported(globe, "fill")).toBeUndefined();
   });
 
   it("a change applies one task after the frame that saw it, once; frames in between draw nothing", async () => {
     const applied: Array<string | undefined> = [];
-    const gate = new VariantGate("fill", (r) => applied.push(r));
+    const gate = new VariantGate("line", (r) => applied.push(r));
     expect(gate.draws(flat)).toBe(true);
     expect(gate.draws(globe)).toBe(false);
     expect(gate.draws(globe)).toBe(false);
     expect(applied).toEqual([]);
     await settle();
-    expect(applied).toEqual(["effects on fills are not available on globe yet"]);
-    expect(gate.reason).toBe("effects on fills are not available on globe yet");
+    expect(applied).toEqual(["effects on lines are not available on globe yet"]);
+    expect(gate.reason).toBe("effects on lines are not available on globe yet");
     expect(gate.draws(flat)).toBe(false); // still applying: the static layer shows this frame
     await settle();
-    expect(applied).toEqual(["effects on fills are not available on globe yet", undefined]);
+    expect(applied).toEqual(["effects on lines are not available on globe yet", undefined]);
     expect(gate.draws(flat)).toBe(true);
     // a flicker within one task applies nothing
     gate.draws(globe);
@@ -224,7 +220,8 @@ const BACKENDS = [
   { name: "lines", layerType: "line", opacity: "line-opacity", label: "lines", attach: (ctx: BackendContext<unknown>) => attachLine(ctx, lineDeps) },
 ] as const;
 
-describe.each(BACKENDS)("$name on a globe map: draws on the mercator variant, suspends on the sphere, resumes", (b) => {
+// fills draw on the sphere too (their globe cell is built, U3): tests/fills-globe.test.ts
+describe.each(BACKENDS.filter((b) => b.name !== "fills"))("$name on a globe map: draws on the mercator variant, suspends on the sphere, resumes", (b) => {
   const def = {
     type: "flat",
     params: z.object({}),

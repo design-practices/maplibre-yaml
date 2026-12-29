@@ -9,6 +9,11 @@
  * implementation its own. U10 had the stub pass it from the main bundle;
  * with the extrusions backend lazy too (KTD14) the pipeline left the main
  * bundle, and the lazy chunks share it from a chunk of their own.
+ *
+ * `loadGlobe` imports the lazy globe chunk (backends/globe.js, ml-chh.20)
+ * on the first globe-variant frame; `link` is what it compiles with
+ * (shared/globe.ts `GlobeOps`). No comments inside the
+ * object: the npm build keeps them, and they count against the budget.
  */
 import { buildFragmentShader, resolveUniform, checkUniformName, tableTexels, tableFetch } from "../../glsl";
 import { warnOnce } from "../../log";
@@ -17,7 +22,7 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix } from "../shared/adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
-import { VariantGate } from "../shared/projection";
+import { VariantGate, isMercatorVariant } from "../shared/projection";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
@@ -51,6 +56,8 @@ export const fillDeps = {
   notDrawnWarning,
   StaticLayer,
   VariantGate,
+  isMercatorVariant,
+  loadGlobe: () => import("../shared/globe"),
   acquirePool,
   releasePool,
   WorkerUnavailableError,

@@ -104,6 +104,8 @@ const PROBES: Record<string, Probe> = {
 };
 
 const fmt = (x: number) => `${(100 * x).toFixed(2)}%`;
+/** The matrix kinds a layer type's effect draws (an extrusion draws walls and roofs). */
+const KINDS_OF: Record<string, readonly string[]> = { fill: ["fill"], line: ["line"], "fill-extrusion": ["wall", "roof"], circle: ["circle"] };
 
 for (const cell of MATRIX) {
   const title = `${cell.kind} × ${cell.projection}`;
@@ -128,14 +130,20 @@ async function draws(page: Page, cell: Cell, probe: Probe) {
   const { errors, warnings } = await guard(page);
   await open(page, cell.demo!);
   const state = await fxState(page);
+  /** The layers of this cell's kind (every layer for the frame). */
+  let mineIds: string[] | null = null;
   if (cell.kind === "frame") {
     expect(state.scenes, "the scene is attached").toHaveLength(1);
     expect(state.scenes[0]!.active, state.scenes[0]!.reason).toBe(true);
     expect(state.screen, "screen passes placed").toBeGreaterThan(0);
     expect(state.fxLayers.some((id) => id.startsWith("::fx-screen")), state.order.join(", ")).toBe(true);
   } else {
-    expect(state.effects.length, "an effect is attached").toBeGreaterThan(0);
-    for (const fx of state.effects) {
+    // the demo's effects on this cell's kind (doc=globe also carries kinds still pending on the sphere)
+    const types = await page.evaluate((ids) => ids.map((id) => (window as any).__fx.map.getLayer(id)?.type as string), state.effects.map((e) => e.layerId));
+    const mine = state.effects.filter((_, k) => (KINDS_OF[types[k]!] ?? []).includes(cell.kind));
+    expect(mine.length, `an effect on a ${cell.kind} is attached`).toBeGreaterThan(0);
+    mineIds = mine.map((e) => e.layerId);
+    for (const fx of mine) {
       expect(fx.active, `${fx.type} on ${fx.layerId}: ${fx.reason}`).toBe(true);
       expect(state.order, `${fx.type}'s custom layer is in the style`).toContain(fx.customLayerId);
     }
@@ -153,7 +161,9 @@ async function draws(page: Page, cell: Cell, probe: Probe) {
   console.log(`[contract] ${cell.kind} × ${cell.projection} on ${VENDOR_VERSION}: ink ${fmt(inkLive)} with the effect, ${fmt(inkStill)} static`);
   expect(inkLive, "the effect draws").toBeGreaterThanOrEqual(probe.min);
   expect(inkStill, "the static fallback draws no ink (the probe is the effect's)").toBeLessThanOrEqual(probe.max);
-  expect(warnings.filter((w) => probe.warning.test(w)), warnings.join("\n")).toEqual([]);
+  // this kind's warnings (doc=globe's pending kinds warn, as the pending-demos test checks)
+  const ours = (w: string) => mineIds === null || mineIds.some((id) => w.includes(` on "${id}" `));
+  expect(warnings.filter((w) => probe.warning.test(w) && ours(w)), warnings.join("\n")).toEqual([]);
   expect(errors, errors.join("\n")).toEqual([]);
 }
 
@@ -530,6 +540,9 @@ const GUARD_REASON = new RegExp(
 );
 const SCREEN_WARNING = /^\[effects\] screen pass not drawn \(/;
 const OPACITY: Record<string, string> = { fill: "fill-opacity", line: "line-opacity", "fill-extrusion": "fill-extrusion-opacity" };
+/** True when every kind a layer of `type` draws is built on `projection`, at this leg's maplibre-gl. */
+const builtOn = (type: string, projection: string) =>
+  (KINDS_OF[type] ?? [type]).every((k) => MATRIX.some((c) => c.kind === k && c.projection === projection && c.status === "built" && atLeast(VENDOR_VERSION, c.floor)));
 
 test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", () => {
   const pending = new Map<string, { demo: { page: string; query: string }; projection: string }>();
@@ -541,7 +554,7 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
   });
   for (const [url, { demo, projection }] of pending) {
     const frameBuilt = MATRIX.some((c) => c.kind === "frame" && c.projection === projection && c.status === "built" && atLeast(VENDOR_VERSION, c.floor));
-    test(`${url}: every layer effect is inactive with the guard's reason and its static layer shown, the screen passes ${frameBuilt ? "drawn" : "absent"}, one warning each`, async ({ page }) => {
+    test(`${url}: every layer effect of a pending kind is inactive with the guard's reason and its static layer shown, a built kind's draws, the screen passes ${frameBuilt ? "drawn" : "absent"}, one warning each`, async ({ page }) => {
       const { errors, warnings } = await guard(page);
       await open(page, demo);
       await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
@@ -549,22 +562,31 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
       const reasons = [...new Set([...state.effects, ...state.scenes].map((x) => x.reason))];
       console.log(`[contract] ${url} on ${VENDOR_VERSION}: ${state.effects.length} effects, ${state.scenes.length} scenes: ${reasons.join("; ")}`);
       expect(state.effects.length + state.scenes.length, "the demo attaches something to declare absent").toBeGreaterThan(0);
-      for (const fx of state.effects) {
-        expect(fx.active, `${fx.type} on ${fx.layerId} is not drawn`).toBe(false);
-        expect(fx.reason, `${fx.type} on ${fx.layerId}`).toMatch(GUARD_REASON);
-      }
-      // each static layer as the document wrote it: not hidden behind an effect that draws nothing
-      const opacities = await page.evaluate(
+      const layers = await page.evaluate(
         ([ids, names]) => {
           const map = (window as any).__fx.map;
           return ids.map((id) => {
             const type = map.getLayer(id)?.type as string;
-            return names[type] ? map.getPaintProperty(id, names[type]) : undefined;
+            return { type, opacity: names[type] ? map.getPaintProperty(id, names[type]) : undefined };
           });
         },
         [state.effects.map((e) => e.layerId), OPACITY] as const
       );
-      for (const [k, fx] of state.effects.entries()) expect(opacities[k], `${fx.layerId}'s static layer shows`).not.toBe(0);
+      // a kind whose cell is built on this projection draws (fill × globe, ml-chh.20): active, its static layer hidden, no warning
+      const drawn = state.effects.map((_, k) => builtOn(layers[k]!.type, projection));
+      if (projection === "globe") expect(drawn.some((d) => !d), "the demo keeps a pending kind to declare absent").toBe(true);
+      for (const [k, fx] of state.effects.entries()) {
+        if (drawn[k]) {
+          expect(fx.active, `${fx.type} on ${fx.layerId} draws on ${projection}: ${fx.reason}`).toBe(true);
+          expect(layers[k]!.opacity, `${fx.layerId}'s static layer is hidden behind the effect`).toBe(0);
+        } else {
+          expect(fx.active, `${fx.type} on ${fx.layerId} is not drawn`).toBe(false);
+          expect(fx.reason, `${fx.type} on ${fx.layerId}`).toMatch(GUARD_REASON);
+          // its static layer as the document wrote it: not hidden behind an effect that draws nothing
+          expect(layers[k]!.opacity, `${fx.layerId}'s static layer shows`).not.toBe(0);
+        }
+      }
+      const absentFx = state.effects.filter((_, k) => !drawn[k]);
       const ownLayers = new Set(state.effects.map((e) => e.customLayerId).filter(Boolean));
       if (frameBuilt) {
         for (const scene of state.scenes) expect(scene.active, `the screen passes draw on ${projection}: ${scene.reason}`).toBe(true);
@@ -586,10 +608,10 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
       } else {
         expect(state.fxLayers, "no effect layer is in the style").toEqual([]);
       }
-      // one "not drawn" warning per effect, naming its layer and reason
+      // one "not drawn" warning per effect not drawn, naming its layer and reason
       const layerWarnings = warnings.filter((w) => LAYER_WARNING.test(w));
-      expect(layerWarnings, warnings.join("\n")).toHaveLength(state.effects.length);
-      for (const fx of state.effects) {
+      expect(layerWarnings, warnings.join("\n")).toHaveLength(absentFx.length);
+      for (const fx of absentFx) {
         const mine = layerWarnings.filter((w) => w.includes(` on "${fx.layerId}" is not drawn (${fx.reason})`));
         expect(mine, `${fx.layerId}: one warning, with its reason`).toHaveLength(1);
       }
@@ -607,21 +629,24 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
  * map draws the `mercator` variant from about z12 up, so the guide's first
  * example with `projection=globe` at z16.2 draws every built kind as on
  * Mercator (the same probes as the Mercator cells). Zoomed out to z4 the
- * sphere shows: the fill, line and extrusion effects, whose globe cells are
- * pending, suspend with one warning each in the guard's globe wording and
- * their static layers show. Zoomed back in, they draw again — no second
- * warning.
+ * sphere shows: the fill effect, whose globe cell is built (U3), keeps
+ * drawing — active, its static layer hidden, no warning — while the line
+ * and extrusion effects, whose globe cells are pending, suspend with one
+ * warning each in the guard's globe wording and their static layers show.
+ * Zoomed back in, every kind draws again — no second warning.
  */
 /** The matrix's example for R7 at street zoom: doc=contract&projection=globe&screen=. */
 const STREET = EXAMPLES.find((e) => e.id === "globe-street-zoom")!.demo;
 const STREET_KINDS = [
-  { layerId: "park", label: "fills", probes: ["fill"] },
-  { layerId: "zigzag", label: "lines", probes: ["line"] },
-  { layerId: "block", label: "extrusions", probes: ["wall", "roof"] },
+  { layerId: "park", label: "fills", probes: ["fill"], sphere: true },
+  { layerId: "zigzag", label: "lines", probes: ["line"], sphere: false },
+  { layerId: "block", label: "extrusions", probes: ["wall", "roof"], sphere: false },
 ] as const;
+/** The kinds still pending on the sphere: they suspend there. */
+const SUSPENDED = STREET_KINDS.filter((k) => !k.sphere);
 
 test.describe("the street-zoom rule: a globe map draws where MapLibre renders flat (ml-chh.20)", () => {
-  test("doc=contract&projection=globe: every built kind draws at z16.2; at z4 each suspends with one warning and its static layer; back at z16.2 each draws again", async ({ page }) => {
+  test("doc=contract&projection=globe: every built kind draws at z16.2; at z4 the fill still draws and the others suspend with one warning and their static layers; back at z16.2 each draws again", async ({ page }) => {
     const GLOBE_FLOOR = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
     test.skip(!atLeast(VENDOR_VERSION, GLOBE_FLOOR), `a globe map needs maplibre-gl ${GLOBE_FLOOR} (running ${VENDOR_VERSION})`);
     const { errors, warnings } = await guard(page);
@@ -667,24 +692,169 @@ test.describe("the street-zoom rule: a globe map draws where MapLibre renders fl
       const map = (window as any).__fx.map;
       return [map.getPaintProperty("park", "fill-opacity"), map.getPaintProperty("zigzag", "line-opacity"), map.getPaintProperty("block", "fill-extrusion-opacity")];
     });
-    for (const [k, { layerId, label }] of STREET_KINDS.entries()) {
+    for (const [k, { layerId, label, sphere }] of STREET_KINDS.entries()) {
       const fx = state.effects.find((e) => e.layerId === layerId)!;
+      if (sphere) {
+        expect(fx.active, `z4: ${layerId} draws on the sphere: ${fx.reason}`).toBe(true);
+        expect(fx.reason).toBeUndefined();
+        expect(opacities[k], `z4: ${layerId}'s static layer is hidden behind the effect`).toBe(0);
+        continue;
+      }
       expect(fx.active, `z4: ${layerId} is suspended`).toBe(false);
       expect(fx.reason).toBe(`effects on ${label} are not available on globe yet`);
       expect(opacities[k], `z4: ${layerId}'s static layer shows`).not.toBe(0);
     }
     const suspended = warnings.filter((w) => LAYER_WARNING.test(w));
-    expect(suspended, warnings.join("\n")).toHaveLength(STREET_KINDS.length);
-    for (const { layerId, label } of STREET_KINDS) {
+    expect(suspended, warnings.join("\n")).toHaveLength(SUSPENDED.length);
+    for (const { layerId, label } of SUSPENDED) {
       expect(suspended.filter((w) => w.includes(`on "${layerId}" is not drawn (effects on ${label} are not available on globe yet)`)), layerId).toHaveLength(1);
     }
 
     await zoomTo(16.2);
     await drawsEveryKind("back at z16.2");
-    expect(warnings.filter((w) => LAYER_WARNING.test(w)), "no second warning").toHaveLength(STREET_KINDS.length);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w)), "no second warning").toHaveLength(SUSPENDED.length);
     expect(warnings.join("\n")).not.toMatch(/\bml-[a-z0-9]/);
     expect(errors, errors.join("\n")).toEqual([]);
   });
+});
+
+// ------------------------------------------------ fills on the sphere
+
+/**
+ * Fills on the sphere (ml-chh.20 U3). The fill × globe cell above probes
+ * doc=globe at z4. Here, on the same document without its palette pass:
+ *
+ * - mid-transition (z11.5, centred on the park; MapLibre's globe preset
+ *   interpolates from the sphere at z11 to flat at z12): MapLibre draws
+ *   neither the sphere nor the flat map but between them (its globe variant
+ *   with a transition strictly between 0 and 1; on maplibre-gl 5.x a custom
+ *   layer is handed the sphere, 1, until z12 — the transition pop fixed in
+ *   6.4.1), and the fill effect draws there;
+ * - the globe code is a lazy chunk (backends/globe.js, D5 as amended): the
+ *   first sphere frame requests it once, and until it arrives the static
+ *   fill shows — no warning, the effect active — then the effect draws;
+ * - a Mercator map, and a globe map at street zoom (the mercator variant),
+ *   never request it.
+ */
+const SPHERE = { page: PAGE_PATH, query: "doc=globe&screen=" };
+/** The park's static green (#3a7d44), within anti-aliasing. */
+const green: Rgb = (r, g, b) => Math.abs(r - 0x3a) + Math.abs(g - 0x7d) + Math.abs(b - 0x44) < 30;
+const GLOBE_CHUNK = /\/backends\/globe[^/]*\.js(\?|$)/;
+
+test.describe("fills on the sphere: the transition and the lazy globe chunk (ml-chh.20 U3)", () => {
+  test.beforeEach(() => {
+    const floor = MATRIX.find((c) => c.kind === "fill" && c.projection === "globe")!.floor;
+    test.skip(!atLeast(VENDOR_VERSION, floor), `a globe map needs maplibre-gl ${floor} (running ${VENDOR_VERSION})`);
+  });
+
+  test("doc=globe at z11.5, mid-transition: the fill effect draws where its static fallback does not", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    const at = async (extra = "") => {
+      await open(page, SPHERE, extra);
+      return page.evaluate(async () => {
+        const s = (window as any).__fx;
+        s.map.jumpTo({ center: [-85, 40], zoom: 11.5 });
+        await s.idle();
+        await new Promise((r) => setTimeout(r, 300));
+        if (s.fx) await s.whenEffectsReady();
+        await s.idle();
+        return { variant: s.variant(), transition: s.transition() };
+      });
+    };
+    const { variant, transition } = await at();
+    console.log(`[sphere] z11.5 on ${VENDOR_VERSION}: variant ${variant}, transition ${transition}`);
+    expect(variant, "MapLibre draws the transition, not the flat map").not.toBe("mercator");
+    if (atLeast(VENDOR_VERSION, "6.4.1")) {
+      expect(transition, "mid-transition").toBeGreaterThan(0.05);
+      expect(transition, "mid-transition").toBeLessThan(0.95);
+    } else {
+      // maplibre-gl 5.x hands a custom layer the whole sphere until the map renders flat (the
+      // transition pop, maplibre/maplibre-gl-js#8169, fixed in 6.4.1; the plan's Finding 8)
+      expect(transition, "5.x: a custom layer is on the sphere until z12").toBe(1);
+    }
+    const fx = (await fxState(page)).effects.find((e) => e.layerId === "park")!;
+    expect(fx.active, fx.reason).toBe(true);
+    const live = await shot(page);
+    await at("fx=0");
+    const still = await shot(page);
+    const [inkLive, inkStill] = [share(live, pink), share(still, pink)];
+    console.log(`[sphere] z11.5 on ${VENDOR_VERSION}: fill ink ${fmt(inkLive)} with the effect, ${fmt(inkStill)} static`);
+    expect(inkLive, "the fill effect draws mid-transition").toBeGreaterThanOrEqual(0.1);
+    expect(inkStill, "the static fallback draws no ink").toBeLessThanOrEqual(0.0002);
+    expect(warnings.filter((w) => w.includes(`on "park"`)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("the first sphere frame requests the globe chunk once and shows the static fill, without a warning, until it arrives; then the effect draws", async ({ page }) => {
+    const { errors, warnings } = await guard(page);
+    const requests: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(GLOBE_CHUNK, async (route) => {
+      requests.push(route.request().url());
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${SPHERE.page}?${SPHERE.query}`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => (window as any).__fx?.ready, undefined, { timeout: 60_000 });
+    await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(1);
+    await page.evaluate(async () => {
+      await (window as any).__fx.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      document.getElementById("hud")?.style.setProperty("display", "none");
+    });
+    // held: the static fill shows, the effect is active and has said nothing
+    const waiting = await page.evaluate(() => (window as any).__fx.map.getPaintProperty("park", "fill-opacity"));
+    expect(waiting, "the static fill shows while the chunk loads").not.toBe(0);
+    const fx = (await fxState(page)).effects.find((e) => e.layerId === "park")!;
+    expect(fx.active, fx.reason).toBe(true);
+    const before = await shot(page);
+    console.log(`[sphere] chunk held on ${VENDOR_VERSION}: static green ${fmt(share(before, green, LEFT))}, ink ${fmt(share(before, pink, LEFT))}`);
+    expect(share(before, green, LEFT), "the static fill draws").toBeGreaterThanOrEqual(0.01);
+    expect(share(before, pink, LEFT), "the effect does not draw yet").toBeLessThanOrEqual(0.0002);
+    expect(warnings.filter((w) => w.includes(`on "park"`)), warnings.join("\n")).toEqual([]);
+
+    release();
+    await page.evaluate(async () => {
+      const s = (window as any).__fx;
+      await s.whenEffectsReady();
+      await s.idle();
+      await new Promise((r) => setTimeout(r, 300));
+      await s.idle();
+    });
+    expect(await page.evaluate(() => (window as any).__fx.map.getPaintProperty("park", "fill-opacity"))).toBe(0);
+    const after = await shot(page);
+    console.log(`[sphere] chunk loaded on ${VENDOR_VERSION}: ink ${fmt(share(after, pink, LEFT))}`);
+    expect(share(after, pink, LEFT), "the effect draws once the chunk arrives").toBeGreaterThanOrEqual(PROBES.fill!.min);
+    expect(requests, "requested once").toHaveLength(1);
+    expect(warnings.filter((w) => w.includes(`on "park"`)), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  for (const demo of [{ page: PAGE_PATH, query: "doc=contract&screen=" }, STREET]) {
+    test(`${demo.query}: drawn flat (the mercator variant), the page never requests backends/globe*`, async ({ page }) => {
+      const { errors } = await guard(page);
+      const requests: string[] = [];
+      page.on("request", (r) => {
+        if (GLOBE_CHUNK.test(r.url())) requests.push(r.url());
+      });
+      await open(page, demo);
+      const state = await fxState(page);
+      expect(state.effects.find((e) => e.layerId === "park")?.active, "the fill effect draws").toBe(true);
+      // pan and zoom about at street zoom: still flat
+      await page.evaluate(async () => {
+        const s = (window as any).__fx;
+        for (const zoom of [15, 17, 16.2]) {
+          s.map.jumpTo({ zoom });
+          await s.idle();
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      if (demo === STREET) expect(await page.evaluate(() => (window as any).__fx.variant())).toBe("mercator");
+      expect(requests, requests.join("\n")).toEqual([]);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
 });
 
 // ------------------------------------------------ the portable GLSL subset
