@@ -1,0 +1,30 @@
+---
+title: Add 3D Tiles, 3D objects and models using three.js
+description: The MapLibre 3D Tiles example as a document — a 3d-tiles layer of PLATEAU's Shinjuku buildings, floating objects and lines over it, on the globe
+---
+
+import LiveMap from '../../../../components/LiveMap.astro';
+import TilesPackage from '../../../../components/TilesPackage.astro';
+import { Code } from '@astrojs/starlight/components';
+import config from '../../../../../public/configs/gallery/add-3d-tiles-using-threejs.yaml?raw';
+
+<TilesPackage />
+
+Replicates the MapLibre example [Add 3D Tiles, 3D objects and models using three.js](https://maplibre.org/maplibre-gl-js/docs/examples/add-3d-tiles-3d-objects-and-models-using-threejs/): a 3D Tiles city drawn with three.js inside the map, with coloured objects floating over it and lines on top, on a globe map. Upstream writes that as page code around a three.js scene; here it is a `type: 3d-tiles` layer in the document, drawn by the experimental `@maplibre-yaml/3d-tiles` package, which the page loads. That package is not on npm yet: see [3D Tiles › Load the package](/guides/3d-tiles/#load-the-package).
+
+Upstream streams a tileset whose licence it doesn't state. This page draws PLATEAU's Shinjuku buildings instead (出典：国土交通省 PLATEAU, CC BY 4.0), the untextured tileset, which a phone can hold.
+
+<LiveMap src="/configs/gallery/add-3d-tiles-using-threejs.yaml" height="500px" caption="Right-drag (or Ctrl-drag) to orbit" />
+
+## The complete document
+
+<Code code={config} lang="yaml" title="add-3d-tiles-using-threejs.yaml" />
+
+## What to notice
+
+- The tileset is a source like any other: `type: 3d-tiles` with its `url:` and `attribution:`, which MapLibre's attribution control shows, bottom right.
+- Upstream's spheres are `fill-extrusion` polygons with a `fill-extrusion-base` above the ground, so they float: red, green, blue and yellow 30 m around a point at 90 m up, and a magenta one higher. They share the mesh's depth buffer, so a tower in front of one hides it.
+- The road lines are listed after the `3d-tiles` layer, so they draw over the mesh, as upstream adds its three.js layer below its lines.
+- `projection: globe`, as upstream. At zoom 16 MapLibre draws the globe flat; zoom out past 12 and the mesh rides the sphere.
+- Upstream's glTF model and its `terrain:` have no counterpart here: a model is not a layer type yet, and a 3D Tiles mesh doesn't follow terrain yet ([limitations](/guides/3d-tiles/#limitations)).
+- The `fallback:` is drawn where the mesh can't be: on maplibre-gl older than 5.24, or in the playground, which doesn't load the 3D Tiles package. It extrudes the basemap's own buildings, under the same layer id.
