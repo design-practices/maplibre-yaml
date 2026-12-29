@@ -23,8 +23,11 @@
  *   own and nothing beyond `args.defaultProjectionData`.
  *
  * - **One backend's globe programs** ({@link GlobePrograms}): what a layer
- *   backend draws a globe variant with — fills (U3) today, lines and
- *   extrusions (U4, U5) next.
+ *   backend draws a globe variant with — fills (U3) and lines (U4) today,
+ *   extrusions (U5) next;
+ * - **The line stages on the sphere** ({@link lineStages}, U4): the line
+ *   backend's Mercator stages edited for the sphere, here so the line
+ *   chunk carries none of it.
  *
  * A stable-named lazy entry, `backends/globe.js` / `backends/globe.browser.js`
  * (D5 as amended): a backend imports it (its deps' `loadGlobe`) on the first
@@ -76,6 +79,61 @@ export function variantSource(shaderData: ShaderData, body: string, extruded: bo
   if (!body.startsWith(VERSION)) throw new Error("a vertex stage starts with #version 300 es");
   const project = extruded ? "projectTileFor3D(p, z)" : "projectTile(p)";
   return `${VERSION}${shaderData.vertexShaderPrelude}\n${shaderData.define}\n#define FX_PROJECT(p, z) ${project}\n${body.slice(VERSION.length)}`;
+}
+
+/**
+ * The line stages (lines/shader.ts) for the sphere (ml-chh.20 U4): each
+ * `[stage, find, replace]` applied once to the Mercator text, whose every
+ * `find` occurs exactly once before the author's code
+ * (tests/lines-globe.test.ts):
+ *
+ * - the outset — and with it the coverage, the tile units per pixel and
+ *   `i.width`'s scale — × `projectLineThickness` at the line's own point,
+ *   as MapLibre's `line.vertex.glsl` does (`fx_v_k`);
+ * - a cut on the grid (kind 6, lines/mesh-build.ts `END.split`): no
+ *   extension, its corners across the segment it was cut from (`a_join`
+ *   there), so both quads share them and the stroke draws once; `a_sub`
+ *   (location 15) restores the cut segment's `i.uv` and `i.faceSize`
+ *   (`(0, len)` on a mesh not cut);
+ * - a joint's bisector decided from the interpolated position (D6: no
+ *   closed-form unprojection on the sphere; the fixed tie-break `>= 0` /
+ *   `< 0` can leave one pixel drawn twice, or not at all, along the
+ *   bisector of a translucent joint); a cut is no joint;
+ * - a fragment behind the globe (`fx_v_depth > 1`) dropped, as MapLibre's
+ *   line shader drops it.
+ */
+export const LINE_EDITS: ReadonlyArray<readonly [0 | 1, string, string]> = [
+  [0, "out vec2 fx_v_pos;", "out vec2 fx_v_pos;\nlayout(location = 15) in vec2 a_sub;\nout float fx_v_k;\nout float fx_v_depth;\nflat out vec2 fx_v_sub;"],
+  [0, "return k == 0u ?", "return k == 0u || k == 6u ?"],
+  [
+    0,
+    "  vec2 pos = (atB ? B + d * fx_end_ext(a_kind.y, ext) : A - d * fx_end_ext(a_kind.x, ext)) + n * side * ext;",
+    `  float k = projectLineThickness(atB ? B.y : A.y), e = ext * k;
+  vec2 j = atB ? a_join.zw : a_join.xy;
+  vec2 pos = (atB ? B + d * fx_end_ext(a_kind.y, e) : A - d * fx_end_ext(a_kind.x, e)) + ((atB ? a_kind.y : a_kind.x) == 6u ? vec2(-j.y, j.x) : n) * side * e;
+  fx_v_k = k;
+  fx_v_sub = a_sub.y > 0.0 ? a_sub : vec2(0.0, len);`,
+  ],
+  [0, "  gl_Position = FX_PROJECT(pos, 0.0);", "  gl_Position = FX_PROJECT(pos, 0.0);\n  fx_v_depth = gl_Position.z / gl_Position.w;"],
+  [1, "flat in vec4 fx_v_line;", "flat in vec4 fx_v_line;\nin float fx_v_k;\nin float fx_v_depth;\nflat in vec2 fx_v_sub;"],
+  [1, "float hw = fx_v_line.x, outset = fx_v_line.y;", "float hw = fx_v_line.x * fx_v_k, outset = fx_v_line.y * fx_v_k;"],
+  // the unprojection left unused (the compiler drops it): P is the interpolated position
+  [1, "vec2 P = vec2(a12 * b2 - b1 * a22, a21 * b1 - a11 * b2) / (a11 * a22 - a12 * a21);", "vec2 P = Q;\n  keep = keep && fx_v_depth <= 1.0;"],
+  [1, "if (kA >= 3u)", "if (kA >= 3u && kA < 6u)"],
+  [1, "if (kB >= 3u)", "if (kB >= 3u && kB < 6u)"],
+  [1, "float tpp = u_fx_tpp;", "float tpp = u_fx_tpp * fx_v_k;"],
+  [1, "len > 0.0 ? clamp(t / len,", "fx_v_sub.y > 0.0 ? clamp((fx_v_sub.x + t) / fx_v_sub.y,"],
+  [1, "vec2(len * u_fx_mpu,", "vec2(fx_v_sub.y * u_fx_mpu,"],
+];
+
+/** The line backend's vertex and fragment stages edited for the sphere ({@link LINE_EDITS}); throws if a stage lacks an edit's text. */
+export function lineStages(vs: string, fs: string): [string, string] {
+  const st = [vs, fs];
+  for (const [i, find, replace] of LINE_EDITS) {
+    if (!st[i]!.includes(find)) throw new Error(`the line stage has no "${find}"`);
+    st[i] = st[i]!.replace(find, () => replace);
+  }
+  return st as [string, string];
 }
 
 /** The projection prelude's uniforms, in the order {@link setProjectionUniforms} sets them. */
@@ -158,6 +216,14 @@ export interface VariantFrame {
   loc: Record<string, WebGLUniformLocation | null>;
   /** Set one tile's projection uniforms on the bound program: its mercator coords and fallback matrix (× `zScale` on z). */
   place(tile: { z: number; x: number; y: number; wrap: number }, extent: number, zScale: number): void;
+  /**
+   * MapLibre's pixel scale for this frame with the map centred at `lat`
+   * (its globe transform's `getPixelScale`: 1 / cos(lat) on the sphere,
+   * toward 1 through the transition, by `u_projection_transition`): MapLibre
+   * divides a line's tile units per pixel by it, so a stroke keeps its
+   * pixel width anywhere on the sphere once `projectLineThickness` widens it.
+   */
+  pixelScale(lat: number): number;
 }
 
 /**
@@ -165,9 +231,9 @@ export interface VariantFrame {
  * layer backend draws the sphere through (a backend with two programs —
  * extrusions' colour pass and depth prepass — keeps one of these each).
  *
- * `frame(gl, args, vs, fs, loc, extruded, type)` compiles `vs` behind this
- * frame's variant prelude (once per variant) with the Mercator program's
- * fragment stage, finds the Mercator program's uniform names (`loc`'s keys)
+ * `frame(gl, args, vs, fs, loc, extruded, type, line)` compiles `vs` behind
+ * this frame's variant prelude (once per variant) with the Mercator
+ * program's fragment stage (`line`: both edited by {@link lineStages}), finds the Mercator program's uniform names (`loc`'s keys)
  * in it, and returns it with a `place` for each tile. Null when the render
  * arguments are not a globe variant's (the `mercator` variant, maplibre-gl
  * 4, malformed), or when the program does not compile or link — then
@@ -195,7 +261,8 @@ export class GlobePrograms {
     fs: string,
     mercatorLoc: Readonly<Record<string, unknown>>,
     extruded: boolean,
-    type: string
+    type: string,
+    line = false
   ): VariantFrame | null {
     const probe = probeProjection(renderArgs);
     if (!probe || probe.shaderData.variantName === "mercator") return null;
@@ -204,6 +271,7 @@ export class GlobePrograms {
     if (!prog) {
       let program: WebGLProgram;
       try {
+        if (line) [vs, fs] = lineStages(vs, fs);
         program = this.ops.link(gl, variantSource(shaderData, vs, extruded), fs, `effect "${type}"`);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -219,6 +287,7 @@ export class GlobePrograms {
       program,
       loc,
       place: (tile, extent, zScale) => setProjectionUniforms(gl, proj, tileProjection(data, tile, extent, zScale, this.T, this.M)),
+      pixelScale: (lat) => 1 + data.projectionTransition * (1 / Math.cos((lat * Math.PI) / 180) - 1),
     };
   }
 

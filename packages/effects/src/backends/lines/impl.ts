@@ -46,14 +46,13 @@
  * exactly: `line-dasharray`, `line-pattern`, `line-gradient`,
  * `line-gap-width`, `line-offset` or `line-translate`.
  *
- * On a globe map (ml-chh.20, the street-zoom rule): the backend decides by
- * the projection variant MapLibre draws each frame (`args.shaderData`), not
- * the projection type. On the `mercator` variant — a globe map from about
- * z12 up — it draws with the same program as on a Mercator map. On the
- * sphere, while this kind's globe cell is pending, it suspends one task
- * after the frame that saw it (`onVariant`): the static layer shows, one
- * warning in the guard's wording, the custom layer stays to see the variant
- * return, and the next flat frame hides the static layer and draws again.
+ * On a globe map (ml-chh.20): the projection variant MapLibre draws each
+ * frame decides. On `mercator` (a globe map from about z12 up too) today's
+ * program and meshes draw, unchanged. On the sphere (U4) the lazy globe
+ * chunk draws (shared/globe.ts: `GlobePrograms`, the stages edited by
+ * `lineStages`), the static layer showing until it arrives, with segments
+ * cut on MapLibre's line grid (`granularity`, 512 / 2^z; none from z9),
+ * cached apart (`…~g`); `drawFallback` fills the gap while one builds.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -63,6 +62,7 @@ import type { AnimationGate } from "../../animation";
 import type { TileView, TileCoord } from "../shared/adapter";
 import type { StaticLayer, Status } from "../shared/static-layer";
 import type { VariantGate } from "../shared/projection";
+import type { GlobePrograms } from "../shared/globe";
 import type { MeshWorkerPool } from "../shared/workers";
 import type { WorldAnchor } from "../shared/pipeline";
 import type { AttributeLayout } from "../shared/feature-table";
@@ -170,6 +170,8 @@ class LineEffect {
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
+  private globe?: GlobePrograms | 0;
+  private fs = "";
   private readonly meshes = new Map<string, GpuMesh | null>();
   private readonly byCanonical = new Map<string, GpuMesh>();
   private readonly building = new Map<string, number>();
@@ -426,6 +428,7 @@ class LineEffect {
 
   private onContextLost(): void {
     this.program = null;
+    if (this.globe) this.globe.dispose();
     for (const t of this.textures) t.tex = null;
     this.meshes.clear();
     this.meshGen.clear();
@@ -445,14 +448,14 @@ class LineEffect {
   // ------------------------------------------------------------------ GL
 
   private initGl(gl: WebGL2RenderingContext): void {
-    const fs = buildLineFragmentShader(
+    const fs = (this.fs = buildLineFragmentShader(
       this.def.fragment,
       this.uniforms,
       this.textures.map((t) => t.name),
       this.layout,
       this.texels,
       D.assembleFragment
-    );
+    ));
     this.program = D.link(gl, lineVertexShader(this.texels), fs, `effect "${this.def.type}"`);
     this.loc = {};
     for (const n of [
@@ -493,6 +496,10 @@ class LineEffect {
       inst(6 + k);
       gl.vertexAttribPointer(6 + k, 4, gl.FLOAT, false, S, LB.t0 + 16 * k);
     }
+    if (m.sub) {
+      inst(15);
+      gl.vertexAttribPointer(15, 2, gl.FLOAT, false, S, S - 8);
+    }
     const off = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, off);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.count), gl.DYNAMIC_DRAW);
@@ -513,7 +520,8 @@ class LineEffect {
     const hashes = new Float32Array(m.pieces.length / 2);
     for (let p = 0; p < hashes.length; p++) hashes[p] = dv.getFloat32(m.pieces[2 * p]! * S + LB.t0, true);
     const { z, x, y } = coord.canonical;
-    this.seams.add(key, { z, x, y, level: `${coord.overscaledZ}/${z}` }, m.extent, hashes.length, m.crossings, hashes, reencoded ? MAX_TOL : 2);
+    const g = key.split("~")[1];
+    this.seams.add(key, { z, x, y, level: `${coord.overscaledZ}/${z}${g ? `~${g}` : ""}` }, m.extent, hashes.length, m.crossings, hashes, reencoded ? MAX_TOL : 2);
     return mesh;
   }
 
@@ -543,6 +551,7 @@ class LineEffect {
     if (gl) {
       for (const m of this.meshes.values()) this.free(m);
       if (this.program) gl.deleteProgram(this.program);
+      if (this.globe) this.globe.dispose(gl);
       for (const t of this.textures) if (t.tex) gl.deleteTexture(t.tex);
     }
     for (const t of this.textures) t.tex = null;
@@ -571,6 +580,21 @@ class LineEffect {
     const zoom = map.getZoom();
     if (zoom < this.minzoom || zoom >= this.maxzoom) return;
     this.gl = gl;
+    const sphere = !D.isMercatorVariant(args);
+    if (sphere && !this.globe) {
+      if (this.globe === undefined) {
+        this.globe = 0;
+        setTimeout(() => this.globe || this.slot.show());
+        D.loadGlobe().then(
+          (m) => {
+            this.globe = new m.GlobePrograms(D, (message) => this.absent(message));
+            this.onVariant(undefined);
+          },
+          (err: unknown) => this.absent(`the globe projection could not load (${String(err)})`)
+        );
+      }
+      return;
+    }
     if (!this.program) {
       try {
         this.initGl(gl);
@@ -580,6 +604,9 @@ class LineEffect {
         return;
       }
     }
+    const v = sphere && (this.globe as GlobePrograms).frame(gl, args, lineVertexShader(this.texels), this.fs, this.loc, false, this.def.type, true);
+    if (v === null) return;
+    const loc = v ? v.loc : this.loc;
 
     const t0 = performance.now();
     let pending = 0;
@@ -615,7 +642,10 @@ class LineEffect {
     let loadedTiles = 0;
     for (const coord of this.tiles.coords()) {
       const { z, x, y } = coord.canonical;
-      const key = `${coord.overscaledZ}/${z}/${x}/${y}`;
+      // MapLibre's line granularity on the globe (none below 2)
+      let g = sphere ? (512 / 2 ** z) | 0 : 0;
+      if (g < 2) g = 0;
+      const key = `${coord.overscaledZ}/${z}/${x}/${y}${g ? `~${g}` : ""}`;
       const raw = this.tiles.raw(coord);
       if (this.tiles.loaded(coord)) {
         loadedTiles++;
@@ -642,6 +672,7 @@ class LineEffect {
             ...(this.layout?.slots.length ? { attributes: this.def.attributes, bindings: this.bindings } : {}),
             z, x, y,
             zoom: coord.overscaledZ,
+            granularity: g,
           })
           .then((r) => {
             if (gen === this.gen) this.ready.set(key, { data: r.mesh, rawLen, ms: r.ms, coord, gen, reencoded });
@@ -679,7 +710,7 @@ class LineEffect {
       this.meshes.delete(k);
       this.meshGen.delete(k);
       if (m) {
-        const c = k.split("/").slice(1).join("/");
+        const c = k.split(/[/~]/).slice(1, 4).join("/");
         if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
       }
     }
@@ -694,40 +725,42 @@ class LineEffect {
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, this.blend === "additive" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(this.program);
-    gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
+    gl.useProgram(v ? v.program : this.program);
+    gl.uniform1f(loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
-    gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
-    gl.uniform1f(this.loc["u_fx_block"]!, D.sceneBlock(map));
+    gl.uniform3f(loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    gl.uniform1f(loc["u_fx_block"]!, D.sceneBlock(map));
     // i.camera: only for a shader that reads it (the compiler drops the uniform otherwise)
-    if (this.loc["u_fx_camera"]) {
+    if (loc["u_fx_camera"]) {
       this.camera = D.cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = D.viewHeight(map))) ?? this.camera;
-      gl.uniform3f(this.loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
+      gl.uniform3f(loc["u_fx_camera"], this.camera[0], this.camera[1], this.camera[2]);
     }
     const dpr = (map as unknown as { getPixelRatio?: () => number }).getPixelRatio?.() ?? globalThis.devicePixelRatio ?? 1;
-    gl.uniform1f(this.loc["u_fx_dpr"]!, dpr);
-    gl.uniform1f(this.loc["u_fx_miter"]!, this.miterLimit);
-    gl.uniform2f(this.loc["u_fx_viewport"]!, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    D.setUniforms(gl, this.loc, this.uniforms);
+    gl.uniform1f(loc["u_fx_dpr"]!, dpr);
+    gl.uniform1f(loc["u_fx_miter"]!, this.miterLimit);
+    gl.uniform2f(loc["u_fx_viewport"]!, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    D.setUniforms(gl, loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      const l = this.loc[t.name];
+      const l = loc[t.name];
       if (l) gl.uniform1i(l, unit);
     });
+    const scale = v ? v.pixelScale(map.getCenter().lat) : 1;
     for (const c of chosen) {
       const p = D.placeTile(main, c, c.mesh.extent, 1, this.anchor, this.T, this.M);
-      gl.uniformMatrix4fv(this.loc["u_fx_matrix"]!, false, p.matrix);
-      gl.uniform1f(this.loc["u_fx_mpu"]!, p.mpu);
-      gl.uniform2f(this.loc["u_fx_origin"]!, p.origin[0], p.origin[1]);
-      // MapLibre's pixelsToTileUnits: a CSS px is 1 / (512 · 2^zoom) of the world
-      gl.uniform1f(this.loc["u_fx_tpp"]!, (c.mesh.extent * 2 ** c.z) / (512 * 2 ** zoom));
-      gl.uniform1f(this.loc["u_fx_extent"]!, c.mesh.extent);
+      gl.uniformMatrix4fv(loc["u_fx_matrix"]!, false, p.matrix);
+      gl.uniform1f(loc["u_fx_mpu"]!, p.mpu);
+      gl.uniform2f(loc["u_fx_origin"]!, p.origin[0], p.origin[1]);
+      // MapLibre's pixelsToTileUnits: a CSS px is 1 / (512 · 2^zoom) of the world (on the sphere ÷ its pixel scale)
+      gl.uniform1f(loc["u_fx_tpp"]!, (c.mesh.extent * 2 ** c.z) / (512 * 2 ** zoom) / scale);
+      gl.uniform1f(loc["u_fx_extent"]!, c.mesh.extent);
       gl.uniform2f(
-        this.loc["u_fx_zt"]!,
+        loc["u_fx_zt"]!,
         D.zoomFactor(c.mesh.interp.width, zoom, c.mesh.zoom),
         D.zoomFactor(c.mesh.interp.blur, zoom, c.mesh.zoom)
       );
+      if (v) v.place(c, c.mesh.extent, 1);
       gl.bindVertexArray(c.mesh.vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, c.mesh.count);
     }

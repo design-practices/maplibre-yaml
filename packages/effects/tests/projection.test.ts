@@ -11,11 +11,11 @@
  * - each tile's projection uniforms: the fallback matrix composed as
  *   `placeTile` composes the main one, the mercator coords the same
  *   offset and scale, the rest copied;
- * - the street-zoom rule (Finding 1), on the layer backends whose globe
- *   cell is pending (extrusions, lines): a globe map draws on MapLibre's
+ * - the street-zoom rule (Finding 1), on the layer backend whose globe
+ *   cell is pending (extrusions): a globe map draws on MapLibre's
  *   `mercator` variant, suspends on the sphere with one warning and its
- *   static layer shown, and resumes. Fills draw on the sphere (U3):
- *   tests/fills-globe.test.ts.
+ *   static layer shown, and resumes. Fills and lines draw on the sphere
+ *   (U3, U4): tests/fills-globe.test.ts, tests/lines-globe.test.ts.
  *
  * The browser half: e2e/effects-contract.spec.ts (frame × globe at z4 on
  * doc=globe, and the street-zoom test on doc=contract&projection=globe).
@@ -181,28 +181,28 @@ describe("VariantGate: the street-zoom rule (Finding 1)", () => {
     expect(isMercatorVariant(flat)).toBe(true);
     expect(isMercatorVariant(frameArgs)).toBe(true);
     expect(isMercatorVariant(globe)).toBe(false);
-    expect(variantUnsupported(flat, "line")).toBeUndefined();
-    expect(variantUnsupported(globe, "line")).toBe("effects on lines are not available on globe yet");
+    expect(variantUnsupported(flat, "extrusion")).toBeUndefined();
     expect(variantUnsupported(globe, "extrusion")).toBe("effects on extrusions are not available on globe yet");
-    expect(variantUnsupported({ shaderData: { variantName: "vertical-perspective" } }, "line")).toBe("effects on lines are not available on globe yet");
-    // the frame's and the fill's globe cells are built (ml-chh.20 U1, U3): screen passes and fills draw on the sphere
+    expect(variantUnsupported({ shaderData: { variantName: "vertical-perspective" } }, "extrusion")).toBe("effects on extrusions are not available on globe yet");
+    // the frame's, the fill's and the line's globe cells are built (ml-chh.20 U1, U3, U4): screen passes, fills and lines draw on the sphere
     expect(variantUnsupported(globe, "frame")).toBeUndefined();
     expect(variantUnsupported(globe, "fill")).toBeUndefined();
+    expect(variantUnsupported(globe, "line")).toBeUndefined();
   });
 
   it("a change applies one task after the frame that saw it, once; frames in between draw nothing", async () => {
     const applied: Array<string | undefined> = [];
-    const gate = new VariantGate("line", (r) => applied.push(r));
+    const gate = new VariantGate("extrusion", (r) => applied.push(r));
     expect(gate.draws(flat)).toBe(true);
     expect(gate.draws(globe)).toBe(false);
     expect(gate.draws(globe)).toBe(false);
     expect(applied).toEqual([]);
     await settle();
-    expect(applied).toEqual(["effects on lines are not available on globe yet"]);
-    expect(gate.reason).toBe("effects on lines are not available on globe yet");
+    expect(applied).toEqual(["effects on extrusions are not available on globe yet"]);
+    expect(gate.reason).toBe("effects on extrusions are not available on globe yet");
     expect(gate.draws(flat)).toBe(false); // still applying: the static layer shows this frame
     await settle();
-    expect(applied).toEqual(["effects on lines are not available on globe yet", undefined]);
+    expect(applied).toEqual(["effects on extrusions are not available on globe yet", undefined]);
     expect(gate.draws(flat)).toBe(true);
     // a flicker within one task applies nothing
     gate.draws(globe);
@@ -220,8 +220,8 @@ const BACKENDS = [
   { name: "lines", layerType: "line", opacity: "line-opacity", label: "lines", attach: (ctx: BackendContext<unknown>) => attachLine(ctx, lineDeps) },
 ] as const;
 
-// fills draw on the sphere too (their globe cell is built, U3): tests/fills-globe.test.ts
-describe.each(BACKENDS.filter((b) => b.name !== "fills"))("$name on a globe map: draws on the mercator variant, suspends on the sphere, resumes", (b) => {
+// fills and lines draw on the sphere (their globe cells are built, U3, U4): tests/fills-globe.test.ts, tests/lines-globe.test.ts
+describe.each(BACKENDS.filter((b) => b.name === "extrusions"))("$name on a globe map: draws on the mercator variant, suspends on the sphere, resumes", (b) => {
   const def = {
     type: "flat",
     params: z.object({}),
