@@ -38,6 +38,12 @@ const PREVIEW_ARGS = {
       "Protomaps API key for a basemap that leaves it to the page (mapStyle: { flavor: … } with neither key: nor pmtiles:). " +
       'Default: the PROTOMAPS_KEY environment variable, which keeps the key out of your shell history',
   },
+  'google-maps-key': {
+    type: 'string',
+    description:
+      'Google Maps key for Google Photorealistic 3D Tiles (a 3d-tiles source with provider: google and no key:). ' +
+      'Default: the GOOGLE_MAPS_KEY environment variable, which keeps the key out of your shell history',
+  },
 } satisfies ArgsDef;
 
 /**
@@ -50,6 +56,17 @@ export function protomapsKeyFor(
   env: Record<string, string | undefined> = process.env
 ): string | undefined {
   return args['protomaps-key']?.trim() || env.PROTOMAPS_KEY?.trim() || undefined;
+}
+
+/**
+ * The page's Google Maps key for the preview (ml-3mwb.7.17): `--google-maps-key`,
+ * else the `GOOGLE_MAPS_KEY` environment variable, as {@link protomapsKeyFor}.
+ */
+export function googleMapsKeyFor(
+  args: { 'google-maps-key'?: string },
+  env: Record<string, string | undefined> = process.env
+): string | undefined {
+  return args['google-maps-key']?.trim() || env.GOOGLE_MAPS_KEY?.trim() || undefined;
 }
 
 export const previewCommand = defineCommand({
@@ -91,11 +108,13 @@ export const previewCommand = defineCommand({
       const { createPreviewServer } = await import('../preview/server.js');
 
       const protomapsKey = protomapsKeyFor(args);
+      const googleMapsKey = googleMapsKeyFor(args);
       const server = await createPreviewServer(configPath, {
         port: parseInt(port, 10),
         open,
         debug,
         ...(protomapsKey ? { protomapsKey } : {}),
+        ...(googleMapsKey ? { googleMapsKey } : {}),
       });
 
       await server.start();

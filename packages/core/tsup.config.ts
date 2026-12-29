@@ -111,7 +111,7 @@ const seam: Record<string, string> = Object.fromEntries(
       // Comments don't count: the doc block's example, the reserved lines.
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "")
-      .matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']\s*\)/g),
+      .matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']\s*\)/g),
   ].map(([, name, spec]) => [name!, spec!])
 );
 
@@ -124,7 +124,7 @@ const coreChunks: Set<string> = new Set(
   [
     ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
       readFileSync(SEAM, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
-    )?.[1] ?? "").matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+    )?.[1] ?? "").matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
   ].map(([, name]) => name!)
 );
 

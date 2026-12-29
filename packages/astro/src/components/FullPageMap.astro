@@ -95,6 +95,7 @@ const {
   allowHtml = false,
   allowedOrigins,
   protomapsKey,
+  googleMapsKey,
 } = Astro.props;
 
 // Validate that either src or config is provided
@@ -206,6 +207,7 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
     camera={camera}
     quiet={quiet ? "" : undefined}
     protomaps-key={protomapsKey || undefined}
+    google-maps-key={googleMapsKey || undefined}
     debug={debug ? "" : undefined}
     trust={trust === true ? "" : undefined}
     allow-html={allowHtml === true ? "" : undefined}

@@ -413,6 +413,12 @@ export interface MapRendererOptions {
    */
   protomapsKey?: string;
   /**
+   * The page's Google Maps key (`<ml-map google-maps-key>`, the Astro
+   * components' `googleMapsKey`; ml-3mwb.7.17). It wins over a
+   * `provider: google` 3D Tiles source's own `key:`. Never logged.
+   */
+  googleMapsKey?: string;
+  /**
    * The document's `state:` block (`{ key: { default } }` per the style
    * spec). Applied on load via `setGlobalStateProperty` so `global-state`
    * expressions read the declared defaults — the live style is built from
@@ -1342,6 +1348,8 @@ export class MapRenderer {
       namedSourcesNeedingIds: namedSourcesNeedingIds(layers),
       // `allowedOrigins` (ml-k8l): a source naming a refused URL is never fetched.
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      // 3D Tiles (ml-3mwb.7.17): the page's Google key, and the corners for Google's attribution block.
+      tiles: { googleMapsKey: options.googleMapsKey, chrome: () => this.chromeLayout() },
       timeValue: (key) => this.timeValue(key),
       timeNext: (key) => {
         // The value after the current one, wrapping: the frame fetched ahead (ml-nb1.4 U7).

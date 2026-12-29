@@ -1,22 +1,14 @@
 /**
- * @file The words of the 3D Tiles rules (ml-3mwb.7.17), shared by the checks, the renderer chunk and emit
+ * @file The words of the 3D Tiles rules (ml-3mwb.7.17), shared by the checks and emit
  * @module @maplibre-yaml/core/tiles-words
  *
  * @description
- * One place for every sentence the `3d-tiles` source and layer can produce,
- * so a validation error, the map's notice and the emit report say the same
- * thing. Only lazy code imports it (the `source-checks` and `3d-tiles`
- * chunks, and the emitter): a document without 3D Tiles never downloads
- * these strings in the CDN entry.
+ * The sentences and names the `3d-tiles` checks and the emitter share. Only
+ * lazy code imports it (the `source-checks` chunk, and the emitter, which
+ * the CDN entry does not carry). The map's notices are the `3d-tiles`
+ * chunk's own (renderer/tiles-layers.ts): one module per chunk, so neither
+ * chunk carries a copy of the other's code.
  */
-
-import { TILES_RUNTIME_FLOOR } from "./capabilities";
-
-/** The package that draws a `3d-tiles` layer (name provisional: ADR-002). */
-export const TILES_PACKAGE = "@maplibre-yaml/3d-tiles";
-
-/** Where the page's Google Maps key goes, as messages name it. */
-export const GOOGLE_PAGE_KEY = "google-maps-key on <ml-map>, googleMapsKey on the Astro components";
 
 /** What `mlym emit` writes in place of a Google Maps key unless asked to include it. */
 export const GOOGLE_MAPS_KEY_PLACEHOLDER = "YOUR_GOOGLE_MAPS_KEY";
@@ -37,30 +29,3 @@ export const TILES_TERRAIN_MESSAGE =
   "3D Tiles over terrain is not built yet: the mesh is drawn on the map's flat ground, not on the terrain " +
   "(and Google's mesh carries its own ground, so terrain under it draws the ground twice). Remove terrain:, " +
   "or expect the mesh to float or sink where the terrain is not at sea level.";
-
-/** The `3d-tiles` layer's notice when nothing on the page draws it. */
-export function tilesNoHostMessage(layerId: string, fallback: boolean): string {
-  return `The 3d-tiles layer "${layerId}" is not drawn: load ${TILES_PACKAGE} on the page to draw it. ${fallbackWords(fallback)}`;
-}
-
-/** The `3d-tiles` layer's notice below {@link TILES_RUNTIME_FLOOR}. */
-export function tilesFloorMessage(layerId: string, running: string | undefined, fallback: boolean): string {
-  return (
-    `The 3d-tiles layer "${layerId}" is not drawn: it needs maplibre-gl ${TILES_RUNTIME_FLOOR} or later` +
-    (running ? ` (running ${running})` : "") +
-    `. ${fallbackWords(fallback)}`
-  );
-}
-
-/** The `3d-tiles` layer's notice for a Google source with no key on the page or in the document. */
-export function tilesKeylessMessage(layerId: string, fallback: boolean): string {
-  return (
-    `The 3d-tiles layer "${layerId}" is not drawn: its provider: google source has no key, and the page ` +
-    `supplies none (${GOOGLE_PAGE_KEY}). ${fallbackWords(fallback)}`
-  );
-}
-
-/** What the map shows instead. */
-export function fallbackWords(fallback: boolean): string {
-  return fallback ? "Its fallback: layer is shown instead." : "Nothing is drawn in its place (it has no fallback:).";
-}

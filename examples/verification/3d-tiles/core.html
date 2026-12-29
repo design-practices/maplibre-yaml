@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Tiles in core: the fallback, the notice, the host hand-off (ml-3mwb.7.17 PR A)</title>
+  <!--
+    What core does with a `3d-tiles` layer before any renderer package exists
+    (plan docs/plans/2026-12-29-001-feat-3d-tiles-plan.md, U3). Hermetic: the
+    suite's local style, inline data, no three.js, no network.
+
+    Serve:  pnpm build && VERIFY_PORT=4331 pnpm verify:serve
+    Open:   /examples/verification/3d-tiles/core.html
+
+    Query params:
+      doc  = city (default): a url: tileset over Shinjuku whose fallback is three
+               orange fill-extrusions under the layer's id
+           | google: provider: google on a background-only style (Google is the
+               basemap, ToS 3.2.3(e)), a blue data circle on top, a legend
+               bottom-left
+      host = none (default): nothing draws 3D Tiles. PASS = the three orange
+               blocks (the fallback) and one notice: 'The 3d-tiles layer "city" is
+               not drawn: load @maplibre-yaml/3d-tiles … Its fallback: layer is
+               shown instead.' On maplibre-gl 4.x the notice names the 5.24.0
+               floor instead.
+           | stub: a page-code host registered before the map, through the host
+               slot's protocol (Symbol.for("@maplibre-yaml/3d-tiles-host")). It
+               adds an empty custom layer and records what core handed it
+               (window.__tilesPage.calls). PASS (city) = no orange blocks, no
+               notice, the layer is a custom layer. PASS (google, with key=) =
+               a "Google Maps" block with "Google; Data SIO, NOAA" under it in the
+               bottom-left corner, at the corner's edge with the legend above it.
+           | late: the stub registered 800 ms after the map is ready. PASS = the
+               blocks show, then go, and the custom layer takes their place in
+               the layer order.
+      key  = <a Google Maps key>   set as google-maps-key on the element (any
+               string here: the stub host makes no request). Without it,
+               doc=google shows the keyless notice and nothing in its place.
+    window.__tilesPage: { el, map(), calls, notices, ready }.
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font: 13px/1.45 system-ui, sans-serif; }
+    header { padding: 6px 12px; background: #1d3557; color: #fff; }
+    ml-map { display: block; height: calc(100% - 34px); }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header id="what"></header>
+  <ml-map id="map"></ml-map>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const doc = params.get("doc") ?? "city";
+    const hostMode = params.get("host") ?? "none";
+    const key = params.get("key");
+
+    const page = (window.__tilesPage = { calls: [], notices: [], credits: null });
+    document.getElementById("what").textContent =
+      `doc=${doc} host=${hostMode}${key ? " key=…" : ""}: ` +
+      (hostMode === "none"
+        ? "PASS = the fallback (orange blocks for doc=city) and one notice"
+        : hostMode === "late"
+          ? "PASS = the fallback, then the stub host's (empty) layer in its place"
+          : "PASS = no fallback, no notice; doc=google&key=… shows the Google block bottom-left");
+
+    // The host slot's protocol (core's tiles-host.ts, registerTilesHost):
+    // one slot per realm under Symbol.for, listeners called on register. The
+    // renderer package calls registerTilesHost; this page has only the CDN
+    // bundle, so it speaks the protocol itself.
+    function registerTilesHost(host) {
+      const g = globalThis;
+      const SLOT = Symbol.for("@maplibre-yaml/3d-tiles-host");
+      const s = (g[SLOT] ??= { listeners: new Set() });
+      s.host = host;
+      for (const listener of [...s.listeners]) listener(host);
+    }
+
+    /** A host that draws nothing: an empty custom layer under the layer's id, recording the hand-off. */
+    const stub = {
+      apiVersion: 1,
+      addLayer(map, spec, context) {
+        page.calls.push({ ...spec, source: { ...spec.source, key: spec.source.key ? "(set)" : undefined }, keyValue: spec.source.key });
+        let frames = 0;
+        map.addLayer({ id: spec.id, type: "custom", renderingMode: "3d", render() { frames++; } }, spec.beforeId);
+        page.frames = () => frames;
+        if (spec.source.provider === "google") setTimeout(() => context.credits(["Google", "Data SIO, NOAA"]), 50);
+        return { remove() {} };
+      },
+    };
+    if (hostMode === "stub") registerTilesHost(stub);
+
+    const footprints = {
+      type: "FeatureCollection",
+      features: [
+        [139.6915, 35.6872], [139.6925, 35.6878], [139.6935, 35.6871],
+      ].map(([x, y], i) => ({
+        type: "Feature",
+        properties: { h: 60 + 40 * i },
+        geometry: { type: "Polygon", coordinates: [[[x - 0.0003, y - 0.0003], [x + 0.0003, y - 0.0003], [x + 0.0003, y + 0.0003], [x - 0.0003, y + 0.0003], [x - 0.0003, y - 0.0003]]] },
+      })),
+    };
+
+    const CITY = {
+      type: "map",
+      id: "tiles-core-city",
+      config: { center: [139.6925, 35.6875], zoom: 15.6, pitch: 55, bearing: -20, mapStyle: "/examples/verification/configs/local-style.json" },
+      sources: {
+        city: { type: "3d-tiles", url: "/e2e/fixtures/3d-tiles/tileset.json", attribution: "Fixture towers" },
+        footprints: { type: "geojson", data: footprints },
+      },
+      layers: [
+        {
+          id: "city",
+          type: "3d-tiles",
+          source: "city",
+          ground: "auto",
+          paint: { "3d-tiles-opacity": 1 },
+          fallback: {
+            type: "fill-extrusion",
+            source: "footprints",
+            paint: { "fill-extrusion-color": "#ff7a00", "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 1 },
+          },
+        },
+        { id: "marker", type: "line", source: "footprints", paint: { "line-width": 2, "line-color": "#1d3557" } },
+      ],
+    };
+
+    const GOOGLE = {
+      type: "map",
+      id: "tiles-core-google",
+      config: {
+        center: [-75.596, 40.0384], zoom: 16, pitch: 50,
+        mapStyle: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#20242b" } }] },
+      },
+      legend: { position: "bottom-left", title: "On top of Google" },
+      sources: {
+        photoreal: { type: "3d-tiles", provider: "google" },
+        site: { type: "geojson", data: { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [-75.596, 40.0384] } }] } },
+      },
+      layers: [
+        { id: "photoreal", type: "3d-tiles", source: "photoreal" },
+        { id: "site", type: "circle", source: "site", legend: { label: "Our site", color: "#3b82f6" }, paint: { "circle-radius": 9, "circle-color": "#3b82f6" } },
+      ],
+    };
+
+    const el = document.getElementById("map");
+    page.el = el;
+    page.map = () => el.getMap?.();
+    el.addEventListener("ml-map:error", (e) => page.notices.push({ message: e.detail.error.message, fatal: e.detail.fatal }));
+    if (key) el.setAttribute("google-maps-key", key);
+    el.config = doc === "google" ? GOOGLE : CITY;
+
+    await import("../../../packages/core/register.js");
+    page.ready = el.mapReady().then(() => {
+      if (hostMode === "late") setTimeout(() => registerTilesHost(stub), 800);
+    });
+  </script>
+</body>
+</html>

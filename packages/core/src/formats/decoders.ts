@@ -150,6 +150,10 @@ const CORE_LOADERS = {
   // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter
   // reach it through formats/protomaps-style.ts; `<ml-map>` starts it at parse.
   "protomaps-basemap": () => import("./protomaps-basemap"),
+  // `3d-tiles` layers (ml-3mwb.7.17): the hand-off to a registered 3D Tiles
+  // host, the fallback and its notice, the Google attribution block. The
+  // layer manager loads it for the first `3d-tiles` layer on a page.
+  "3d-tiles": () => import("../renderer/tiles-layers"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /**

@@ -40,9 +40,16 @@ interface Props {
    * missing value writes no attribute.
    */
   protomapsKey?: string;
+  /**
+   * The page's Google Maps key (`google-maps-key`), for a document with a
+   * `provider: google` 3D Tiles source and no `key:`. Pass
+   * `import.meta.env.PUBLIC_GOOGLE_MAPS_KEY`, never a literal: an empty or
+   * missing value writes no attribute.
+   */
+  googleMapsKey?: string;
 }
 
-const { src, height = '400px', caption, chrome, trust, allowHtml, allowedOrigins, protomapsKey } = Astro.props;
+const { src, height = '400px', caption, chrome, trust, allowHtml, allowedOrigins, protomapsKey, googleMapsKey } = Astro.props;
 const origins = Array.isArray(allowedOrigins) ? allowedOrigins.join(' ') : allowedOrigins;
 const route = Astro.locals.starlightRoute;
 const entry = route ? galleryEntry(route) : undefined;
@@ -60,6 +67,7 @@ const playground =
       allow-html={allowHtml === true ? '' : undefined}
       allowed-origins={origins || undefined}
       protomaps-key={protomapsKey || undefined}
+      google-maps-key={googleMapsKey || undefined}
     >
       {chrome && <Fragment set:html={chrome} />}
     </ml-map>

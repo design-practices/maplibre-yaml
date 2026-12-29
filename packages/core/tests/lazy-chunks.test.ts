@@ -38,7 +38,7 @@ const SEAM_NAMES = [
   ...readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
-    .matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+    .matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
 ].map((m) => m[1]!);
 
 /**
@@ -49,7 +49,7 @@ const SEAM_NAMES = [
 const CORE_NAMES = [
   ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
     readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
-  )?.[1] ?? "").matchAll(/["']?([a-z][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
+  )?.[1] ?? "").matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
 ].map((m) => m[1]!);
 
 /** The registry key the CDN entry publishes its modules under, for this version. */
@@ -75,6 +75,13 @@ const READER_WORDING = new Set([
 
 /** Strings only the libraries contain (their own error messages). */
 const LIBRARY_MARKERS: Record<string, string[]> = {
+  // `3d-tiles` layers (ml-3mwb.7.17): the host hand-off's notices and the
+  // Google attribution block — a document without one downloads none of it.
+  "3d-tiles": [
+    "on the page to draw it",
+    "ml-map-google-attribution-credits",
+    "https://tile.googleapis.com/v1/3dtiles/root.json",
+  ],
   // The library's own errors, and (bundle headroom U5) the failure path's
   // wording, which moved into the chunk with it.
   pmtiles: [
@@ -282,6 +289,7 @@ describe("the seam", () => {
   it("names the readers this version loads on demand", () => {
     expect([...SEAM_NAMES].sort()).toEqual(
       [
+        "3d-tiles",
         "classify",
         "cog",
         "convert",
@@ -599,7 +607,7 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap"]);
+    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap", "3d-tiles"]);
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
