@@ -208,13 +208,15 @@ The file-level package map, where the in-flight work lands, and the upstream lis
 5. Define the generic plugin slot and the reader interface inside `core`; move effects and the lazy format chunks onto them.
 6. Subpath entries inside `core` that match the future packages, so the split is tested before any rename.
 7. Extract the packages and rename **in the same release**, so users see one churn, not two. Timing against the course: the 0.12 epic (ml-zob) records that the term *starts* in January 2027 with students authoring in YAML. A rename mid-term churns them; the choice is to rename after the term ends, or to decide before 0.12 ships that the course teaches the new name from day one. Open question 9 carries this. `npm deprecate` the old `@maplibre-yaml/*` packages with pointers. Permanent redirect from the old docs domain. Treat `$schema` URLs as identifiers that keep resolving.
-8. Keep `<ml-map>` and `<ml-scrollytelling>` registered as aliases of the new tag names for a long, stated period, and `mlym` as a bin alias. The element tag is the costliest rename.
+8. The new tags are `<map-doc>` and `<map-story>` (open question 4). Keep `<ml-map>` and `<ml-scrollytelling>` registered as aliases for a long, stated period, and `mlym` as a bin alias. The element tag is the costliest rename.
 9. Rename and document version stay separate events. No `version: 3` and no v1 retirement ride along.
 10. Outreach (awesome-maplibre entries, posts) after this release, not before.
 
 ## Naming and positioning
 
 **Decided in principle:** the framework gets a name of its own, with "built on MapLibre" in the tagline and npm keywords and no MapLibre logo. The two plugins carry descriptive "maplibre-" names because they are MapLibre plugins and work without the framework. The document package should not be called `spec`: in the MapLibre world that word means `@maplibre/maplibre-gl-style-spec`.
+
+**Decided (maintainer, 2026-12-28): the framework is `nolli`.** The `@nolli` npm scope is reserved. The docs site, the CLI binary and the element-tag prefix follow the name. Package names under the scope, the plugin names and the element tag are still open (questions 2 to 4 below). The directions below are kept as the record of how the choice was made.
 
 **Open:** which name, and how much of the Calvino scheme to use. Four directions are on the table; they can be combined.
 
@@ -327,10 +329,10 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 
 ## Open questions
 
-1. **The framework name.** `nolli`, Andria, or another; and whether the scope is that name or `@design-practices`. Verify npm scope and GitHub organization availability while logged in before deciding.
+1. ~~The framework name.~~ Decided 2026-12-28: `nolli`, scope `@nolli` (reserved). The repository stays under `design-practices` and is renamed at the release (companion §9).
 2. **The document package's name.** `document`, `mapspec`, or another word that avoids "spec".
 3. **Plugin names.** Whether effects publishes as `mapfx`, `maplibre-fx` or similar, and what the formats plugin is called.
-4. **The element-tag prefix** after the rename, and how long `<ml-map>` stays registered.
+4. ~~The element tag.~~ Decided 2026-12-29: **`<map-doc>`** for the map element and **`<map-story>`** for the scrollytelling element. The reasoning: a bare `<map>` is impossible (custom elements must contain a hyphen, and `<map>` is HTML's image-map element); `<nolli-map>` was set aside because "a Nolli map" already names a specific historical artefact, so the tag would misdescribe every map it draws; short prefixes (`n-`, `nl-`) collide with nmap and with country or newline readings. `map-doc` says what the element is, a map document being shown, and ties to the document package by name. `<story-doc>` was considered and rejected as too generic. Astro and React keep `<Map />` and the story components, since components are not custom elements. `<ml-map>` and `<ml-scrollytelling>` stay registered as aliases for a stated period. Known cost: an unprefixed tag is global to the page, so another library defining `map-doc` would throw on the second definition; a GitHub code search on 2026-12-29 found no definition of either name, and the risk was accepted for readability.
 5. ~~The reader interface's exact shape, and which checks run offline when no reader is supplied.~~ Resolved by the RFC `docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md`, accepted 2026-12-28.
 6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.
 7. **JSON Schema fragments from plugins**: published by each plugin, or generated into the document package's schema from a registry.
