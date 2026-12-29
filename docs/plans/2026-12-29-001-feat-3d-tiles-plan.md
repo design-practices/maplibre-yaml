@@ -1,0 +1,163 @@
+---
+title: 3D Tiles as a document source and layer type - Plan
+type: feat
+date: 2026-12-29
+topic: 3d-tiles
+bead: ml-3mwb.7.17 (spike ml-u5np; contract plan 2026-12-27-001 R6, R8–R11, R20, AE1, AE5, KTD9)
+release: 0.12
+source: docs/brainstorms/2026-12-29-3d-tiles-spike.md
+---
+
+## Goal Capsule
+
+- **Objective:** a document declares OGC 3D Tiles — any tileset by `url:`, or Google Photorealistic 3D Tiles by `provider: google` — as a `3d-tiles` source and a `3d-tiles` layer, in MapLibre's and Navara's vocabulary. A page that loads the 3D Tiles package draws the mesh in a lazy MapLibre custom layer sharing MapLibre's context and depth, on Mercator and the globe. A page without it, a runtime below the floor, and `mlym emit` all render the layer's declared `fallback:` instead, and say so once.
+- **Proof:** a verification page per PR that is also its browser test. PR A: the fallback and its one notice when no host is registered, and a stub host proving core's hand-off, the key precedence and the Google attribution block's reserved slot. PR B: the spike's hermetic spec un-skipped on every CI leg ≥ 5.24 (skipped with a reason on 4.7.1). PR C: one effect registered once shades a fill, a line, an extrusion and a tiles mesh on one page (AE1 for the tiles cell). PR D: a docs guide with a live PLATEAU map.
+- **Stop conditions:** stop and ask if core would need to import three.js or 3d-tiles-renderer (even as a type), if a main core entry grows more than ~150 B gzip for a document without `3d-tiles`, if the CDN entry's budget (`size-baseline.json`) would need raising, if Google's terms read differently from the spike's §3 when the provider is enabled with a real key, if the Google attribution block cannot keep its slot clear of every other control or chrome piece, or if any unit would draw Google content near a non-Google basemap.
+- **Open blockers:** none. The spike (ml-u5np) answered renderer, chunk size, globe and terms; the maintainer resolved its eleven decisions below.
+
+## Findings that shape the plan (from the spike)
+
+1. **A lazy custom layer works.** 3DTilesRendererJS on three.js draws tilesets in MapLibre's context and depth buffer, under basemap labels and data layers, occluding and occluded by `fill-extrusion` correctly (spike §1). Its glue is about 4 KB gzip; with three as a peer the chunk is about 38 KB gzip.
+2. **The globe's sphere path works.** The anchor frame mapped onto MapLibre's unit sphere matches `map.project()` within 1 px at the anchor at z6, z11 and z11.9. Two caveats: during the globe↔Mercator transition the mesh draws with the sphere matrix and slides slightly (three.js materials don't run MapLibre's `projectTile` blend), and a planet-spanning tileset (Google below about z6) needs per-tile anchors (spike §5 Globe).
+3. **Google's terms are the constraint, not the renderer.** ToS 3.2.3(e) forbids Google Maps Core Services "with or near a non-Google Map"; the Map Tiles API has no exception. Google content must be the basemap, with our data on top (spike §3).
+4. **Heights are ellipsoidal.** MapLibre's ground is 0, so tilesets float by geoid + terrain height. Grounding at the root bounding volume's lowest height (or a raycast) works without a 6.5 MB geoid (spike §1 Ground).
+5. **maplibre-gl 4's custom-layer `render` gets a matrix, not render arguments**, so the camera can't be decomposed and LOD is wrong. The floor is 5.24, the effects globe floor (spike §2, contract KTD9).
+6. **Textured city tilesets exceed phone budgets by default.** PLATEAU textured LOD2 moved 157 MB in 40 s and a 128 MB cache starved to the root tile (spike §4).
+7. **The effect contract applies through `onBeforeCompile`.** An unmodified `blueprint` body shades the mesh; `uv` and `edge` read neutral (spike §5).
+8. **No `--bundle` or offline mode exists in the CLI today.** `mlym emit` never fetches tile content (a tileset is a URL in the style's metadata). The spike's "`--bundle` refuses Google" is therefore a rule for any future bundling mode, held by a test that emit never reads a 3D Tiles URL.
+
+## Key Technical Decisions
+
+- **KTD1. Core owns the vocabulary, a package owns the renderer.** Core: the `3d-tiles` source and layer schemas, validation, the Google provider rules, key resolution, the renderer hand-off, the fallback and its notice, the Google attribution block, and emit's lossy report. The package `@maplibre-yaml/3d-tiles` (name provisional, below): the custom layer, three and 3d-tiles-renderer as peer dependencies. Core never imports three, not even as a type.
+- **KTD2. A host slot like the effects host.** `registerTilesHost(host)` / `getTilesHost()` / `onTilesHost()` on a `Symbol.for("@maplibre-yaml/3d-tiles-host")` slot, `apiVersion: 1`. The host gets `addLayer(map, spec, context)` and returns a handle (`remove`, `setPaint`). The context carries `warn(message)`, `credits(lines)` (the Google copyright line), and `refuseUrl(url)` (the page's `allowedOrigins`). ADR-002's one generic plugin slot will subsume this slot and the effects slot together; until then it mirrors the effects slot exactly.
+- **KTD3. The renderer glue is a lazy core chunk.** A `3d-tiles` layer reaches `LayerManager`, which imports the `3d-tiles` core chunk (`renderer/tiles-layers.ts`, through the host link) and hands it the layer. The chunk decides host or fallback, words the notice and mounts the Google block. A document without `3d-tiles` pays only the schema, a type check and the key attribute.
+- **KTD4. The fallback is the layer's own id.** `fallback:` is a MapLibre layer body without `id`. Rendered, it takes the `3d-tiles` layer's id, so `before:`, ordering, visibility toggles, story chapters and live updates address one id whichever renders. It takes the `3d-tiles` layer's `before`, `minzoom`, `maxzoom` and `visible`.
+- **KTD5. One notice per layer, never fatal.** No host: "The 3d-tiles layer "x" is not drawn: load @maplibre-yaml/3d-tiles to draw it; its fallback is shown." Below the floor: "… it needs maplibre-gl 5.24.0 or later (running v); …". Through `onLayerWarning`, the map's notice, as the flow layers do. Without a `fallback:` the text says nothing is drawn in its place.
+- **KTD6. Keys follow the Protomaps model.** `<ml-map google-maps-key>`, `<ml-scrollytelling google-maps-key>` (handed to its map), Astro `googleMapsKey`, docs `LiveMap` from `PUBLIC_GOOGLE_MAPS_KEY`, `mlym preview --google-maps-key` / `GOOGLE_MAPS_KEY`. The page's key wins over the source's `key:`. The key is never written into a message. A literal key in a document warns. `mlym emit` writes `YOUR_GOOGLE_MAPS_KEY` unless `--include-key`, which now covers every provider key.
+- **KTD7. Google is the basemap.** `provider: google` with a basemap that draws anything (a style URL, a Protomaps basemap, an inline style with sources) is a validation error citing ToS 3.2.3(e). No basemap, or an inline style with no sources (a background colour), is valid. A document's own data layers on top are allowed (separate attribution).
+- **KTD8. Attribution.** A non-Google tileset's `attribution:` goes to MapLibre's attribution control like any source's (PR B: the host registers it). Google content gets its own block: "Google Maps" text (DECISION 1) and the live sorted copyright line, mounted in the bottom-left chrome corner at a new rank below the legend (`CHROME_RANK.attribution = -1`), so it hugs the corner's edge, is inset past MapLibre's own bottom-left controls (scale, logo), and every other chrome piece stacks above it rather than over it. The compact-attribution rule (`collapseCompactAttribution`) already keeps MapLibre's expanded attribution from covering an occupied bottom-left corner.
+- **KTD9. Emit is lossy with the fallback.** The `3d-tiles` layer exports as its `fallback:` (under the layer's id), or is dropped without one; one `lossy` warning either way (construct `layer.3d-tiles`), so `--strict` refuses. A `3d-tiles` source is never a style source: its declaration rides root `metadata["maplibre-yaml:3d-tiles-sources"]` (the grid precedent), the Google key replaced by the placeholder unless `--include-key`. A Google source adds a contract warning: the emitted page must show the Google attribution and must not add a non-Google basemap.
+- **KTD10. The floor is 5.24.** `TILES_RUNTIME_FLOOR = "5.24.0"`. Below it the fallback renders with its notice (absence), never an attempt.
+- **KTD11. Paint is MapLibre-shaped, two keys.** `3d-tiles-opacity` (0–1) and `3d-tiles-color` (a colour multiplied into the mesh; Navara's `model.color`). The paint object is closed, as `flow`/`field` paint is.
+- **KTD12. `ground: auto | <metres>`.** `auto` (default) grounds at the root bounding volume's lowest height; a number is the ellipsoidal height that sits at MapLibre's 0. No geoid. `terrain` is reserved for the terrain cell (DECISION 9) and refused for now with a worded error.
+
+## Maintainer decisions
+
+**Resolved 2026-12-29: all 11 approved as recommended.**
+
+1. **Google logo:** "Google Maps" text attribution now; the official logo asset once its redistribution terms are checked (bead filed with PR B).
+2. **Basemap rule:** `provider: google` with a non-Google basemap is a validation error (ToS 3.2.3(e)).
+3. **Renderer:** 3DTilesRendererJS only. No deck.gl path.
+4. **`uv` on tiles:** neutral in 0.12; a triplanar `uv` is a follow-up bead.
+5. **Shading route:** effects shade through `onBeforeCompile` on three's own materials; the three version range is pinned, with a test.
+6. **Mobile budget:** conservative default cache and `errorTarget` per device class; docs examples use moderate tilesets (PLATEAU `no_texture`).
+7. **Ground:** `ground: auto | <metres>`, no geoid. Hiding a basemap's own buildings under a city tileset is left to the document (documented).
+8. **Floor:** maplibre-gl 5.24; absence below.
+9. **Terrain × tiles:** pending in 0.12 (absence plus a validation warning).
+10. **Keys:** `google-maps-key` / `googleMapsKey` / `PUBLIC_GOOGLE_MAPS_KEY`; one `--include-key` covers every provider.
+11. **Package:** a new package, `@maplibre-yaml/3d-tiles`. **The name is provisional:** the maintainer plans a larger refactoring (ADR-002, `docs/plans/2026-12-28-001-adr-002-package-split-and-naming.md`) that may rename it. Nothing in core spells the package name except the absence notice and the docs, so a rename is a string change.
+
+**Globe scope (decided from the spike):** globe ships in **PR B**. The sphere path is the spike's code (`geo.js`, the sphere matrix), proven within 1 px; it costs no new mechanism. The transition slide is documented as cosmetic (fixable later with the `ShaderMaterial` route). Per-tile anchors for planet-scale tilesets (Google below about z6) are a later cell: below that zoom on the globe the layer draws from the view-centre anchor with the error the spike measured (a few px 100 km out), documented.
+
+## Requirements
+
+Tied to the contract plan (`docs/plans/2026-12-27-001-feat-unified-effects-contract-plan.md`):
+
+- **R6 (kinds include 3D Tiles):** the `3d-tiles` layer is a kind the contract names; the tiles × Mercator and tiles × globe cells are built in PR C/B, tiles × terrain pending (R-T6 below).
+- **R8 (3D Tiles is a document layer type):** R-T1, R-T2.
+- **R9 (one sun, shadows):** the mesh is lit by `map.getLight()` in PR B; shadows stay with ml-3mwb.7.18 (pending).
+- **R10 (key model):** R-T3.
+- **R11 (Google terms):** R-T4, R-T5.
+- **R20 (lossy export with fallback):** R-T7.
+
+This plan's requirements:
+
+- **R-T1.** `sources.<id>: { type: 3d-tiles, url | provider: google, key?, attribution? }`; exactly one of `url` and `provider`; `key` only with `provider`. Inline on a layer too. v1 and v2.
+- **R-T2.** `layers[]: { type: 3d-tiles, source, ground?, paint?: { 3d-tiles-opacity, 3d-tiles-color }, layout?: { visibility }, visible?, before?, minzoom?, maxzoom?, label?, toggleable?, effect?, fallback? }`. No `filter`, `source-layer`, `interactive`, `legend`, `classify` (no features in 0.12). The source must be a `3d-tiles` source, and a `3d-tiles` source is drawn only by a `3d-tiles` layer. `fallback:` is a MapLibre layer body without `id`, not itself `3d-tiles`, `flow` or `field`.
+- **R-T3.** Page key > document key. Never logged. Literal key warns. Emit placeholder unless `--include-key`.
+- **R-T4.** Google: no non-Google basemap (error); "Google Maps" plus the sorted copyright line in a block no chrome or control covers; the block names which part of the scene is Google's (the mesh).
+- **R-T5.** Google: no caching beyond response headers, no prefetch, no export or extraction of tile content: the package uses the renderer's session handling (root refresh ≤ 3 h); emit never fetches tile content; any future bundling or offline mode refuses `provider: google`.
+- **R-T6.** `terrain:` with a `3d-tiles` layer warns (Google: double ground; others: the mesh does not follow the DEM); at render the layer draws on the flat ground until the terrain cell is built.
+- **R-T7.** Emit: lossy, fallback or drop, metadata declaration, Google contract warning.
+- **R-T8.** Absence: no host, or maplibre-gl < 5.24 → the fallback and one notice; the rest of the document unaffected.
+
+## Implementation Units
+
+### U1. Schema, validation, hints (core; PR A)
+
+- **Files:** new `packages/core/src/schemas/sources/3d-tiles.ts`; `schemas/source.schema.ts` (union, `isTilesSource`); `schemas/layer.schema.ts` (`TilesLayerSchema`, union); `schemas/map-v2.schema.ts` (v2 source and layer, `runtime.effect` kept); `schemas/index.ts`, `types/index.ts`; `parser/validation-utils.ts` (type lists); new `parser/tiles-checks.ts` in the `source-checks` chunk (`parser/source-checks.ts`), `parser/extension-needs.ts` (a `3d-tiles` source or layer loads the slot); `capabilities.ts` (`TILES_RUNTIME_FLOOR`); `parser/document-checks.ts` (no missing-basemap warning for a Google document).
+- **Rules:** exactly one of `url`/`provider`; `key` without `provider: google` is an error; a literal `key:` warns (the Protomaps wording); layer source not `3d-tiles` → error with the source's type; a `3d-tiles` source under any other layer type → error; Google + a drawing basemap → error citing 3.2.3(e); `terrain:` → warning; `ground: terrain` → worded error (pending); `fallback:` validated as a layer with the 3D Tiles layer's id (errors under `fallback.*`).
+- **Tests:** `tests/schemas/3d-tiles.schema.test.ts` (v1, v2, closed paint, union), `tests/parser/tiles-checks.test.ts` (each rule, positions), the JSON-schema snapshot, the extension-parity corpus.
+- **Docs:** `docs/src/content/docs/schema/sources-and-layers.mdx` gains the source row and a `3d-tiles` layer section; the typedoc reference regenerates from the JSDoc.
+
+### U2. Keys and emit (core, cli, astro, docs component; PR A)
+
+- **Files:** `components/ml-map.ts` (`google-maps-key` attribute and `googleMapsKey` property, observed, upgraded, a change rebuilds a map with a Google source), `components/ml-scrollytelling.ts` + `story-element.ts` (handed to the story's map), `renderer/map-renderer.ts` (`googleMapsKey` option to the layer manager), new `emitter/lower-3d-tiles.ts`, `emitter/project.ts`, `export/registrations.ts` (`layer.3d-tiles`, `source.3d-tiles`), `cli/src/commands/emit.ts` (`--include-key` covers both providers), `cli/src/commands/preview.ts` + `preview/server.ts` (`--google-maps-key` / `GOOGLE_MAPS_KEY`), `astro/src/components/{Map,FullPageMap,Scrollytelling}.astro` + `types.ts` (`googleMapsKey`), `docs/src/components/LiveMap.astro` (`googleMapsKey`).
+- **Tests:** key precedence (`tests/renderer/tiles-key.test.ts`), the element attribute (`tests/components/ml-map-google-maps-key.test.ts`), emit (`tests/emitter/lower-3d-tiles.test.ts`, `cli/test/emit-3d-tiles.test.ts`: placeholder, `--include-key`, fallback, drop, strict refuses, no fetch), Astro render test.
+
+### U3. Renderer hand-off, fallback, Google block (core; PR A)
+
+- **Files:** new `tiles-host.ts` (the slot, exported from `index.ts`), new `renderer/tiles-layers.ts` (the `3d-tiles` core chunk: host or fallback, notice, Google block), `formats/decoders.ts` (`CORE_LOADERS["3d-tiles"]`), `renderer/layer-manager.ts` (a `3d-tiles` layer goes to the chunk; a `3d-tiles` named source never reaches MapLibre, nor a refused one's stand-in), `renderer/chrome-layout.ts` (`CHROME_RANK.attribution`), `components/ml-map.ts` (an `effect:` on a `3d-tiles` layer is not attached to the fallback: the tiles kind is PR C), `size-budgets.json` (the new chunk).
+- **Demo:** `examples/verification/3d-tiles/core.html`: `?host=none` (default) shows the fallback extrusions and one notice; `?host=stub` registers a page-code stub host that draws nothing but records what core handed it, reports credits, and the Google block mounts bottom-left with the legend stacked above it.
+- **Tests:** `tests/renderer/tiles-layers.test.ts` (host vs fallback, notice once, floor, key precedence into the spec, Google block rank), `e2e/3d-tiles-core.spec.ts` on every leg (4.7.1: floor notice + fallback; ≥ 5.24: no-host notice + fallback; stub host: hand-off, key, block).
+
+### U4. The renderer package (PR B)
+
+- New `packages/3d-tiles` (`@maplibre-yaml/3d-tiles`, provisional): the spike's `three-layer.js` + `geo.js` as TypeScript — anchor at the map centre per frame, `MapCameraSync`-style camera (MIT credit), Mercator and sphere matrices, `ground: auto` and raycast, `errorTarget` and LRU cache budget per device class (DECISION 6), `renderingMode: "3d"`, context-loss rebuild (the flow-layers precedent). Peers `three` (pinned range) and `3d-tiles-renderer`. `register` entry calls `registerTilesHost`. CDN import-map docs. The tileset `attribution:` reaches MapLibre's control.
+- **Globe:** the sphere path (above). Matrix cell tiles × globe built for city-scale tilesets.
+
+### U5. Google (PR B)
+
+- `GoogleCloudAuthPlugin` with `autoRefreshToken`; the sorted, de-duplicated `asset.copyright` feed into `context.credits()`; no cache headers overridden. Bead: the official logo asset (DECISION 1). The maintainer checks once with a real key (the spike could not).
+
+### U6. Effects `tiles` kind (PR C)
+
+- `@maplibre-yaml/effects`: a `tiles` descriptor for the shared assembly (normals or `dFdx/dFdy` facets, the world anchor, a stable feature hash from a property); `contract-inputs-doc.ts` cells built; matrix rows tiles × Mercator and tiles × globe built, tiles × terrain pending (ml-3mwb.7.17 follow-up). The 3d-tiles package's materials apply it through `onBeforeCompile`; a test pins three's chunk names (DECISION 5). `uv` neutral (DECISION 4; triplanar bead). Core's `ml-map` then attaches an `effect:` on a `3d-tiles` layer through the tiles host.
+- **AE1 page:** one effect on a fill, a line, an extrusion and a tiles mesh.
+
+### U7. Hermetic e2e (PR B)
+
+- `e2e/spike-3d-tiles.spec.ts` becomes `e2e/3d-tiles.spec.ts`: three and 3d-tiles-renderer vendored from the package's devDependencies through `e2e/server.mjs`, so it runs on every leg ≥ 5.24 and skips with a reason on 4.7.1.
+
+### U8. Docs (PR D)
+
+- A guide, "3D Tiles": PLATEAU `no_texture` example (CC BY 4.0, credit line), ground, the fallback, the Google section in plain words (Google is the basemap; key restrictions; no caching or export), the CDN import map. Gallery row `add-3d-tiles-using-threejs` re-badged from X to YAML (`docs/src/data/gallery.mjs`). Release checklist rows point at the live example.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| The CDN entry has ~300 B of budget left | Everything but the schema, a type check and the key attribute lives in the `3d-tiles` core chunk; deltas reported per PR |
+| Photoreal over a styled basemap is what users expect, and the terms forbid it | A validation error with the reason; the guide says it plainly |
+| Phone memory | DECISION 6 defaults; the gallery mounts one tiles map at a time (ml-06fe) |
+| three.js internals (`onBeforeCompile` chunk names) | Pinned peer range and a test (PR C) |
+| 3d-tiles-renderer 0.x and three monthly majors | Peer ranges; the e2e vendors the pinned versions |
+| A fallback that differs from the mesh confuses readers | The notice names the layer and the package; docs show both |
+| Globe transition slide | Documented, cosmetic; `ShaderMaterial` route later |
+| The package name changes (ADR-002) | Core spells it once (the notice); docs change with it |
+
+## Stop conditions
+
+- Core needs a three or 3d-tiles-renderer import, or a main entry grows > ~150 B gzip for a document without `3d-tiles`.
+- `size-baseline.json` or a size budget needs raising beyond the new chunk's own entry.
+- Google's terms, read again with a real key in PR B, differ from the spike's §3.
+- The Google block cannot keep its slot clear.
+- Any path would draw Google content with a non-Google basemap, or cache, prefetch or export tile content.
+
+## Sequencing and PR split
+
+1. **PR A = U1 + U2 + U3 (core, cli, astro).** Lands with the spike page, the spike spec (still skipped) and the report. One changeset `3d-tiles-core` (core minor, cli minor, astro minor). Release checklist row: demo `examples/verification/3d-tiles/core.html`, `docsGap: no-docs-example` ("the live example lands in PR D").
+2. **PR B = U4 + U5 + U7.** The package, Google, the hermetic e2e on ≥ 5.24, Mercator and globe. Changeset: the new package's first minor.
+3. **PR C = U6.** Effects tiles kind; AE1 page. Changeset: effects minor, 3d-tiles minor, core patch (attach).
+4. **PR D = U8.** Guide and gallery row; the checklist row's docs gap closes.
+
+Later cells (beads): tiles × terrain (6.23 floor), per-tile anchors for planet tilesets on the globe, the globe transition (`ShaderMaterial`), shadows (ml-3mwb.7.18), triplanar `uv`, `attr` from tileset metadata, the official Google logo, the Navara output target (ml-ycq).
+
+### Critical files
+
+- packages/core/src/schemas/sources/3d-tiles.ts, schemas/layer.schema.ts (`TilesLayerSchema`)
+- packages/core/src/parser/tiles-checks.ts
+- packages/core/src/tiles-host.ts, renderer/tiles-layers.ts, renderer/layer-manager.ts
+- packages/core/src/emitter/lower-3d-tiles.ts
+- packages/core/src/components/ml-map.ts (`google-maps-key`)
+- examples/verification/3d-tiles/core.html, e2e/3d-tiles-core.spec.ts
