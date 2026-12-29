@@ -23,7 +23,7 @@ Companion to ADR-002. The ADR decides the cut and the rules; this document says 
 | Formats plugin | `maplibre-gl-*`, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
 | Effects plugin | `maplibre-gl-effects` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
 
-Not a package: `docs/` (site at the new domain), `examples/`, `e2e/`. They stay in this monorepo. The Python package is deferred.
+Not a package: `docs/` (the framework site at the new domain), `examples/`, `e2e/`. They stay in this monorepo, as do both plugins for now; ADR-002 "Ecosystem structure" gives the spin-out triggers and the rule that plugin docs stay out of the framework site. The Python package is deferred and will be its own repository.
 
 ## 2. Where every directory in `core/src` goes
 
@@ -254,7 +254,8 @@ Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `
 | 6 | Console prefix | `[maplibre-yaml]` | `[nolli]` | 105 |
 | 7 | Internal keys | effects-host symbol, host-link key, story-impl symbol | per the RFC: plugin-slot key with one-minor fallback; host link follows the version; story-impl follows the slot pattern | 78 files |
 | 8 | `$schema` URLs | `docs.maplibre-yaml.org/schema/...` | new documents get `nolli.dev/schema/...`; **serve the schema files at both domains**, not just a redirect; old URLs valid indefinitely | 27 + 10 docs |
-| 9 | Docs site | `docs.maplibre-yaml.org`, title "maplibre-yaml" | `nolli.dev` at the root; path-for-path 301 from the old domain; title, README, front page, social cards | 256 |
+| 9 | Docs site | `docs.maplibre-yaml.org`, title "maplibre-yaml" | `nolli.dev` at the root documents the framework only, plus an Ecosystem page linking the plugins; path-for-path 301 from the old domain; title, README, front page, social cards | 256 |
+| 9b | Plugin docs | effects guide, contract matrix and gallery pages inside the framework docs | each plugin gets a complete README in its package folder and example pages at a neutral URL (repository GitHub Pages, not under `nolli.dev`); the "Writing effects" guide and contract matrix move to the effects package's docs folder (ADR-002, Ecosystem structure) | |
 | 10 | CDN pins in docs and examples | `unpkg.com/@maplibre-yaml/core@0.11` | new scope and version; the student template repository the same day | 36 |
 | 11 | Repository references | `design-practices/maplibre-yaml` | updated after the rename: `.changeset/config.json` repo, `scripts/release.sh` dist-tag probe, 13 workflow lines, badges, CLAUDE.md | 42 |
 | 12 | map-party | scope and tags | one scope and one tag per file; coordinate with that repo's owner | 63 |

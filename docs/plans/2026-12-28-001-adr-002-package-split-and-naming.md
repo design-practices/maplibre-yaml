@@ -179,8 +179,23 @@ Enforce with a lint rule (`eslint-plugin-boundaries` or `no-restricted-imports`)
 
 - The framework packages (document, runtime, astro, cli) version in lockstep below 1.0 (a changesets fixed group).
 - The two plugins version **independently from day one**. Independence is their point, and effects is experimental 0.x. The plugin slot's integer protocol version is the only coupling.
-- Everything stays in this monorepo. The effects demos run inside `<ml-map>` pages and the e2e suite; separate repositories make sense when a plugin has outside contributors, not before.
+- Everything stays in this monorepo for now; see "Ecosystem structure" for the spin-out triggers and the docs rule.
 - Python bindings are **deferred** and out of this record's scope. They would depend on the document package and its JSON Schemas only. Settle the names before Python ships so it is named once.
+
+## Ecosystem structure: repositories and docs
+
+Decided 2026-12-29, after looking at how Vega, vis.gl, Astro, MapLibre, D3 and PMTiles draw the same lines.
+
+**What the examples do.** Vega keeps one repository and one docs site per product (vega, vega-lite, vega-embed, altair). vis.gl keeps one repository per framework, each a monorepo of its modules including the mapbox, maplibre and google-maps integrations, and one docs site per framework (deck.gl, luma.gl and loaders.gl are three sites). Astro keeps core and sixteen official integrations in one monorepo with docs in a separate repo. MapLibre keeps the engine in one repository and each plugin in its own, documented by a README and an example page, with community plugins found through awesome-maplibre. D3 is fifty-four repositories and one site. PMTiles keeps the spec and every implementation in one repository.
+
+**The rules that fall out.** The repository boundary follows release cadence and reviewers: things that version together and are reviewed by the same people share a repository, and integrations live with the framework they break with. The docs boundary follows audience: a thing with its own audience gets its own site or README, even inside one organization. MapLibre plugins are README-documented by convention.
+
+**Applied here.**
+- The framework (`document`, `runtime`, `astro`, `cli`, bare `nolli`) is one monorepo with one docs site at `nolli.dev`. The Astro package is an integration and lives with the framework, as deck.gl's maplibre module does.
+- Both plugins stay in the monorepo for now. Their demos run in the framework's e2e harness, the 0.12 work cuts across core schemas and the effects package in single PRs, and there is one maintainer. Independent versioning (changesets outside the fixed group) is already decided. **Spin-out triggers**, any one of which starts the extraction: a contributor from outside sends a plugin PR; the plugin's tests stop needing the framework harness; plugin issues start getting lost among framework issues. History survives extraction (`git filter-repo`), so waiting costs nothing.
+- The plugins do **not** share the framework's docs, even while they share its repository. Each plugin has a complete README in its package folder and example pages published at a neutral URL that is not under `nolli.dev` (the repository's GitHub Pages until a spin-out gives each plugin its own). The "Writing effects" guide and the contract matrix move to the effects package's own docs folder. The framework docs gain an Ecosystem page that links out, as deck.gl and Vega do.
+- Issues inside the one repository carry package labels so plugin issues are findable; beads already carry the package in their titles.
+- Python, when it returns, is a separate repository with its own docs, following Vega and Altair: its own community, package index and cadence.
 
 ## Prerequisite: cut the current import knots
 
