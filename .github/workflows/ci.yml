@@ -221,7 +221,7 @@ jobs:
                     // two v6 legs (6.12 floor, 6.19 newest) would otherwise both
                     // pass on the lockfile's 6.12 if the override no-ops.
                     const [, wantMajor, wantMinor] = process.env.MAPLIBRE_VERSION.match(/(\d+)\.(\d+)/);
-                    for (const p of ['.', 'packages/core', 'packages/astro', 'packages/effects']) {
+                    for (const p of ['.', 'packages/core', 'packages/astro', 'packages/effects', 'packages/3d-tiles']) {
                       const v = require(path.resolve(p, 'node_modules/maplibre-gl/package.json')).version;
                       const [major, minor] = v.split('.');
                       console.log(p, 'maplibre-gl', v);
