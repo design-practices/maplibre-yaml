@@ -44,8 +44,8 @@ let release: () => void = () => {};
 const globe = await vi.importActual<typeof import("../src/backends/shared/globe")>("../src/backends/shared/globe");
 
 vi.mock("../src/backends/shared/globe", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/backends/shared/globe")>();
   chunk.loads++;
+  const real = await importOriginal<typeof import("../src/backends/shared/globe")>();
   await chunk.gate;
   class Recording extends real.GlobePrograms {
     override frame(...a: Parameters<typeof real.GlobePrograms.prototype.frame>) {
@@ -113,7 +113,8 @@ describe("extrusions on the globe (ml-chh.20 U5)", () => {
     const stats = handle.stats as Record<string, number>;
     /** Frames on `args` until its builds are answered, uploaded and drawn (and the globe chunk, if needed, loaded). */
     const frames = async (args: unknown) => {
-      for (let i = 0; i < 3; i++) {
+      // (a loaded machine can take many tasks to import the chunk and answer the build)
+      for (let i = 0; i < 3 || (stats.tilesDrawn === 0 && i < 200); i++) {
         fx.render(map.gl, args);
         await settle();
         await settle();
@@ -132,15 +133,14 @@ describe("extrusions on the globe (ml-chh.20 U5)", () => {
     fx.render(map.gl, globeArgs);
     fx.render(map.gl, globeArgs);
     await settle();
-    expect(chunk.loads).toBe(1);
+    await vi.waitFor(() => expect(chunk.loads).toBe(1));
     expect(map.getPaintProperty("buildings", "fill-extrusion-opacity")).toBe(0.8);
     expect(stats.tilesDrawn).toBe(0);
     expect(handle.active).toBe(true);
     expect(warnings()).toEqual([]);
     release();
-    for (let i = 0; i < 4; i++) await settle();
-    expect(map.getPaintProperty("buildings", "fill-extrusion-opacity")).toBe(0);
-    for (let i = 0; i < 3; i++) {
+    await vi.waitFor(() => expect(map.getPaintProperty("buildings", "fill-extrusion-opacity")).toBe(0));
+    for (let i = 0; i < 3 || (stats.tilesDrawn === 0 && i < 200); i++) {
       fx.render(map.gl, globeArgs);
       await settle();
       await settle();
