@@ -19,7 +19,8 @@
                                        neutral: dash-along, which reads i.along, on a fill (along reads 0) and a line (AE2)
                                        globe: doc=contract's columns and pass on the sphere (projection: globe, z4): the
                                        matrix's demo for every globe cell (ml-chh.20); __fx.variant() is the projection
-                                       variant MapLibre drew last ("mercator" once a globe map renders flat, ~z12 up)
+                                       variant MapLibre drew last ("mercator" once a globe map renders flat, ~z12 up),
+                                       __fx.transition() its globe↔Mercator transition (1 sphere … 0 flat)
       portable=bad                      (any doc; try doc=contract) every effect layer drawn by portable-bad, an effect
                                        outside the portable GLSL subset (#extension, precision mediump, gl_FragCoord):
                                        it draws, and the console names each construct once with its line
@@ -533,8 +534,12 @@ vec4 effect_color(EffectInput i) {
     // projection variant MapLibre draws (args.shaderData.variantName) — the
     // globe cells' probes assert they ran where the sphere shows (ml-chh.20).
     let variant = null;
+    let transition = null;
     if (doc.projection?.type === "globe") {
-      map.addLayer({ id: "variant-probe", type: "custom", renderingMode: "2d", render(_gl, args) { variant = args?.shaderData?.variantName ?? null; } });
+      map.addLayer({ id: "variant-probe", type: "custom", renderingMode: "2d", render(_gl, args) {
+        variant = args?.shaderData?.variantName ?? null;
+        transition = args?.defaultProjectionData?.projectionTransition ?? null;
+      } });
     }
 
     // Diagnostic A/Bs, re-attaching the effects with one fix switched off:
@@ -766,6 +771,8 @@ vec4 effect_color(EffectInput i) {
       scenes, setScreen, noop,
       /** The projection variant MapLibre drew last, on a globe map (null otherwise). */
       variant: () => variant,
+      /** MapLibre's globe↔Mercator transition the last frame drew (1: the sphere, 0: flat; null off the globe). */
+      transition: () => transition,
       /** The effects package (null with fx=0), for specs that attach by hand. */
       fx,
       /** The attached screen placements (first scene). */
