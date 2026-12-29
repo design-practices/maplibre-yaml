@@ -33,7 +33,16 @@
  *   maplibre-gl 6's overzoom slices keep only the polygons near their own
  *   square, so a feature's set of polygons changes with the tile level and
  *   only a polygon's own footprint names one building at every level
- *   (ml-3mwb.5).
+ *   (ml-3mwb.5);
+ * - with `granularity` (a tile drawn on the globe, ml-chh.20 U5, KTD4),
+ *   roof triangles are clipped on MapLibre's grid and wall quads split
+ *   where their footprint edge crosses a grid line, at the same points
+ *   (shared/subdivide.ts), so the sphere's surface carries no chord and no
+ *   T-junction. The Mercator mesh's vertices stay first, unchanged, and the
+ *   cuts' vertices follow them, so the table, every `fidx`, every cut-wall
+ *   record and its `vi` are the Mercator mesh's; `splits` lets a seam patch
+ *   of a cut wall reach its pieces, and `zs` fits heights past 4096 m.
+ *   Without it the mesh is built exactly as before.
  *
  * Vertices are staged as {@link STAGING} floats — x, y (tile units) · height
  * lo/hi, base lo/hi (metres) · u, v, normal x, normal y (north-up; (0, 0) =
@@ -58,6 +67,7 @@ import { EDGE_RANGE, STAGING, packVertices, posScaleFor } from "./vertex-format"
 import { tableFloats } from "../shared/feature-table";
 import { footprintKey, keyHash, idHash, type FootprintKey } from "../shared/feature-hash";
 import { compileBindings, evaluateRow, writeRow, type RowValues } from "../shared/feature-rows";
+import { splitSegment, subdivideTriangle, type SubVertex } from "../shared/subdivide";
 
 /** Doubles per cut-wall record. */
 export const CUT_STRIDE = 17;
@@ -103,6 +113,13 @@ export interface BuildInput extends LayerExpressions {
    * coordinate beyond the extent counts as a clip point. 0 by default.
    */
   drift?: number;
+  /**
+   * MapLibre's fill-extrusion granularity for this tile on the globe
+   * (ml-chh.20 U5, its fill setting: 128 / 2^z, at least 2): roofs and
+   * walls are cut on a `granularity × granularity` grid
+   * (shared/subdivide.ts). 0 or absent: none — the Mercator mesh.
+   */
+  granularity?: number;
 }
 
 /**
@@ -145,6 +162,21 @@ export interface MeshData {
   promoted: number;
   /** Bindings that did not compile (each reads as absent). */
   warnings: string[];
+  /**
+   * A subdivided mesh only: heights and face heights are stored ÷ `zs`
+   * (vertex-format.ts `packVertices`), above 1 when the tile holds heights
+   * past the format's 4096 m (on the globe, a block seen from space).
+   * Absent: 1.
+   */
+  zs?: number;
+  /**
+   * A subdivided mesh only: for each reported cut wall the grid split,
+   * `[vi, index, s]` per cut — the wall's first vertex index (its
+   * {@link CutWall}'s `vi`), the cut's bottom vertex (its top is the next
+   * one), and where it lies from the wall's A end to its B end (0–1), so a
+   * seam patch of the wall's four vertices also reaches its cuts.
+   */
+  splits?: Float64Array;
 }
 
 type Pt = { x: number; y: number };
@@ -449,10 +481,22 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
   const table = withTable ? new Float32Array(tableFloats(rowCount, texels)) : new Float32Array(0);
   let dropped = 0;
   let fidx = -1;
-  const vert = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) => {
-    v.push(x, y, hb[0], hb[1], hb[2], hb[3], u, w, nx, ny, facew, fidx);
-    return v.length / STAGING - 1;
+  const put = (to: number[], x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) => {
+    to.push(x, y, hb[0], hb[1], hb[2], hb[3], u, w, nx, ny, facew, fidx);
+    return to.length / STAGING - 1;
   };
+  const vert = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) =>
+    put(v, x, y, hb, u, w, nx, ny, facew);
+  // On the globe (granularity g): the grid's cell size, and the vertices
+  // the cuts add, staged apart and appended after the Mercator mesh's own —
+  // which stay exactly as built without g, so every cut wall's `vi` and the
+  // seam records are the Mercator mesh's. Indexed -(1 + k) until appended.
+  const g = input.granularity ?? 0;
+  const cell = E / g;
+  const X: number[] = [];
+  const splits: number[] = [];
+  const extra = (x: number, y: number, hb: [number, number, number, number], u: number, w: number, nx: number, ny: number, facew: number) =>
+    -1 - put(X, x, y, hb, u, w, nx, ny, facew);
 
   for (const { polys, h0, h1, b0, b1, hash, hashH, hashB, values } of feats) {
     const hb: [number, number, number, number] = [h0, h1, b0, b1];
@@ -493,7 +537,6 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
           vert(bx, by, hb, t[1], 0, nx, -ny, facew);
           vert(bx, by, hb, t[1], 1, nx, -ny, facew);
           vert(ax, ay, hb, t[0], 1, nx, -ny, facew);
-          idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
           // Report every wall that leaves the tile square, not only the
           // generator-cut ones: the neighbouring tile very often holds the
           // WHOLE wall (both true corners inside its buffer) and is the one
@@ -502,7 +545,26 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
           // i.feature union both group by geometry (KTD11).
           const cutA = isCut(a), cutB = isCut(b);
           const crosses = t[0] > 0 || t[1] < 1;
-          if (cutA || cutB || crosses) {
+          const reported = cutA || cutB || crosses;
+          if (!g) idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+          else {
+            // on the globe: the quad split where the footprint edge crosses a
+            // grid line — the points the roof's edge is cut at (subdivide.ts
+            // cross), so no T-junction; the ends are the wall's own vertices
+            const pts = splitSegment([ax, ay, t[0]], [bx, by, t[1]], cell);
+            let pb = i0, pt = i0 + 3;
+            for (let j = 1; j < pts.length; j++) {
+              const [px, py, pu] = pts[j]!;
+              const last = j === pts.length - 1;
+              const nb = last ? i0 + 1 : extra(px!, py!, hb, pu!, 0, nx, -ny, facew);
+              const nt = last ? i0 + 2 : extra(px!, py!, hb, pu!, 1, nx, -ny, facew);
+              idx.push(pb, nb, nt, pb, nt, pt);
+              if (!last && reported) splits.push(i0, nb, (pu! - t[0]) / (t[1] - t[0]));
+              pb = nb;
+              pt = nt;
+            }
+          }
+          if (reported) {
             cuts.push(fidx, i0, cutA ? 1 : 0, cutB ? 1 : 0, ax, ay, bx, by, a.x, a.y, b.x, b.y, key.x, key.y, key.h, key.b, key.own ? 1 : 0);
           }
         }
@@ -548,16 +610,40 @@ export function buildTileMesh(input: BuildInput): MeshData | null {
       const roofHb: [number, number, number, number] = [h0, h1, h0, h1];
       for (let t = 0; t < tris.length; t += 3) {
         const k: [number, number, number] = [tris[t]!, tris[t + 1]!, tris[t + 2]!];
+        const tri: number[] = [];
+        const corners: SubVertex[] = [];
         roofTriangle(flat, k, [...near(k[0]), ...near(k[1]), ...near(k[2])], mpu, (x, y, e0, e1, e2) => {
-          idx.push(vert(x, y, roofHb, e0, e1, 0, 0, e2));
+          tri.push(vert(x, y, roofHb, e0, e1, 0, 0, e2));
+          corners.push([x, y, e0, e1, e2]);
         });
+        if (!g) {
+          idx.push(...tri);
+          continue;
+        }
+        // on the globe: the triangle cut on the grid, its edge distances
+        // (affine over it) interpolated; one inside a cell keeps its own vertices
+        const out: SubVertex[] = [];
+        subdivideTriangle(corners[0]!, corners[1]!, corners[2]!, cell, out);
+        if (out.length === 3 && out.every((p, i) => p === corners[i])) idx.push(...tri);
+        else for (const p of out) idx.push(extra(p[0]!, p[1]!, roofHb, p[2]!, p[3]!, 0, 0, p[4]!));
       }
     }
   }
   if (idx.length === 0) return null;
   const posScale = posScaleFor(E);
+  let zs = 1;
+  if (g) {
+    // the appended vertices' indices, and heights past the format's 4096 m scaled into it
+    const n = v.length / STAGING;
+    for (let i = 0; i < idx.length; i++) if (idx[i]! < 0) idx[i] = n - 1 - idx[i]!;
+    for (let i = 1; i < splits.length; i += 3) if (splits[i]! < 0) splits[i] = n - 1 - splits[i]!;
+    let top = 0;
+    for (const f of feats) top = Math.max(top, f.h0, f.h1, f.b0, f.b1);
+    zs = Math.max(1, (top * 16) / 65535);
+  }
   return {
-    vertices: packVertices(v, posScale),
+    ...(g ? { zs, splits: new Float64Array(splits) } : {}),
+    vertices: packVertices(X.length ? v.concat(X) : v, posScale, zs),
     posScale,
     indices: new Uint32Array(idx),
     extent: E,

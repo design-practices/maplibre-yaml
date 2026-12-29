@@ -22,7 +22,7 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix } from "../shared/adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer } from "../shared/static-layer";
-import { VariantGate, isMercatorVariant } from "../shared/projection";
+import { isMercatorVariant } from "../shared/projection";
 import { acquirePool, releasePool, WorkerUnavailableError } from "../shared/workers";
 import { selectTiles } from "../shared/tile-select";
 import { link, resolveTexture } from "../shared/gl";
@@ -55,7 +55,6 @@ export const fillDeps = {
   runtimeFloor,
   notDrawnWarning,
   StaticLayer,
-  VariantGate,
   isMercatorVariant,
   loadGlobe: () => import("../shared/globe"),
   acquirePool,

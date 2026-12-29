@@ -1,5 +1,5 @@
 /*! @license
- * graticule and route — docs example effects for maplibre-yaml (MIT).
+ * graticule, route and bands — docs example effects for maplibre-yaml (MIT).
  */
 
 /**
@@ -20,7 +20,13 @@
  * line's segments are cut on MapLibre's own line grid, so the dashes keep
  * their spacing and the stroke its width as it curves over the sphere.
  *
- * A page registers both before its documents parse:
+ * `bands` is the extrusion companion (the same page's population towers):
+ * bands every `band` metres up the walls, by `i.world.z` — the height in
+ * metres, on the globe as on Mercator — under a solid roof, both shaded by
+ * the building's own `i.diffuse`. A band tens of kilometres tall is what
+ * reads on a tower seen from space.
+ *
+ * A page registers all three before its documents parse:
  *
  *   import { registerEffect, backends, z } from "@maplibre-yaml/effects";
  *   import { register } from "/effects-examples/graticule.js";
@@ -32,6 +38,7 @@ const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 /** The effects' types, as a document names them. */
 export const TYPE = "graticule";
 export const ROUTE = "route";
+export const BANDS = "bands";
 
 /** Register the effects through the public API. */
 export function register({ registerEffect, z }) {
@@ -82,6 +89,32 @@ vec4 effect_color(EffectInput i) {
   float on = step(0.45, fract(i.along / u_dash));
   float core = 1.0 - 0.5 * abs(i.across);
   return vec4(u_color * mix(0.25, 1.0, on) * core, 1.0);
+}
+`,
+  });
+  registerEffect({
+    type: BANDS,
+    description: "Bands every few tens of kilometres up an extrusion's walls, under a solid roof.",
+    animated: false,
+    params: z
+      .object({
+        /** The walls' bands, alternating. */
+        wall: hex("#ff8a3d"),
+        alt: hex("#7a2e8f"),
+        /** The roofs. */
+        roof: hex("#ffe08a"),
+        /** Metres of height per band. */
+        band: z.number().positive().default(25000),
+      })
+      .strict(),
+    uniforms: (p) => ({ u_wall: p.wall, u_alt: p.alt, u_roof: p.roof, u_band: p.band }),
+    fallback: (_p, layer) => layer,
+    fragment: /* glsl */ `
+vec4 effect_color(EffectInput i) {
+  float shade = 0.55 + 0.45 * i.diffuse;
+  if (i.isRoof) return vec4(u_roof * shade, 1.0);
+  vec3 c = mix(u_wall, u_alt, step(0.5, fract(i.world.z / u_band)));
+  return vec4(c * shade, 1.0);
 }
 `,
   });

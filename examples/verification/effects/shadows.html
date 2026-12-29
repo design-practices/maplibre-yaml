@@ -27,6 +27,8 @@
       layers=1  also cast from a PLAIN extrusion (no effect) through shadows.layers
       (block F sits far north, at 60°: the latitude-drift probe flies there)
       failfb=1  re-attach the shadows with their framebuffer forced incomplete (absence)
+      projection=globe  the scene on a globe map: shadows at this zoom (MapLibre renders it
+                flat), none on the sphere — zoom out to see the buildings draw without them
       fx=0    = no effects package: the static fallback
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
@@ -162,6 +164,9 @@
     if (shadowsOn) {
       doc.lighting = { shadows: { color: "#1a2040", opacity, ...(q.get("layers") === "1" && scene === "seam" ? { layers: ["plain"] } : {}) } };
     }
+    // projection=globe: the same scene on a globe map (ml-chh.20, D3): shadows
+    // draw where MapLibre renders it flat (this zoom), none on the sphere
+    if (q.get("projection") === "globe") doc.projection = { type: "globe" };
     const parsed = YAMLParser.safeParseMapBlock(JSON.stringify(doc));
     if (!parsed.success) {
       const el = document.createElement("div");

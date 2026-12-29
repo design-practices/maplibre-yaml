@@ -106,8 +106,14 @@ export const STAGING = 12;
 
 const quantZ = (m: number) => Math.min(65535, Math.max(0, Math.round(m * Z_SCALE)));
 
-/** Pack staging floats into the GPU layout. */
-export function packVertices(staging: ArrayLike<number>, posScale: number): Uint8Array {
+/**
+ * Pack staging floats into the GPU layout. Heights and face heights are
+ * stored ÷ `zs`, which the backend multiplies back through `u_fx_zex`: 1
+ * for every Mercator mesh; more only for a mesh built for the globe whose
+ * heights pass 4096 m (mesh-build.ts).
+ */
+export function packVertices(staging: ArrayLike<number>, posScale: number, zs = 1): Uint8Array {
+  const k = 1 / zs;
   const count = staging.length / STAGING;
   const out = new Uint8Array(count * VERTEX_BYTES);
   const dv = new DataView(out.buffer);
@@ -119,12 +125,12 @@ export function packVertices(staging: ArrayLike<number>, posScale: number): Uint
     const top = roof || v > 0.5;
     dv.setUint16(o + VB.posz, Math.round(staging[s]! * posScale), true);
     dv.setUint16(o + VB.posz + 2, Math.round(staging[s + 1]! * posScale), true);
-    dv.setUint16(o + VB.posz + 4, quantZ(top ? h0 : b0), true);
-    dv.setUint16(o + VB.posz + 6, quantZ(top ? h1 : b1), true);
+    dv.setUint16(o + VB.posz + 4, quantZ((top ? h0 : b0) * k), true);
+    dv.setUint16(o + VB.posz + 6, quantZ((top ? h1 : b1) * k), true);
     if (roof) writeUv(dv, o, staging[s + 6]! / EDGE_RANGE, v / EDGE_RANGE);
     else writeUv(dv, o, staging[s + 6]!, v);
-    dv.setUint16(o + VB.fh, toHalf(roof ? 0 : Math.max(0, h0) - Math.max(0, b0)), true);
-    dv.setUint16(o + VB.fh + 2, toHalf(roof ? 0 : Math.max(0, h1) - Math.max(0, b1)), true);
+    dv.setUint16(o + VB.fh, toHalf(roof ? 0 : (Math.max(0, h0) - Math.max(0, b0)) * k), true);
+    dv.setUint16(o + VB.fh + 2, toHalf(roof ? 0 : (Math.max(0, h1) - Math.max(0, b1)) * k), true);
     dv.setInt8(o + VB.nrm, Math.round(nx * 127));
     dv.setInt8(o + VB.nrm + 1, Math.round(ny * 127));
     dv.setUint16(o + VB.facew, toHalf(roof ? Math.min(EDGE_RANGE, staging[s + 10]!) : staging[s + 10]!), true);

@@ -5,20 +5,21 @@
 # start at zoom 13, so none would show from this far out) and with a grid
 # that reads from space.
 #
-# At zoom 2 MapLibre draws the globe as a sphere, and fill and line effects
-# draw there: the example `graticule` effect (/effects-examples/graticule.js)
-# rules the `region` box every 250 km of `i.world`, its mesh cut on
-# MapLibre's own fill grid, so the lines curve with the globe; its line
-# companion `route` dashes the great-circle route from New York to London
-# every 400 km of `i.along`, the stroke as wide as its static line anywhere
-# on the sphere. (Extrusion effects are still pending on the sphere, bead
-# ml-chh.20: they show their static layers there with one warning.)
+# At zoom 3, tilted 40°, MapLibre draws the globe as a sphere, and every kind of layer
+# effect draws there: the example `graticule` effect
+# (/effects-examples/graticule.js) rules the `region` box every 250 km of
+# `i.world`, its mesh cut on MapLibre's own fill grid, so the lines curve
+# with the globe; its line companion `route` dashes the great-circle route
+# from New York to London every 400 km of `i.along`, the stroke as wide as
+# its static line anywhere on the sphere; and its extrusion companion
+# `bands` stripes six population towers every 25 km of `i.world.z`, each
+# tower standing where the static fill-extrusion would.
 type: map
 id: on-globe-far
 config:
-  center: [-74, 40]
-  zoom: 2
-  pitch: 0
+  center: [-72, 40.5]
+  zoom: 3
+  pitch: 40
   bearing: 0
   mapStyle:
     version: 8
@@ -50,6 +51,20 @@ sources:
       geometry:
         type: LineString
         coordinates: [[-73.78, 40.64], [-70.48, 42.54], [-66.98, 44.34], [-63.26, 46.02], [-59.32, 47.58], [-55.15, 48.99], [-50.75, 50.25], [-46.13, 51.33], [-41.3, 52.22], [-36.3, 52.9], [-31.17, 53.37], [-25.95, 53.62], [-20.7, 53.64], [-15.47, 53.42], [-10.32, 52.99], [-5.3, 52.33], [-0.45, 51.47]]
+  # The region's six largest metropolitan areas by population (US Census
+  # 2020 metropolitan statistical areas; Statistics Canada 2021 census
+  # metropolitan areas), each a square about 75 km a side on its city.
+  metros:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - { type: Feature, properties: { name: New York, population: 20140470 }, geometry: { type: Polygon, coordinates: [[[-74.46, 41.05], [-73.56, 41.05], [-73.56, 40.37], [-74.46, 40.37], [-74.46, 41.05]]] } }
+        - { type: Feature, properties: { name: Washington, population: 6385162 }, geometry: { type: Polygon, coordinates: [[[-77.49, 39.25], [-76.59, 39.25], [-76.59, 38.57], [-77.49, 38.57], [-77.49, 39.25]]] } }
+        - { type: Feature, properties: { name: Philadelphia, population: 6245051 }, geometry: { type: Polygon, coordinates: [[[-75.62, 40.29], [-74.72, 40.29], [-74.72, 39.61], [-75.62, 39.61], [-75.62, 40.29]]] } }
+        - { type: Feature, properties: { name: Toronto, population: 6202225 }, geometry: { type: Polygon, coordinates: [[[-79.83, 43.99], [-78.93, 43.99], [-78.93, 43.31], [-79.83, 43.31], [-79.83, 43.99]]] } }
+        - { type: Feature, properties: { name: Boston, population: 4941632 }, geometry: { type: Polygon, coordinates: [[[-71.51, 42.7], [-70.61, 42.7], [-70.61, 42.02], [-71.51, 42.02], [-71.51, 42.7]]] } }
+        - { type: Feature, properties: { name: Montreal, population: 4291732 }, geometry: { type: Polygon, coordinates: [[[-74.02, 45.84], [-73.12, 45.84], [-73.12, 45.16], [-74.02, 45.16], [-74.02, 45.84]]] } }
 layers:
   - id: ground
     type: background
@@ -95,3 +110,14 @@ layers:
       type: route
       color: "#ffd166"
       dash: 400000
+  - id: metros
+    type: fill-extrusion
+    source: metros
+    paint:
+      # The static fallback: plain grey towers. Heights are exaggerated to
+      # read from space: 15 m per thousand residents, New York about 300 km tall.
+      fill-extrusion-color: "#b8b8b8"
+      fill-extrusion-height: ["*", ["get", "population"], 0.015]
+    effect:
+      type: bands
+      band: 25000

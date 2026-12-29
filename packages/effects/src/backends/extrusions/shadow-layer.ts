@@ -46,6 +46,7 @@ import { castersOf, casterAbsence, onCasters, type PreparedFrame } from "./caste
 import { layerOrder } from "./adapter";
 import { zoomFactor } from "./interp";
 import { link } from "../shared/gl";
+import { isMercatorVariant } from "../shared/projection";
 import { offscreenScale, scaledSize } from "../shared/budget";
 import { shadowVector, SHADOW_LAYER_ID, type ShadowDebug, type ShadowStats, type ShadowStyle } from "./shadows";
 
@@ -286,7 +287,10 @@ export class ShadowLayer {
   private prerender(gl: WebGL2RenderingContext, args: unknown): void {
     this.drawn = false;
     this.stats.lastMaskDraws = 0;
-    if (this.status !== "active") return;
+    // On the sphere and through the transition: no ground shadow, silently
+    // (D3, ml-chh.20.1) — they draw whenever MapLibre draws the mercator
+    // variant, a globe map from about z12 up included.
+    if (this.status !== "active" || !isMercatorVariant(args)) return;
     // Every caster prepares this frame, sun up or down: buildings and their
     // shadows share one tile set, and a shadow-only caster keeps meshing.
     const frames: PreparedFrame[] = [];
@@ -325,8 +329,9 @@ export class ShadowLayer {
     gl.uniform1f(m["u_fx_cover"]!, add ? 0.2 * sv.coverage : sv.coverage);
     gl.uniform2f(m["u_fx_k"]!, sv.k[0], sv.k[1]);
     for (const f of frames) {
-      gl.uniform1f(m["u_fx_zex"]!, f.zex);
       for (const d of f.draws) {
+        // × a globe mesh's stored height scale (one drawn while crossing z12)
+        gl.uniform1f(m["u_fx_zex"]!, f.zex * d.mesh.zs);
         gl.uniformMatrix4fv(m["u_fx_matrix"]!, false, d.matrix);
         gl.uniform1f(m["u_fx_unit"]!, d.mesh.unit);
         gl.uniform1f(m["u_fx_mpu"]!, d.groundMpu);

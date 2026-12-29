@@ -50,18 +50,24 @@
  *   that does not compile, or a texture that never arrives (or whose URL
  *   the host's `refuseUrl` refuses, never requested) each declare absence
  *   — one warning, static layer visible.
- * - **On a globe map** (ml-chh.20, the street-zoom rule): the backend
- *   decides by the projection variant MapLibre draws each frame
- *   (`args.shaderData`), not the projection type. On the `mercator`
- *   variant — a globe map from about z12 up — it draws and casts with the
- *   same programs as on a Mercator map. On the sphere, while the wall and
- *   roof globe cells are pending, it suspends one task after the frame that
- *   saw it (`onVariant`): the static layer shows, one warning in the guard's
- *   wording, no ground shadow, the custom layer stays to see the variant
- *   return; the next flat frame hides the static layer and draws again. A
- *   shadow-only caster only stops and resumes casting, silently (ground
- *   shadows on the sphere are deferred, D3). The depth prepass's stages
- *   are depth-stage.ts.
+ * - **On a globe map** (ml-chh.20): the backend decides by the projection
+ *   variant MapLibre draws each frame (`args.shaderData`), not the
+ *   projection type. On the `mercator` variant — a Mercator map, and a
+ *   globe map from about z12 up — it draws and casts with today's programs
+ *   and meshes, unchanged. On the sphere and through the transition (U5) it
+ *   draws through the lazy globe chunk (backends/globe.js, shared/globe.ts
+ *   `GlobePrograms`: one for the colour pass and one for the depth prepass,
+ *   `FX_PROJECT` as `projectTileFor3D`, each tile's projection uniforms with
+ *   the metres → mercator height factor in its fallback matrix, so heights
+ *   reach the GPU in metres for both — MapLibre's static fill-extrusion on
+ *   the globe, far side included, D7), fetched on the first such frame —
+ *   the static layer shows until it arrives, without a warning — with
+ *   meshes cut on MapLibre's fill-extrusion grid (the request's
+ *   `granularity`, 128 / 2^z and at least 2), cached apart (`…~g`;
+ *   `drawFallback` draws the tile's other mesh while one builds). The
+ *   `i.*` inputs are the Mercator ones (KTD5). Ground shadows draw only on
+ *   the `mercator` variant (D3: the shadow layer skips the sphere,
+ *   silently). The depth prepass's stages are depth-stage.ts.
  */
 
 import type { Map as MapLibreMap, CustomLayerInterface } from "maplibre-gl";
@@ -81,7 +87,8 @@ import { AnimationGate } from "../../animation";
 import { probeTiles, probeMainMatrix, type TileView, type TileCoord } from "./adapter";
 import { effectsUnsupported, runtimeFloor, notDrawnWarning } from "../shared/guard";
 import { StaticLayer, type Status } from "../shared/static-layer";
-import { VariantGate } from "../shared/projection";
+import { isMercatorVariant } from "../shared/projection";
+import type { GlobePrograms, patchSplits } from "../shared/globe";
 import { acquirePool, releasePool, WorkerUnavailableError, type MeshWorkerPool } from "./workers";
 import { readCuts, type MeshData } from "./mesh-build";
 import { VERTEX_BYTES, VB } from "./vertex-format";
@@ -128,6 +135,17 @@ interface GpuMesh {
   bytes: number;
   /** The tile's feature table (null when the effect reads none). */
   table: FeatureTable | null;
+  /** Its heights' scale (mesh-build.ts `MeshData.zs`; 1 but on the globe past 4096 m). */
+  zs: number;
+  /** A subdivided mesh's wall cuts, for the seam patches (mesh-build.ts `MeshData.splits`). */
+  splits?: Float64Array;
+}
+
+/** The lazy globe chunk (backends/globe.js), once loaded: its patch helper, and the colour pass's and the depth prepass's programs. */
+interface Globe {
+  patch: typeof patchSplits;
+  p: GlobePrograms;
+  d: GlobePrograms;
 }
 
 interface Texture {
@@ -203,7 +221,9 @@ class ExtrusionEffect implements ShadowCaster {
   private textures: Texture[] = [];
   private pool: MeshWorkerPool | null = null;
   private readonly slot: StaticLayer;
-  private readonly variant = new VariantGate("extrusion", (reason) => this.onVariant(reason));
+  /** The globe chunk: undefined before the first sphere frame, 0 while it loads. */
+  private globe?: Globe | 0;
+  private fs = "";
   private anchor: WorldAnchor = { merc: [0, 0], metresPerMerc: 1 };
   /** The animation policy, for an `animated` effect only (R19). */
   private gate: AnimationGate | null = null;
@@ -465,7 +485,6 @@ class ExtrusionEffect implements ShadowCaster {
    * caster; a shadow-only caster has no custom layer and only registers.
    */
   private install(): void {
-    this.variant.reset();
     if (!this.shadowOnly) this.reason = undefined;
     if (this.shadowOnly) this.stats.placementOk = 1;
     else this.slot.install();
@@ -491,16 +510,24 @@ class ExtrusionEffect implements ShadowCaster {
     this.teardown();
   }
 
-  private onVariant(reason: string | undefined): void {
-    if (this.status !== "active") return;
-    if (!this.shadowOnly) {
-      this.reason = reason;
-      if (reason) {
-        warnOnce(notDrawnWarning(this.def.type, this.layerId, reason));
-        this.slot.show();
-      } else this.slot.hide();
-    }
-    this.map.triggerRepaint();
+  /**
+   * The first sphere frame: import the globe chunk once, showing the static
+   * layer (one task later: MapLibre allows no style edit inside its frame)
+   * until it arrives, without a warning; then hide it and draw.
+   */
+  private loadGlobe(): void {
+    this.globe = 0;
+    setTimeout(() => this.globe || this.slot.show());
+    import("../shared/globe").then(
+      (m) => {
+        const fail = (message: string) => this.absent(message);
+        this.globe = { patch: m.patchSplits, p: new m.GlobePrograms({ link }, fail), d: new m.GlobePrograms({ link }, fail) };
+        if (this.status !== "active") return;
+        this.slot.hide();
+        this.map.triggerRepaint();
+      },
+      (err: unknown) => this.absent(`the globe projection could not load (${String(err)})`)
+    );
   }
 
   private onEnvironmentChange(): void {
@@ -520,6 +547,7 @@ class ExtrusionEffect implements ShadowCaster {
     // the seam state that patches those meshes' buffers with them.
     this.program = null;
     this.depthProgram = null;
+    if (this.globe) for (const p of [this.globe.p, this.globe.d]) p.dispose();
     for (const t of this.textures) t.tex = null;
     this.prepared = undefined; // its draws name the dead meshes
     this.meshes.clear();
@@ -563,12 +591,12 @@ class ExtrusionEffect implements ShadowCaster {
   // ------------------------------------------------------------------ GL
 
   private initGl(gl: WebGL2RenderingContext): void {
-    const fs = buildFragmentShader(
+    const fs = (this.fs = buildFragmentShader(
       this.def.fragment,
       this.uniforms,
       this.textures.map((t) => t.name),
       this.layout
-    );
+    ));
     this.program = link(gl, buildVertexShader(this.texels), fs, `effect "${this.def.type}"`);
     this.depthProgram = link(gl, DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER, "depth");
     const names = [
@@ -624,6 +652,8 @@ class ExtrusionEffect implements ShadowCaster {
     for (const w of m.warnings) warnOnce(`[effects] ${this.def.type} on "${this.layerId}": ${w}`);
     return {
       key, vao, vbo, ibo, table,
+      zs: m.zs ?? 1,
+      splits: m.splits,
       unit: 1 / m.posScale,
       count: m.indices.length,
       extent: m.extent,
@@ -650,6 +680,7 @@ class ExtrusionEffect implements ShadowCaster {
       for (const m of this.meshes.values()) this.free(m);
       if (this.program) gl.deleteProgram(this.program);
       if (this.depthProgram) gl.deleteProgram(this.depthProgram);
+      if (this.globe) for (const p of [this.globe.p, this.globe.d]) p.dispose(gl);
       for (const t of this.textures) if (t.tex) gl.deleteTexture(t.tex);
     }
     for (const t of this.textures) t.tex = null;
@@ -666,7 +697,7 @@ class ExtrusionEffect implements ShadowCaster {
 
   private render(gl: WebGL2RenderingContext, args: unknown): void {
     const frame = this.prepareFrame(gl, args);
-    if (frame) this.drawColour(gl, frame);
+    if (frame) this.drawColour(gl, frame, args);
   }
 
   /** This frame's prepared tiles; reset when the frame's task ends. */
@@ -686,8 +717,9 @@ class ExtrusionEffect implements ShadowCaster {
    * (`map.redraw()` after a `jumpTo`) is prepared afresh.
    */
   prepareFrame(gl: WebGL2RenderingContext, args: unknown): PreparedFrame | null {
-    // the street-zoom rule first: a frame on the sphere draws and casts nothing, cached or not
-    if (!this.variant.draws(args)) {
+    // the sphere (or the transition) before the globe chunk arrives: nothing drawn, the static layer shown
+    if (!this.globe && !isMercatorVariant(args)) {
+      if (this.globe === undefined && !this.shadowOnly) this.loadGlobe();
       this.stats.tilesDrawn = 0;
       this.lastDrawn = [];
       return null;
@@ -783,7 +815,11 @@ class ExtrusionEffect implements ShadowCaster {
         const mesh = this.meshes.get(key);
         if (mesh) {
           gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-          for (const p of list) gl.bufferSubData(gl.ARRAY_BUFFER, p.vi * VERTEX_BYTES, p.verts);
+          for (const p of list) {
+            gl.bufferSubData(gl.ARRAY_BUFFER, p.vi * VERTEX_BYTES, p.verts);
+            // a subdivided mesh exists only once the globe chunk has loaded
+            if (mesh.splits) (this.globe as Globe).patch(gl, p.vi, p.verts, mesh.splits);
+          }
         }
       }
       this.patches.clear();
@@ -817,9 +853,12 @@ class ExtrusionEffect implements ShadowCaster {
 
     let loadedWithoutBytes = 0;
     let loadedTiles = 0;
+    const sphere = !isMercatorVariant(args);
     for (const coord of this.tiles.coords()) {
       const { z, x, y } = coord.canonical;
-      const key = `${coord.overscaledZ}/${z}/${x}/${y}`;
+      // MapLibre's fill-extrusion granularity on the sphere (its fill setting); none on mercator
+      const g = sphere ? Math.max((128 / 2 ** z) | 0, 2) : 0;
+      const key = `${coord.overscaledZ}/${z}/${x}/${y}${g ? `~${g}` : ""}`;
       const raw = this.tiles.raw(coord);
       if (this.tiles.loaded(coord)) {
         loadedTiles++;
@@ -847,6 +886,7 @@ class ExtrusionEffect implements ShadowCaster {
             ...(this.texels > 0 ? {} : { table: false }),
             z, x, y,
             zoom: coord.overscaledZ,
+            granularity: g,
             ...(this.tiles.reencoded(coord) ? { drift: REENCODED_DRIFT_UNITS } : {}),
           })
           .then((r) => {
@@ -889,6 +929,7 @@ class ExtrusionEffect implements ShadowCaster {
     for (const c of chosen) {
       draws.push({
         mesh: c.mesh,
+        tile: c,
         ...placeTile(main, c, c.mesh.extent, zMerc, this.anchor, T, M),
         // metres → mercator at the CURRENT centre, the scale heights draw at (the shadow offset's)
         groundMpu: 1 / (zMerc * 2 ** c.z * c.mesh.extent),
@@ -908,7 +949,7 @@ class ExtrusionEffect implements ShadowCaster {
         this.seams.remove(k);
         this.patches.delete(k);
         if (m) {
-          const c = k.split("/").slice(1).join("/");
+          const c = k.split(/[/~]/).slice(1, 4).join("/");
           if (this.byCanonical.get(c) === m) this.byCanonical.delete(c);
         }
       }
@@ -926,12 +967,26 @@ class ExtrusionEffect implements ShadowCaster {
     if (pending > 0 || this.ready.size > 0 || this.patches.size > 0 || tablesPending > 0 || this.gate?.running) {
       map.triggerRepaint();
     }
-    return { draws, zoom, zex };
+    return { draws, zoom, zex, zMerc };
   }
 
-  /** The depth prepass and the effect's colour pass over a prepared frame. */
-  private drawColour(gl: WebGL2RenderingContext, { draws, zoom, zex }: PreparedFrame): void {
+  /**
+   * The depth prepass and the effect's colour pass over a prepared frame:
+   * on the sphere, the globe chunk's programs for this variant (each tile's
+   * projection uniforms set as it draws, with the frame's metres → mercator
+   * height factor), else today's.
+   */
+  private drawColour(gl: WebGL2RenderingContext, { draws, zoom, zex, zMerc }: PreparedFrame, args: unknown): void {
     const map = this.map;
+    const opaque = this.blend === "opaque";
+    // (on the sphere prepareFrame draws nothing until the chunk has arrived)
+    const globe = this.globe as Globe;
+    const vp = !isMercatorVariant(args) && globe.p.frame(gl, args, buildVertexShader(this.texels), this.fs, this.loc, true, this.def.type);
+    const vd = vp && this.prepass && opaque && globe.d.frame(gl, args, DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER, this.depthLoc, true, "depth");
+    // a globe program that did not compile: absence follows, one task later
+    if (vp === null || vd === null) return;
+    const loc = vp ? vp.loc : this.loc;
+    const depthLoc = vd ? vd.loc : this.depthLoc;
     if (this.cull) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
@@ -942,6 +997,8 @@ class ExtrusionEffect implements ShadowCaster {
     const setCommon = (loc: Record<string, WebGLUniformLocation | null>, d: (typeof draws)[number]) => {
       gl.uniformMatrix4fv(loc["u_fx_matrix"]!, false, d.matrix);
       gl.uniform1f(loc["u_fx_unit"]!, d.mesh.unit);
+      // the height scale, × the mesh's stored height scale (1 but on the globe past 4096 m)
+      gl.uniform1f(loc["u_fx_zex"]!, zex * d.mesh.zs);
       // One blend factor for the vertex's own height: the height's when it
       // varies with zoom, else the base's (when only one of the two varies,
       // the other's lo == hi and any factor is exact; both zoom-dependent
@@ -950,38 +1007,36 @@ class ExtrusionEffect implements ShadowCaster {
       gl.uniform1f(loc["u_fx_zt"]!, zoomFactor(height.zoomDependent ? height : base, zoom, d.mesh.zoom));
     };
 
-    const opaque = this.blend === "opaque";
     if (this.prepass && opaque && draws.length) {
-      gl.useProgram(this.depthProgram);
-      gl.uniform1f(this.depthLoc["u_fx_zex"]!, zex);
+      gl.useProgram(vd ? vd.program : this.depthProgram);
       gl.colorMask(false, false, false, false);
       for (const d of draws) {
-        setCommon(this.depthLoc, d);
+        setCommon(depthLoc, d);
+        if (vd) vd.place(d.tile, d.mesh.extent, zMerc);
         gl.bindVertexArray(d.mesh.vao);
         gl.drawElements(gl.TRIANGLES, d.mesh.count, gl.UNSIGNED_INT, 0);
       }
       gl.colorMask(true, true, true, true);
     }
 
-    gl.useProgram(this.program);
-    gl.uniform1f(this.loc["u_fx_zex"]!, zex);
-    gl.uniform1f(this.loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
+    gl.useProgram(vp ? vp.program : this.program);
+    gl.uniform1f(loc["u_fx_time"]!, this.gate ? this.gate.time() : 0);
     const sun = this.sun.read(map);
-    gl.uniform3f(this.loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
+    gl.uniform3f(loc["u_fx_sun"]!, sun[0], sun[1], sun[2]);
     this.camera = cameraMetres(map, this.anchor, this.viewHeight || (this.viewHeight = viewHeight(map))) ?? this.camera;
-    gl.uniform3f(this.loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
-    gl.uniform1f(this.loc["u_fx_block"]!, sceneBlock(map));
-    setUniforms(gl, this.loc, this.uniforms);
+    gl.uniform3f(loc["u_fx_camera"]!, this.camera[0], this.camera[1], this.camera[2]);
+    gl.uniform1f(loc["u_fx_block"]!, sceneBlock(map));
+    setUniforms(gl, loc, this.uniforms);
     this.textures.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      const l = this.loc[t.name];
+      const l = loc[t.name];
       if (l) gl.uniform1i(l, unit);
     });
     const tableUnit = this.textures.length;
     if (this.texels > 0) {
       gl.activeTexture(gl.TEXTURE0 + tableUnit);
-      gl.uniform1i(this.loc["u_fx_table"]!, tableUnit);
+      gl.uniform1i(loc["u_fx_table"]!, tableUnit);
     }
     if (!opaque) {
       // R7: the effect's own surfaces all draw; MapLibre's depth still hides them
@@ -990,9 +1045,10 @@ class ExtrusionEffect implements ShadowCaster {
       gl.blendFunc(gl.ONE, this.blend === "additive" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     }
     for (const d of draws) {
-      setCommon(this.loc, d);
-      gl.uniform1f(this.loc["u_fx_mpu"]!, d.mpu);
-      gl.uniform2f(this.loc["u_fx_origin"]!, d.origin[0], d.origin[1]);
+      setCommon(loc, d);
+      gl.uniform1f(loc["u_fx_mpu"]!, d.mpu);
+      gl.uniform2f(loc["u_fx_origin"]!, d.origin[0], d.origin[1]);
+      if (vp) vp.place(d.tile, d.mesh.extent, zMerc);
       if (this.texels > 0) gl.bindTexture(gl.TEXTURE_2D, (d.mesh as GpuMesh).table?.tex ?? null);
       gl.bindVertexArray(d.mesh.vao);
       gl.drawElements(gl.TRIANGLES, d.mesh.count, gl.UNSIGNED_INT, 0);
@@ -1015,7 +1071,7 @@ class ExtrusionEffect implements ShadowCaster {
     const out = [];
     for (const [key, m] of this.meshes) {
       if (!m?.table) continue;
-      const [, z, x, y] = key.split("/").map(Number);
+      const [, z, x, y] = key.split(/[/~]/).map(Number);
       const n = m.table.data.length / (m.table.texels * 4);
       const hashes: number[] = [];
       for (let i = 0; i < n; i++) hashes.push(m.table.hash(i));
@@ -1055,7 +1111,7 @@ class ExtrusionEffect implements ShadowCaster {
   readyPromise(): Promise<void> {
     return new Promise<void>((resolve) => {
       const poll = () => {
-        if (this.status === "absent" || this.status === "detached" || this.status === "suspended" || this.variant.reason) return resolve();
+        if (this.status === "absent" || this.status === "detached" || this.status === "suspended") return resolve();
         const map = this.map;
         const zoom = map.getZoom();
         const idleOk =

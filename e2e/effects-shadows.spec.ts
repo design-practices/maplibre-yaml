@@ -575,6 +575,40 @@ test.describe(`ground shadows on maplibre-gl ${VENDOR_VERSION} (ml-3mwb U7)`, ()
     expectMetres(sharp, expected, "devicePixelRatio 2");
     expect(g.errors, g.errors.join("\n")).toEqual([]);
   });
+
+  // ml-chh.20 D3: ground shadows on the sphere are deferred (ml-chh.20.1)
+  test("13. on a globe map: the shadows draw at street zoom, where MapLibre renders flat; on the sphere none, with no warning, the buildings still drawn; back at street zoom they draw again", async ({ page }) => {
+    test.skip(!/^(5\.(2[4-9]|[3-9]\d)|[6-9]\.)/.test(VENDOR_VERSION), `a globe map needs maplibre-gl 5.24 (running ${VENDOR_VERSION})`);
+    test.setTimeout(180_000);
+    const g = await guard(page);
+    await open(page, "scene=seam&projection=globe&az=180&alt=35&opacity=0.5");
+    const h = await page.evaluate(() => (window as any).__sh.BLOCKS.A.h as number);
+    const expected = h / Math.tan(35 * RAD);
+    const street = await northRun(page, "A");
+    expectMetres(street, expected, "on a globe map at street zoom");
+    expect(street.stats.lastMaskDraws, "the mask draws at street zoom").toBeGreaterThan(0);
+
+    const sphere = await page.evaluate(async () => {
+      const s = (window as any).__sh;
+      s.map.jumpTo({ zoom: 4 });
+      await s.settle();
+      await new Promise((r) => setTimeout(r, 300));
+      await s.settle();
+      const fx = s.effects()[0];
+      return { lastMaskDraws: s.shadows().stats.lastMaskDraws, active: s.shadows().active, fx: { active: fx.active, reason: fx.reason, tiles: fx.handle.stats.tilesDrawn } };
+    });
+    console.log(`[shadows globe] maplibre-gl ${VENDOR_VERSION}: street ${JSON.stringify(street.stats)}, sphere ${JSON.stringify(sphere)}`);
+    expect(sphere.lastMaskDraws, "no shadow on the sphere").toBe(0);
+    expect(sphere.active, "the shadows stay attached (they draw again at street zoom)").toBe(true);
+    expect(sphere.fx.active, `the buildings' effect draws on the sphere: ${sphere.fx.reason}`).toBe(true);
+
+    const back = await northRun(page, "A");
+    expectMetres(back, expected, "back at street zoom");
+    expect(back.stats.lastMaskDraws).toBeGreaterThan(0);
+    expect(shadowWarnings(g), g.warnings.join("\n")).toEqual([]);
+    expect(g.warnings.filter((w) => /is not drawn/.test(w)), g.warnings.join("\n")).toEqual([]);
+    expect(g.errors, g.errors.join("\n")).toEqual([]);
+  });
 });
 
 test(`8. maplibre-gl 4 (${VENDOR_VERSION}): the effect and the shadows declare absence, the static map renders`, async ({ page }) => {

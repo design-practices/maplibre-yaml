@@ -6,9 +6,11 @@
  * terrain cell by the capability it lacks, terrain below maplibre-gl 6.23 by
  * that floor, never by a bead. Also: the runtime part stays equal to
  * contract-matrix.json, a live terrain switch still suspends and restores,
- * a globe map is decided per frame by the projection variant (ml-chh.20:
- * tests/projection.test.ts has the backends' side), and the warnings keep
- * the phrases the browser specs match.
+ * every kind's globe cell is built, so a globe map at or above 5.24 is
+ * supported at attach and each backend picks its program per frame by the
+ * projection variant (ml-chh.20: tests/projection.test.ts has the
+ * backends' side), and the warnings keep the phrases the browser specs
+ * match.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -16,7 +18,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { effectsUnsupported, runtimeFloor, type GuardKind } from "../src/backends/shared/guard";
-import { variantUnsupported } from "../src/backends/shared/projection";
 import { CONTRACT_MATRIX_RUNTIME } from "../src/contract-matrix-runtime";
 import { attachFill } from "../src/backends/fills/impl";
 import { fillDeps } from "../src/backends/fills/deps";
@@ -109,25 +110,11 @@ describe("effectsUnsupported (backends/shared/guard.ts)", () => {
     }
   });
 
-  it("on a globe map at attach every kind is supported: the projection variant decides per frame (ml-chh.20)", () => {
+  it("on a globe map at attach every kind is supported: every globe cell is built (ml-chh.20)", () => {
+    for (const k of ["wall", "roof", "fill", "line", "frame"] as const) expect(CONTRACT_MATRIX_RUNTIME[k].globe.status, k).toBe("built");
     for (const version of ["5.24.0", "6.12.0", undefined]) {
       for (const k of KINDS) expect(effectsUnsupported(env({ version, globe: true }), k), `${k} on ${version}`).toBeUndefined();
     }
-  });
-
-  it("on the sphere, a kind whose globe cell is pending names the capability it lacks — no bead id; the fill's, the line's and the frame's are built", () => {
-    const sphere = { shaderData: { variantName: "globe" } };
-    for (const k of ["extrusion"] as const) {
-      const reason = variantUnsupported(sphere, k)!;
-      // the guard's own wording for a pending cell (a Mercator map with the globe's status, as the guard read it before ml-chh.20)
-      expect(reason).toBe(`effects on ${LABELS[k]} are not available on globe yet`);
-      expect(reason).not.toMatch(/ml-/);
-    }
-    expect(variantUnsupported(sphere, "frame")).toBeUndefined();
-    expect(variantUnsupported(sphere, "fill")).toBeUndefined();
-    expect(variantUnsupported(sphere, "line")).toBeUndefined();
-    expect(variantUnsupported({ shaderData: { variantName: "mercator" } }, "extrusion")).toBeUndefined();
-    expect(effectsUnsupported(env({ version: "6.23.0", terrain: true }), "fill")).toBe("terrain is not available for fills yet");
   });
 
   it("globe below its 5.24 floor names the floor", () => {
@@ -164,13 +151,6 @@ describe("effectsUnsupported (backends/shared/guard.ts)", () => {
       for (const k of KINDS) {
         const reason = effectsUnsupported(env(m), k)!;
         expect(reason, JSON.stringify(m)).toBeTruthy();
-        expect(reason).not.toMatch(/\bml-[a-z0-9]/);
-        for (const bead of BEADS) expect(reason).not.toContain(bead);
-      }
-    }
-    for (const k of KINDS) {
-      for (const p of [{ shaderData: { variantName: "globe" } }]) {
-        const reason = variantUnsupported(p, k) ?? "";
         expect(reason).not.toMatch(/\bml-[a-z0-9]/);
         for (const bead of BEADS) expect(reason).not.toContain(bead);
       }
@@ -245,18 +225,13 @@ describe("the backends ask the guard", () => {
     ]);
   });
 
-  it("on the sphere: the layer warning says which capability is missing, in the same phrasing (ml-chh.20)", async () => {
-    // extrusions: their globe cell is still pending (fills and lines draw on the sphere: tests/fills-globe.test.ts, tests/lines-globe.test.ts)
-    const map = fakeMap("roads", "fill-extrusion");
+  it("globe below its floor: an extrusion effect declares absence at attach, in the same phrasing", () => {
+    const map = Object.assign(fakeMap("roads", "fill-extrusion"), { version: "5.10.0" });
     map.getProjection = () => ({ type: "globe" });
     const handle = extrusions.attach({ map: map as never, layerId: "roads", definition: def, params: {}, options: {} });
     handles.push(handle);
-    await settle();
-    expect(handle.active).toBe(true); // nothing is decided before a frame says the variant
-    map.custom.get(handle.customLayerId!)!.render(map.gl, { ...frameArgs, shaderData: { variantName: "globe" } });
-    await settle();
     expect(handle.active).toBe(false);
-    expect(handle.reason).toBe("effects on extrusions are not available on globe yet");
+    expect(handle.reason).toBe("globe needs maplibre-gl 5.24 or later (running 5.10.0)");
     const [line, ...rest] = warnings();
     expect(rest).toEqual([]);
     expect(line).toContain("is not drawn");

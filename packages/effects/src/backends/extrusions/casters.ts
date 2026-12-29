@@ -25,11 +25,17 @@ export interface CasterMesh {
   /** The overscaled zoom the mesh was built at. */
   zoom: number;
   interp: MeshData["interp"];
+  /** Its stored heights' scale (mesh-build.ts `MeshData.zs`): 1 but on the globe past 4096 m. */
+  zs: number;
+  /** Tile units per tile (the vertex positions' extent). */
+  extent: number;
 }
 
 /** One tile of a caster's frame. */
 export interface FrameDraw {
   mesh: CasterMesh;
+  /** The tile drawn (its canonical coordinates and world copy): a globe frame's per-tile projection. */
+  tile: { z: number; x: number; y: number; wrap: number };
   /** Tile units (x, y) + metres (z) → clip. */
   matrix: Float32Array;
   /** Metres per tile unit at the anchor (the colour pass's `fx_v_world`, fixed at attach). */
@@ -50,6 +56,8 @@ export interface PreparedFrame {
   zoom: number;
   /** The effect's height scale at this zoom. */
   zex: number;
+  /** Metres → mercator at the map centre: the heights' factor in each tile's matrix. */
+  zMerc: number;
 }
 
 /** An extrusion layer that casts. */

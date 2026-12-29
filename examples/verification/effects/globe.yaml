@@ -5,15 +5,17 @@
 # A globe map renders flat (MapLibre's `mercator` projection variant) from
 # about zoom 12 up, where an effect draws as on a Mercator map (doc=contract
 # with projection=globe, at 16.2, shows that). Here, at zoom 4 with no pitch,
-# the sphere fills the frame: the frame kind (the palette pass), the fill
-# and the line draw (ml-chh.20 U1, U3, U4); the extrusion kind, whose
-# globe cell is pending, suspends with one warning and its static layer
-# renders.
+# the sphere fills the frame and every kind draws: the frame kind (the
+# palette pass), the fill, the line, and the extrusion's walls and roof
+# (ml-chh.20 U1, U3–U5), with no warning.
 #
 # Hermetic GeoJSON over the local background style, in contract.yaml's
 # three columns: a ~6° park (fill) on the left, a ~10° zigzag (line) in the
-# middle, a ~1°-wide block 300 km tall (fill-extrusion) on the right. The
-# demo page registers `contract-shade` for this document as for doc=contract.
+# middle, a 4°-wide block 300 km tall (fill-extrusion) on the right, across
+# the z4 tile edge at 40.98°N (its walls are cut there and stitched, on the
+# sphere's subdivided meshes). The demo page registers `contract-shade` for
+# this document as for doc=contract; `only=block` keeps the block's effect
+# alone (a page whose only effects are extrusions).
 type: map
 id: globe
 config:
@@ -47,7 +49,7 @@ sources:
       properties: {}
       geometry:
         type: Polygon
-        coordinates: [[[-63, 40.5], [-62, 40.5], [-62, 39.5], [-63, 39.5], [-63, 40.5]]]
+        coordinates: [[[-65, 41.5], [-61, 41.5], [-61, 37.5], [-65, 37.5], [-65, 41.5]]]
 layers:
   - id: ground
     type: background
