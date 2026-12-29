@@ -2,6 +2,9 @@
 
 > **Experimental.** The API may change in a minor release. Pin the version.
 > The package name is provisional and may change in a later release.
+> **Not published to npm yet.** It will be published under its final name when
+> the packages move to their new namespace; until then, build it from this
+> repository. The commands below are how it will be used once published.
 
 Draws OGC 3D Tiles in [maplibre-yaml](https://docs.maplibre-yaml.org) maps.
 A document declares a `3d-tiles` source and layer: any tileset by `url:`, or
