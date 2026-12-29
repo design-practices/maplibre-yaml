@@ -118,6 +118,30 @@ describe("no host registered", () => {
     expect(side.layerOrder()).toEqual(["water", "city", "labels"]);
   });
 
+  it("a host registered later takes the no-host line off the element's notice, and the host may warn again", async () => {
+    const { side, map, place } = fakeSide({ sources: { city: CITY }, order: ["labels"] });
+    const withdrawNotices = vi.fn();
+    const el = { withdrawNotices };
+    (map as Obj)["getContainer"] = () => ({ closest: (sel: string) => (sel === "ml-map" ? el : null) });
+    side.claimedLayerIds.add("city");
+    await addTilesLayer(side, layer(), "labels", true);
+    expect(side.callbacks.onLayerWarning).toHaveBeenCalledTimes(1);
+    const { host, calls } = fakeHost(place);
+    registerTilesHost(host);
+    expect(withdrawNotices).toHaveBeenCalledWith("layer:city");
+    // The host's own word about the layer (a tileset that didn't load) shows.
+    calls[0]!.context.warn("The 3d-tiles layer \"city\" could not load its tileset.");
+    expect(side.callbacks.onLayerWarning).toHaveBeenCalledTimes(2);
+  });
+
+  it("the element's withdrawNotices is the one the chunk calls (ml-map keeps the method)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const source = readFileSync(join(__dirname, "../../src/components/ml-map.ts"), "utf8");
+    expect(source).toMatch(/private withdrawNotices\(\.\.\.about: string\[\]\): void/);
+    expect(source).toContain("const about = `layer:${context.layerId}`;");
+  });
+
   it("a layer removed before the host registers is not added by it", async () => {
     const { side, place } = fakeSide({ sources: { city: CITY } });
     await addTilesLayer(side, layer(), undefined, true);
