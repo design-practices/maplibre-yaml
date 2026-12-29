@@ -1748,6 +1748,29 @@
       "docsSee": "Internal fetch-retry behaviour with nothing to see on a page. The DataFetcher API page is not served (/reference/api/@maplibre-yaml/core/classes/datafetcher/ returns 404).",
       "docsGap": "non-visual",
       "docsGapNote": "Use the row's node one-liner. Pass = `rejected: aborted` then `fetch calls: 1`. Also run `pnpm --filter @maplibre-yaml/core exec vitest run tests/data/data-fetcher.test.ts -t \"external abort signal\"`."
+    },
+    {
+      "id": "remove-dead-loading-manager",
+      "packages": [
+        "@maplibre-yaml/core: minor"
+      ],
+      "summary": "The unused `LoadingManager` loading UI left the public API (`LoadingManager`, `LoadingConfig`, `LoadingEvents`, `LoadingState`, `loadingStyles`, `injectLoadingStyles`). It was superseded by the smaller loading indicator `<ml-map>` renders itself; nothing on a page changes.",
+      "theme": "fixes",
+      "demo": null,
+      "see": "Run `pnpm --filter @maplibre-yaml/core exec vitest run tests/scrollytelling/css-custom-property-defaults.test.ts tests/lazy-chunks.test.ts` — pass = both files pass with no `ui/` import. In node: `node --input-type=module -e \"import('./packages/core/dist/index.js').then(m=>console.log('LoadingManager' in m, 'loadingStyles' in m))\"` after a build prints `false false`. Before the change it printed `true true`.",
+      "specs": [
+        {
+          "file": "packages/core/tests/lazy-chunks.test.ts",
+          "grep": "the loading manager was removed"
+        }
+      ],
+      "command": "pnpm --filter @maplibre-yaml/core exec vitest run tests/scrollytelling/css-custom-property-defaults.test.ts",
+      "gap": "no-demo",
+      "gapNote": "A removal with nothing to see: a page that used the old overlay already ignores these exports. The node one-liner plus the grep-able test comment are the human check.",
+      "demoAlt": [],
+      "docsSee": "The typedoc API reference regenerates without the LoadingManager class page; no docs page can show an absent export.",
+      "docsGap": "non-visual",
+      "docsGapNote": "After `pnpm build`, confirm `docs/src/content/docs/reference/api/@maplibre-yaml/core/classes/loadingmanager/` is not generated and the docs build passes."
     }
   ]
 }

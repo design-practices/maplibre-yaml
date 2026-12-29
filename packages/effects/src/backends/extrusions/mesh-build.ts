@@ -60,14 +60,14 @@ import { footprintKey, keyHash, idHash, type FootprintKey } from "../shared/feat
 import { compileBindings, evaluateRow, writeRow, type RowValues } from "../shared/feature-rows";
 
 /** Doubles per cut-wall record. */
-export const CUT_STRIDE = 17;
+const CUT_STRIDE = 17;
 
 const EARTH_CIRCUMFERENCE = 40075016.68557849;
 /** Height/base are hashed at this zoom when they vary with zoom. */
 const HASH_ZOOM = 16;
 
 /** What the worker needs to know about the static layer. */
-export interface LayerExpressions {
+interface LayerExpressions {
   sourceLayer: string;
   filter?: unknown;
   height?: unknown;

@@ -17,7 +17,7 @@ import { extensionSlot, registerExtension, type MessagesExtension } from "../ext
 import { getDecoder } from "../formats/decoders.js";
 
 /** How long a problem waits for the chunk before it shows bare (a stalled request never settles). */
-export const MESSAGES_WAIT_MS = 4000;
+const MESSAGES_WAIT_MS = 4000;
 
 /** The catalogue, if it is registered. */
 export function messagesNow(): MessagesExtension | undefined {

@@ -67,7 +67,7 @@ let devBuildOverride: boolean | undefined;
  * loading the CDN build has no `import.meta.env` at all, so this is `false`
  * there and the hostname rule decides.
  */
-export function isBundlerDevBuild(): boolean {
+function isBundlerDevBuild(): boolean {
   try {
     if ((globalThis as Record<string, unknown>)[DEV_FLAG] === true) return true;
   } catch {

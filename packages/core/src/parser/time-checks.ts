@@ -41,10 +41,10 @@ import { positionForKey, positionForPath, type ValidationWarning } from "./valid
  * pass through to MapLibre. (`{range}` is a glyphs-URL token, never a
  * source's.)
  */
-export const MAPLIBRE_TILE_TOKENS: readonly string[] = ["z", "x", "y", "quadkey", "bbox-epsg-3857", "ratio", "prefix"];
+const MAPLIBRE_TILE_TOKENS: readonly string[] = ["z", "x", "y", "quadkey", "bbox-epsg-3857", "ratio", "prefix"];
 
 /** An error this check found (the parser's ParseError shape). */
-export interface TimeCheckError {
+interface TimeCheckError {
   path: string;
   message: string;
   line?: number;

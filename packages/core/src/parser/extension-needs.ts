@@ -84,11 +84,6 @@ export function classifyNeededBy(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Whether a document needs the `classify` slot. */
-export function usesClassify(value: unknown): boolean {
-  return classifyNeededBy(value) !== undefined;
-}
-
 /** How the card names the source at `path`: `source "w"`, or `the source of layer "l"`. */
 function sourceLabel(value: Obj, version: 1 | 2, path: (string | number)[]): string {
   if (path[path.length - 2] === "sources") return `source "${String(path[path.length - 1])}"`;
@@ -103,7 +98,7 @@ function sourceLabel(value: Obj, version: 1 | 2, path: (string | number)[]): str
  * grid)`, `source "p" (a PMTiles URL)`), or undefined. `version` as the
  * checks take it: 1 for a v1 map or a story.
  */
-export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | undefined {
+function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | undefined {
   if (!isObject(value)) return undefined;
   for (const { source, path, runtime } of sourcesOf(value, version)) {
     const label = () => sourceLabel(value, version, path);
@@ -136,13 +131,8 @@ export function sourceChecksNeededBy(value: unknown, version: 1 | 2): string | u
   return undefined;
 }
 
-/** Whether a document needs the `source-checks` slot. */
-export function usesSourceChecks(value: unknown, version: 1 | 2): boolean {
-  return sourceChecksNeededBy(value, version) !== undefined;
-}
-
 /** What in a document needs the `sun` slot (`light.sun`), or undefined. */
-export function sunNeededBy(value: unknown, version: 1 | 2): string | undefined {
+function sunNeededBy(value: unknown, version: 1 | 2): string | undefined {
   const root = isObject(value) && version === 2 ? value["style"] : value;
   const light = isObject(root) ? root["light"] : undefined;
   return isObject(light) && light["sun"] !== undefined ? "light.sun" : undefined;

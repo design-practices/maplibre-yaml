@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 export const GALLERY_ASSETS = join(REPO, 'docs/public/gallery-assets');
 
 const CONTENT_TYPES: Record<string, string> = {

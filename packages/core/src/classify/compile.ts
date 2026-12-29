@@ -373,7 +373,7 @@ export function compileClassify(record: ClassifyRecord): CompiledClassify {
 }
 
 /** AND a compiled guard onto an authored filter. */
-export function combineFilters(authored: unknown, guard: unknown[] | undefined): unknown {
+function combineFilters(authored: unknown, guard: unknown[] | undefined): unknown {
   if (!guard) return authored;
   if (authored === undefined || authored === null) return guard;
   return ["all", authored, guard];

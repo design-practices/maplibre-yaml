@@ -50,7 +50,6 @@ export type ClassifyOverrides = ReadonlyMap<string, ClassifyRecord>;
 
 // In the entry (i18n/strings): a story's legend reads it before this
 // module's chunk has arrived (ml-7qa.5 U3).
-export { legendHeadingText };
 
 /** Options for {@link LegendBuilder}. */
 export interface LegendBuilderOptions {

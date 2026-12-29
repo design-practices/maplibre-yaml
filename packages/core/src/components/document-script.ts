@@ -13,7 +13,7 @@
  * The inline script `type`s that hold a map or story document. Compared
  * case-insensitively and without media-type parameters (`; charset=…`).
  */
-export const DOCUMENT_SCRIPT_TYPES: readonly string[] = [
+const DOCUMENT_SCRIPT_TYPES: readonly string[] = [
   "text/yaml",
   "application/yaml",
   "text/x-yaml",
@@ -32,7 +32,7 @@ function essence(type: string | null): string {
 }
 
 /** Whether a script's `type` is one of {@link DOCUMENT_SCRIPT_TYPES}. */
-export function isDocumentScript(el: Element): el is HTMLScriptElement {
+function isDocumentScript(el: Element): el is HTMLScriptElement {
   return el.localName === "script" && DOCUMENT_SCRIPT_TYPES.includes(essence(el.getAttribute("type")));
 }
 

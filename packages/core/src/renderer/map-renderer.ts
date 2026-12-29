@@ -143,7 +143,7 @@ function isAttributionControlEnabled(controls?: ControlsConfig): boolean {
 }
 
 /** The reader's "zoom in" line's class (see `MapRenderer.showZoomIn`). */
-export const ZOOM_IN_CLASS = 'ml-map-zoom-in';
+const ZOOM_IN_CLASS = 'ml-map-zoom-in';
 
 /**
  * The line's stylesheet, once per document: theme-aware colours (the page's

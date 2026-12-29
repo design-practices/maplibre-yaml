@@ -17,7 +17,8 @@ import "./extensions-eager";
 // Schemas
 export * from "./schemas";
 // The grid source's declaration type (grid source, ml-nb1.2), inferred from GridSourceSchema.
-export type { GridSourceConfig } from "./types";
+// Public under the documented name; the type lives beside the schema (see ml-k51).
+export type { GridSource as GridSourceConfig } from "./schemas/sources/grid";
 
 // Parser
 export * from "./parser";
@@ -31,9 +32,6 @@ export * from "./interactions";
 
 // Data
 export * from "./data";
-
-// UI
-export * from "./ui";
 
 // The v2 internal model — public because it is the emitter's input type
 // (`projectStyle(model)`), so exporting requires it. Named rather than

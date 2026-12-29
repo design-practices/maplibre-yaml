@@ -37,7 +37,7 @@ export const VB = { posz: 0, uv: 8, fh: 12, nrm: 16, facew: 18, fidx: 20 } as co
 /** Metres the roof edge-distance slots span; also the "not an edge" sentinel. */
 export const EDGE_RANGE = 1024;
 /** Height units per metre in `a_posz`. */
-export const Z_SCALE = 16;
+const Z_SCALE = 16;
 
 /** Position units per tile unit for an extent (positions span [0, extent]). */
 export function posScaleFor(extent: number): number {

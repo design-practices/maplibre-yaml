@@ -43,7 +43,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Whether a string uses the reserved prefix. */
-export function hasReservedPrefix(value: unknown): value is string {
+function hasReservedPrefix(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("=");
 }
 
@@ -62,7 +62,7 @@ export function expressionExample(value: string): string {
 }
 
 /** The warning text for one reserved string. */
-export function reservedPrefixMessage(value: string): string {
+function reservedPrefixMessage(value: string): string {
   const shown = value.length > 60 ? `${value.slice(0, 57)}…` : value;
   return (
     `Strings starting with "=" are reserved for a future expression shorthand, so ` +

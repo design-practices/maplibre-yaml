@@ -26,8 +26,6 @@ import type { TextureSource } from "../../contract";
 import type { ResolvedUniform } from "../../glsl";
 import { mul } from "./gl";
 
-export { mul, compile, link, waitForImage, resolveTexture } from "./gl";
-
 export const EARTH_CIRCUMFERENCE = 40075016.68557849;
 
 /** Upload one effect texture: mipmapped, repeating, unflipped, straight alpha. */

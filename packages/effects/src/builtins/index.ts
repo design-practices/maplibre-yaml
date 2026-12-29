@@ -24,7 +24,6 @@ export {
   EdgesParams,
   pixelate,
   PixelateParams,
-  SCREEN_BUILTINS,
 } from "../backends/screen/builtins";
 
 /** Register the built-ins into a registry (skipping any already there). @experimental */

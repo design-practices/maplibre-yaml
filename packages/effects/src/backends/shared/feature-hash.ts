@@ -81,7 +81,7 @@ export function idHash(value: unknown): number | undefined {
 }
 
 /** Quantisation step of a {@link FootprintKey}'s height and base, metres. */
-export const HASH_QUANTUM_M = 0.5;
+const HASH_QUANTUM_M = 0.5;
 
 /**
  * Quantisation step of a {@link FootprintKey}'s corner, metres. Coarse

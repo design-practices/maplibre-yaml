@@ -75,7 +75,7 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
 });
 
 import type { MLScrollytelling } from "../../src/components/ml-scrollytelling";
-import { storyChunkCard } from "../../src/components/error-card";
+import { storyChunkCard } from "../../src/components/chunk-cards";
 import { foreignChunk } from "../../src/formats/decoders";
 import { FormatError } from "../../src/formats/errors";
 

@@ -18,11 +18,6 @@ import type { BuildInput, MeshData } from "./mesh-build";
 
 export { releasePool, WorkerUnavailableError };
 
-export interface BuildResult {
-  mesh: MeshData | null;
-  ms: number;
-}
-
 /** The shared pool, building extrusion meshes. */
 export type MeshWorkerPool = SharedPool<BuildInput, MeshData>;
 

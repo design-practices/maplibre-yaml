@@ -27,7 +27,7 @@
 import { maplibregl, runtimeVersion } from "./maplibre-interop";
 
 /** The Protomaps label languages written right to left. */
-export const RIGHT_TO_LEFT_LANGUAGES: ReadonlySet<string> = new Set(["ar", "he", "fa", "ur"]);
+const RIGHT_TO_LEFT_LANGUAGES: ReadonlySet<string> = new Set(["ar", "he", "fa", "ur"]);
 
 /** The release that draws right-to-left text without a plugin. */
 const BUILT_IN_RTL = [6, 9] as const;
@@ -177,7 +177,7 @@ export function basemapAssetProblem(message: string, assets: BasemapAssets): str
 }
 
 /** The first glyph range of the font every Protomaps flavor labels with. */
-export function glyphProbeUrl(template: string): string {
+function glyphProbeUrl(template: string): string {
   return template.replace("{fontstack}", encodeURIComponent("Noto Sans Regular")).replace("{range}", "0-255");
 }
 

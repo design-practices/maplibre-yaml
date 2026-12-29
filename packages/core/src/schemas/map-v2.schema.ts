@@ -179,7 +179,7 @@ const geojsonBaseObject = baseObject(GeoJSONSourceSchema);
  * v1 (no other source type defaults a runtime key), so only this variant
  * materializes it.
  */
-export const GeoJSONSourceRuntimeSchema = SourceRuntimeSchema.extend({
+const GeoJSONSourceRuntimeSchema = SourceRuntimeSchema.extend({
   // Reuse the exact v1 field definition (carries `.default("runtime")`). The
   // `.shape` index is typed `ZodTypeAny | undefined`; the key is known-present.
   fetchStrategy: geojsonBaseObject.shape.fetchStrategy as z.ZodTypeAny,

@@ -16,7 +16,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import type { MeshData } from "./mesh-build";
 
 /** What a caster's tile draw exposes to the shadow pass. */
-export interface CasterMesh {
+interface CasterMesh {
   vao: WebGLVertexArrayObject;
   /** Index count. */
   count: number;

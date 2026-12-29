@@ -28,7 +28,7 @@ import { sourcesOf } from "./sources-of";
 import { positionForPath } from "./validation-utils";
 
 /** An error this check found (the parser's ParseError shape). */
-export interface StacCheckError {
+interface StacCheckError {
   path: string;
   message: string;
   line?: number;
@@ -39,7 +39,7 @@ type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The source types a `stac:` reference resolves for (the asset rules are per type). */
-export const STAC_SOURCE_TYPES: ReadonlySet<string> = new Set(["geojson", "vector", "raster", "raster-dem"]);
+const STAC_SOURCE_TYPES: ReadonlySet<string> = new Set(["geojson", "vector", "raster", "raster-dem"]);
 
 /** How a source type that cannot take `stac:` names its file instead. */
 const NAMES_FILE_WITH: Readonly<Record<string, string>> = {
@@ -49,7 +49,7 @@ const NAMES_FILE_WITH: Readonly<Record<string, string>> = {
 };
 
 /** The error for `stac:` on a source type that cannot use it. */
-export function stacTypeMessage(type: string): string {
+function stacTypeMessage(type: string): string {
   const instead = NAMES_FILE_WITH[type] ?? `a ${type} source does not read one`;
   return `stac: applies to geojson, vector, raster and raster-dem sources; ${instead}. Remove stac:.`;
 }

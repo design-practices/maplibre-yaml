@@ -84,7 +84,7 @@ const LayerBlendSchema = z
  *     source: { $ref: "#/sources/boundaries" }
  * ```
  */
-export const SourceReferenceSchema = z
+const SourceReferenceSchema = z
   .object({
     $ref: z
       .string()
@@ -166,7 +166,7 @@ export interface PopupNumberFormat {
  * format: { unit: kilometer, max-fraction-digits: 0 } # 12 km
  * ```
  */
-export const PopupNumberFormatSchema = z
+const PopupNumberFormatSchema = z
   .object({
     locale: z
       .string()

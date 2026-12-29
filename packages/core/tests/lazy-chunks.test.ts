@@ -540,6 +540,13 @@ describe("the seam", () => {
       expect(values.filter((s) => !own(s) && s !== "@maplibre/geojson-vt" && s !== "@maplibre/vt-pbf"), file).toEqual([]);
       expect(/from\s*["']maplibre-gl["']/.test(code), `${file} imports maplibre-gl`).toBe(false);
     }
+    // The tiler and the renderer agree on the one layer name a tiled large
+    // GeoJSON draws: the chunk imports nothing of core, so both carry the
+    // literal and this pin is the contract (the TILE_LAYER duplication).
+    const core = readFileSync(join(dir, "geojson-tiler-core.ts"), "utf8");
+    const manager = readFileSync(join(PKG_ROOT, "src/renderer/layer-manager.ts"), "utf8");
+    const literal = (code: string) => /TILE_LAYER\s*=\s*"([^"]+)"/.exec(code)?.[1];
+    expect(literal(manager), "layer-manager's TILE_LAYER").toBe(literal(core));
   });
 
   it("the proj chunk's sources import core as types only, and only the proj4 files it registers (ml-cnv.8)", () => {
@@ -974,7 +981,8 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
   const npmFiles = built ? staticClosure(entries) : entries;
   /**
    * What only `index.js` reaches: the public API still exports the live
-   * managers (data/index, ui/index; KTD6), so their code is reachable from
+   * managers (data/index; KTD6; the loading manager was removed 2026-12),
+   * so their code is reachable from
    * it statically. Every other entry — `register.js`, `components/index.js`
    * — must not reach them.
    */

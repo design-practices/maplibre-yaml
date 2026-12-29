@@ -15,9 +15,8 @@ import { ERROR_CARD_CLASS } from "./first-line.js";
 
 // The card's class is the entry's (first-line.ts: the bare card carries it
 // too), and so are the cards for a chunk that didn't load (chunk-cards.ts,
-// shown with no chunk at all); re-exported here, where they always were.
+// shown with no chunk at all); those import chunk-cards directly.
 export { ERROR_CARD_CLASS };
-export { documentChunkCard, storyChunkCard, tomlReaderCard } from "./chunk-cards.js";
 
 /** Everything the card can show. */
 export interface ErrorCardOptions {

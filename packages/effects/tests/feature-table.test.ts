@@ -4,7 +4,7 @@
  * table's texel patching.
  */
 import { describe, it, expect } from "vitest";
-import { attributeLayout, FeatureTable, TABLE_WIDTH, tableFloats } from "../src/backends/extrusions/feature-table";
+import { attributeLayout, FeatureTable, TABLE_WIDTH, tableFloats } from "../src/backends/shared/feature-table";
 import { buildTileMesh, type MeshData } from "../src/backends/extrusions/mesh-build";
 import { makeTile } from "./helpers";
 

@@ -22,7 +22,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 
 /** The highest pixel ratio a full-frame offscreen target is drawn at. */
-export const OFFSCREEN_MAX_PIXEL_RATIO = 2;
+const OFFSCREEN_MAX_PIXEL_RATIO = 2;
 
 /**
  * The scale of a full-frame offscreen target relative to the drawing buffer:

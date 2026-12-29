@@ -271,7 +271,7 @@ export function spriteAssetArgsError(
  * `style.json` inside it; anything else is the style file itself. Before
  * this, `--out dist/` wrote a FILE called `dist`.
  */
-export function resolveOutPath(out: string): string {
+function resolveOutPath(out: string): string {
   const path = resolve(out);
   const namesFolder =
     /[\\/]$/.test(out) || (existsSync(path) && statSync(path).isDirectory());

@@ -130,7 +130,7 @@ export interface FormatLoader {
 }
 
 /** The HTTP helpers (formats/http) the readers' range and whole-file reads use. */
-export type CloudHttp = Pick<
+type CloudHttp = Pick<
   typeof http,
   "fetchTail" | "fetchWhole" | "httpError" | "isEncodedRange" | "rangeRepliesUnreadable"
 >;

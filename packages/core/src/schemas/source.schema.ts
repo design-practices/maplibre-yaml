@@ -46,7 +46,7 @@ export {
   RefreshConfigSchema,
   type RefreshConfig,
 } from "./sources/shared";
-export { GeoJSONSourceSchema, FetchStrategySchema, fetchStrategyRemovedMessage, type GeoJSONSource } from "./sources/geojson";
+export { GeoJSONSourceSchema, FetchStrategySchema, type GeoJSONSource } from "./sources/geojson";
 export { VectorSourceSchema, type VectorSource } from "./sources/vector";
 export { RasterSourceSchema, type RasterSource } from "./sources/raster";
 export { RasterDEMSourceSchema, type RasterDEMSource } from "./sources/raster-dem";

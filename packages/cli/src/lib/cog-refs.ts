@@ -29,7 +29,7 @@ const FETCH_TIMEOUT_MS = 30_000;
 export type HeadReader = (url: string, length: number, documentPath?: string) => Promise<Uint8Array>;
 
 /** The default reader: one ranged request for an http(s) URL; otherwise the first existing local candidate. */
-export const defaultHeadReader: HeadReader = async (url, length, documentPath) => {
+const defaultHeadReader: HeadReader = async (url, length, documentPath) => {
   if (/^https?:\/\//i.test(url)) {
     const response = await fetch(url, {
       headers: { Range: `bytes=0-${length - 1}` },
@@ -71,7 +71,7 @@ export const defaultHeadReader: HeadReader = async (url, length, documentPath) =
 };
 
 /** The file a `cog://` URL names: the scheme and the plugin's `#` options removed. */
-export function cogFileUrl(url: string): string {
+function cogFileUrl(url: string): string {
   return url.replace(/^cog:\/\//i, '').replace(/#.*$/, '');
 }
 

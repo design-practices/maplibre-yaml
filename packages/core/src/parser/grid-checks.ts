@@ -40,7 +40,7 @@ import { sourcesOf } from "./sources-of";
 import { positionForPath, type ValidationWarning } from "./validation-utils";
 
 /** An error this check found (the parser's ParseError shape). */
-export interface GridCheckError {
+interface GridCheckError {
   path: string;
   message: string;
   line?: number;
@@ -60,11 +60,11 @@ const IMAGE_ENCODINGS: ReadonlySet<GridEncoding> = new Set<GridEncoding>(["rg-uv
 const EDGE_TOLERANCE = 1;
 
 /** The `format:` key on a grid. */
-export const GRID_FORMAT_KEY_MESSAGE =
+const GRID_FORMAT_KEY_MESSAGE =
   "grid sources describe their pixel packing with encoding:, not format:.";
 
 /** A layer whose `source:` names a grid source. */
-export function layerOverGridMessage(sourceId: string): string {
+function layerOverGridMessage(sourceId: string): string {
   return (
     `"${sourceId}" is a grid source, which only flow and field layers draw: use type: flow ` +
     "(a vector grid) or type: field (a scalar one), or read its values from page code with " +
@@ -73,7 +73,7 @@ export function layerOverGridMessage(sourceId: string): string {
 }
 
 /** A layer whose inline `source:` is a grid. */
-export function inlineGridMessage(layerId: string | undefined): string {
+function inlineGridMessage(layerId: string | undefined): string {
   return (
     `${layerId === undefined ? "This layer" : `Layer "${layerId}"`} has an inline grid source, ` +
     "which only flow and field layers draw. Use type: flow or type: field, or declare it under " +

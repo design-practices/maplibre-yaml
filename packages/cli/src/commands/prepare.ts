@@ -69,7 +69,7 @@ export class PrepareError extends Error {
 }
 
 /** A GeoJSON file's facts: counted from a full parse, or estimated from its first bytes. */
-export interface GeoJsonFacts {
+interface GeoJsonFacts {
   format: 'geojson';
   byteLength: number;
   /** Features: counted, or (when `estimated`) the sample's count scaled to the file's size. */
@@ -85,7 +85,7 @@ export interface GeoJsonFacts {
 }
 
 /** A PMTiles archive's facts, from its header and metadata. */
-export interface PmtilesFacts {
+interface PmtilesFacts {
   format: 'pmtiles';
   byteLength: number;
   /** The spec version (3). */
@@ -104,7 +104,7 @@ export interface PmtilesFacts {
 export type FileFacts = GeoParquetFacts | FlatGeobufFacts | GeoJsonFacts | PmtilesFacts;
 
 /** One thing to run, and why. */
-export interface PrepareStep {
+interface PrepareStep {
   why: string;
   commands: string[];
 }
@@ -154,8 +154,8 @@ const MB = 1024 * 1024;
 const FULL_PARSE_BYTES = 200 * MB;
 const SAMPLE_BYTES = 8 * MB;
 /** The guide's size-to-format table, in features at full detail. */
-export const AS_IS_FEATURES = 50_000;
-export const BY_VIEW_FEATURES = 250_000;
+const AS_IS_FEATURES = 50_000;
+const BY_VIEW_FEATURES = 250_000;
 /**
  * A FlatGeobuf whose header records no feature count is routed by its size:
  * up to this many bytes the map reads it whole (core's `WHOLE_FILE_WARN_BYTES`,
@@ -171,7 +171,7 @@ const count = (n: number) => Math.round(n).toLocaleString('en-US');
 const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 
 /** Bytes as "12.9 KB" or "300 MB". */
-export function formatBytes(bytes: number): string {
+function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let value = bytes / 1024;
@@ -281,7 +281,7 @@ async function bytes(buffer: AsyncBuffer, start: number, end: number): Promise<U
 }
 
 /** Read a file's facts: its footer or header, a PMTiles header, or a GeoJSON parse or sample. */
-export async function readFacts(file: string, options: PrepareOptions = {}): Promise<FileFacts> {
+async function readFacts(file: string, options: PrepareOptions = {}): Promise<FileFacts> {
   const buffer = await openBuffer(file, options);
   try {
     if (buffer.byteLength === 0) {

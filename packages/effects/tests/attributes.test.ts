@@ -24,7 +24,7 @@ import {
   registerEffect,
 } from "../src/index";
 import type { EffectDefinition } from "../src/contract";
-import { attributeLayout } from "../src/backends/extrusions/feature-table";
+import { attributeLayout } from "../src/backends/shared/feature-table";
 import { YAMLParser } from "../../core/src/parser";
 import { resetEffectsHostForTests } from "../../core/src/effects-host";
 

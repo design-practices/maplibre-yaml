@@ -46,7 +46,7 @@ export const HIGHLIGHT_PAINT_PROPERTY: Readonly<Record<string, string>> = {
  * want control write their own `["feature-state", "hover"]` paint expression
  * instead, which the rewrite deliberately leaves untouched.
  */
-export const HIGHLIGHT_COLOR = "#ffd700";
+const HIGHLIGHT_COLOR = "#ffd700";
 
 const HOVER_TEST = ["boolean", ["feature-state", HOVER_FEATURE_STATE_KEY], false];
 

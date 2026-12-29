@@ -4,7 +4,7 @@
  * split by a tile seam ends up with.
  */
 import { describe, it, expect } from "vitest";
-import { fnv1a, toUnit, idHash, geometricHash, footprintKey, keyHash, CORNER_QUANTUM_M } from "../src/backends/extrusions/feature-hash";
+import { fnv1a, toUnit, idHash, geometricHash, footprintKey, keyHash, CORNER_QUANTUM_M } from "../src/backends/shared/feature-hash";
 import { buildTileMesh, readCuts, type MeshData } from "../src/backends/extrusions/mesh-build";
 import { SeamRegistry } from "../src/backends/extrusions/seams";
 import { makeTile } from "./helpers";

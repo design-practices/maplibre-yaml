@@ -37,7 +37,7 @@ import { breaksCommand } from "../formats/wording/large-data";
 import { CLASSIFY_COLOR_PROPERTIES, defaultClassifyProperty } from "./compile";
 
 /** A classify check failure (the parser's ParseError shape). */
-export interface ClassifyCheckError {
+interface ClassifyCheckError {
   path: string;
   message: string;
   code: "schema";
@@ -57,7 +57,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * legacy filter (`["==", "name", "x"]`) cannot sit inside an expression
  * `all` with the no-data guard.
  */
-export function isExpressionFilter(filter: unknown): boolean {
+function isExpressionFilter(filter: unknown): boolean {
   if (filter === true || filter === false) return true;
   if (!Array.isArray(filter) || filter.length === 0) return false;
   switch (filter[0]) {

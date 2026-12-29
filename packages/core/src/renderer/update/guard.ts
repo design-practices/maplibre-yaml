@@ -19,7 +19,7 @@ export const layerContext = (layerId: string): MapErrorContext => ({ kind: "laye
 export const sourceContext = (sourceId: string): MapErrorContext => ({ kind: "source", sourceId });
 
 /** `MapErrorContext.reason` for a document layer whose id a host's layer holds (KTD1): the host's is left alone. */
-export const HOST_LAYER_COLLISION = "host-layer-collision";
+const HOST_LAYER_COLLISION = "host-layer-collision";
 
 /** The collision's error (`consequence`: "so …"), carrying its reason for the context so hosts branch on it rather than on the wording. */
 export function hostLayerCollision(layerId: string, consequence: string): Error {

@@ -409,7 +409,7 @@ export type Chapter = z.infer<typeof ChapterSchema>;
  * "Legend" button on phones and wherever cards pass its corner, and open
  * elsewhere; `true` / `false` fix it. Opened, it is a panel above the cards.
  */
-export const StoryLegendSchema = LegendConfigSchema.extend({
+const StoryLegendSchema = LegendConfigSchema.extend({
   position: ControlPositionSchema.optional().describe(
     "Legend corner. Default: top-left, or top-right on a wide screen whose cards are all on the left"
   ),

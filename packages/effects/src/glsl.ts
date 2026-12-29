@@ -81,7 +81,7 @@ export function checkUniformName(effect: string, name: string): void {
 }
 
 /** The most colors a list uniform takes (a vec3 array uses one uniform vector per entry). */
-export const UNIFORM_LIST_MAX = 64;
+const UNIFORM_LIST_MAX = 64;
 
 /** Infer one uniform's GLSL type from its value. @experimental */
 export function resolveUniform(effect: string, name: string, value: UniformValue): ResolvedUniform {
@@ -347,7 +347,7 @@ float fx_outline(vec2 uv, float widthPx) {
 export const FRAGMENT_PRELUDE = fragmentPrelude(null);
 
 /** `uniform <type> <name>;`, or `uniform vec3 <name>[n];` for a color list. @experimental */
-export function uniformDeclaration(u: ResolvedUniform): string {
+function uniformDeclaration(u: ResolvedUniform): string {
   return `uniform ${u.type} ${u.name}${u.length !== undefined ? `[${u.length}]` : ""};`;
 }
 

@@ -30,7 +30,7 @@ import { DEFAULT_STRINGS, STRINGS_PREFIX } from "../i18n/strings";
 import { localeOrigin } from "./normalize";
 
 /** An error a check found (same shape as the parser's ParseError). */
-export interface DocumentCheckError {
+interface DocumentCheckError {
   path: string;
   message: string;
   line?: number;

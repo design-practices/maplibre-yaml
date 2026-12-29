@@ -27,8 +27,6 @@ import {
 } from '@maplibre-yaml/core';
 import { FETCH_TIMEOUT_MS } from './data-loader.js';
 
-export { hasStacSources };
-
 /** `fetchJson` as core's resolver wants it: a parsed JSON document, or a rejection it can classify. */
 export type StacFetchJson = NonNullable<StacResolveOptions['fetchJson']>;
 

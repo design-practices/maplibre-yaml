@@ -25,7 +25,7 @@ import {
 import { localDataCandidates } from './data-loader.js';
 
 /** Inline data larger than this gets a note: the style file grows by as much. */
-export const LARGE_INLINE_BYTES = 2 * 1024 * 1024;
+const LARGE_INLINE_BYTES = 2 * 1024 * 1024;
 
 /** How long one data fetch may take at export. */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -34,7 +34,7 @@ const FETCH_TIMEOUT_MS = 30_000;
 export type DataReader = (url: string, documentPath?: string) => Promise<Uint8Array>;
 
 /** The default reader: fetch an http(s) URL; otherwise the first existing local candidate. */
-export const defaultReader: DataReader = async (url, documentPath) => {
+const defaultReader: DataReader = async (url, documentPath) => {
   if (/^https?:\/\//i.test(url)) {
     const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());

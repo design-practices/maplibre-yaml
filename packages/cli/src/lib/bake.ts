@@ -37,7 +37,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** One baked file, ready to write into the preset's image directory. */
-export interface BakedFile {
+interface BakedFile {
   filename: string;
   data: Buffer;
 }
@@ -66,11 +66,11 @@ export function defaultAssetsDir(from: string = fileURLToPath(import.meta.url)):
 }
 
 /** Tangram's crosshatch palette (tangram-sandbox styles/crosshatch.yaml). */
-export const INK = [77, 77, 78] as const; // vec3(0.302, 0.302, 0.306)
-export const PAPER = [249, 243, 227] as const; // vec3(0.976, 0.953, 0.890)
+const INK = [77, 77, 78] as const; // vec3(0.302, 0.302, 0.306)
+const PAPER = [249, 243, 227] as const; // vec3(0.976, 0.953, 0.890)
 
 /** How a hatch is pre-filtered for un-mipmapped sampling. */
-export interface HatchFilter {
+interface HatchFilter {
   /** Enlarge the source this many times: the hatch period grows with it. */
   upscale: number;
   /**
@@ -85,9 +85,9 @@ export interface HatchFilter {
 }
 
 /** The ground hatches (earth, landuse): 2x period, soft strokes, 85 % ink, 32 tones. */
-export const GROUND_FILTER: HatchFilter = { upscale: 2, sigma: 1.2, contrast: 0.85, levels: 32 };
+const GROUND_FILTER: HatchFilter = { upscale: 2, sigma: 1.2, contrast: 0.85, levels: 32 };
 /** The wall hatch: 2x period, smoothed ALONG the stroke so walls seen edge-on stay steady. */
-export const WALL_FILTER: HatchFilter = { upscale: 2, sigma: [12, 2], contrast: 0.9, levels: 32 };
+const WALL_FILTER: HatchFilter = { upscale: 2, sigma: [12, 2], contrast: 0.9, levels: 32 };
 
 /**
  * Separable 1-D Gaussian along x (`horizontal`) or y over a square
@@ -126,7 +126,7 @@ function gaussian(buf: Buffer, n: number, sigma: number, horizontal: boolean): B
  * then mixed PAPER (no stroke) → INK (full stroke) into an opaque palette
  * PNG. Deterministic: same source, same filter, same pixels.
  */
-export async function prefilteredHatch(src: string, filter: HatchFilter): Promise<Buffer> {
+async function prefilteredHatch(src: string, filter: HatchFilter): Promise<Buffer> {
   const { data, info } = await sharp(src)
     .ensureAlpha()
     .raw()
@@ -180,7 +180,7 @@ export async function prefilteredHatch(src: string, filter: HatchFilter): Promis
  * light south of and above centre (diffuse .5, ambient .3). The lights never
  * move, so the lit result is a fixed image.
  */
-export async function litWater(src: string): Promise<Buffer> {
+async function litWater(src: string): Promise<Buffer> {
   const { data, info } = await sharp(src).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const norm = (v: number[]) => {
     const l = Math.hypot(...v);
@@ -213,7 +213,7 @@ export async function litWater(src: string): Promise<Buffer> {
  * stronger major line every 4th. 128 px at @2x is a 64 CSS px tile with
  * 16 px minor cells.
  */
-export async function draftingGrid(): Promise<Buffer> {
+async function draftingGrid(): Promise<Buffer> {
   const S = 128;
   let lines = '';
   for (let i = 0; i < 4; i++) {

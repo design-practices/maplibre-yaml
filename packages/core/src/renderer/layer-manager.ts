@@ -256,9 +256,6 @@ function withFeatureIds(
   }
 }
 
-/** The layer MapLibre names a `geojson` source's tiles' only layer: a tiled large GeoJSON source's layers draw it (ml-37r.18). */
-const TILE_LAYER = "_geojsonTileLayer";
-
 /**
  * A `geojson` source's MapLibre spec from the document's config: `data`,
  * the clustering options when set, and the other MapLibre options the
@@ -266,6 +263,12 @@ const TILE_LAYER = "_geojsonTileLayer";
  * options silently disables the features that read them), and its feature
  * ids (ml-aot.142).
  */
+// The layer MapLibre names a `geojson` source's tiles' only layer (ml-37r.18):
+// the tiler that writes the tiles (formats/lib/geojson-tiler-core) carries its
+// own copy, because the chunk imports nothing of core; tests/lazy-chunks pins
+// the two literals equal.
+const TILE_LAYER = "_geojsonTileLayer";
+
 function geojsonSpec(config: GeoJSONSourceConfig, data: unknown, needsIds: boolean): Record<string, unknown> {
   const spec: Record<string, unknown> = { type: "geojson", data };
   for (const key of ["cluster", "clusterRadius", "clusterMaxZoom", "clusterMinPoints", "clusterProperties", "lineMetrics", "tolerance", "buffer", "maxzoom", "attribution"] as const) {

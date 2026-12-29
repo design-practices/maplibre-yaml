@@ -124,7 +124,7 @@ export {
  * `stac` (ml-37r.10) is resolved to a `url` by the host before the renderer
  * is built; an unresolved one must not reach MapLibre as an unknown key.
  */
-export const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp", "stac"] as const;
+const FORMAT_SOURCE_KEYS = ["format", "load", "columns", "colorRamp", "stac"] as const;
 
 type Obj = Record<string, unknown>;
 
@@ -152,7 +152,7 @@ export function absoluteUrl(url: string): string {
 }
 
 /** The "can't read" error for a format recognized ahead of its reader (none in 0.9). */
-export function unsupportedFormatError(format: CloudFormat, url: string): FormatError {
+function unsupportedFormatError(format: CloudFormat, url: string): FormatError {
   return new FormatError({ code: "unsupported", format, url: stripScheme(url) });
 }
 
@@ -267,7 +267,7 @@ export function sizeLimits(given?: SizeLimits, load?: Pick<LoadMode, "authorMaxF
  * A source's resolved `columns` (the explicit list or `all` an author or
  * {@link geoParquetColumns} put there); every column when absent.
  */
-export function columnChoiceOf(source: Readonly<Record<string, unknown>>): ColumnChoice {
+function columnChoiceOf(source: Readonly<Record<string, unknown>>): ColumnChoice {
   const columns = source["columns"];
   if (Array.isArray(columns)) return columns.filter((c): c is string => typeof c === "string");
   return "all";

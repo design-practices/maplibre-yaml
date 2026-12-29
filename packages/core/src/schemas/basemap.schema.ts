@@ -63,7 +63,7 @@ export const PROTOMAPS_LANGUAGES = [
 ] as const;
 
 /** The shorthand's keys, in the order messages list them. */
-export const PROTOMAPS_BASEMAP_KEYS = ["key", "pmtiles", "flavor", "lang", "glyphs", "sprite"] as const;
+const PROTOMAPS_BASEMAP_KEYS = ["key", "pmtiles", "flavor", "lang", "glyphs", "sprite"] as const;
 
 /** The Protomaps basemap shorthand, as written. */
 export interface ProtomapsBasemap {
@@ -95,7 +95,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Whether `value` is an inline MapLibre style object (by its own keys). */
-export function isInlineStyle(value: unknown): value is Record<string, unknown> {
+function isInlineStyle(value: unknown): value is Record<string, unknown> {
   return isPlainObject(value) && STYLE_KEYS.some((key) => key in value);
 }
 
@@ -108,7 +108,7 @@ export function isProtomapsBasemap(value: unknown): value is ProtomapsBasemap {
 }
 
 /** A `.pmtiles` path or URL (query/fragment ignored), or a `pmtiles://` URL. */
-export function isPmtilesReference(value: string): boolean {
+function isPmtilesReference(value: string): boolean {
   if (/^pmtiles:\/\/./i.test(value)) return true;
   return /\.pmtiles$/i.test(value.replace(/[?#].*$/, ""));
 }
@@ -259,7 +259,7 @@ function checkShorthand(value: Record<string, unknown>, ctx: z.RefinementCtx): v
  * `es`, `zh-TW` → `zh-Hant`, `nb` → `no`) — never a code that is merely a
  * letter away: between two-letter codes that is noise ("xx" is not "ar").
  */
-export function closestBasemapLanguage(value: string): string | undefined {
+function closestBasemapLanguage(value: string): string | undefined {
   const known: readonly string[] = PROTOMAPS_LANGUAGES;
   const tag = value.trim().replace(/_/g, "-").toLowerCase();
   const same = known.find((code) => code.toLowerCase() === tag);

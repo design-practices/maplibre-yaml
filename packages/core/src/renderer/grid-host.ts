@@ -50,7 +50,7 @@ export interface VectorSample {
  * once built: a live update never changes a field page code already holds —
  * it hands out a new one.
  */
-export interface GridFieldBase {
+interface GridFieldBase {
   readonly kind: "scalar" | "vector";
   /** The unit label the document gave (`units:`), if any. */
   readonly units: string | undefined;
@@ -114,7 +114,7 @@ export interface VectorGridField extends GridFieldBase {
 export type GridField = ScalarGridField | VectorGridField;
 
 /** The size guards a grid is loaded under (tests pass smaller ones). */
-export interface GridLimits {
+interface GridLimits {
   /** Cells (`nx * ny`) above which a grid isn't decoded (`GRID_MAX_CELLS`). */
   cells: number;
   /**

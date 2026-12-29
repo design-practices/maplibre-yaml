@@ -22,7 +22,7 @@ const BLEND_MODES: readonly BlendMode[] = ["opaque", "alpha", "additive"];
 const ATTRIBUTE_TYPES = ["number", "color", "category"];
 
 /** The params schema's own keys, when it is a zod object (attributes may not reuse them). */
-export function paramKeys(definition: EffectDefinition<unknown>): string[] {
+function paramKeys(definition: EffectDefinition<unknown>): string[] {
   let schema = definition.params as unknown as { shape?: unknown; _def?: { schema?: unknown; innerType?: unknown } };
   // unwrap effects/defaults/optionals down to an object, if there is one
   for (let i = 0; i < 8 && schema && !schema.shape; i++) {
@@ -94,7 +94,7 @@ export const LEGACY_SCREEN_BRIDGE =
   "#line 1\n";
 
 /** Whether a definition is a screen effect (`backend: backends.screen`). */
-export function isScreenDefinition(
+function isScreenDefinition(
   definition: EffectDefinition<unknown> | ScreenEffectDefinition<unknown>
 ): definition is ScreenEffectDefinition<unknown> {
   return (definition?.backend as { kind?: unknown } | undefined)?.kind === "screen";

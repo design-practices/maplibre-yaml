@@ -110,7 +110,7 @@ export type LayerPropertyTarget =
   | "runtime";
 
 /** Why a source or layer is replaced rather than patched (the KTD2 table). */
-export type ReplaceReason = string;
+type ReplaceReason = string;
 
 /** A map option the runtime applies in place, or a derived option block. */
 export type OptionKey =
@@ -212,12 +212,12 @@ export interface LayerMoveOp {
   beforeId?: string;
 }
 
-export interface CameraSetOp {
+interface CameraSetOp {
   op: "cameraSet";
   /** Only the keys that changed and are present in the next document. */
   camera: CameraValues;
 }
-export interface FitToOp {
+interface FitToOp {
   op: "fitTo";
   fitTo: FitToConfig;
 }
@@ -228,7 +228,7 @@ export interface OptionSetOp {
   value: unknown;
 }
 /** The whole update is a rebuild (KTD7); the only operation when present. */
-export interface FallbackOp {
+interface FallbackOp {
   op: "fallback";
   /** The `config:` key that forced it (`mapStyle`, `interactive`, ...). */
   reason: string;

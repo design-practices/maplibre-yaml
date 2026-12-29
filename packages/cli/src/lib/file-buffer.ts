@@ -113,7 +113,7 @@ export async function withFileBuffer<T>(path: string, work: (file: FileBuffer) =
 }
 
 /** How long one range request (its reply and its body) may take, as the CLI's other fetches (`data-loader`). */
-export const URL_TIMEOUT_MS = 30_000;
+const URL_TIMEOUT_MS = 30_000;
 
 /** Options for {@link openUrlBuffer}. */
 export interface UrlBufferOptions {

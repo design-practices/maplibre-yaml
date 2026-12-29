@@ -41,7 +41,7 @@ import type { ImageConfig } from "../schemas/map.schema";
  * image loading, so an unresponsive image host must not hang the document —
  * on timeout the image is treated exactly like a failed load.
  */
-export const IMAGE_LOAD_TIMEOUT_MS = 10_000;
+const IMAGE_LOAD_TIMEOUT_MS = 10_000;
 
 /** Options `map.addImage` understands, drawn from the declaration. */
 function addImageOptions(config: ImageConfig): Record<string, unknown> {
@@ -57,7 +57,7 @@ function addImageOptions(config: ImageConfig): Record<string, unknown> {
  * pixel ratio, rounded (so at worst an image is drawn ~1.33x minified, at
  * DPR 1.5), and never below 1.
  */
-export function displayPixelRatio(): number {
+function displayPixelRatio(): number {
   const dpr = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
   return Math.max(1, Math.round(dpr));
 }

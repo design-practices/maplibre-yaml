@@ -345,14 +345,14 @@ export function screenUnsupported(map: MapLibreMap): string | undefined {
  * The most passes one scene runs (core's `screen:` schema says the same at
  * parse time). Each is a full-frame draw every frame.
  */
-export const SCREEN_PASS_MAX = 8;
+const SCREEN_PASS_MAX = 8;
 
 /**
  * The most distinct `before:` layers one scene places passes at (core's
  * schema agrees). Each placement copies the frame again; the targets are
  * shared.
  */
-export const SCREEN_BEFORE_MAX = 3;
+const SCREEN_BEFORE_MAX = 3;
 
 /** Keep the passes the caps allow, warning once for what they drop. */
 function capPasses(

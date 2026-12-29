@@ -110,7 +110,7 @@ export interface ScreenLayerSpec {
 const usesGlow = (p: ScreenPassSpec): boolean => p.usesGlow ?? p.glow !== null;
 
 /** The id prefix every screen layer carries (placement upkeep leaves its peers alone). */
-export const SCREEN_LAYER_PREFIX = "::fx-screen";
+const SCREEN_LAYER_PREFIX = "::fx-screen";
 
 type Status = "pending" | "active" | "suspended" | "absent" | "detached";
 
@@ -155,13 +155,13 @@ function poolFor(gl: WebGL2RenderingContext): Pool {
 }
 
 /** A context lost again this soon after a restore declares absence (the passes may be the cause). */
-export const RELOSS_MS = 10_000;
+const RELOSS_MS = 10_000;
 
 /** The widest glow blur step, in quarter-resolution texels (a 9-tap kernel past this leaves gaps). */
-export const GLOW_RADIUS_MAX = 3;
+const GLOW_RADIUS_MAX = 3;
 
 /** The highest glow threshold (smoothstep(1, 1, l) is undefined). */
-export const GLOW_THRESHOLD_MAX = 0.99;
+const GLOW_THRESHOLD_MAX = 0.99;
 
 interface Program {
   program: WebGLProgram;

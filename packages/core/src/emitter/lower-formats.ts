@@ -38,9 +38,6 @@ export interface EmitDataRef {
   columns?: readonly string[];
 }
 
-/** An empty FeatureCollection: the placeholder until the data is resolved. */
-export const EMPTY_FEATURES = Object.freeze({ type: "FeatureCollection", features: [] as unknown[] });
-
 export const PMTILES_ON_EMIT =
   "PMTiles sources export with their URL in the canonical pmtiles:// form; renderers " +
   "must read that protocol (maplibre-gl JS: register it with addProtocol from the " +

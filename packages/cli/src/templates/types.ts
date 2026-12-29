@@ -16,7 +16,7 @@ export interface TemplateMetadata {
 /**
  * Template variable definition
  */
-export interface TemplateVariable {
+interface TemplateVariable {
   name: string;
   description: string;
   default?: string;

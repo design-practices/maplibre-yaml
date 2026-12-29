@@ -1305,8 +1305,8 @@ export class YAMLParser {
       // v2 validates against MapBlockV2Schema (U2). `resolveRefs: false`: v2
       // reuses YAML-native anchors/merge, already resolved at parse via
       // toJSSafe — the v1 `{$ref}` JSON-pointer resolution is a v1 affordance.
-      // Turning the validated block into a MapModel is U3's job (the `toModel`
-      // v2 branch stays a stub).
+      // Turning the validated block into a MapModel is `toModel`'s v2 branch
+      // (to-model.ts, routes on `version: 2` — no longer a stub).
       const v2 = withFormatChecks(
         withSourceRefWarnings(
           this.validateAgainst(

@@ -15,7 +15,6 @@
 import { describe, it, expect } from "vitest";
 import { SCROLLYTELLING_CSS } from "../../src/scrollytelling/styles";
 import { defaultStyles } from "../../src/components/styles";
-import { loadingStyles } from "../../src/ui/styles";
 
 /**
  * Every innermost rule (inside @media too) that declares a public `--ml-*`
@@ -35,7 +34,6 @@ function customPropertyRules(css: string): { selector: string; props: string[] }
 describe.each([
   ["SCROLLYTELLING_CSS (dist/scrollytelling.css)", SCROLLYTELLING_CSS],
   ["<ml-map> default styles", defaultStyles],
-  ["loading styles", loadingStyles],
 ])("%s", (_name, css) => {
   it("declares custom-property defaults only under :where()", () => {
     for (const rule of customPropertyRules(css)) {

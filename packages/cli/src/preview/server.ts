@@ -204,7 +204,7 @@ function inlineJson(value: unknown): string {
  * path on hover (ml-aot.66: an absolute path wrapped into "Connected" on
  * phones).
  */
-export function statusPath(absolute: string, cwd: string = process.cwd()): string {
+function statusPath(absolute: string, cwd: string = process.cwd()): string {
   const real = (p: string) => {
     try {
       return realpathSync(p);
@@ -217,7 +217,7 @@ export function statusPath(absolute: string, cwd: string = process.cwd()): strin
 }
 
 /** The block types preview renders. */
-export type PreviewKind = 'map' | 'scrollytelling';
+type PreviewKind = 'map' | 'scrollytelling';
 
 export interface PreviewPageInput {
   /** Parsed config, or null when it failed to load/validate */

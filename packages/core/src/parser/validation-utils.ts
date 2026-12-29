@@ -151,7 +151,7 @@ export const EXPRESSION_OPERATORS: ReadonlySet<string> = new Set<string>([
  * Any other *known* operator invoked as a one-element array (just the operator,
  * no operands) is flagged as a probable arity-zero mistake.
  */
-export const ZERO_ARG_OPERATORS: ReadonlySet<string> = new Set<string>([
+const ZERO_ARG_OPERATORS: ReadonlySet<string> = new Set<string>([
   // From the spec (operators with a zero-argument overload, e.g. "elevation")
   ...SPEC_ZERO_ARG_OPERATORS,
   // Kept from the earlier hand list so nothing newly warns.

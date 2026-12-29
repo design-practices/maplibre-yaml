@@ -30,7 +30,7 @@ import { formatOfSource } from "../formats/detect";
 import { templateKeys } from "./time-sources";
 
 /** How a page's large GeoJSON loads: tiled in a worker (the default), or on the main thread as before 0.12. */
-export type LargeGeoJSONMode = "tile" | "main";
+type LargeGeoJSONMode = "tile" | "main";
 
 /** The host's setting: a mode, or a mode and the decoded size (bytes) from which a file counts as large. */
 export type LargeGeoJSONOption = LargeGeoJSONMode | { mode?: LargeGeoJSONMode; threshold?: number };

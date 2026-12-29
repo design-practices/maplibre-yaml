@@ -162,7 +162,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 /** How many classes a numeric block draws, when it is knowable from the block. */
-export function declaredClassCount(config: ClassifyConfig): number | undefined {
+function declaredClassCount(config: ClassifyConfig): number | undefined {
   if (config.breaks) return config.breaks.length + 1;
   if (config.method !== undefined) return config.classes ?? DEFAULT_CLASS_COUNT;
   return undefined;

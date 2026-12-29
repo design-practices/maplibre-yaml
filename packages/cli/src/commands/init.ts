@@ -25,7 +25,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const TEMPLATES_DIR = resolve(__dirname, '../templates');
 
 /** The template `init` uses when `--template` is not given. */
-export const DEFAULT_TEMPLATE = 'basic';
+const DEFAULT_TEMPLATE = 'basic';
 
 /** Flags `init` accepts, with whether each one takes a value. */
 const INIT_FLAGS: Record<string, { value: boolean }> = {

@@ -77,7 +77,7 @@ function expandSource(
  * A copy of a map or scrollytelling entry with its GeoJSON shorthand
  * expanded, or the first shorthand problem. The entry itself is not changed.
  */
-export function expandEntrySugar(
+function expandEntrySugar(
   entry: unknown
 ): { value: unknown } | { issue: SugarIssue } {
   if (!isPlainObject(entry)) return { value: entry };

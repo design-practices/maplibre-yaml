@@ -96,7 +96,7 @@ export const ALMOST_180 = 180 - 1e-10;
  * that runtime can construct. Not a capability a document opts into, so not
  * one of capabilities.ts's floors.
  */
-export const MAX_BOUNDS_WHOLE_WORLD_RUNTIME_FLOOR = "6.19.0";
+const MAX_BOUNDS_WHOLE_WORLD_RUNTIME_FLOOR = "6.19.0";
 
 /**
  * `maxBounds` as the running maplibre-gl takes it. Where that runtime cannot

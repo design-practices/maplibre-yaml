@@ -24,7 +24,7 @@ import { resolve } from "node:path";
 const KEY = Symbol.for("@maplibre-yaml/astro:dev-watched-files");
 
 /** The shared set of absolute paths the loaders have read in this process. */
-export function watchedFiles(): Set<string> {
+function watchedFiles(): Set<string> {
   const store = globalThis as unknown as Record<symbol, Set<string> | undefined>;
   return (store[KEY] ??= new Set<string>());
 }

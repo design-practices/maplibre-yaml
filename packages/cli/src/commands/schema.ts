@@ -19,8 +19,8 @@ import { EXIT_CODES } from '../types.js';
 const require = createRequire(import.meta.url);
 
 /** The block schemas emitted by @maplibre-yaml/core. */
-export const SCHEMA_BLOCKS = ['map', 'scrollytelling', 'any'] as const;
-export type SchemaBlock = (typeof SCHEMA_BLOCKS)[number];
+const SCHEMA_BLOCKS = ['map', 'scrollytelling', 'any'] as const;
+type SchemaBlock = (typeof SCHEMA_BLOCKS)[number];
 
 /**
  * Resolve a block's JSON Schema from the installed core package.
@@ -32,7 +32,7 @@ export type SchemaBlock = (typeof SCHEMA_BLOCKS)[number];
  * @throws if the block is unknown or the schema artifact cannot be resolved
  * (e.g. core has not been built in a workspace checkout).
  */
-export function loadCoreSchema(block: string): unknown {
+function loadCoreSchema(block: string): unknown {
   if (!SCHEMA_BLOCKS.includes(block as SchemaBlock)) {
     throw new Error(
       `Unknown schema "${block}". Expected one of: ${SCHEMA_BLOCKS.join(', ')}.`,

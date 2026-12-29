@@ -48,8 +48,8 @@ export interface ResolvedImage {
  * time/bytes instead of hanging the CLI or buffering an unbounded body; the
  * dimension cap keeps one oversized image from dictating a sprite sheet
  * beyond WebGL texture floors (assets.ts SHEET_WRAP_WIDTH reasoning). */
-export const IMAGE_FETCH_TIMEOUT_MS = 30_000;
-export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+const IMAGE_FETCH_TIMEOUT_MS = 30_000;
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 export const IMAGE_MAX_CSS_PX = 1024;
 const FETCH_CONCURRENCY = 8;
 

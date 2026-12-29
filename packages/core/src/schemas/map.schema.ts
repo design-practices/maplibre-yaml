@@ -358,7 +358,7 @@ export type FitToConfig = z.infer<typeof FitToSchema>;
  *   verticalFieldOfView: 10   # near-orthographic
  * ```
  */
-export const VerticalFieldOfViewSchema = z
+const VerticalFieldOfViewSchema = z
   .number()
   .min(0.1)
   .max(150)

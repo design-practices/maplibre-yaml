@@ -38,21 +38,3 @@ export async function validateWithCache(
     return validateFn(file);
   }
 }
-
-/**
- * Clear cache for a specific file or all files
- */
-export function clearCache(file?: string): void {
-  if (file) {
-    configCache.delete(file);
-  } else {
-    configCache.clear();
-  }
-}
-
-/**
- * Get cache size
- */
-export function getCacheSize(): number {
-  return configCache.size;
-}

@@ -76,7 +76,7 @@ export interface RateOptions {
  * numeric and the divisor non-zero, else no data. Divide, then multiply —
  * the expression's order, so both see the same float.
  */
-export function rateValue(value: unknown, divisor: unknown, multiply?: number): number | undefined {
+function rateValue(value: unknown, divisor: unknown, multiply?: number): number | undefined {
   const v = numericValue(value);
   const d = numericValue(divisor);
   if (v === undefined || d === undefined || d === 0) return undefined;

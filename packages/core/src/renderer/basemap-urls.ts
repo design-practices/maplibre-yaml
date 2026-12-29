@@ -43,7 +43,7 @@ export type RequestTransformer = (url: string, resourceType?: string) => Transfo
  * The style URL as the browser will request it, or `undefined` outside a
  * browser or for an unparsable URL.
  */
-export function absoluteStyleUrl(styleUrl: string): string | undefined {
+function absoluteStyleUrl(styleUrl: string): string | undefined {
   try {
     const base = typeof document !== "undefined" ? document.baseURI : undefined;
     return new URL(styleUrl, base).href;
@@ -56,7 +56,7 @@ export function absoluteStyleUrl(styleUrl: string): string | undefined {
  * `url` resolved against the style when it is relative (`pmtiles://` with a
  * relative file inside counts as relative); otherwise `undefined` (leave it).
  */
-export function resolveAgainstStyle(url: string, styleUrl: string): string | undefined {
+function resolveAgainstStyle(url: string, styleUrl: string): string | undefined {
   const pm = /^pmtiles:\/\//i.exec(url);
   if (pm) {
     const inner = url.slice(pm[0].length);

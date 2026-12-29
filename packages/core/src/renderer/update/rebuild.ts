@@ -29,7 +29,7 @@ export function emptySummary(rebuild = false, added: string[] = []): UpdateSumma
 }
 
 /** `config:` keys an update applies in place: the camera (KTD13), `fitTo`, and the options with a setter (KTD7). */
-export const IN_PLACE_CONFIG_KEYS: ReadonlySet<string> = new Set([
+const IN_PLACE_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "center",
   "zoom",
   "bearing",

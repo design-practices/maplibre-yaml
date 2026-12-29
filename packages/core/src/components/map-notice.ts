@@ -45,9 +45,6 @@ export const NOTICE_TITLE = DEFAULT_STRINGS["maplibre-yaml.Notice.Title"];
  */
 export const NOTICE_HINTS_TITLE = DEFAULT_STRINGS["maplibre-yaml.Notice.HintsTitle"];
 
-/** The disclosure's summary line (`maplibre-yaml.Notice.AuthorDetails`). */
-export const NOTICE_DETAILS_SUMMARY = DEFAULT_STRINGS["maplibre-yaml.Notice.AuthorDetails"];
-
 /** Options for {@link MapNotice}. */
 export interface MapNoticeOptions {
   /** Start with the author's details open (default: on a local page). */

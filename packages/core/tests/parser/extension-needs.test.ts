@@ -115,7 +115,7 @@ describe("a page that registered nothing", () => {
 
 describe("the document card for a chunk the document needed (review P3)", () => {
   it("a download that failed names what the document uses: the key that needed the chunk", async () => {
-    const { documentChunkCard } = await import("../../src/components/error-card");
+    const { documentChunkCard } = await import("../../src/components/chunk-cards");
     vi.mocked(getDecoder).mockImplementation(((name: string) =>
       Promise.reject(new FormatError({ code: "chunk", format: name as never, url: `chunks/${name}.js`, detail: "offline" }))) as never);
     const grid = `${HEAD}sources:\n  w: { type: grid, url: w.json, encoding: nullschool-json }\nlayers: []\n`;
@@ -129,7 +129,7 @@ describe("the document card for a chunk the document needed (review P3)", () => 
   });
 
   it("a chunk that loaded but never filled its slot has its own words, not the TOML reader's", async () => {
-    const { documentChunkCard } = await import("../../src/components/error-card");
+    const { documentChunkCard } = await import("../../src/components/chunk-cards");
     const card = documentChunkCard(new ExtensionPending(["classify"]));
     expect(card.title).toBe("Couldn't read the document");
     expect(card.errors[0]!.message).not.toMatch(/TOML/);

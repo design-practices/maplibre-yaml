@@ -33,7 +33,7 @@ export type SunVector = readonly [number, number, number];
 /** MapLibre's default `light.position` (style spec): [radial, azimuthal°, polar°]. */
 export const DEFAULT_LIGHT_POSITION: readonly [number, number, number] = [1.15, 210, 30];
 /** MapLibre's default `light.anchor`. */
-export const DEFAULT_LIGHT_ANCHOR = "viewport";
+const DEFAULT_LIGHT_ANCHOR = "viewport";
 
 const RAD = Math.PI / 180;
 

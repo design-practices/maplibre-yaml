@@ -9,8 +9,6 @@
  * warning; anything else still warns (and hints against these pools).
  */
 
-export const SPEC_VERSION = 8;
-
 export const SPEC_PAINT_KEYS: ReadonlySet<string> = new Set([
   "background-color",
   "background-opacity",

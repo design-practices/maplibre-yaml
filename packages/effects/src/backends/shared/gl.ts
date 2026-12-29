@@ -24,7 +24,7 @@ export function mul(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number
   }
 }
 
-export function compile(gl: WebGL2RenderingContext, type: number, src: string, label: string): WebGLShader {
+function compile(gl: WebGL2RenderingContext, type: number, src: string, label: string): WebGLShader {
   const sh = gl.createShader(type)!;
   gl.shaderSource(sh, src);
   gl.compileShader(sh);
@@ -52,7 +52,7 @@ export function link(gl: WebGL2RenderingContext, vsSource: string, fs: string, l
 }
 
 /** Wait (bounded) for a named image to exist in the map's style. */
-export function waitForImage(map: MapLibreMap, name: string, ms: number): Promise<boolean> {
+function waitForImage(map: MapLibreMap, name: string, ms: number): Promise<boolean> {
   if (map.hasImage(name)) return Promise.resolve(true);
   return new Promise((resolve) => {
     const check = () => {

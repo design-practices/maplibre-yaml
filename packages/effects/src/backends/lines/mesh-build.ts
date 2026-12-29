@@ -343,7 +343,7 @@ export function buildLineMesh(input: LineBuildInput): LineMeshData | null {
  * position is the other coordinate. "Inside" is x < c consistently, so the
  * tile on either side of an edge agrees on which segment crosses it.
  */
-export function crossSquare(a: Pt, b: Pt, along: number, len: number, E: number, piece: number, out: number[]): void {
+function crossSquare(a: Pt, b: Pt, along: number, len: number, E: number, piece: number, out: number[]): void {
   const lines: Array<[edge: number, axis: 0 | 1, c: number]> = [
     [0, 0, 0],
     [1, 0, E],
