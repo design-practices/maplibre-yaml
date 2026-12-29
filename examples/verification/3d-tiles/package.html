@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>@maplibre-yaml/3d-tiles: OGC 3D Tiles from a YAML document (ml-3mwb.7.17 PR B)</title>
+  <!--
+    The 3D Tiles package drawing `3d-tiles` layers from YAML documents in
+    <ml-map> (plan docs/plans/2026-12-29-001-feat-3d-tiles-plan.md, U4 + U5 + U7).
+    It is also the browser test's page: e2e/3d-tiles.spec.ts.
+
+    Serve:  pnpm build && VERIFY_PORT=4341 pnpm verify:serve   (binds every interface: open it over the tailnet)
+    Open:   /examples/verification/3d-tiles/package.html
+
+    three.js and 3d-tiles-renderer come from /vendor/three/ and
+    /vendor/3d-tiles-renderer/ (e2e/server.mjs serves the versions
+    packages/3d-tiles pins); the package from packages/3d-tiles/dist.
+
+    Query params:
+      doc  = city (default): PLATEAU Shinjuku LOD2 buildings, the no_texture tileset
+               (MLIT Japan, CC BY 4.0: 出典：国土交通省 PLATEAU), over OpenFreeMap positron (network).
+               PASS = grey buildings standing on the basemap, under its labels' level, the
+               route line on top, "PLATEAU" in MapLibre's attribution.
+           | fixture: the committed fixture tileset (three orange towers at Shinjuku) on the
+               suite's local style; no network. PASS = three orange towers.
+           | google: Google Photorealistic 3D Tiles. Needs google=<key> (or the box in the HUD).
+               No basemap (Google's terms: no non-Google map with or near Google content);
+               a blue circle of our own on top. PASS = the photo mesh, a "Google Maps" block
+               bottom-left with Google's sorted copyright line under it, nothing else under it.
+      google = <Map Tiles API key>   set as google-maps-key on <ml-map> (never written anywhere else)
+      tileset = default | high (fixture at 40 m ellipsoidal: ground: auto must draw 40 m at 0)
+              | large (fixture 40x: for globe zooms)          (doc=fixture only)
+      projection = mercator (default) | globe
+      ground  = auto (default) | <metres>
+      opacity = <0..1>    3d-tiles-opacity      color = <css colour>  3d-tiles-color
+      depth=1   (doc=fixture) a red extrusion in front of the tallest tower (ordered before the
+                tiles) and a blue one behind it (ordered after): PASS = red whole, blue hidden
+      fallback=1  the layer gets a fallback: (amber extrusions) for host=none / host=late
+      visible=0   (doc=fixture) the layer starts hidden (visible: false)
+      host = now (default): the package registered before the map | late: 1 s after the map
+               is ready (PASS = the fallback and its notice, then the mesh and no notice)
+           | none: the package never loads (PASS = the fallback and the "load
+               @maplibre-yaml/3d-tiles" notice)
+      basemap = style (doc=google): a drawing basemap with Google: PASS = the document is refused
+                (Terms of Service 3.2.3(e)) and nothing is requested from Google
+      z, lng, lat, p, b    the camera          hud=0   hide the HUD (screenshots)
+    window.__tilesPkg: { el, map(), layer(id) (the custom layer: stats(), debugProject()),
+      notices, ready, hosted }.
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font: 13px/1.45 system-ui, sans-serif; background: #dfe3e8; }
+    ml-map { display: block; height: 100%; }
+    #hud {
+      position: fixed; z-index: 10; top: 10px; right: 10px; width: 300px; max-height: calc(100% - 90px); overflow: auto;
+      padding: 8px 10px; background: rgba(255, 255, 255, 0.94); color: #1d1f23; border-radius: 8px;
+      box-shadow: 0 1px 8px rgba(0, 0, 0, .3);
+    }
+    #hud h1 { font-size: 13px; margin: 0 0 4px; }
+    #hud a { color: #1d4ed8; margin-right: 6px; }
+    #hud pre { margin: 6px 0 0; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; background: #f3f4f6; padding: 6px; border-radius: 4px; }
+    #hud input { width: 150px; font: inherit; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "maplibre-gl": "/vendor/maplibre-gl.esm.js",
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/",
+        "3d-tiles-renderer": "/vendor/3d-tiles-renderer/build/index.js",
+        "3d-tiles-renderer/plugins": "/vendor/3d-tiles-renderer/build/index.plugins.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud" hidden></div>
+  <script type="module">
+    const q = new URLSearchParams(location.search);
+    const doc = q.get("doc") ?? "city";
+    const hostMode = q.get("host") ?? "now";
+    const key = q.get("google") ?? sessionStorage.getItem("ml-google-key") ?? "";
+    const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
+    const page = (window.__tilesPkg = { notices: [], hosted: false });
+
+    const LNG = 139.6917, LAT = 35.6895;
+    // metres east/north of the fixture's anchor -> lng/lat
+    const at = (e, n) => [LNG + e / 90420, LAT + n / 110950];
+    const square = (e, n, w, d) => {
+      const [x0, y0] = at(e - w / 2, n - d / 2), [x1, y1] = at(e + w / 2, n + d / 2);
+      return { type: "Polygon", coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] };
+    };
+    const fc = (features) => JSON.stringify({ type: "FeatureCollection", features: features.map(([geometry, properties]) => ({ type: "Feature", properties, geometry })) });
+
+    const groundYaml = q.get("ground") && q.get("ground") !== "auto" ? Number(q.get("ground")) : "auto";
+    const paintLines = [
+      q.has("opacity") ? `      3d-tiles-opacity: ${Number(q.get("opacity"))}` : null,
+      q.has("color") ? `      3d-tiles-color: "${q.get("color").replace(/"/g, "")}"` : null,
+    ].filter(Boolean);
+    const paint = paintLines.length ? `    paint:\n${paintLines.join("\n")}\n` : "";
+    const fallback = q.get("fallback") === "1"
+      ? `    fallback:
+      type: fill-extrusion
+      source: footprints
+      paint:
+        fill-extrusion-color: "#ffbf00"
+        fill-extrusion-height: ["get", "h"]
+`
+      : "";
+    const projection = q.get("projection") === "globe" ? "projection:\n  type: globe\n" : "";
+
+    function yamlFor() {
+      if (doc === "google") {
+        const style = q.get("basemap") === "style"
+          ? `"/examples/verification/configs/local-style.json"`
+          : `{ version: 8, sources: {}, layers: [{ id: bg, type: background, paint: { background-color: "#1b1f24" } }] }`;
+        return `type: map
+id: tiles-google
+${projection}config:
+  center: [${num("lng", LNG)}, ${num("lat", LAT - 0.0008)}]
+  zoom: ${num("z", 16.2)}
+  pitch: ${num("p", 55)}
+  bearing: ${num("b", 0)}
+  # Google is the basemap (Terms of Service 3.2.3(e)): a background colour only.
+  mapStyle: ${style}
+sources:
+  photoreal:
+    type: 3d-tiles
+    provider: google
+  site:
+    type: geojson
+    data: ${fc([[{ type: "Point", coordinates: at(-200, -150) }, { name: "our site" }]])}
+layers:
+  - id: photoreal
+    type: 3d-tiles
+    source: photoreal
+    ground: ${groundYaml}
+${paint}  - id: site
+    type: circle
+    source: site
+    paint:
+      circle-radius: 9
+      circle-color: "#3b82f6"
+      circle-stroke-width: 2
+      circle-stroke-color: "#ffffff"
+`;
+      }
+      if (doc === "fixture") {
+        const tileset = { high: "tileset-high.json", large: "tileset-large.json" }[q.get("tileset")] ?? "tileset.json";
+        const large = q.get("tileset") === "large";
+        const depth = q.get("depth") === "1";
+        const footprints = fc([[square(-80, 0, 50, 50), { h: 120 }], [square(0, -30, 60, 40), { h: 70 }], [square(80, 20, 40, 60), { h: 40 }]]);
+        return `type: map
+id: tiles-fixture
+${projection}config:
+  center: [${num("lng", LNG)}, ${num("lat", LAT - (large ? 0.02 : 0.0007))}]
+  zoom: ${num("z", large ? 11 : 17)}
+  pitch: ${num("p", 55)}
+  bearing: ${num("b", 0)}
+  mapStyle: /examples/verification/configs/local-style.json
+sources:
+  city:
+    type: 3d-tiles
+    url: /e2e/fixtures/3d-tiles/${tileset}
+    attribution: "3D: maplibre-yaml test fixture"
+  footprints:
+    type: geojson
+    data: ${footprints}
+  front:
+    type: geojson
+    data: ${fc([[square(-80, -60, 24, 16), { h: 50 }]])}
+  behind:
+    type: geojson
+    data: ${fc([[square(-80, 70, 24, 16), { h: 50 }]])}
+layers:
+${depth ? `  - id: red-front
+    type: fill-extrusion
+    source: front
+    paint:
+      fill-extrusion-color: "#ff0000"
+      fill-extrusion-height: ["get", "h"]
+` : ""}  - id: city
+    type: 3d-tiles
+    source: city
+    ground: ${groundYaml}
+${q.get("visible") === "0" ? "    visible: false\n" : ""}${paint}${fallback}${depth ? `  - id: blue-behind
+    type: fill-extrusion
+    source: behind
+    paint:
+      fill-extrusion-color: "#0000ff"
+      fill-extrusion-height: ["get", "h"]
+` : ""}`;
+      }
+      // city: PLATEAU Shinjuku LOD2, no texture (DECISION 6: the moderate tileset).
+      return `type: map
+id: tiles-plateau
+${projection}config:
+  center: [${num("lng", 139.6932)}, ${num("lat", 35.6875)}]
+  zoom: ${num("z", 15.8)}
+  pitch: ${num("p", 60)}
+  bearing: ${num("b", -25)}
+  mapStyle: https://tiles.openfreemap.org/styles/positron
+sources:
+  shinjuku:
+    type: 3d-tiles
+    url: https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json
+    attribution: '<a href="https://www.mlit.go.jp/plateau/site-policy/">出典：国土交通省 PLATEAU</a>'
+  route:
+    type: geojson
+    data: ${fc([[{ type: "LineString", coordinates: [[139.6875, 35.6905], [139.6917, 35.6895], [139.6958, 35.6862], [139.7003, 35.6896]] }, {}]])}
+layers:
+  - id: shinjuku
+    type: 3d-tiles
+    source: shinjuku
+    ground: ${groundYaml}
+${paint}  - id: route
+    type: line
+    source: route
+    paint:
+      line-color: "#e11d48"
+      line-width: 5
+`;
+    }
+
+    const el = document.createElement("ml-map");
+    if (doc === "google" && key) el.setAttribute("google-maps-key", key);
+    const script = document.createElement("script");
+    script.type = "text/yaml";
+    script.textContent = yamlFor();
+    el.append(script);
+    el.addEventListener("ml-map:error", (e) => page.notices.push({ message: e.detail.error.message, fatal: e.detail.fatal }));
+    page.el = el;
+    page.map = () => el.getMap?.();
+    page.layer = (id) => page.map()?.getLayer(id)?.implementation;
+    document.body.prepend(el);
+
+    const registerPackage = async () => {
+      await import("../../../packages/3d-tiles/dist/register.browser.js");
+      page.hosted = true;
+    };
+    if (hostMode === "now") await registerPackage();
+    await import("../../../packages/core/register.js");
+    page.ready = el.mapReady();
+    page.ready.then(() => {
+      if (hostMode === "late") setTimeout(() => void registerPackage(), 1000);
+    }, () => {});
+
+    // --- HUD -------------------------------------------------------------------
+    if (q.get("hud") !== "0") {
+      const hud = document.getElementById("hud");
+      hud.hidden = false;
+      const link = (k, v, label) => {
+        const u = new URLSearchParams(q);
+        if (v === null) u.delete(k); else u.set(k, v);
+        return `<a href="?${u}">${label}</a>`;
+      };
+      const layerId = { city: "shinjuku", fixture: "city", google: "photoreal" }[doc] ?? "city";
+      hud.innerHTML = `<h1>@maplibre-yaml/3d-tiles</h1>
+        <div>doc: ${link("doc", "city", "PLATEAU")} ${link("doc", "fixture", "fixture")} ${link("doc", "google", "Google")}</div>
+        <div>projection: ${link("projection", null, "mercator")} ${link("projection", "globe", "globe")}</div>
+        <div>host: ${link("host", null, "now")} ${link("host", "late", "late")} ${link("host", "none", "none")}</div>
+        <div>Google key: <input id="key" type="password" placeholder="Map Tiles API key" /> <button id="go">use</button></div>
+        <pre id="stats">…</pre>`;
+      document.getElementById("go").onclick = () => {
+        const k = document.getElementById("key").value.trim();
+        if (!k) return;
+        sessionStorage.setItem("ml-google-key", k); // this tab only; never in the URL or the repo
+        const u = new URLSearchParams(q);
+        u.set("doc", "google");
+        u.delete("google");
+        location.search = `?${u}`;
+      };
+      setInterval(() => {
+        const s = page.layer(layerId)?.stats?.();
+        const map = page.map();
+        document.getElementById("stats").textContent = s
+          ? Object.entries({ ...s, zoom: map?.getZoom().toFixed(2), cachedMB: s.cachedBytes == null ? null : (s.cachedBytes / 2 ** 20).toFixed(1), cachedBytes: undefined })
+              .filter(([, v]) => v !== undefined)
+              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : typeof v === "number" ? +v.toFixed(3) : v}`)
+              .join("\n")
+          : page.notices.map((n) => n.message).join("\n") || "loading…";
+      }, 500);
+    }
+  </script>
+</body>
+</html>

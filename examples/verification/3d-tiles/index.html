@@ -9,9 +9,12 @@
     Build first:  pnpm build
     Serve:        VERIFY_PORT=4321 pnpm verify:serve   (bind is all interfaces: open it over the tailnet)
     Open:         /examples/verification/3d-tiles/index.html
-    Needs the network: three.js, 3d-tiles-renderer, deck.gl and loaders.gl come
-    from cdn.jsdelivr.net / esm.sh through the import map (not package.json),
-    the live basemap is OpenFreeMap, the default tileset is PLATEAU's.
+    three.js and 3d-tiles-renderer come from /vendor/three/ and
+    /vendor/3d-tiles-renderer/ (e2e/server.mjs serves the versions
+    packages/3d-tiles pins; ml-3mwb.7.17 PR B). Needs the network for deck.gl
+    and loaders.gl (cdn.jsdelivr.net / esm.sh), the live basemap (OpenFreeMap)
+    and the default tileset (PLATEAU's). The product's renderer is now the
+    @maplibre-yaml/3d-tiles package: package.html in this folder.
 
     Query params:
       tileset   = plateau (default: PLATEAU Shinjuku LOD2 buildings, textured, Draco, batch table)
@@ -64,10 +67,10 @@
     {
       "imports": {
         "maplibre-gl": "/vendor/maplibre-gl.esm.js",
-        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
-        "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.three.js",
-        "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.plugins.js"
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/",
+        "3d-tiles-renderer": "/vendor/3d-tiles-renderer/build/index.three.js",
+        "3d-tiles-renderer/plugins": "/vendor/3d-tiles-renderer/build/index.plugins.js"
       }
     }
   </script>
