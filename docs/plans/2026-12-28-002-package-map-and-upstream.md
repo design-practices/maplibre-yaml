@@ -34,7 +34,7 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `parser/` | D | whole. `extension-needs.ts` and `document-text.ts` stop importing `formats/decoders` and call the reader interface instead |
 | `schemas/` | D | whole. `scrollytelling.schema.ts` takes `STORY_MAP_KEYS` from a D-side `story/keys.ts` |
 | `model/` | D | whole; owns `read-v2.ts`, `to-model.ts`, the version fork and future migrations |
-| `classify/` | D | whole, including `breaks.ts` (pure computation over values; the CLI `breaks` command uses it). Only `classify-runtime.ts` in the renderer is R |
+| `classify/` | D, one file split | whole, including `breaks.ts` (pure computation over values; the CLI `breaks` command uses it). **Split:** `extension.ts` re-exports `ClassifyRuntime` from the renderer; the lazy chunk becomes two, one per side |
 | `emitter/` | D | whole, including `lower-light.ts`, `lower-effects.ts`, `lower-formats.ts`, `lower-grid.ts`. Emit calls `fallback()` through the plugin slot |
 | `convert/` | D | whole |
 | `export/` | D | the eject-class registry |
@@ -42,15 +42,16 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `i18n/` | D | whole |
 | `sun/` | D | solar math, `light.sun` checks, time templating of the sun. Erases to spec `light` on emit |
 | `types/` | D | whole |
-| `utils/` | D, mostly | `attribution.ts` (sanitizer, pure), `bounds.ts`, `html.ts`, `suggest.ts`, `document-base.ts`, `image-refs.ts`, `tile-url.ts`, `config-resolver.ts`, `console-text.ts` → D. `swapped-center.ts` takes `Bounds` from D. `event-emitter.ts`, `fit-padding.ts` → R |
+| `utils/` | D, mostly | `attribution.ts` (sanitizer, pure), `bounds.ts`, `html.ts`, `suggest.ts`, `document-base.ts`, `image-refs.ts`, `tile-url.ts`, `config-resolver.ts`, `console-text.ts`, `fit-padding.ts` (the emitter's `lower-fit-to` uses it) → D. `swapped-center.ts` takes `Bounds` from D. `event-emitter.ts` → R |
 | `components/` | R, except one file | `student-messages.ts` → D (diagnostics are part of the format). Everything else (elements, error card, loading indicator, chunk cards, author hints, ingest) → R |
-| `renderer/` | R | whole, including `update/` (live documents), `scene-3d.ts`, `classify-runtime.ts`, `legend-builder.ts`, `time-sources.ts`, `playback-control.ts`, `flow-layers.ts`. The `*-host.ts` files become R's implementations of interfaces that F defines |
-| `data/` | R, except one file | fetcher, polling, streaming, live, merge, cache, retry → R. `resolve-stac.ts`: the resolver → F; the document-aware asset choice (`type:`, `asset:`, `version:`) → D as a rule that produces resolver options |
-| `interactions/` | R | whole; `geometry-bounds.ts`'s `Bounds` type → D |
+| `renderer/` | R, two files split | whole, including `update/` (live documents), `scene-3d.ts`, `classify-runtime.ts`, `legend-builder.ts`, `playback-control.ts`, `flow-layers.ts`. The `*-host.ts` files become R's implementations of interfaces that F defines. **Split:** `time-sources.ts` (`templateKeys`, `fillTemplates`, `timeParameters` → D; `timeSources()` → R) and `map-options.ts` (`stateDefault` → D; the runtime-version shaping → R) |
+| `data/` | R, except three files | fetcher, polling, streaming, live, merge, cache, retry → R. `property-names.ts` (used by `classify/breaks.ts`) and `stac-sites.ts` (a document scan that needs no resolver) → D. `resolve-stac.ts`: the resolver → F; the document-aware asset choice (`type:`, `asset:`, `version:`) → D as a rule that produces resolver options |
+| `interactions/` | R, except two files | `geometry-bounds.ts` and `feature-ids.ts` are pure helpers the emitter uses (`lower-fit-to.ts`, `project.ts`) → D. The rest → R |
 | `scrollytelling/` | R | the DOM-free engine stays R (Astro depends on R anyway); `keys.ts` → D |
 | `ui/` | R | whole |
 | `formats/` | split, see below | |
-| `effects-host.ts`, `extension-slots.ts`, `extensions-eager.ts`, `capabilities.ts` | D | folded into the plugin slot |
+| `effects-host.ts`, `capabilities.ts` | D | `effects-host.ts` folds into the plugin slot (RFC); `capabilities.ts` stays policy |
+| `extension-slots.ts`, `extensions-eager.ts` | split | the `classify`, `source-checks`, `sun` slots → D; the `extras`, `messages` slots → R |
 | `react.ts`, `register*.ts`, `maplibre.ts`, `index.ts` | R | entries |
 
 ### `formats/` file by file
@@ -70,8 +71,9 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `grid.ts`, `lib/grid.ts`, `lib/png.ts`, `lib/geotiff-bands.ts` | F | grid decoders (PNG-encoded fields, grib2json, GeoTIFF bands) |
 | `lib/flow/*` | R, lazy chunk | the WebGL particle and scalar-field layers are rendering code, not a format. ADR-001 class: deviation. The 2026-11-14 decision keeps them in the framework behind a lazy module, not in effects; revisit if they grow a fallback story |
 | `lib/geojson-split.ts`, `lib/geojson-tiler*.ts` | R, lazy chunk | large-GeoJSON tiling in a worker is loading machinery (the 2026-12-24 large-vector plan) |
-| `protomaps-basemap.ts`, `protomaps-style.ts` | D | the `mapStyle: { pmtiles, flavor }` shorthand lowers to a style; used by emit and the renderer; bundles `@protomaps/basemaps` |
-| `decoders.ts`, `host-link.ts` | R | the on-demand chunk seam; becomes R's implementation of the reader interface |
+| `protomaps-style.ts` | D | the `mapStyle: { pmtiles, flavor }` shorthand lowers to a style; used by emit and the renderer; bundles `@protomaps/basemaps` |
+| `protomaps-basemap.ts` | R | applies the basemap to a live map: imports `maplibre-gl` types, the runtime version probe and the protocol registration |
+| `decoders.ts`, `host-link.ts` | split / R | **Split:** `decoders.ts` becomes two loader tables, D's for `toml`, `convert`, `classify`, `sun`, `source-checks` and R's for the reader chunks, `story`, `extras`, `messages`, `update`, `live`, `flow`. `host-link.ts` stays R as a CDN-build mechanism |
 | `build-flags.d.ts`, `worker-source.d.ts`, `proj4-lib.d.ts` | with their users | build typings |
 
 ### Outside core
@@ -84,6 +86,8 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `packages/cli/commands/{prepare,bake}`, `lib/{cog-refs,stac,data-loader,rasterize,bake}` | CLI on D and F; `bake` keeps `sharp` |
 | `packages/cli/commands/preview`, `preview/*` | CLI on R through Vite |
 | `packages/maplibre-yaml` | retired; bare `nolli` takes its role |
+
+Corrections of 2026-12-28 from the import-graph baseline (`2026-12-28-004-import-graph-baseline.md`) are folded in above: five pure helpers moved to D, `protomaps-basemap.ts` to R, and five files marked **Split** because each holds code from both sides.
 
 ## 3. New seams that must exist before the move
 
