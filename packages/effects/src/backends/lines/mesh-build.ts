@@ -40,6 +40,20 @@
  * builder records where (edge and position), in which direction, and the
  * piece's `along` there. The main thread matches those crossings across
  * neighbouring tiles and offsets each piece so `along` runs on unbroken.
+ *
+ * **On the globe (ml-chh.20 U4, KTD4).** A request with a `granularity`
+ * (MapLibre's line setting, 512 / 2^z; 0 or absent on the `mercator`
+ * variant: the mesh is built exactly as before) cuts each segment at every
+ * grid line it crosses (shared/subdivide.ts `splitSegment`), so a long
+ * segment follows the sphere instead of cutting a chord under it. The cuts
+ * are straight joints of kind {@link END}.split: no extension, the corners
+ * placed across the segment's own direction (`a_join` at that end), so the
+ * two quads share their corners and draw the stroke exactly once. Each
+ * instance of a subdivided mesh carries 8 more bytes, `a_sub` (its start's
+ * distance along the segment it was cut from, and that segment's length),
+ * so `i.uv` and `i.faceSize` are the Mercator ones. Joints, pieces' along,
+ * feature rows and square crossings are computed from the segments before
+ * they are cut, and are the Mercator mesh's.
  */
 
 import { VectorTile } from "@mapbox/vector-tile";
@@ -57,6 +71,7 @@ import {
 import { propertyHash } from "../shared/feature-hash";
 import { compileBindings, evaluateRow } from "../shared/feature-rows";
 import type { AttributeSpec } from "../../contract";
+import { splitSegment } from "../shared/subdivide";
 
 /** Bytes per segment instance before the per-feature texels. */
 export const LINE_INSTANCE_BYTES = 48;
@@ -65,8 +80,8 @@ export const LB = { seg: 0, join: 16, kind: 24, w: 28, along: 44, t0: 48 } as co
 /** Floats per crossing record. */
 export const CROSSING_FLOATS = 7;
 
-/** How one end of a segment is drawn (`a_kind`). Joints are ≥ 3. */
-export const END = { butt: 0, square: 1, roundCap: 2, miter: 3, bevel: 4, round: 5 } as const;
+/** How one end of a segment is drawn (`a_kind`). Joints are ≥ 3; `split`, a cut on the globe's grid, is a straight joint. */
+export const END = { butt: 0, square: 1, roundCap: 2, miter: 3, bevel: 4, round: 5, split: 6 } as const;
 
 /** One tile to build (the worker request's `kind: "line"`). */
 export interface LineBuildInput {
@@ -94,12 +109,20 @@ export interface LineBuildInput {
   y: number;
   /** MapLibre's overscaled zoom for this tile: layout and composite values evaluate here. */
   zoom: number;
+  /**
+   * MapLibre's line granularity for this tile on the globe (ml-chh.20 U4):
+   * each segment is cut on a `granularity × granularity` grid. 0 or absent:
+   * none — the Mercator mesh.
+   */
+  granularity?: number;
 }
 
 export interface LineMeshData {
   /** Interleaved instances, {@link stride} bytes each. */
   instances: ArrayBuffer;
   stride: number;
+  /** A subdivided mesh: each instance's last 8 bytes are `a_sub` (float32 × 2). */
+  sub?: true;
   /** Per-feature texels per instance (1 + attribute texels). */
   texels: number;
   count: number;
@@ -212,7 +235,8 @@ export function buildLineMesh(input: LineBuildInput): LineMeshData | null {
   const miterLimit = c.miterLimit.evaluate(z0, undefined);
   const roundLimit = c.roundLimit.evaluate(z0, undefined);
   const texels = Math.max(1, c.texels);
-  const stride = LINE_INSTANCE_BYTES + 16 * texels;
+  const g = input.granularity ?? 0;
+  const stride = LINE_INSTANCE_BYTES + 16 * texels + (g ? 8 : 0);
 
   let cap = 1024;
   let buf = new ArrayBuffer(cap * stride);
@@ -286,38 +310,55 @@ export function buildLineMesh(input: LineBuildInput): LineMeshData | null {
         jm[i] = [mx, my];
         jk[i] = jointKind(join, miterLength, miterLimit, roundLimit);
       }
-      let along = 0;
-      for (let i = 0; i < n; i++) {
+      /** One instance: segment a→b, its ends' joint normals and kinds, along at a. */
+      const put = (ax: number, ay: number, bx: number, by: number, mA: number[], mB: number[], kA: number, kB: number, al: number) => {
         if (count === cap) grow();
-        const a = pts[i]!, b = pts[i + 1]!;
         const o = count * stride;
-        dv.setFloat32(o + LB.seg, a.x, true);
-        dv.setFloat32(o + LB.seg + 4, a.y, true);
-        dv.setFloat32(o + LB.seg + 8, b.x, true);
-        dv.setFloat32(o + LB.seg + 12, b.y, true);
-        const mA = i > 0 ? jm[i]! : [0, 0];
-        const mB = i < n - 1 ? jm[i + 1]! : [0, 0];
+        dv.setFloat32(o + LB.seg, ax, true);
+        dv.setFloat32(o + LB.seg + 4, ay, true);
+        dv.setFloat32(o + LB.seg + 8, bx, true);
+        dv.setFloat32(o + LB.seg + 12, by, true);
         dv.setInt16(o + LB.join, norm(mA[0]!), true);
         dv.setInt16(o + LB.join + 2, norm(mA[1]!), true);
         dv.setInt16(o + LB.join + 4, norm(mB[0]!), true);
         dv.setInt16(o + LB.join + 6, norm(mB[1]!), true);
-        dv.setUint8(o + LB.kind, i > 0 ? jk[i]! : capK);
-        dv.setUint8(o + LB.kind + 1, i < n - 1 ? jk[i + 1]! : capK);
+        dv.setUint8(o + LB.kind, kA);
+        dv.setUint8(o + LB.kind + 1, kB);
         dv.setFloat32(o + LB.w, w0, true);
         dv.setFloat32(o + LB.w + 4, w1, true);
         dv.setFloat32(o + LB.w + 8, b0, true);
         dv.setFloat32(o + LB.w + 12, b1, true);
-        dv.setFloat32(o + LB.along, along, true);
+        dv.setFloat32(o + LB.along, al, true);
         dv.setFloat32(o + LB.t0, hash, true);
         dv.setFloat32(o + LB.t0 + 4, presence, true);
         dv.setFloat32(o + LB.t0 + 8, promoted ? 1 : 0, true);
         for (const [channel, v] of values) {
           for (let k = 0; k < v.length; k++) dv.setFloat32(o + LB.t0 + 16 + 4 * (channel + k), v[k]!, true);
         }
+        count++;
+        return o + stride - 8;
+      };
+      let along = 0;
+      for (let i = 0; i < n; i++) {
+        const a = pts[i]!, b = pts[i + 1]!;
+        const mA = i > 0 ? jm[i]! : [0, 0];
+        const mB = i < n - 1 ? jm[i + 1]! : [0, 0];
+        const kA = i > 0 ? jk[i]! : capK, kB = i < n - 1 ? jk[i + 1]! : capK;
         const len = Math.hypot(b.x - a.x, b.y - a.y);
         crossSquare(a, b, along, len, E, pieceIndex, crossings);
+        if (g) {
+          // on the globe: cut at every grid line, each cut a straight joint along the segment
+          const cuts = splitSegment([a.x, a.y], [b.x, b.y], E / g);
+          for (let k = 0; k + 1 < cuts.length; k++) {
+            const [px, py] = cuts[k]!, [qx, qy] = cuts[k + 1]!;
+            const last = k + 2 === cuts.length;
+            const off = Math.hypot(px! - a.x, py! - a.y);
+            const o = put(px!, py!, qx!, qy!, k ? dirs[i]! : mA, last ? mB : dirs[i]!, k ? END.split : kA, last ? kB : END.split, along + off);
+            dv.setFloat32(o, off, true);
+            dv.setFloat32(o + 4, len, true);
+          }
+        } else put(a.x, a.y, b.x, b.y, mA, mB, kA, kB, along);
         along += len;
-        count++;
       }
       pieces.push(first, count - first);
     }
@@ -326,6 +367,7 @@ export function buildLineMesh(input: LineBuildInput): LineMeshData | null {
   return {
     instances: buf.slice(0, count * stride),
     stride,
+    ...(g ? { sub: true as const } : {}),
     texels,
     count,
     extent: E,
