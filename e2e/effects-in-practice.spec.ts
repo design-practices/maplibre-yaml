@@ -25,9 +25,11 @@
  *    a fill, a line and an extrusion of one map, each static layer hidden;
  *  - on the globe (ml-chh.20): one globe document at two cameras — at street
  *    zoom, where MapLibre renders the globe flat, `blueprint` draws the
- *    buildings and the region with no warning; zoomed out to the sphere,
- *    each effect declares absence with one warning naming the globe, its
- *    static layer rendering;
+ *    buildings and the region with no warning; zoomed out to the sphere
+ *    (the far map leaves out the buildings and rules the region with the
+ *    example `graticule` effect), the fill effect draws, with no warning; zooming the near map out to the sphere keeps
+ *    the region drawing and suspends the buildings' extrusion effect with
+ *    one warning naming the globe;
  *  - texture origins: a refused atlas is never requested, the buildings draw
  *    static with one warning naming the origin; the allowed atlas is
  *    requested and the buildings hatch.
@@ -381,7 +383,7 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(log.errors).toEqual([]);
   });
 
-  test("on the globe: at street zoom the effects draw as on Mercator; zoomed out to the sphere each declares absence with one warning naming the globe", async ({ page }) => {
+  test("on the globe: at street zoom the effects draw as on Mercator; on the sphere the fill effect draws and the extrusion effect declares absence with one warning naming the globe", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const log = await guard(page);
     await page.goto(PAGE, { waitUntil: "domcontentloaded" });
@@ -413,35 +415,55 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(near.opacity).toEqual({ region: 0, buildings: 0 });
     expect(near.fxLayers).toEqual(["region::fx-blueprint", "buildings::fx-blueprint"]);
 
-    // zoomed out: the sphere, where fills and extrusions are pending
+    // zoomed out: the sphere, where the fill effect draws (ml-chh.20 U3)
     await show(page, "on-globe-far");
     const far = await stateOf(page, "on-globe-far");
     expect(far.projection).toBe("globe");
     expect(await variant("on-globe-far")).not.toBe("mercator");
-    expect(far.badge).toBe("static");
-    expect(far.badgeText).toBe("static fallback: effect not running");
-    expect(far.attached).toEqual([
-      { type: "blueprint", layerId: "region", active: false, reason: "effects on fills are not available on globe yet" },
+    expect(far.badge).toBe("on");
+    expect(far.badgeText).toBe("effect on: graticule");
+    expect(far.attached).toEqual([{ type: "graticule", layerId: "region", active: true }]);
+    expect(far.opacity).toEqual({ region: 0 });
+    expect(far.fxLayers).toEqual(["region::fx-graticule"]);
+    // the region is the graticule (lines every 250 km), not the static layer's flat light blue (#3a78c9)
+    const img = await shot(page, "on-globe-far");
+    const pts = await page.evaluate(() => {
+      const map = (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live;
+      const canvas = map.getCanvas();
+      const out: Array<{ x: number; y: number }> = [];
+      for (let y = 4; y < canvas.clientHeight - 4; y += 6) {
+        for (let x = 4; x < canvas.clientWidth - 4; x += 6) {
+          const f = map.queryRenderedFeatures([x, y], { layers: ["region", "water", "roads"] });
+          if (f.length === 1 && f[0].layer.id === "region") out.push({ x, y });
+        }
+      }
+      return out;
+    });
+    expect(pts.length, "the region in view").toBeGreaterThan(200);
+    const flat = pts.filter((p) => dist(at(img, p), [0x3a, 0x78, 0xc9]) < 12).length / pts.length;
+    const lum = pts.map((p) => at(img, p).reduce((a, c) => a + c, 0) / 3).sort((m, n) => m - n);
+    const spread = lum[Math.floor(lum.length * 0.99)]! - lum[Math.floor(lum.length * 0.1)]!;
+    console.log(`[in-practice] on-globe-far: ${pts.length} region samples, ${(100 * flat).toFixed(1)}% static blue, luminance spread ${spread.toFixed(0)}`);
+    expect(flat, "the static light blue does not show through").toBeLessThan(0.05);
+    expect(spread, "graticule lines over the ground").toBeGreaterThan(40);
+    expect(log.warnings.filter((w) => w.includes("[effects]")), "neither map warns").toEqual([]);
+
+    // the near map zoomed out to the sphere: the region keeps drawing, the buildings' effect suspends with one warning
+    await page.evaluate(async () => {
+      const map = (document.querySelector('section.classic[data-classic="on-globe"]') as Section).__maps!.live;
+      map.jumpTo({ zoom: 3, pitch: 0 });
+      await new Promise((r) => map.once("idle", r));
+      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => { map.once("idle", r); map.triggerRepaint(); });
+    });
+    expect(await variant("on-globe")).not.toBe("mercator");
+    const out = await stateOf(page, "on-globe");
+    expect(out.attached).toEqual([
+      { type: "blueprint", layerId: "region", active: true },
       { type: "blueprint", layerId: "buildings", active: false, reason: "effects on extrusions are not available on globe yet" },
     ]);
-    expect(far.notice).toContain("effects on fills are not available on globe yet");
-    // The static layers render, at their own opacity (each effect keeps its
-    // custom layer, drawing nothing, to see the map render flat again).
-    expect(far.opacity).toEqual({ region: undefined, buildings: undefined });
-    const drawn = await page.evaluate(
-      () =>
-        (document.querySelector('section.classic[data-classic="on-globe-far"]') as Section).__maps!.live.queryRenderedFeatures(undefined, {
-          layers: ["region"],
-        }).length
-    );
-    expect(drawn).toBeGreaterThan(0);
-
-    // One warning per effect of the zoomed-out map (which may mount first or
-    // alongside the street-zoom one), each naming the globe; the street-zoom
-    // map's effects are active above, so they warned nothing.
-    const fx = log.warnings.filter((w) => w.includes("[effects]"));
-    expect(fx).toEqual([
-      '[effects] blueprint on "region" is not drawn (effects on fills are not available on globe yet); the static layer renders instead — its declared fallback.',
+    expect(out.opacity.region).toBe(0);
+    expect(log.warnings.filter((w) => w.includes("[effects]"))).toEqual([
       '[effects] blueprint on "buildings" is not drawn (effects on extrusions are not available on globe yet); the static layer renders instead — its declared fallback.',
     ]);
     expect(log.errors).toEqual([]);

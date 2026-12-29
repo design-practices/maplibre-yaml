@@ -1,13 +1,16 @@
 # yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
 # Effects in practice: effects on a globe map (docs
 # /examples/effects-in-practice/). The zoomed-out half of a pair: this
-# document and on-globe.yaml are the same map but for the camera.
+# document is on-globe.yaml at another camera, without its buildings (they
+# start at zoom 13, so none would show from this far out) and with a grid
+# that reads from space.
 #
-# At zoom 2 MapLibre draws the globe as a sphere, where the fill, line and
-# extrusion kinds are still pending (bead ml-chh.20): each `blueprint`
-# effect declares absence with one console warning naming the globe, and
-# its layer renders its static paint — the `region` box is flat light blue.
-# (The buildings start at zoom 13, so none show from this far out.)
+# At zoom 2 MapLibre draws the globe as a sphere, and the fill effect draws
+# there: the example `graticule` effect (/effects-examples/graticule.js)
+# rules the `region` box every 250 km of `i.world`, its mesh cut on
+# MapLibre's own fill grid, so the lines curve with the globe. (Line and
+# extrusion effects are still pending on the sphere, bead ml-chh.20: they
+# show their static layers there with one warning each.)
 type: map
 id: on-globe-far
 config:
@@ -48,10 +51,10 @@ layers:
       # The static fallback: a flat light-blue box.
       fill-color: "#3a78c9"
     effect:
-      type: blueprint
+      type: graticule
       ground: "#14498f"
-      line: "#4f8fd8"
-      grid: 40
+      line: "#cfeeff"
+      spacing: 250000
   - id: water
     type: fill
     source: omt
@@ -67,21 +70,3 @@ layers:
       line-color: "#d8f0ff"
       line-opacity: 0.8
       line-width: 1.5
-  - id: buildings
-    type: fill-extrusion
-    source: omt
-    source-layer: building
-    # skip an outline OpenMapTiles also ships as building parts (hide_3d): each building draws once
-    filter: ["!=", ["get", "hide_3d"], true]
-    minzoom: 13
-    paint:
-      # The static fallback: flat-shaded blue blocks.
-      fill-extrusion-color: "#1a56b0"
-      fill-extrusion-height: ["coalesce", ["get", "render_height"], 10]
-      fill-extrusion-base: ["coalesce", ["get", "render_min_height"], 0]
-      fill-extrusion-vertical-gradient: true
-    effect:
-      type: blueprint
-      line: "#cfeeff"
-      ground: "#1a56b0"
-      grid: 4
