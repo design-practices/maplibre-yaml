@@ -22,10 +22,14 @@
  * other off-box request fails the test.
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { routeProtomapsHosted, type HostedKeys } from "./protomaps-hosted";
+import { meetsVersion, STATE_RUNTIME_FLOOR } from "../packages/core/src/capabilities";
+
+const MAPLIBRE_DIR = process.env.VERIFY_MAPLIBRE_DIR ?? join(process.cwd(), "node_modules/maplibre-gl");
+const VENDOR_VERSION: string = JSON.parse(readFileSync(join(MAPLIBRE_DIR, "package.json"), "utf8")).version;
 
 const DIST = join(process.cwd(), "docs", "dist");
 const PORT = Number(process.env.VERIFY_PORT ?? 4174);
@@ -488,6 +492,8 @@ test.describe("Set the map's state from a story (gallery)", () => {
   }
 
   test("a chapter's setGlobalStateProperty moves the sun and picks out the towers; leaving it puts each back", async ({ page }) => {
+    // The towers' colour reads ["global-state", ...]: a vendor without it draws no buildings layer at all.
+    test.skip(!meetsVersion(VENDOR_VERSION, STATE_RUNTIME_FLOOR), `global-state needs maplibre-gl >= ${STATE_RUNTIME_FLOOR} (vendor is ${VENDOR_VERSION})`);
     built(PATH);
     const seen = await docsGuard(page);
     await page.setViewportSize({ width: 1100, height: 900 });
