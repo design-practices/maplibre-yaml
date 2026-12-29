@@ -15,6 +15,10 @@
       "title": "Flow, field and time"
     },
     {
+      "id": "3d-tiles",
+      "title": "3D Tiles"
+    },
+    {
       "id": "data-loading",
       "title": "Data loading"
     },
@@ -2002,6 +2006,67 @@
       "docsAlt": [],
       "docsSee": "On the zoomed-out globe map (on-globe-far: the region box, the New York-London route and the towers are GeoJSON), the badge reads 'effect on: graticule, route, bands'. Zoom in over open ocean well south-east of the box and off the route (around 30\u00b0N 55\u00b0W, to about zoom 8) and wait a few seconds: the badge still reads 'effect on: graticule, route, bands' and the console has no [effects] warning. Before the fix, within a second the badge turned to 'static fallback: effect not running' with three warnings '... is not drawn (MapLibre's tiles expose no raw bytes (tile.latestRawTileData)) ...', and stayed that way. Zoom back out: the box's 250 km grid, the dashed route and the banded towers draw again. Checked headless against the built page (fixture tiles), before and after the fix.",
       "docsGap": "none"
+    },
+    {
+      "id": "3d-tiles-core",
+      "packages": [
+        "@maplibre-yaml/core: minor",
+        "@maplibre-yaml/cli: minor",
+        "@maplibre-yaml/astro: minor"
+      ],
+      "summary": "Documents can declare OGC 3D Tiles: a `type: 3d-tiles` source (`url:` or `provider: google`) and a `type: 3d-tiles` layer with a `fallback:`. Until a 3D Tiles renderer is on the page the fallback is drawn under the layer's id with one notice; a registered renderer gets the layer instead. Google is the basemap or nothing (validation), its key comes from the page (`google-maps-key`), its attribution block holds the bottom-left corner, and `mlym emit` exports the fallback (lossy) with the key left out unless `--include-key`.",
+      "theme": "3d-tiles",
+      "demo": "/examples/verification/3d-tiles/core.html",
+      "demoAlt": [
+        "/examples/verification/3d-tiles/core.html?host=late",
+        "/examples/verification/3d-tiles/core.html?doc=google&host=stub&key=any-string",
+        "/examples/verification/3d-tiles/core.html?doc=google&host=stub",
+        "/examples/verification/3d-tiles/core.html?host=stub"
+      ],
+      "see": "Default (no renderer on the page): three orange towers over Shinjuku outlined in dark blue, and one notice: 'The 3d-tiles layer \"city\" is not drawn: load @maplibre-yaml/3d-tiles on the page to draw it. Its fallback: layer is shown instead.' On a maplibre-gl 4 leg (`VERIFY_MAPLIBRE_DIR=…/maplibre-gl@4.7.1`) the notice names the 5.24.0 floor instead. host=late: the towers show, then vanish after about a second as the page's stub renderer (which draws nothing) takes the layer, still under the outlines. doc=google&host=stub&key=any-string: a dark map with a blue dot, a legend bottom-left and, under it at the corner's edge, a 'Google Maps' block reading 'Google; Data SIO, NOAA'. Without key=: no block, and the notice says the google source has no key and the page supplies none. host=stub: no towers, no notice. No console errors besides the notice's own line. The real mesh (three.js) is PR B's: the spike page /examples/verification/3d-tiles/index.html shows it, with the network.",
+      "specs": [
+        {
+          "file": "e2e/3d-tiles-core.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/tiles-layers.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/parser/tiles-checks.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/emitter/lower-3d-tiles.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/components/ml-map-google-maps-key.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/components/ml-map-update.test.ts",
+          "grep": "a google-maps-key change rebuilds too"
+        },
+        {
+          "file": "packages/cli/test/emit-3d-tiles.test.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm verify:browser e2e/3d-tiles-core.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts tests/parser/tiles-checks.test.ts tests/emitter/lower-3d-tiles.test.ts tests/components/ml-map-google-maps-key.test.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-update.test.ts -t \"google-maps-key\" && pnpm --filter @maplibre-yaml/cli exec vitest run test/emit-3d-tiles.test.ts",
+      "gap": "none",
+      "gapNote": "No renderer exists yet: the host side is a page-code stub speaking the host slot's protocol, so this row proves the hand-off, not the mesh (PR B). The spec ran on maplibre-gl 4.7.1, 5.24.0 and 6.12.0 locally, not on 6.19. The Astro `googleMapsKey` prop has no test of its own; it is the `protomapsKey` prop's line, copied.",
+      "docs": "/schema/sources-and-layers/#3d-tiles",
+      "docsAlt": [
+        "/reference/elements/",
+        "/integrations/astro/",
+        "/cli/reference/#emit",
+        "/guides/export-classes/"
+      ],
+      "docsSee": "The '3D Tiles' section under Sources and layers shows a url: tileset document with a fallback, the key table (ground, 3d-tiles-opacity, 3d-tiles-color, fallback) and a Google document on a background-only style, with where the key goes and the terms in plain words. The code blocks are not live maps.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "the live example lands in PR D"
     }
   ]
 }
