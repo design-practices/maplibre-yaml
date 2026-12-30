@@ -1,6 +1,6 @@
 ---
-title: Upgrading to 0.10
-description: How to move a map, an Astro site or a CLI install to maplibre-yaml 0.10, what changed in 0.10 and 0.9, and the upgrade notes for each older release line.
+title: Upgrading
+description: How to move a map, an Astro site or a CLI install to the latest maplibre-yaml release, what changed in each release line, newest first, and the upgrade notes for each older line.
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
@@ -8,21 +8,26 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 {/*
   The CDN addresses on this page carry a release-line pin
   (`@maplibre-yaml/core@<major>.<minor>`) that scripts/sync-cdn-pins.mjs keeps
-  on the current release, like every other page. The prose stays about 0.10.
+  on the current release, like every other page. The "How to upgrade" steps
+  name no release line, so they stay right after each release; the intro's
+  "current line" and the newest `## X.Y` section are the release notes, and
+  docs/test/upgrading-guide.test.mjs keeps them on core's current (or next)
+  minor.
 */}
 
 This page is the release history of maplibre-yaml for anyone with a map that
 already works: how to move it to the current release, and what changed in
-each release line, newest first. The current line is 0.10:
-`@maplibre-yaml/core` 0.10, `@maplibre-yaml/astro` 0.8 and
-`@maplibre-yaml/cli` 0.6. Most maps upgrade with no change to their YAML.
+each release line, newest first. The current line is 0.12:
+`@maplibre-yaml/core` 0.12, `@maplibre-yaml/astro` 0.9,
+`@maplibre-yaml/cli` 0.9 and `@maplibre-yaml/effects` 0.2. Most maps upgrade
+with no change to their YAML.
 
 Each package's changelog on npm has the complete list of changes.
 
 ## How to upgrade
 
-A project keeps the version it was set up with: nothing moves to 0.10 until
-you change it.
+A project keeps the version it was set up with: nothing moves to a new
+release line until you change it.
 
 <Tabs syncKey="upgrade-kind">
 <TabItem label="HTML page (CDN)">
@@ -47,31 +52,37 @@ If you load the JavaScript API from esm.sh, change the number in that address
 the same way:
 `https://esm.sh/@maplibre-yaml/core@0.11?external=maplibre-gl`.
 
+A page that also loads `@maplibre-yaml/effects` from a CDN names the effects
+package's own release line the same way; the notes for each release below
+say which effects line goes with it.
+
 </TabItem>
 <TabItem label="npm / Vite">
 
-Before 1.0, a range such as `^0.9.1` in `package.json` stays within 0.9.x,
-so `npm install` never moves it to 0.10 by itself. Ask for the latest release:
+Before 1.0, a caret range in `package.json` (`^0.x.y`) stays within its
+`0.x` line, so `npm install` never moves it to the next minor by itself. Ask
+for the latest release:
 
 ```bash
 npm install @maplibre-yaml/core@latest
 ```
 
-`package.json` then reads `"@maplibre-yaml/core": "^0.10.0"` (or later).
+`package.json` then names the newest release, as a caret range. A project
+that uses effects upgrades `@maplibre-yaml/effects@latest` in the same
+command.
 
 </TabItem>
 <TabItem label="Astro">
 
-Upgrade core and the Astro package together (`@maplibre-yaml/astro` 0.8
-requires `@maplibre-yaml/core` 0.10 or later):
+Upgrade core and the Astro package together (each Astro release is built and
+tested beside the core release it ships with):
 
 ```bash
 npm install @maplibre-yaml/core@latest @maplibre-yaml/astro@latest
 ```
 
-`package.json` then reads `"@maplibre-yaml/core": "^0.10.0"` and
-`"@maplibre-yaml/astro": "^0.8.0"` (or later). Restart `astro dev`
-afterwards.
+`package.json` then names the newest release of each, as caret ranges.
+Restart `astro dev` afterwards.
 
 </TabItem>
 <TabItem label="CLI">
@@ -81,7 +92,7 @@ the `@latest` makes npx fetch the newest CLI instead of reusing an older
 copy it downloaded before. A CLI installed in a project or globally moves with:
 
 ```bash
-npm install --save-dev @maplibre-yaml/cli@latest   # in a project: ^0.6.0
+npm install --save-dev @maplibre-yaml/cli@latest   # installed in a project
 npm install -g @maplibre-yaml/cli@latest           # installed globally
 ```
 
@@ -90,6 +101,309 @@ below use: `mlym validate` is `npx maplibre-yaml@latest validate`.
 
 </TabItem>
 </Tabs>
+
+## 0.12
+
+0.12 brings effects to fills, lines and the globe, lights a map and its
+buildings' ground shadows from the real sun, draws wind and temperature
+grids as moving particles and colour fields that step through time, adds
+experimental 3D Tiles, and lets the page that embeds a map say how far it
+trusts the document. Large GeoJSON, FlatGeobuf and GeoParquet files no
+longer freeze the page while they load.
+
+### What behaves differently
+
+Your YAML keeps working. These are the differences a map that worked on 0.11
+can show, and what to do about each, if anything.
+
+- **The parameters panel moved from the top-right corner to the top-left.**
+  A map with `parameters:` or layers with a `label:` now shows its panel
+  top-left, under the legend when the legend is top-left too. To keep the
+  old place, add `controls: { parameters: { position: top-right } }`
+  (`false` hides the panel; the `state:` values still apply). Pieces that
+  share a corner stack in a fixed order: the legend at the corner's edge,
+  then the panel, then playback, then your own corner slots.
+  ([Add map controls](/guides/popups/#add-map-controls))
+- **The map's own controls look like one set, and like MapLibre's.** The
+  legend, the parameters panel, the playback control and a story's legend
+  share one panel look: MapLibre's 4 px corner radius and 2 px control ring,
+  one background, padding and 12 px type. The notice keeps its amber but
+  shares the radius, ring and type. Pieces in a corner sit 10 px apart and
+  10 px below MapLibre's controls, MapLibre's own spacing (it was 8 px and
+  20 px). A boolean parameter is a checkbox and its label on one line, like
+  a layer toggle, and the map legend's toggle uses the same chevron as a
+  story's. These are inline styles: there is no new styling API. In Astro,
+  `FullPageMap`'s zoom and reset buttons match MapLibre's 29 px controls.
+- **The notice moved out of the way, and some of its lines read
+  differently.** On a plain map the notice keeps clear of the corner
+  controls, sits under popups, and has a 44 px close button on touch
+  screens; dismissing it (its close button or Escape) returns focus to the
+  map. A layer MapLibre can't draw is reported once, as "Layer `x` isn't
+  drawn: …"; a feature that needs a newer maplibre-gl reads "needs
+  maplibre-gl 5.6 or later (this page runs 4.7.1)"; an inline `data: <url>`
+  that fails reads as a `url:` does ("Data file … didn't load (404 Not
+  Found), so layer … has no data"); and the document's ids are shown as
+  code. ([Reading what the map tells you](/troubleshooting/#reading-what-the-map-tells-you))
+- **The error card has new titles:** "The map's document has a problem"
+  for a YAML or validation error, and "The map couldn't start". Its text now
+  meets WCAG AA contrast, and on a CDN page your slot content no longer
+  shows above it.
+  ([An error card instead of the map](/troubleshooting/#an-error-card-instead-of-the-map))
+- **Below maplibre-gl 5.6, a layer that reads `global-state` is skipped.**
+  It isn't drawn, and the notice says why; before, MapLibre rejected it with
+  a paint error. The parameters panel no longer claims the map renders with
+  the document's defaults, and offers no checkbox for a layer that isn't
+  drawn. maplibre-gl 5.6 or later draws them.
+  ([Features and the MapLibre release they need](/getting-started/installation/#features-and-the-maplibre-release-they-need))
+- **A hover popup leaves keyboard focus alone.** It no longer takes focus
+  from a text field the reader is typing in, and it stays open while the
+  pointer is over it, so its links can be clicked. Escape closes a hover or
+  a click popup, and closing a popup returns focus to the map rather than
+  the page. The playback control's step buttons keep focus at the first and
+  last value. ([Popups](/guides/popups/))
+- **Effects: write one effect for every layer type; `backend:` is
+  deprecated.** `registerEffect()` no longer needs a `backend:`: a
+  definition without one applies to fill-extrusion, fill and line layers
+  (and a 3D Tiles mesh), and the layer's type picks what draws it. The
+  built-ins name no backend any more, so `tonal-hatch` and `blueprint` go on
+  fill and line layers too. A definition with `backend:` still works as
+  before and draws only on its backend's layer type; a document that puts
+  it on another type now parses with one deprecation warning at the
+  effect's `type`, and the layer shows its static look. An
+  effect on a layer type nothing draws effects on yet (circle, symbol,
+  heatmap, raster, hillshade) shows its static layer with one warning.
+  ([Moving from `backend:`](/guides/writing-effects/#moving-from-backend))
+- **Screen passes: `screen_color` is deprecated in favour of
+  `effect_color`.** A pass written as `vec4 screen_color(ScreenInput s)`
+  still registers and draws as before, with one console warning when it
+  registers. To move it, write `vec4 effect_color(EffectInput i)` and rename
+  `s.color` to `i.color`, `s.uv` to `i.frameUv`, `s.pixel` to `i.screen`,
+  `s.size` to `i.frameSize`, `s.texel` to `1.0 / i.frameSize` and `s.time`
+  to `i.time`. `ScreenInputDoc` is deprecated too.
+  ([Moving a pass from `screen_color`](/guides/writing-effects/#moving-a-pass-from-screen_color))
+- **Animated effects pause off screen and hold still under reduced
+  motion.** They schedule no frames in a hidden tab or while the map is
+  scrolled off screen; under `prefers-reduced-motion: reduce`, `i.time`
+  freezes and the map holds a still frame. `i.time` now counts seconds of
+  animation, not wall-clock seconds since the effect attached, so after a
+  pause it resumes where it stopped.
+  ([Animation](/guides/effects/#animation))
+- **Effects draw on a globe map.** Extrusion, fill and line effects used to
+  show their static layer on a globe map, with one warning. They now draw
+  on the sphere, through the transition to the flat map and at the zooms
+  MapLibre renders flat (about zoom 12 up), on maplibre-gl 5.24 or later;
+  screen passes draw on the globe at every zoom. The globe code is one more
+  file beside the effects bundle (`backends/globe.js`): a self-hosted copy
+  of the effects package needs its whole `dist/` folder.
+  ([On the globe](/examples/effects-in-practice/#on-the-globe))
+- **Effects follow edits to their static layer.** `visibility: none` on an
+  effect's static layer stops the effect drawing (an extrusion effect used
+  to go on drawing a layer the page had hidden), a new `filter` (or
+  extrusion height or base) rebuilds its meshes, and an opacity the page
+  sets while the effect draws is the one detaching restores.
+  ([Editing the static layer](/guides/effects/#static-edits))
+- **An effect's textures obey `allowedOrigins`.** A texture URL (such as
+  `tonal-hatch`'s `atlas:`) on an origin the page's `allowedOrigins` doesn't
+  list is never requested, and the layer draws its static look with one
+  warning. Maps with no `allowedOrigins` behave as before.
+  ([Texture origins](/examples/effects-in-practice/#texture-origins))
+- **Upgrade `@maplibre-yaml/effects` to 0.2 with core.** With an effects
+  package older than 0.2, `lighting.shadows` draws no shadows and the map
+  says so once. On a CDN page, change `effects@0.1` to `effects@0.2` in the
+  effects package's address.
+  ([Install and load](/guides/effects/#loading-the-package))
+- **A GeoJSON file of 16 MB or more is drawn from tiles.** Its `url:` file
+  streams to a worker that cuts it into vector tiles, instead of being
+  parsed on the page. The document needs no change: filters, hover,
+  popups, `fitTo` and computed class breaks work as before. Page code sees
+  the difference through `getMap()`: the source is a `vector` source whose
+  layers draw source-layer `_geojsonTileLayer`, so `setData()` and
+  `getData()` don't exist on it, `querySourceFeatures` and `setFeatureState`
+  need that `sourceLayer`, and a property holding an object or a list reads
+  as JSON text (a `null` one is dropped). To keep every GeoJSON file on the
+  page, set `customElements.get("ml-map").largeGeoJSON = "main"` before the
+  maps render (a `MapRenderer` host passes `largeGeoJSON: "main"`).
+  ([Large GeoJSON files](/guides/large-data/#large-geojson))
+- **FlatGeobuf and GeoParquet files are decoded in a worker**, so the map
+  keeps panning while a file is read. The worker starts from a `blob:` URL:
+  under a Content Security Policy without `blob:` in `worker-src`, the file
+  is decoded on the page, as before, and the browser logs that it refused
+  the worker. Allow `worker-src 'self' blob:` (COG images already need it)
+  to decode off the page.
+  ([Decoding off the page](/guides/large-data/#decoding-off-the-page))
+- **The document's `light:` comes back on every style load:** after a WebGL
+  context loss, a basemap switch, and over an earlier `map.setLight()` from
+  your page. Before, the restored style could carry the basemap's light, so
+  extrusions and effects were lit by the wrong one.
+  ([Light](/schema/map-config/#light))
+- **A number below an exclusive minimum says so:** `flow-size: 0` or a
+  marker's `size: 0` reports "Value must be greater than 0" instead of
+  "Value must be >= 0".
+- **Hosting maplibre-yaml's files yourself? Copy the whole `dist/` folder
+  again.** The new features load their code on demand from `dist/chunks/`:
+  flow and field layers (`chunks/flow.js`), `light.sun` (`chunks/sun.js`),
+  3D Tiles layers (`chunks/3d-tiles.js`) and the large-GeoJSON tiler
+  (`chunks/geojson-tiler.js`).
+  ([Hosting the files yourself](/getting-started/installation/#hosting-the-files-yourself))
+
+### What's new in 0.12
+
+- **Effects on fills and lines.** A registered effect draws inside a `fill`
+  layer's polygons (canopies, grass, moving water) or along a `line`
+  layer's strokes (glowing roads, datastreams), from MapLibre's own tiles,
+  with the static layer as the fallback.
+  ([Fills](/guides/effects/#fills), [Lines](/guides/effects/#lines),
+  [Effects in practice](/examples/effects-in-practice/))
+- **Effects read the data and the light.** Per-feature `attributes` bound
+  by style expressions (`i.attr.*`, `i.has.*`), a per-building `i.feature`
+  that holds across tile seams, `i.camera`, and `i.sun` and `i.lit` from
+  the map's own light.
+  ([Attributes](/guides/effects/#attributes),
+  [Binding attributes to any base data](/guides/effect-attributes/),
+  [Writing effects](/guides/writing-effects/))
+- **Screen passes** (experimental): `bloom`, `grain`, `vignette`,
+  `palette`, `edges` and the new `pixelate` run over the whole frame, listed
+  under `screen:`, each optionally below a layer so labels stay crisp; their
+  number params also take a zoom expression.
+  ([Screen passes](/guides/effects/#screen-passes),
+  [the effects gallery](/examples/effects-gallery/))
+- **Ground shadows.** A root `lighting: { shadows }` block makes extruded
+  buildings cast shadows that follow the sun.
+  ([Ground shadows](/guides/effects/#shadows))
+- **`light.sun`** lights the map from where the sun is for a date, a local
+  time and a time zone (or an azimuth and altitude), and can follow a
+  `type: time` parameter, so playback moves the sun.
+  ([The sun](/schema/map-config/#the-sun),
+  [The sun follows the hour](/guides/time/#the-sun))
+- **`config.verticalFieldOfView`** sets the camera's field of view; a
+  narrow one gives a near-isometric view.
+  ([Field of view](/schema/map-config/#field-of-view))
+- **Time parameters and playback.** A `type: time` parameter fills `{key}`
+  in a source's `url:` or `tiles:`, so grid, GeoJSON, image, raster and
+  vector sources step through frames without flashing, and
+  `controls.playback` plays, pauses and steps through them.
+  ([Time & playback](/guides/time/))
+- **Flow and field layers** (experimental) draw a `type: grid` source: a
+  `field` layer colours a scalar grid with a ramp, a `flow` layer animates
+  particles over a wind-style vector grid, on the globe and in Mercator.
+  ([Flow & field layers](/guides/flow-and-field/),
+  [Wind and temperature](/examples/wind-and-temperature/))
+- **Story chapters set `state:` keys** with
+  `action: setGlobalStateProperty`, and the map, its time-driven sources,
+  `light.sun` and the panel follow.
+  ([Set state from a story](/examples/gallery/set-state-from-a-story/))
+- **`controls.parameters`** puts the parameters panel in any corner, or
+  hides it. ([Add map controls](/guides/popups/#add-map-controls))
+- **3D Tiles** (experimental): a `type: 3d-tiles` source (a `tileset.json`,
+  or `provider: google` for Google Photorealistic 3D Tiles) and layer, with
+  a `fallback:` MapLibre layer, and effects that shade the mesh. The mesh is
+  drawn by `@maplibre-yaml/3d-tiles`, **which isn't on npm yet**: it will be
+  published when the packages move to their new namespace. Until a page
+  loads it (built from the repository), a `3d-tiles` layer draws its
+  `fallback:` and the notice says why.
+  ([3D Tiles](/guides/3d-tiles/),
+  [Google Photorealistic 3D Tiles](/guides/google-photorealistic-3d-tiles/),
+  [Add 3D Tiles using three.js](/examples/gallery/add-3d-tiles-using-threejs/))
+- **The page decides how far it trusts the document.** `<ml-map trust>`
+  lets `click.emit` and `hover.emit` fire as `ml-map:emit` events,
+  `allow-html` renders `!html` popup values as markup, and
+  `allowed-origins` limits where the document's URLs may point. Without
+  them nothing changes, and nothing a document says can grant them. The
+  Astro components take matching `trust`, `allowHtml` and `allowedOrigins`
+  props.
+  ([Trust and allowed origins](/reference/elements/#trust-and-allowed-origins),
+  [Trust a map document](/examples/gallery/trust-a-map-document/))
+- **Protomaps' hosted basemap.** `mapStyle: { key: … }` uses Protomaps'
+  hosted tiles in place of a `pmtiles:` file, and the page can supply the
+  key instead of the YAML: `protomaps-key` on the element, the Astro
+  `protomapsKey` prop, or `mlym preview --protomaps-key`.
+  ([Keep the key out of the YAML](/guides/host-your-own-basemap/#page-key))
+- **Large files keep the page responsive**: GeoJSON of 16 MB or more is
+  tiled in a worker, and FlatGeobuf and GeoParquet decode in one.
+  ([Large data](/guides/large-data/))
+- **CLI:** `mlym preview --protomaps-key` and `--google-maps-key`,
+  `mlym emit --include-key` for every provider key, and pages from
+  `mlym init --template basic` and `--template story` that preload
+  maplibre-gl and the map's document, so the map shows sooner on a slow
+  connection. ([`mlym init`](/cli/reference/#init))
+- **The JSON Schemas say what the page decides**: that `emit` is inert
+  without `trust`, that `!html` is escaped without `allow-html`, and that
+  `allowed-origins` can refuse a URL, so an editor or an agent working from
+  the schema alone knows.
+
+### Something broke?
+
+See [Troubleshooting](/troubleshooting/). If a map that worked on 0.11 stops
+working on 0.12 and the notes above don't explain it, please
+[open an issue](https://github.com/design-practices/maplibre-yaml/issues)
+with the YAML, the page script and what you see.
+
+## 0.11
+
+0.11 adds `grid` sources that page code reads as numbers, STAC catalogs as
+a source's address, and files in a projected CRS that draw instead of being
+refused; and a plain map page downloads much less, because the parts a map
+doesn't use load only when it does. The line is `@maplibre-yaml/core` 0.11,
+`@maplibre-yaml/astro` 0.8.1 and `@maplibre-yaml/cli` 0.8;
+`@maplibre-yaml/effects` stays on 0.1.
+
+### What behaves differently
+
+- **Hosting maplibre-yaml's files yourself? Copy the whole `dist/`
+  folder.** The legend, the params panel, markers and the controls
+  (`chunks/extras.js`), the error card and notice wording
+  (`chunks/messages.js`), `classify:` and the source checks
+  (`chunks/classify.js`, `chunks/source-checks.js`) and
+  `<ml-scrollytelling>` (`chunks/story.js`) moved out of the script; the
+  [0.9 notes](#09) describe what a copy of only the
+  script shows. On jsDelivr, load an exact version (all three numbers): it
+  serves a range without redirecting.
+  ([Hosting maplibre-yaml's own files](/guides/publishing/#hosting-maplibre-yamls-own-files))
+- **Controls, the legend and markers can arrive just after
+  `ml-map:load`.** Code that inspects them at `ml-map:load` (or right after
+  `mapReady()`) should `await el.extrasReady()` first.
+- **Multi-page `pages:` documents and `fetchStrategy: build` or `hybrid`
+  are errors** that say what to write instead; no package ever rendered or
+  honoured them. `fetchStrategy: runtime` warns as deprecated: remove it.
+  With them go `YAMLParser.parse`, `safeParse` and `validate`, `RootSchema`
+  and the page and block schemas, and `mlym schema root`.
+- **Files in a projected CRS draw.** GeoParquet and FlatGeobuf files are
+  reprojected as they are read, and a COG is warped to Web Mercator in the
+  browser; a COG with a user-defined projection, which used to be drawn in
+  the wrong place, is placed correctly. A CRS the library has no definition
+  for is refused with the `ogr2ogr` or `gdalwarp` command.
+- **A YAML alias that points back into its own value is refused at once**,
+  at the alias, instead of running for seconds and failing.
+- **The CDN script reads YAML but no longer writes it**: a call that would
+  write YAML there throws, and a key that isn't text (`? [a, b]`) reads as
+  one line of text.
+- **For `MapRenderer` hosts, `capabilities.allowedOrigins` is enforced** on
+  the URLs a document names.
+
+### What's new in 0.11
+
+- **`grid` sources**: a raster field (elevation, temperature, a current)
+  that page code reads as numbers with `getGrid(id)`, `gridReady(id)` and
+  `sample(lngLat)`. ([Grid sources](/guides/grid-sources/))
+- **`stac:`** names a STAC catalog, collection or item instead of a `url:`,
+  and `mlym validate --resolve` checks it.
+  ([STAC catalogs](/guides/stac/),
+  [`--resolve`](/cli/reference/#resolving-stac-sources))
+- **`tolerance`** on `interactive.click` and `interactive.hover` makes thin
+  lines and small points easier to hit.
+  ([Make thin lines and small points easier to hit](/guides/popups/#make-thin-lines-and-small-points-easier-to-hit))
+- **MapLibre 6.14–6.18's options**: `dragRotate: { around: pointer }`, an
+  open-longitude `maxBounds`, `fill-layer-blend` and its siblings, and
+  `sparse: true` vector sources; on a maplibre-gl too old for one, the map
+  does the nearest right thing and says so once in the console.
+  ([Limit where readers can go](/schema/map-config/#constraints))
+
+### Something broke?
+
+See [Troubleshooting](/troubleshooting/). If a map that worked on 0.10 stops
+working on 0.11 and the notes above don't explain it, please
+[open an issue](https://github.com/design-practices/maplibre-yaml/issues)
+with the YAML and what you see.
 
 ## 0.10
 
@@ -479,8 +793,8 @@ with the YAML and what you see.
 
 ## Older releases
 
-Moving a project from an older line, such as 0.5, straight to 0.10? Read the
-notes for each line you skip, oldest first.
+Moving a project from an older line, such as 0.5, straight to the current
+one? Read the notes for each line you skip, oldest first.
 
 ### Upgrading to 0.8
 
