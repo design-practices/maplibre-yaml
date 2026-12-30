@@ -35,6 +35,7 @@
 import type { ControlPosition } from "../schemas/map.schema";
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
+import { CHROME_BOX, CHROME_SHADOW } from "./chrome-style";
 
 /** `controls.playback` as the schema reads it. */
 export interface PlaybackConfig {
@@ -164,13 +165,28 @@ export class PlaybackControl {
     el.className = "ml-map-params ml-map-playback";
     el.setAttribute("role", "group");
     const meta = this.meta();
-    el.setAttribute("aria-label", String(meta?.["label"] ?? config.parameter));
-    el.style.cssText =
-      "background:rgba(255,255,255,0.95);border-radius:4px;" +
-      "box-shadow:0 1px 4px rgba(0,0,0,0.3);padding:6px 8px;" +
-      "font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;" +
-      "display:flex;flex-wrap:wrap;align-items:center;gap:4px;";
+    const label = String(meta?.["label"] ?? config.parameter);
+    el.setAttribute("aria-label", label);
+    // The chrome's shared box (chrome-style.ts, ui-review L6).
+    el.style.cssText = CHROME_BOX;
 
+    // The parameter's label, as a params row shows its own (ui-review W15).
+    // The group's name already says it: hidden from assistive tech.
+    const caption = document.createElement("div");
+    caption.className = "ml-map-playback-label";
+    caption.textContent = label;
+    caption.setAttribute("aria-hidden", "true");
+    caption.style.cssText = "font-weight:600;margin:0 0 4px;";
+    // The controls' row: it wraps on a narrow map, the menu then on a row of its own.
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;";
+    el.append(caption, row);
+
+    // The step and play buttons as one MapLibre control group (ui-review L8):
+    // white, 29 px, a shared ring and hairlines between them.
+    const group = document.createElement("span");
+    group.style.cssText = `display:inline-flex;flex:none;background:#fff;border-radius:4px;box-shadow:${CHROME_SHADOW};`;
+    row.appendChild(group);
     const buttons: Array<[HTMLButtonElement, string, SVGSVGElement, () => void]> = [
       [this.back, "back", icon("back"), () => this.step(-1)],
       [this.toggle, "toggle", icon("play"), () => (this.playing ? this.pause() : this.play())],
@@ -181,13 +197,16 @@ export class PlaybackControl {
       button.dataset["playback"] = name;
       button.replaceChildren(drawn);
       // margin:0 — a host page's flow spacing (Starlight's `* + *` margin-top) would stagger the row.
-      button.style.cssText = "margin:0;min-width:28px;min-height:24px;cursor:pointer;";
+      button.style.cssText =
+        "margin:0;padding:0;width:29px;height:29px;display:grid;place-items:center;border:0;" +
+        `${name === "back" ? "border-radius:4px 0 0 4px" : "border-left:1px solid #ddd"};` +
+        `${name === "forward" ? "border-radius:0 4px 4px 0;" : ""}background:none;color:#333;cursor:pointer;`;
       // aria-disabled, not disabled (ui-review A3): disabling the button that
       // holds focus (step forward at the last value) drops focus to <body>.
       button.addEventListener("click", () => {
         if (button.getAttribute("aria-disabled") !== "true") act();
       });
-      el.appendChild(button);
+      group.appendChild(button);
     }
     this.back.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepBack"));
     this.forward.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepForward"));
@@ -211,15 +230,17 @@ export class PlaybackControl {
       if (this.playing && this.timer !== undefined) this.schedule();
     });
     this.speed.style.margin = "0";
-    el.appendChild(this.speed);
+    row.appendChild(this.speed);
 
     this.jump.dataset["playback"] = "jump";
     const jumpName = this.strings("maplibre-yaml.Playback.Value");
     this.jump.setAttribute("aria-label", jumpName);
     this.jump.title = jumpName;
-    this.jump.style.cssText = "margin:0 0 0 4px;font-variant-numeric:tabular-nums;max-width:100%;";
+    // Fills the rest of its row, and the whole row once it wraps (a phone):
+    // never wider than the panel, never pushed out by a margin (ui-review W15).
+    this.jump.style.cssText = "margin:0;flex:1 1 auto;min-width:0;max-width:100%;font-variant-numeric:tabular-nums;";
     this.jump.addEventListener("change", () => this.jumpTo(Number(this.jump.value)));
-    el.appendChild(this.jump);
+    row.appendChild(this.jump);
 
     this.value.dataset["playback"] = "value";
     // Announced as it steps, without focus (as components/map-notice.ts); the
