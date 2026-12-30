@@ -202,6 +202,10 @@ export interface CapabilityPolicy {
   inlineState?: boolean;
 }
 
+/** Where a page's allowed origins are set, as a refusal names them (the list itself: `allowedOrigins`). */
+export const ALLOWED_ORIGINS_WORDS =
+  "the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)";
+
 /** The policy that applies when a host has not supplied one. */
 export const DEFAULT_POLICY: CapabilityPolicy = { trust: "untrusted" };
 
@@ -215,6 +219,15 @@ export function meetsVersion(version: string | undefined, floor: string): boolea
   if ((a ?? 0) !== (x ?? 0)) return (a ?? 0) > (x ?? 0);
   if ((b ?? 0) !== (y ?? 0)) return (b ?? 0) > (y ?? 0);
   return (c ?? 0) >= (z ?? 0);
+}
+
+/**
+ * A runtime floor as every notice words it: `maplibre-gl 5.6 or later (this
+ * page runs 4.7.1)` — the floor as major.minor, the running version when
+ * known. The caller writes the verb ("needs " / "need ").
+ */
+export function floorText(floor: string, running?: string): string {
+  return `maplibre-gl ${floor.replace(/\.\d+$/, "")} or later${running ? ` (this page runs ${running})` : ""}`;
 }
 
 /** Whether the target runtime can carry `state:` through to the emitted style. */
@@ -344,8 +357,8 @@ export function originRefusal(
         new Error(
           `\`${shown}\` wasn't requested: ` +
             (data
-              ? "a data: URL here can name further URLs, which the page's allowedOrigins can't check."
-              : (origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`) + " the page's allowedOrigins.")
+              ? `a \`data:\` URL here can name further URLs, which ${ALLOWED_ORIGINS_WORDS} can't check.`
+              : `${origin === "null" ? "it has no origin to find in" : `its origin, ${origin}, isn't in`} ${ALLOWED_ORIGINS_WORDS}.`)
         ),
         { name: "OriginRefused", url }
       );

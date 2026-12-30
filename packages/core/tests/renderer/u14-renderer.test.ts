@@ -293,7 +293,7 @@ describe("fitTo (U14)", () => {
       { onError },
       { places: { type: "geojson", url: "/data/places.geojson" } } as any
     );
-    expect(String(warn.mock.calls[0]![0])).toContain('did you mean "places"?');
+    expect(String(warn.mock.calls[0]![0])).toContain("did you mean `places`?");
     (renderer.getMap() as any).emit("load");
     const fit = onError.mock.calls.find((c) => c[2]?.kind === "fit");
     expect(fit).toBeDefined();
@@ -370,7 +370,9 @@ describe("color-relief runtime floor (U14)", () => {
     expect(map.addSource).not.toHaveBeenCalled();
     expect(added).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/color-relief.*5\.6\.0.*4\.7\.1/);
+    expect(String(warn.mock.calls[0]![0])).toBe(
+      "[maplibre-yaml] Layer \"relief\" and any other color-relief layers aren't drawn: color-relief layers need maplibre-gl 5.6 or later (this page runs 4.7.1)."
+    );
   });
 
   it("at 5.6+: added like any layer", async () => {

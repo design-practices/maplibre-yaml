@@ -127,7 +127,7 @@ describe("<ml-map> on-page errors", () => {
       expect(notice.getAttribute("role")).toBe("status");
       expect(noticeText(el)).toContain("Part of this map couldn't load");
       expect(noticeText(el)).toContain(
-        'Layer cities didn\'t draw: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
+        'Layer cities isn\'t drawn: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
       );
       expect(notice.querySelector("code")?.textContent).toBe("cities");
     });
@@ -149,7 +149,7 @@ describe("<ml-map> on-page errors", () => {
         suggestion: "places",
       });
       expect(noticeText(el)).toContain(
-        'fitTo.source "place" names no source in sources: — did you mean "places"? The map keeps its own center and zoom.'
+        "fitTo.source place names no source in sources: — did you mean places? The map keeps its own center and zoom."
       );
     });
 

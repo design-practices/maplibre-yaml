@@ -1,4 +1,4 @@
-# ml-aot.15: three layer-level mistakes and one good layer. The map must keep
+# ml-aot.15: four layer-level mistakes and one good layer. The map must keep
 # working (the good layer draws, ml-map:load fires) and say what broke.
 type: map
 id: layer-problems
@@ -31,6 +31,17 @@ layers:
     paint:
       circle-radius: 6
       circle-color: "#16a34a"
+  # The same mistake in MapLibre's own spelling: `data:` naming a URL, which
+  # MapLibre fetches itself. Its notice reads as the `url:` one's does: the
+  # layer named (not a made-up `missing-native-source`), the status in words.
+  - id: missing-native
+    type: circle
+    source:
+      type: geojson
+      data: "data/townz.geojson"
+    paint:
+      circle-radius: 6
+      circle-color: "#9333ea"
   # A colour MapLibre cannot parse, inside an expression (validation cannot
   # see into expressions, so MapLibre rejects the layer at runtime).
   - id: bad-colour

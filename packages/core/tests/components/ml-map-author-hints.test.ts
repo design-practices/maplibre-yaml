@@ -151,7 +151,7 @@ describe("the notice words itself by what it holds", () => {
     const notice = new MapNotice(host, { openDetails: true });
     notice.add("A hint.", "hint");
     expect(host.querySelector(".ml-map-notice strong")!.textContent).toBe(NOTICE_HINTS_TITLE);
-    notice.add("Layer `a` didn't draw.");
+    notice.add("Layer `a` isn't drawn.");
     expect(host.querySelector(".ml-map-notice strong")!.textContent).toBe(NOTICE_TITLE);
     expect(notice.failureCount).toBe(1);
     expect(host.querySelectorAll(".ml-map-notice li")).toHaveLength(2);

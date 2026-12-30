@@ -213,7 +213,7 @@ and you get one notice naming the release it needs. For keys,
 | `terrain:` | 2.2 | the map renders flat |
 | `sky:` | 4.5 | no sky or fog |
 | `projection: { type: globe }` | 5.0 | renders in mercator |
-| `state:` and `["global-state", …]` | 5.6 | an export inlines each default; the live map cannot change the value |
+| `state:` and `["global-state", …]` | 5.6 | a layer that reads `global-state` isn't drawn, with a notice; the params panel shows no controls; an export inlines each default |
 | `type: color-relief` layers | 5.6 | the layer is skipped |
 | MLT (MapLibre Tiles) in a PMTiles archive | 6.0 | the source doesn't draw, with one notice for it |
 | `dragRotate: { around: … }` | 6.15 | rotation stays on, around the map centre |

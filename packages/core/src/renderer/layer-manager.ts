@@ -66,7 +66,7 @@ import { timeSources, fillTemplates, type TimeSources } from "./time-sources";
 import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
-import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
+import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
 
 type Layer = z.infer<typeof LayerSchema>;
 type GeoJSONSourceConfig = z.infer<typeof GeoJSONSourceSchema>;
@@ -974,9 +974,9 @@ export class LayerManager {
     return true;
   }
 
-  /** "needs maplibre-gl X or later (running Y), so the key is ignored and <tail>." */
+  /** "needs maplibre-gl X.Y or later (this page runs A.B.C), so the key is ignored and <tail>." */
   private floorNotice(floor: string, tail: string): string {
-    return `needs maplibre-gl ${floor} or later (running ${this.runtimeVersion()}), so the key is ignored and ${tail}.`;
+    return `needs ${floorText(floor, this.runtimeVersion())}, so the key is ignored and ${tail}.`;
   }
 
   /**
@@ -1644,7 +1644,7 @@ export class LayerManager {
     // MapLibre, as before.)
     if (this.claimedLayerIds.has(layer.id)) {
       throw new Error(
-        `Another layer already has id "${layer.id}": the first one is drawn and this ` +
+        `Another layer already has id \`${layer.id}\`: the first one is drawn and this ` +
           `one is skipped. Give each layer its own id.`
       );
     }
@@ -1865,9 +1865,9 @@ export class LayerManager {
           }
           const hint = suggest(sourceId, [...this.namedSources.keys(), ...styleSources]);
           throw new Error(
-            `Source "${sourceId}" doesn't exist.` +
-              (hint ? ` Did you mean "${hint}"?` : "") +
-              ` Declare it under sources:, or name a source from the basemap style.`
+            `Source \`${sourceId}\` doesn't exist.` +
+              (hint ? ` Did you mean \`${hint}\`?` : "") +
+              ` Declare it under \`sources:\`, or name a source from the basemap style.`
           );
         }
       } else {
@@ -1946,8 +1946,8 @@ export class LayerManager {
       this.sourceRefCounts.set(named, (this.sourceRefCounts.get(named) ?? 0) + 1);
       // The parser says both, with a did-you-mean; this is a hand-built document's.
       const spec = this.namedSources.get(named);
-      if (!spec) throw new Error(`Source "${named}" doesn't exist. Declare it under sources: as a type: grid source.`);
-      if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; "${named}" is type: ${String(spec["type"])}.`);
+      if (!spec) throw new Error(`Source \`${named}\` doesn't exist. Declare it under \`sources:\` as a \`type: grid\` source.`);
+      if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; \`${named}\` is \`type: ${String(spec["type"])}\`.`);
     } else {
       await this.addSource(sourceId, layer, awaitData);
       // Torn down meanwhile: no chunk to download for a map that is gone (ml-vuqw).
@@ -2040,7 +2040,7 @@ export class LayerManager {
           ? `a "$ref" reference, which only the parser resolves (against the document's sources:)`
           : `an unrecognized source (type: ${JSON.stringify((source as any).type)})`;
       throw new Error(
-        `Layer "${layer.id}" has ${detail}. ` +
+        `Layer \`${layer.id}\` has ${detail}. ` +
           `Inline the source or use a block-level named source.`
       );
     }

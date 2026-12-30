@@ -563,7 +563,7 @@ test.describe("effects in practice (/examples/effects-in-practice/)", () => {
     expect(await live.getAttribute("allowed-origins")).toBe("https://tiles.openfreemap.org");
     const reason =
       "texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: " +
-      "its origin, https://refused.example, isn't in the page's allowedOrigins.";
+      "its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components).";
     const refused = await stateOf(page, "texture-refused");
     expect(refused.badge).toBe("static");
     expect(refused.attached).toEqual([{ type: "tonal-hatch", layerId: "buildings", active: false, reason }]);

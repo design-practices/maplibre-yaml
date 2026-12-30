@@ -166,7 +166,7 @@ describe("<ml-map> effects auto-attach", () => {
     // effects attached: a live policy (<ml-map allowed-origins>) applies.
     renderers[0]!.options.capabilities = { trust: "untrusted", allowedOrigins: ["https://tiles.example.com"] };
     expect(refuseUrl(texture)?.message).toBe(
-      "`https://refused.example/atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins."
+      "`https://refused.example/atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(refuseUrl("https://tiles.example.com/atlas.png")).toBeUndefined();
   });

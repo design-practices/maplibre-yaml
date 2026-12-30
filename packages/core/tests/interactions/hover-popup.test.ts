@@ -197,7 +197,7 @@ function mockMap() {
     on: vi.fn(),
     off: vi.fn(),
     setFeatureState: vi.fn(),
-    getCanvas: vi.fn(() => ({ style: { cursor: "" } })),
+    getCanvas: vi.fn(() => ({ style: { cursor: "" }, focus: vi.fn() })),
   } as any;
 }
 

@@ -71,7 +71,7 @@ describe("*-layer-blend below maplibre-gl 6.18", () => {
     expect(hints).toHaveLength(1);
     expect(hints[0]![0]).toBe("shade");
     expect(hints[0]![1]).toContain("fill-layer-blend");
-    expect(hints[0]![1]).toContain(LAYER_BLEND_RUNTIME_FLOOR);
+    expect(hints[0]![1]).toContain("needs maplibre-gl 6.18 or later (this page runs 6.12.0)");
     expect(hints[0]![1]).toContain("6.12.0");
     // The document's own layer object is not modified.
     expect(BLENDED_FILL.paint["fill-layer-blend"]).toBe("multiply");
@@ -97,7 +97,7 @@ describe("*-layer-blend below maplibre-gl 6.18", () => {
     expect(map.setPaintProperty).not.toHaveBeenCalled();
     expect(hints).toHaveLength(1);
     expect(hints[0]![1]).toContain("fill-layer-blend");
-    expect(hints[0]![1]).toContain(LAYER_BLEND_RUNTIME_FLOOR);
+    expect(hints[0]![1]).toContain("needs maplibre-gl 6.18 or later");
     // Other paint keys still update.
     manager.setLayerProperty("shade", "paint", "fill-opacity", 0.5);
     expect(map.setPaintProperty).toHaveBeenCalledWith("shade", "fill-opacity", 0.5);
@@ -176,7 +176,7 @@ describe("sparse vector sources below maplibre-gl 6.17", () => {
     expect(hints).toHaveLength(1);
     expect(hints[0]![0]).toBe("parcels-source");
     expect(hints[0]![1]).toContain("sparse");
-    expect(hints[0]![1]).toContain(SPARSE_SOURCE_RUNTIME_FLOOR);
+    expect(hints[0]![1]).toContain("needs maplibre-gl 6.17 or later");
   });
 
   it("drops sparse from a named source too", () => {

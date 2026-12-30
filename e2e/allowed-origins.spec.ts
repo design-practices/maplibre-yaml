@@ -60,10 +60,10 @@ test.describe("allowedOrigins: a refused URL is never requested and fails only i
     const refusedLine = page.locator('#notice li[data-source="refused"]');
     await expect(refusedLine).toHaveText(
       "Source `refused` didn't load: `https://refused.example/quakes.geojson` wasn't requested: " +
-        "its origin, https://refused.example, isn't in the page's allowedOrigins."
+        "its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     await expect(page.locator('#notice li[data-source="tilejson"]')).toContainText(
-      "a data: URL here can name further URLs, which the page's allowedOrigins can't check."
+      "a `data:` URL here can name further URLs, which the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components) can't check."
     );
     expect(await page.evaluate(() => Boolean((window as any).__renderer.getMap().getLayer("tilejson")))).toBe(true);
     // Settled (tiles would have been asked for by now), and the refused origin was never asked.

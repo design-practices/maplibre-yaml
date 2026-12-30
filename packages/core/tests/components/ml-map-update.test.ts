@@ -858,7 +858,7 @@ describe("state and errors through the element", () => {
     const errors = seen.filter((e) => e.type === "ml-map:error");
     expect(errors).toHaveLength(1);
     expect(errors[0]!.detail.fatal).toBe(false);
-    expect(el.querySelector(".ml-map-notice")?.textContent).toContain("didn't draw");
+    expect(el.querySelector(".ml-map-notice")?.textContent).toContain("isn't drawn");
     expect(seen.filter((e) => e.type === "ml-map:update-applied")).toHaveLength(1);
     await expect(el.mapReady()).resolves.toBe(first().map);
   });

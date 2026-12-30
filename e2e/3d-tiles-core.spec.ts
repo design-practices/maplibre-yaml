@@ -33,10 +33,11 @@ const [MAJOR, MINOR] = VERSION.split(".").map(Number) as [number, number];
 const DRAWS = MAJOR > 5 || (MAJOR === 5 && MINOR >= 24);
 
 const PAGE = "/examples/verification/3d-tiles/core.html";
-const NO_HOST = /^The 3d-tiles layer "(\w+)" is not drawn: load @maplibre-yaml\/3d-tiles on the page to draw it\. /;
-const FLOOR = /^The 3d-tiles layer "(\w+)" is not drawn: it needs maplibre-gl 5\.24\.0 or later \(running ([\d.]+)\)\. /;
-const KEYLESS = /^The 3d-tiles layer "(\w+)" is not drawn: its provider: google source has no key, and the page supplies none/;
-const OURS = /The 3d-tiles layer "\w+" is not drawn/;
+const NO_HOST = /^Layer `(\w+)` isn't drawn: load `@maplibre-yaml\/3d-tiles` on the page to draw it\. /;
+const FLOOR = /^Layer `(\w+)` isn't drawn: 3d-tiles layers need maplibre-gl 5\.24 or later \(this page runs ([\d.]+)\)\. /;
+const KEYLESS = /^Layer `(\w+)` isn't drawn: its `provider: google` source has no key, and the page supplies none/;
+// The notice carries backticks; the console quotes them.
+const OURS = /Layer [`"]\w+[`"] isn't drawn/;
 
 test.use({ viewport: { width: 900, height: 600 } });
 
@@ -91,7 +92,7 @@ test(`no host on maplibre-gl ${VERSION}: the fallback under the layer's id, one 
   expect(m, notice!.message).not.toBeNull();
   expect(m![1]).toBe("city");
   if (!DRAWS) expect(m![2]).toBe(VERSION);
-  expect(notice!.message).toMatch(/Its fallback: layer is shown instead\./);
+  expect(notice!.message).toMatch(/Its `fallback:` layer is shown instead\./);
 
   await expect.poll(async () => (await layers(page)).types.city).toBe("fill-extrusion");
   const { order } = await layers(page);

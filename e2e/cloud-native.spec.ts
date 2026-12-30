@@ -294,7 +294,7 @@ test.describe("cloud-native data: PMTiles and FlatGeobuf with no page JavaScript
     // Nothing failed; the author is told (on a local page) that the big file
     // is read by view (0.9.2: on the page, not only the console).
     const fallbacks = page.locator("#fallbacks .ml-map-notice");
-    await expect(fallbacks).toContainText("Notes for this map's author");
+    await expect(fallbacks).toContainText("Notes for the map's author");
     await expect(fallbacks).toContainText(
       "is 60 MB, more than a page loads whole (50 MB transferred), so only the part in view is read"
     );

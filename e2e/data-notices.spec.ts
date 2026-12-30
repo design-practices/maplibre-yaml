@@ -29,7 +29,9 @@ test("single-Feature data draws; CSV and a fitTo typo are explained on the map",
   );
   const notice = page.locator("#map .ml-map-notice");
   await expect(notice).toContainText("CSV files aren't supported — convert it to GeoJSON (e.g. geojson.io or QGIS)");
-  await expect(notice).toContainText('fitTo.source "place" names no source in sources: — did you mean "places"?');
+  await expect(notice).toContainText("fitTo.source place names no source in sources: — did you mean places?");
+  // Every name in the notice is code, one way (ui-review W9).
+  await expect(notice.locator("code").filter({ hasText: /^places$/ }).first()).toBeVisible();
   const text = (await notice.innerText()).replace(/\s+/g, " ");
   expect(text).not.toContain("isn't GeoJSON");
   expect(text).not.toContain("isn't JSON");

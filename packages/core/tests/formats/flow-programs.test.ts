@@ -379,7 +379,7 @@ describe("GridGlLayer", () => {
     layer.render(f.gl, args());
     expect(layer.draws).toEqual([]);
     expect(h.warn).toHaveBeenCalledTimes(1);
-    expect(h.warn.mock.calls[0]![0]).toMatch(/"probe".*not drawn.*WebGL2.*the rest of the map renders/);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^Layer `probe` isn't drawn: .*WebGL2.*; the rest of the map renders\.$/);
     expect(f.count("createProgram")).toBe(0);
   });
 
@@ -393,7 +393,7 @@ describe("GridGlLayer", () => {
     (layer.render as (gl: WebGL2RenderingContext, m: unknown) => void)(f.gl, matrix);
     expect(layer.draws).toEqual([]);
     expect(h.warn).toHaveBeenCalledTimes(1);
-    expect(h.warn.mock.calls[0]![0]).toMatch(/maplibre-gl 5/);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/layers need maplibre-gl 5\.0 or later, which hands custom layers/);
   });
 
   it("draws nothing until its program links, keeping the repaint loop alive; then draws", () => {
@@ -544,7 +544,7 @@ describe("GridGlLayer", () => {
     layer.render(f.gl, args());
     expect(layer.draws).toEqual([]);
     expect(h.warn).toHaveBeenCalledTimes(1);
-    expect(h.warn.mock.calls[0]![0]).toMatch(/"probe" is not drawn \(its grid is 360 × 181 nodes.*largest texture.*256.*\); the rest of the map renders/);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^Layer `probe` isn't drawn: its grid is 360 × 181 nodes.*largest texture.*256.*; the rest of the map renders\.$/);
     expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x822e)).toHaveLength(0);
   });
 
@@ -559,7 +559,7 @@ describe("GridGlLayer", () => {
     expect(f.count("drawElements")).toBe(0);
     expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x8230)).toHaveLength(0);
     expect(h.warn).toHaveBeenCalledTimes(1);
-    expect(h.warn.mock.calls[0]![0]).toMatch(/^The field layer "temp" is not drawn \(it draws a scalar grid, and its source holds a vector one.*flow layer.*\); the rest of the map renders\.$/);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^Layer `temp` isn't drawn: it draws a scalar grid, and its source holds a vector one.*flow layer.*; the rest of the map renders\.$/);
   });
 
   it("a flow layer given a scalar field is declared absent the same way", () => {
@@ -570,7 +570,7 @@ describe("GridGlLayer", () => {
     layer.render(f.gl, args());
     expect(f.calls.filter((c) => c.name === "texImage2D" && c.args[2] === 0x822e)).toHaveLength(0);
     expect(h.warn).toHaveBeenCalledTimes(1);
-    expect(h.warn.mock.calls[0]![0]).toMatch(/^The flow layer "wind" is not drawn \(it draws a vector grid, and its source holds a scalar one.*field layer.*\)/);
+    expect(h.warn.mock.calls[0]![0]).toMatch(/^Layer `wind` isn't drawn: it draws a vector grid, and its source holds a scalar one.*field layer/);
   });
 });
 

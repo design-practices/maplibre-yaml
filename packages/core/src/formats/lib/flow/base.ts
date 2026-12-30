@@ -151,7 +151,7 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
   protected ready(gl: WebGLRenderingContext | WebGL2RenderingContext, args: RenderArgs): boolean {
     if (this.status !== "active" || this.lost) return false;
     if (!isRenderArgs(args)) {
-      this.absent("it needs maplibre-gl 5 or later, which hands custom layers the map's projection");
+      this.absent(`${this.kind} layers need maplibre-gl 5.0 or later, which hands custom layers the map's projection`);
       return false;
     }
     const gl2 = gl as WebGL2RenderingContext;
@@ -237,7 +237,7 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
   /** Stop drawing for good and say why, once. */
   protected absent(reason: string): void {
     if (this.status === "absent") return;
-    this.say(`The ${this.kind} layer "${this.id}" is not drawn (${reason}); the rest of the map renders.`);
+    this.say(`Layer \`${this.id}\` isn't drawn: ${reason}; the rest of the map renders.`);
     this.release();
     this.status = "absent";
   }
@@ -280,7 +280,7 @@ export abstract class GridGlLayer implements GridGlCustomLayer<Record<string, un
     this.rampDomain = domain;
     const given = this.paint[this.rampKey];
     const { data, problem } = rampTexels(given === undefined ? this.defaultRamp(domain) : given, domain, this.fallbackColor);
-    if (problem) this.say(`The ${this.kind} layer "${this.id}": ${this.rampKey}: ${problem}; it draws in ${this.fallbackColor} instead.`);
+    if (problem) this.say(`Layer \`${this.id}\`: \`${this.rampKey}\`: ${problem}; it draws in ${this.fallbackColor} instead.`);
     this.rampTexture = uploadRamp(gl, data, this.rampTexture);
   }
 

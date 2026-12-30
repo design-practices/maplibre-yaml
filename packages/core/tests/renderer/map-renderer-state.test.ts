@@ -255,8 +255,8 @@ describe("setState / getState", () => {
     const map = renderer.getMap() as any;
     delete map.setGlobalStateProperty;
     map.emit("load");
-    expect(warn.mock.calls.filter((c) => String(c[0]).includes("setGlobalStateProperty"))).toHaveLength(1);
-    expect(() => renderer.setState({ year: 2020 })).toThrow(/setGlobalStateProperty \(needs >= 5\.6\)/);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("`global-state` needs maplibre-gl 5.6 or later"))).toHaveLength(1);
+    expect(() => renderer.setState({ year: 2020 })).toThrow("setState: `global-state` needs maplibre-gl 5.6 or later");
   });
 });
 

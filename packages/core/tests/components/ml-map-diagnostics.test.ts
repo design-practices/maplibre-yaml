@@ -107,10 +107,10 @@ describe("MLMap diagnostics", () => {
     document.body.appendChild(el);
     await new Promise((r) => setTimeout(r, 10));
     // Not at construction: slot children and late stylesheets settle first.
-    expect(warnings().some((m) => m.includes("zero height"))).toBe(false);
+    expect(warnings().some((m) => m.includes("element has no height"))).toBe(false);
 
     await fireMapLoad();
-    expect(warnings().some((m) => m.includes("zero height"))).toBe(true);
+    expect(warnings().some((m) => m.includes("element has no height"))).toBe(true);
     const hint = el.querySelector(".ml-map-height-hint");
     expect(hint?.getAttribute("role")).toBe("status");
     expect(hint?.textContent).toContain("This map is invisible because the <ml-map> element has no height");
@@ -131,7 +131,7 @@ describe("MLMap diagnostics", () => {
     await new Promise((r) => setTimeout(r, 10));
     await fireMapLoad();
 
-    expect(warnings().some((m) => m.includes("zero height"))).toBe(true);
+    expect(warnings().some((m) => m.includes("element has no height"))).toBe(true);
     expect(el.querySelector(".ml-map-height-hint")).not.toBeNull();
   });
 
@@ -146,7 +146,7 @@ describe("MLMap diagnostics", () => {
     await fireMapLoad();
 
     expect(
-      warnings().some((m) => m.includes("zero height"))
+      warnings().some((m) => m.includes("element has no height"))
     ).toBe(false);
     expect(el.querySelector(".ml-map-height-hint")).toBeNull();
   });
@@ -160,7 +160,7 @@ describe("MLMap diagnostics", () => {
     await fireMapLoad();
 
     expect(
-      warnings().some((m) => m.includes("zero height"))
+      warnings().some((m) => m.includes("element has no height"))
     ).toBe(false);
   });
 
@@ -172,7 +172,7 @@ describe("MLMap diagnostics", () => {
     await new Promise((r) => setTimeout(r, 10));
     await fireMapLoad();
 
-    expect(warnings().some((m) => m.includes("zero height"))).toBe(true);
+    expect(warnings().some((m) => m.includes("element has no height"))).toBe(true);
     expect(el.querySelector(".ml-map-height-hint")).toBeNull();
   });
 
@@ -183,7 +183,7 @@ describe("MLMap diagnostics", () => {
     await new Promise((r) => setTimeout(r, 10));
     await fireMapLoad();
     expect(
-      warnings().filter((m) => m.includes("zero height")).length
+      warnings().filter((m) => m.includes("element has no height")).length
     ).toBe(1);
 
     // A second render (config update / reload) must not re-spam diagnostics.
@@ -191,7 +191,7 @@ describe("MLMap diagnostics", () => {
     await new Promise((r) => setTimeout(r, 10));
     await fireMapLoad();
     expect(
-      warnings().filter((m) => m.includes("zero height")).length
+      warnings().filter((m) => m.includes("element has no height")).length
     ).toBe(1);
   });
 

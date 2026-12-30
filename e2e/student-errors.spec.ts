@@ -112,14 +112,23 @@ test.describe("layer problems keep the map working (ml-aot.15)", () => {
     expect(await notice.getAttribute("role")).toBe("status");
     const shown = await text(page, "#map .ml-map-notice");
     expect(shown).toContain("Part of this map couldn't load");
-    // The author's fix sits under "Details for the site's author": open on
+    // The author's fix sits under "Details for the map's author": open on
     // this local page, closed (one click away) on a published site.
-    expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the site's author");
+    expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the map's author");
     expect(await page.locator("#map .ml-map-notice details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(true);
-    expect(shown).toContain('Layer typo-layer didn\'t draw: Source "citeis" doesn\'t exist. Did you mean "cities"?');
+    expect(shown).toContain("Layer typo-layer isn't drawn: Source citeis doesn't exist. Did you mean cities?");
+    // Every id in the notice is code, one way (ui-review W9).
+    for (const id of ["typo-layer", "citeis", "cities"]) {
+      await expect(notice.locator("code").filter({ hasText: new RegExp(`^${id}$`) }).first()).toBeVisible();
+    }
     expect(shown).toContain("Data file data/citys.geojson didn't load (404 Not Found), so layer missing-data has no data.");
     expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/citys\.geojson/);
-    expect(shown).toMatch(/Layer bad-colour didn't draw: .*'bleu'.* Did you mean "blue"\?/);
+    // MapLibre's own `data: <url>` reads the same: the layer, not `missing-native-source`, and no AJAXError (ui-review W2).
+    expect(shown).toContain("Data file data/townz.geojson didn't load (404 Not Found), so layer missing-native has no data.");
+    expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/townz\.geojson/);
+    expect(shown).not.toContain("AJAXError");
+    expect(shown).not.toContain("missing-native-source");
+    expect(shown).toMatch(/Layer bad-colour isn't drawn: .*'bleu'.* Did you mean "blue"\?/);
     // No error card: this is not a failed document.
     await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
 
@@ -194,7 +203,7 @@ test.describe("src fetch failures (ml-aot.13)", () => {
     expect(layer).toEqual({ type: "line", sources: ["walk-source"] });
     await expect(page.locator("#map .ml-map-notice")).toBeVisible({ timeout: 30_000 });
     const shown = await text(page, "#map .ml-map-notice");
-    expect(shown).toContain('Another layer already has id "walk": the first one is drawn and this one is skipped.');
+    expect(shown).toContain("Another layer already has id walk: the first one is drawn and this one is skipped.");
     expect(errors).toEqual([]);
   });
 
@@ -272,7 +281,7 @@ test.describe("src fetch failures (ml-aot.13)", () => {
     await expect(note).toBeVisible({ timeout: 15_000 });
     // What a visitor reads: one plain line, no file names or instructions.
     await expect(note.locator(".chapter-media-missing-lead")).toHaveText("This chapter's image couldn't load.");
-    await expect(note.locator("summary")).toHaveText("Details for the site's author");
+    await expect(note.locator("summary")).toHaveText("Details for the map's author");
     expect(await note.locator("details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false);
     const visible = await note.innerText();
     expect(visible).not.toContain("Volcano.SVG");

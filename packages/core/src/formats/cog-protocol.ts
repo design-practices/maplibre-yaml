@@ -182,7 +182,7 @@ export function install(host: ProtocolHost): InstallResult {
       code: "decoder",
       format: "cog",
       url: "cog://",
-      detail: `it needs maplibre-gl ${MIN_VERSION.join(".")} or later; this page runs ${host.version}`,
+      detail: `it needs maplibre-gl ${MIN_VERSION.join(".")} or later, and this page runs ${host.version}`,
     });
   }
 

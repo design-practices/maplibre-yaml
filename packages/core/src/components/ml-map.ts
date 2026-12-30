@@ -145,6 +145,24 @@ import {
 export const ML_MAP_SLOTS: readonly string[] = [...CHROME_CORNERS, "legend"];
 
 /**
+ * Hide the slot children until the renderer adopts them into a corner (they
+ * stop being direct children then): before the map loads, and for good under
+ * an error card. The same rule is in components/styles.ts, but the CDN entry
+ * (register.ts) never imports that module, so without this the children sat
+ * in normal flow above the card and pushed it out of the element (UI review
+ * L1). Only this rule — the rest of `defaultStyles` (a 400px default height)
+ * would hide the zero-height hint from CDN pages. Idempotent per document.
+ */
+function hideUnmountedSlots(doc: Document): void {
+  const id = "ml-map-slot-styles";
+  if (!doc.head || doc.getElementById(id)) return;
+  const style = doc.createElement("style");
+  style.id = id;
+  style.textContent = `${ML_MAP_SLOTS.map((name) => `ml-map>[slot=${name}]`).join()}{display:none}`;
+  doc.head.append(style);
+}
+
+/**
  * `detail` of `ml-map:error`. Two shapes: a document that failed to load
  * (parse, validation, fetch, or a missing config) carries the structured
  * `errors`; a MapLibre error at runtime carries the `error` and whether it was
@@ -1206,6 +1224,8 @@ export class MLMap extends BaseElement {
     // (the standard custom-element `_upgradeProperty` pattern).
     for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "googleMapsKey", "config"] as const) this.upgradeProperty(name);
 
+    hideUnmountedSlots(this.ownerDocument);
+
     // Create internal map container
     this.mapContainer = this.createMapContainer();
 
@@ -2146,7 +2166,7 @@ export class MLMap extends BaseElement {
             error instanceof Error ? error.message : String(error)
           }`,
         },
-      ]);
+      ], { title: this.strings("maplibre-yaml.ErrorCard.MapError") });
     }
   }
 
@@ -2389,7 +2409,8 @@ export class MLMap extends BaseElement {
     const context = { pageUrl: this.ownerDocument.baseURI, base: this.base, ...(basemap ? { basemap: true } : {}) };
     return lazy(
       ["source", sourceId, error.message, context],
-      (m) => m.describeSourceProblem(sourceId, error.message, error, context),
+      // The document's layers: a layer's inline source is named for its layer (ui-review W2).
+      (m) => m.describeSourceProblem(sourceId, error.message, error, { ...context, documentUrl: this.documentUrl, layers: this.renderer?.getDocument().layers }),
       error.message
     );
   }
@@ -2486,10 +2507,8 @@ export class MLMap extends BaseElement {
     if (this.offsetParent === null) return;
     if (container.getBoundingClientRect().height > 0) return;
 
-    console.warn(
-      "[ml-map] The <ml-map> element has zero height, so the map will " +
-        "not be visible. Give it a height, for example: `ml-map { height: 400px; }`."
-    );
+    // The console says what the page's hint says (in English: an author diagnostic).
+    console.warn(`[ml-map] ${defaultStrings("maplibre-yaml.HeightHint")}`);
     if (!this.quiet) this.showHeightHint();
   }
 
@@ -2684,14 +2703,9 @@ export class MLMap extends BaseElement {
     // own load handler, which may queue after ours.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (!this.isConnected || MLMap.isMapLibreCssLoaded(doc)) return;
-
-    console.warn(
-      "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map " +
-        "canvas and controls may render incorrectly. Import it from the " +
-        'maplibre-gl package you installed (`import "maplibre-gl/dist/maplibre-gl.css"`), ' +
-        "or load the matching version from a CDN, for example: " +
-        '`<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@<version>/dist/maplibre-gl.css">`.'
-    );
+    // The fix is worded by the messages chunk (it is a problem page): the entry keeps the first clause.
+    const messages = await loadMessages();
+    console.warn(messages?.MAPLIBRE_CSS_MISSING ?? "[ml-map] MapLibre GL CSS does not appear to be loaded.");
   }
 
   /**

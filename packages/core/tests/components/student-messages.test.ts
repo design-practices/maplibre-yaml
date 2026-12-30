@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import {
   describeDataProblem,
   describeLayerProblem,
+  describeSourceProblem,
   looksLikeHtml,
   srcFetchFailedCard,
   srcHtmlCard,
@@ -116,7 +117,7 @@ describe("basemap style failures (ml-aot.14)", () => {
 describe("runtime layer and data problems (ml-aot.15)", () => {
   it("drops MapLibre's layers.<id>. prefix and adds a colour did-you-mean", () => {
     expect(describeLayerProblem("cities", 'layers.cities.paint.circle-color: color expected, "bleu" found')).toBe(
-      'Layer `cities` didn\'t draw: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
+      'Layer `cities` isn\'t drawn: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
     );
     expect(describeLayerProblem("p", "layers.p.paint.circle-color[2]: Could not parse color from value 'bleu'")).toContain(
       'Did you mean "blue"?'
@@ -125,8 +126,42 @@ describe("runtime layer and data problems (ml-aot.15)", () => {
 
   it("an unknown paint property gets the spec key", () => {
     expect(describeLayerProblem("cities", 'layers.cities.paint.circleColor: unknown property "circleColor"')).toBe(
-      'Layer `cities` didn\'t draw: paint.circleColor: unknown property "circleColor". Did you mean "circle-color"?'
+      'Layer `cities` isn\'t drawn: paint.circleColor: unknown property "circleColor". Did you mean "circle-color"?'
     );
+  });
+
+  it("a notice that already names its layer is said once, not wrapped in a second (ui-review W3)", () => {
+    const floor = "Layer `wind` isn't drawn: flow layers need maplibre-gl 5.0 or later (this page runs 4.7.1).";
+    expect(describeLayerProblem("wind", floor)).toBe(floor);
+    const ramp = "Layer `t`: `field-color`: not a colour; it draws in #888 instead.";
+    expect(describeLayerProblem("t", ramp)).toBe(ramp);
+  });
+
+  it("a layer's inline `data: <url>` that 404s names the layer and the file, as `url:` does (ui-review W2)", () => {
+    const layers = [{ id: "missing", type: "circle", source: { type: "geojson", data: "data/nope.geojson" } }];
+    const error = Object.assign(new Error("AJAXError: Not Found (404): http://localhost:4380/class/data/nope.geojson"), {
+      status: 404,
+      url: "http://localhost:4380/class/data/nope.geojson",
+    });
+    expect(
+      describeSourceProblem("missing-source", error.message, error, { pageUrl: "http://localhost:4380/class/index.html", layers })
+    ).toBe(
+      "Data file `data/nope.geojson` didn't load (404 Not Found), so layer `missing` has no data. " +
+        "The browser looked for http://localhost:4380/class/data/nope.geojson."
+    );
+  });
+
+  it("MapLibre's AJAXError reads as a status and a file, on a named source or a layer's other inline source (ui-review W2)", () => {
+    const message = "AJAXError: Not Found (404): https://tiles.example.com/3/1/2.pbf";
+    expect(describeSourceProblem("roads", message)).toBe("Source `roads` didn't load (404 Not Found): `https://tiles.example.com/3/1/2.pbf`.");
+    const layers = [{ id: "r", type: "line", source: { type: "vector", tiles: ["https://tiles.example.com/{z}/{x}/{y}.pbf"] } }];
+    expect(describeSourceProblem("r-source", message, undefined, { layers })).toBe(
+      "The source of layer `r` didn't load (404 Not Found): `https://tiles.example.com/3/1/2.pbf`."
+    );
+    // What a caller appended (a refused Protomaps key's advice) stays.
+    expect(
+      describeSourceProblem("protomaps", "AJAXError: Forbidden (403): https://api.protomaps.com/tiles/v4.json?key=… — Protomaps refused the key (HTTP 403).", undefined, { basemap: true })
+    ).toBe("The basemap didn't load (403 Forbidden): `https://api.protomaps.com/tiles/v4.json?key=…` — Protomaps refused the key (HTTP 403).");
   });
 
   it("a data 404 names the file, the status and the resolved URL", () => {

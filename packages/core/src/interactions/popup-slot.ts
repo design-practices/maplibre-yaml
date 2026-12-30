@@ -16,6 +16,14 @@
  * popup; a pinned popup's dismissal belongs to the user, never to
  * mouseleave.
  *
+ * Keyboard and pointer access (WCAG 3.2.1, 1.4.13, 2.4.3): a hover popup
+ * never takes focus (the reader may be typing elsewhere on the page); a
+ * pinned one does, as MapLibre's default. Escape dismisses a hover popup
+ * from anywhere and a pinned one from inside the map. A hover popup's
+ * dismissal waits until the pointer has left the popup too, so its links
+ * can be reached and clicked. A pinned popup whose closing drops focus hands
+ * it to the map canvas rather than leaving it on `<body>`.
+ *
  * Ordering note (pinned with a unit test here): maplibre's `Popup.remove()`
  * fires `close` SYNCHRONOUSLY, so the old popup's close handler runs while
  * `active` still points at it — the `active === popup` guard makes that a
@@ -38,7 +46,16 @@ export class PopupSlot {
   constructor(
     private readonly map: MapLibreMap,
     private readonly popupBuilder: PopupBuilder
-  ) {}
+  ) {
+    document.addEventListener("keydown", this.onKey);
+  }
+
+  /** Escape: a hover popup from anywhere, a pinned one from inside the map. */
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && (this.kind === "hover" || this.map.getContainer().contains(e.target as Node))) {
+      this.active?.remove();
+    }
+  };
 
   /**
    * Show a popup, subject to the slot contract.
@@ -62,6 +79,7 @@ export class PopupSlot {
       new Popup({
         ...(options?.closeButton !== undefined ? { closeButton: options.closeButton } : {}),
         ...(options?.closeOnClick !== undefined ? { closeOnClick: options.closeOnClick } : {}),
+        focusAfterOpen: kind !== "hover",
       })
     )
       .setLngLat(lngLat)
@@ -70,25 +88,39 @@ export class PopupSlot {
     // User dismissal frees the slot — what lets hover popups resume after a
     // pin. The identity guard also makes the synchronous close fired by the
     // remove() above a correct no-op for the popup replacing it.
+    // A pinned popup took focus when it opened: if closing it dropped focus
+    // to <body> (its close button, Escape), the map canvas gets it back.
     popup.on("close", () => {
-      if (this.active === popup) this.active = null;
+      if (this.active !== popup) return;
+      this.active = null;
+      if (kind === "pinned" && document.activeElement === document.body) this.map.getCanvas().focus();
     });
     this.active = popup;
     this.kind = kind;
     return true;
   }
 
-  /** Dismiss the current HOVER popup only. */
+  /**
+   * Dismiss the current HOVER popup only — after a short grace, and not
+   * while the pointer is over the popup itself (it goes when the pointer
+   * leaves it): the pointer can move onto it to reach its links (1.4.13).
+   */
   hideHover(): void {
-    if (this.active && this.kind === "hover") {
-      this.active.remove();
-      this.active = null;
-    }
+    const popup = this.active;
+    if (!popup || this.kind !== "hover") return;
+    const el = popup.getElement();
+    const hide = () => {
+      if (this.active === popup && !el.matches(":hover")) popup.remove();
+    };
+    el.addEventListener("mouseleave", hide);
+    setTimeout(hide, 250);
   }
 
   /** Tear down whatever occupies the slot (host destroy/reload). */
   destroy(): void {
-    this.active?.remove();
+    const popup = this.active;
     this.active = null;
+    popup?.remove();
+    document.removeEventListener("keydown", this.onKey);
   }
 }

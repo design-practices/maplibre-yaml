@@ -100,7 +100,7 @@ test("files over the whole-file feature limit: refused in plain words, or read b
     .toBe(true);
   // The author is told (an author hint: the page is served locally), nothing failed.
   const note = page.locator("#auto .ml-map-notice");
-  await expect(note).toContainText("Notes for this map's author");
+  await expect(note).toContainText("Notes for the map's author");
   await expect(note).toContainText(
     "points.parquet has 400 features, more than a page loads whole (40 features), so only the part in view is read"
   );

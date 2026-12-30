@@ -8,7 +8,7 @@
  * - **failures**: part of the map did not load (a data file that 404'd, a
  *   layer MapLibre rejected, an image that failed). These ALWAYS show, as a
  *   plain line for the visitor with the author's detail under "Details for
- *   the site's author" — a failure that only happens on the deployed site
+ *   the map's author" — a failure that only happens on the deployed site
  *   (a GitHub Pages base path) has to be visible there.
  * - **author hints**: the map works, but the document probably does not say
  *   what its author meant (a did-you-mean, a key nested under `config:`, a

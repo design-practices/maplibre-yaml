@@ -46,8 +46,8 @@ export const DEFAULT_STRINGS = {
   "maplibre-yaml.Notice.Title": "Part of this map couldn't load",
   // The same notice when it holds only author hints (nothing failed; shown
   // only while the author is developing or with `debug`).
-  "maplibre-yaml.Notice.HintsTitle": "Notes for this map's author",
-  "maplibre-yaml.Notice.AuthorDetails": "Details for the site's author",
+  "maplibre-yaml.Notice.HintsTitle": "Notes for the map's author",
+  "maplibre-yaml.Notice.AuthorDetails": "Details for the map's author",
   "maplibre-yaml.Notice.Dismiss": "Dismiss this notice",
   "maplibre-yaml.Notice.More": "…and {count} more (see the browser console).",
   // A file read by view whose current view holds too many features to read
@@ -56,8 +56,9 @@ export const DEFAULT_STRINGS = {
 
   // Error cards that replace a document that was read but can't render.
   "maplibre-yaml.ErrorCard.HowToFix": "How to fix it:",
-  "maplibre-yaml.ErrorCard.ConfigurationError": "Configuration Error",
-  "maplibre-yaml.ErrorCard.MapError": "Map Error",
+  // Titles say what happened, in sentence case (keys kept from 0.11).
+  "maplibre-yaml.ErrorCard.ConfigurationError": "The map's document has a problem",
+  "maplibre-yaml.ErrorCard.MapError": "The map couldn't start",
   "maplibre-yaml.ErrorCard.StyleNotLoaded": "The basemap style didn't load",
   "maplibre-yaml.ErrorCard.StyleHint":
     "Check {key}: open the URL in a new browser tab to see what it returns. A " +
@@ -79,10 +80,10 @@ export const DEFAULT_STRINGS = {
     'for example `<ml-map style="display:block; height:400px">` — or in your CSS: ' +
     "`ml-map { display: block; height: 400px; }`",
 
-  // The params panel (`state:` + `parameters:`) below maplibre-gl 5.6.
+  // The params panel (`state:` + `parameters:`) below maplibre-gl 5.6, in
+  // place of its controls: {version} is the maplibre-gl the page runs.
   "maplibre-yaml.Params.StateUnsupported":
-    "Parameter controls need maplibre-gl ≥ 5.6 (global state); this map renders " +
-    "with the document's defaults.",
+    "Parameter controls need maplibre-gl 5.6 or later (this page runs {version}), so they aren't shown.",
 
   // `controls.playback`: its buttons', speed menu's and jump menu's accessible names.
   "maplibre-yaml.Playback.Play": "Play",

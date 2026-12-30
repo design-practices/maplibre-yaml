@@ -178,7 +178,7 @@ on `<ml-map>`. The page's own origin is always allowed.
 <ClassicViewer name="texture-allowed" effect="tonal-hatch" dir="effects-examples" exported={false} height="380px" allowedOrigins="https://tiles.openfreemap.org" />
 
 What to look for: the refused map's badge reads `static fallback`, and
-its notice and the console carry ``texture "u_atlas": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins``.
+its notice and the console carry ``texture "u_atlas": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)``.
 The Network panel shows no request to `refused.example`, and it shows
 `hatch-atlas.png` requested for the allowed map. A downloaded copy opened
 on a page without `allowed-origins` has no limit, so that page would try to

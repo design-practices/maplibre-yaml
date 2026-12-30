@@ -10,7 +10,7 @@ import { BareNotice, bareErrorCard } from "../../src/components/first-line";
 describe("bareErrorCard", () => {
   it("says the line an error is on, unless its message already does", () => {
     const card = bareErrorCard(document, {
-      title: "Configuration Error",
+      title: "The map's document has a problem",
       errors: [
         { path: "config.zoom", message: "Expected a number", line: 5 },
         { path: "", message: "YAML syntax error at line 2, column 3", line: 2 },
@@ -22,7 +22,7 @@ describe("bareErrorCard", () => {
   });
 
   it("with showHelp, says how to give the element a document", () => {
-    const card = bareErrorCard(document, { title: "Configuration Error", errors: [{ path: "", message: "No configuration provided." }], showHelp: true });
+    const card = bareErrorCard(document, { title: "The map's document has a problem", errors: [{ path: "", message: "No configuration provided." }], showHelp: true });
     expect(card.textContent).toContain('src="map.yaml"');
   });
 });

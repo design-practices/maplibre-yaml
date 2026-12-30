@@ -133,13 +133,13 @@ test("below the floor, with the package on the page: the fallback and the floor 
   await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.notices.length)).toBe(1);
   const [notice] = await page.evaluate(() => (window as any).__tilesPkg.notices as Array<{ message: string; fatal: boolean }>);
   expect(notice!.fatal).toBe(false);
-  expect(notice!.message).toMatch(new RegExp(`^The 3d-tiles layer "city" is not drawn: it needs maplibre-gl 5\\.24\\.0 or later \\(running ${VERSION.replace(/\./g, "\\.")}\\)`));
+  expect(notice!.message).toMatch(new RegExp(`^Layer \`city\` isn't drawn: 3d-tiles layers need maplibre-gl 5\\.24 or later \\(this page runs ${VERSION.replace(/\./g, "\\.")}\\)`));
   expect(await page.evaluate(() => (window as any).__tilesPkg.hosted)).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.map().getLayer("city")?.type)).toBe("fill-extrusion");
   expect(await count(page, AMBER)).toBeGreaterThan(1000);
   // The package's lazy scene (and so three.js) is never asked for.
   expect(fetched.filter((p) => /\/vendor\/three\/|\/vendor\/3d-tiles-renderer\/|scene\.browser\.js/.test(p))).toEqual([]);
-  expect(errors.filter((e) => !/The 3d-tiles layer "city" is not drawn/.test(e))).toEqual([]);
+  expect(errors.filter((e) => !/Layer [`"]city[`"] isn't drawn/.test(e))).toEqual([]);
 });
 
 test.describe("the fixture tileset", () => {
@@ -277,8 +277,8 @@ test.describe("the fixture tileset", () => {
     expect(await count(page, AMBER)).toBeLessThan(50);
     expect(await count(page, ORANGE)).toBeGreaterThan(3000);
     const notices = await page.evaluate(() => (window as any).__tilesPkg.notices as Array<{ message: string }>);
-    expect(notices.map((n) => n.message)).toEqual([expect.stringMatching(/^The 3d-tiles layer "city" is not drawn: load @maplibre-yaml\/3d-tiles/)]);
-    expect(errors.filter((e) => !/The 3d-tiles layer "city" is not drawn/.test(e))).toEqual([]);
+    expect(notices.map((n) => n.message)).toEqual([expect.stringMatching(/^Layer `city` isn't drawn: load `@maplibre-yaml\/3d-tiles`/)]);
+    expect(errors.filter((e) => !/Layer [`"]city[`"] isn't drawn/.test(e))).toEqual([]);
   });
 });
 
@@ -420,7 +420,7 @@ test.describe("effects on the mesh (PR C, U6)", () => {
     expect(await count(page, TEAL), "the mesh's walls, shaded").toBeGreaterThan(2000);
     expect(await count(page, AMBER)).toBeLessThan(50);
     expect(await count(page, ORANGE)).toBeLessThan(400);
-    expect(errors.filter((e) => !/The 3d-tiles layer "city" is not drawn/.test(e))).toEqual([]);
+    expect(errors.filter((e) => !/Layer [`"]city[`"] isn't drawn/.test(e))).toEqual([]);
   });
 });
 

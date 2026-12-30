@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ml-map slots under an error card</title>
+  <!--
+    UI review L1 — an invalid document on the CDN entry (register.js, which
+    never imported components/styles.ts) left the slot children in normal
+    flow: their text showed above the error card and pushed the card out of
+    the element, so the page scrolled. PASS = only the error card shows,
+    inside the element; none of the slot text ("Zoom in", "Caption") is
+    visible and the page does not scroll.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/slots-error-card.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    ml-map { display: block; height: 100vh; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <ml-map id="map">
+    <script type="text/yaml">
+type: map
+id: slots-error
+config:
+  centre: [-74.006, 40.7128]
+  zoom: 11
+  mapStyle: "/examples/verification/configs/local-style.json"
+layers: []
+    </script>
+    <div slot="top-right" id="controls">
+      <button type="button" aria-label="Zoom in">+</button>
+      <button type="button" aria-label="Zoom out">−</button>
+      <p>Zoom in or out</p>
+    </div>
+    <div slot="bottom-left" id="caption"><p>Caption</p><p>A second line</p><p>And a third</p></div>
+    <div slot="top-left" id="more"><p>Top-left slot</p><p>with</p><p>several</p><p>lines</p></div>
+    <div slot="legend" id="legend"><p>Custom legend</p></div>
+  </ml-map>
+  <script type="module">
+    import "../../packages/core/register.js";
+  </script>
+</body>
+</html>

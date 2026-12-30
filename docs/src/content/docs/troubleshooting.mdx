@@ -20,7 +20,7 @@ that explains it.
 | A card saying the page was opened from a file | The HTML file was double-clicked (a `file://` address), and browsers block it from fetching the YAML | Serve the folder: [Run a local server](/getting-started/quick-start/#3-run-a-local-server) |
 | A blank map and *Worker failed to load* | maplibre-gl 6 inside a bundler can't find its worker | Set the worker URL: [Worker failed to load](#blank-map-and-worker-failed-to-load) |
 | The element stays empty and `customElements.get("ml-map")` is `undefined` | The script that defines `<ml-map>` didn't run | [`<ml-map>` isn't defined](#ml-map-isnt-defined) |
-| A card in place of the map ("Configuration Error") | The document has a YAML or validation error | Fix the line the card names: [An error card instead of the map](#an-error-card-instead-of-the-map) |
+| A card in place of the map ("The map's document has a problem") | The document has a YAML or validation error | Fix the line the card names: [An error card instead of the map](#an-error-card-instead-of-the-map) |
 | *YAML syntax error … `<!doctype html>`* after `npm run build` | `map.yaml` is next to `index.html`, so the build doesn't copy it | Move it into `public/`: [Using a bundler (Vite)](/getting-started/installation/#using-a-bundler-vite) |
 | A card asking for a basemap | `config:` has no `mapStyle` | Add one: [The basemap](/getting-started/first-map/#map-styles) |
 | The map is in the ocean, or far from your data | `center` is written latitude first | Write `[longitude, latitude]`: [Coordinates](/getting-started/first-map/#coordinates) |
@@ -79,7 +79,7 @@ them, report problems on the page as well as in the console:
   didn't load, such as a layer MapLibre rejected, a data file that didn't
   load, or an image or marker icon that failed. Each line names the layer or
   file. A visitor sees "Part of this map couldn't load"; the fix is in
-  "Details for the site's author" below it, open while you develop and one
+  "Details for the map's author" below it, open while you develop and one
   click away on a published site.
 - **Author hints**, in the same notice: the map works, but the document
   probably doesn't say what you meant. A near-miss name, a key nested under
@@ -239,7 +239,7 @@ tag has its own indentation pitfall:
 ### The basemap draws but your layer doesn't
 
 First read the notice at the top of the map, if there is one: it names each
-layer that didn't draw and each data file that didn't load, with the address
+layer that isn't drawn and each data file that didn't load, with the address
 the browser tried. Then check:
 
 1. **The path.** Relative data paths resolve against the page, not the YAML

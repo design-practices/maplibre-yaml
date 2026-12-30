@@ -168,7 +168,7 @@ export class StoryElement {
     // `quiet`: no note on the card (the console line above stays).
     if (this.el.hasAttribute("quiet")) return;
     // Two readers, as on the map's notice (ml-aot.70): a visitor gets one
-    // plain line; the fix sits under "Details for the site's author", open
+    // plain line; the fix sits under "Details for the map's author", open
     // while the author is developing (or with `debug`), closed on a
     // published site (ml-aot.57).
     const doc = this.el.ownerDocument;

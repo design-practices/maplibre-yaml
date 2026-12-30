@@ -226,6 +226,8 @@ describe("ml-mpm: no false 'No configuration provided'", () => {
     expect(events.map((e) => e.type)).toEqual(["ml-map:error"]);
     expect(events[0].detail.errors[0].message).toBe("No configuration provided.");
     expect(el.querySelector(".ml-map-error")).toBeTruthy();
+    // The card's title says what happened, in sentence case (ui-review W11).
+    expect(el.querySelector(".ml-map-error")!.textContent).toContain("The map's document has a problem");
     await expect(el.mapReady()).rejects.toThrow(/No configuration provided/);
   });
 
@@ -491,7 +493,7 @@ describe("ml-aot.2: a maplibre-gl worker that fails to load is an on-page error"
     await settle();
 
     const card = el.querySelector(".ml-map-error");
-    expect(card?.textContent).toContain("Map Error");
+    expect(card?.textContent).toContain("The map couldn't start");
     expect(card?.textContent).toContain("setWorkerUrl()");
     expect(constructed()[0].destroy).toHaveBeenCalledTimes(1);
     expect(events[0].detail.fatal).toBe(true);

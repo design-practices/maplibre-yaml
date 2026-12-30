@@ -100,7 +100,7 @@ for (const { major, dir: build, dev } of BUILDS) {
 
       expect((await recorded(page)).filter((e) => e.type === "ml-map:error")).toEqual([]);
       expect(await page.locator("canvas.maplibregl-canvas").count()).toBe(SECTIONS[major].length);
-      // Nothing but the maps' own chrome: no "Configuration Error" card anywhere.
+      // Nothing but the maps' own chrome: no error card ("The map's document has a problem") anywhere.
       expect(await page.locator(".ml-map-error").count()).toBe(0);
       expect(errors).toEqual([]);
     });

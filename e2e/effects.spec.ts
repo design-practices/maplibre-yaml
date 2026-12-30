@@ -549,7 +549,7 @@ test.describe("effects (maplibre-gl 5+)", () => {
     await open(page, `doc=crosshatch&texture=${encodeURIComponent(off)}&${allow}`);
     const reason =
       "texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: " +
-      "its origin, https://refused.example, isn't in the page's allowedOrigins.";
+      "its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components).";
     const refusedState = await stateOf();
     expect(refusedState.effects).toEqual([{ active: false, reason }]);
     // The static fallback: the layer's own opacity restored, no effect layer.

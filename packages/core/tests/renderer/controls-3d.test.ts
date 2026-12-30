@@ -74,6 +74,8 @@ describe("3D toggle controls on a 4.x-shaped runtime (no GlobeControl)", () => {
     ).not.toThrow();
     expect(map.addControl).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toContain("5.0.0");
+    expect(String(warn.mock.calls[0]![0])).toBe(
+      "[maplibre-yaml] `controls.globe` needs maplibre-gl 5.0 or later (`GlobeControl`); the control isn't shown."
+    );
   });
 });

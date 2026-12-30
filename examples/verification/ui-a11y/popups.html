@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Popups and the keyboard</title>
+  <!--
+    Pre-0.12 UI review, A1/A2/A14 — popups that respect focus and the pointer.
+    PASS =
+      1. Type in the box, then move the pointer over the blue dot: its hover
+         popup appears and the box keeps focus — keep typing, nothing is lost.
+      2. Move the pointer from the blue dot up onto its popup: it stays, and
+         its "Read more" link can be clicked. Press Escape: it closes.
+      3. Click the red dot: its popup opens with focus on its close button.
+         Press Escape: it closes and focus is on the map (not lost).
+    FAIL = focus jumps into the hover popup while typing, the hover popup
+    vanishes as the pointer moves onto it, or Escape does nothing.
+    Serve from the repo root (pnpm verify:serve), then open
+    /examples/verification/ui-a11y/popups.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    header { padding: 8px 16px; background: #1d3557; color: white; font-size: 13px; }
+    label { display: block; padding: 8px 16px; font-size: 14px; }
+    ml-map { display: block; width: 800px; height: 500px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <header>PASS = typing survives a hover; the hover popup can be moved onto; Escape closes popups; focus returns to the map.</header>
+  <label>Notes <input id="notes" type="text" autocomplete="off" /></label>
+  <ml-map id="map">
+    <script type="text/yaml">
+type: map
+id: popup-keyboard
+config:
+  center: [-87.7, 41.88]
+  zoom: 9
+  mapStyle: "/examples/verification/configs/local-style.json"
+layers:
+  - id: hover-dot
+    type: circle
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - type: Feature
+            id: 1
+            geometry: { type: Point, coordinates: [-87.9, 41.88] }
+            properties: { name: "Oak Park" }
+    paint:
+      circle-radius: 14
+      circle-color: "#1d4ed8"
+      circle-stroke-width: 3
+      circle-stroke-color: "#ffffff"
+    interactive:
+      hover:
+        cursor: pointer
+        popup:
+          - h3:
+              - property: name
+          - p:
+              - str: "Read more"
+                href: "/examples/verification/configs/local-style.json"
+                target: _self
+  - id: click-dot
+    type: circle
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - type: Feature
+            id: 2
+            geometry: { type: Point, coordinates: [-87.5, 41.88] }
+            properties: { name: "Lakefront" }
+    paint:
+      circle-radius: 14
+      circle-color: "#b91c1c"
+      circle-stroke-width: 3
+      circle-stroke-color: "#ffffff"
+    interactive:
+      hover:
+        cursor: pointer
+      click:
+        popup:
+          - h3:
+              - property: name
+          - p:
+              - str: "A pinned popup."
+    </script>
+  </ml-map>
+  <script type="module" src="../../../packages/core/register.js"></script>
+</body>
+</html>

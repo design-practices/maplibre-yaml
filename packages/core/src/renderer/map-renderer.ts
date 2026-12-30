@@ -39,7 +39,7 @@ import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { ALLOWED_ORIGINS_WORDS, COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, STATE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault, verticalFieldOfViewNotice } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
@@ -68,6 +68,7 @@ import type {
 import { NO_HINTS, emptySummary, needsRebuild } from './update/rebuild';
 import { documentOrderMoves } from './update/order';
 import { getDecoder, prefetchDecoder } from '../formats/decoders';
+import { loadMessages } from '../components/messages-slot';
 import { createStrings, type Strings } from '../i18n';
 import { mapLanguage } from './popup-builder';
 import { applyAccessibleName } from './accessible-name';
@@ -195,8 +196,8 @@ function resolveFitTo(
     return {
       kind: 'unsupported',
       reason:
-        `fitTo.source "${fitTo.source}" names no entry in \`sources:\`` +
-        (suggestion ? ` — did you mean "${suggestion}"?` : '') +
+        `\`fitTo.source\` \`${fitTo.source}\` names no entry in \`sources:\`` +
+        (suggestion ? ` — did you mean \`${suggestion}\`?` : '') +
         ` (inline layer sources cannot be named — move it to \`sources:\`); ${keep}`,
       missing: { suggestion },
     };
@@ -217,7 +218,7 @@ function resolveFitTo(
       fromKnown ?? {
         kind: 'unsupported',
         reason:
-          `fitTo.source "${fitTo.source}" is a ${String(source['type'])} source; only ` +
+          `\`fitTo.source\` \`${fitTo.source}\` is a ${String(source['type'])} source; only ` +
           `GeoJSON sources and COGs have an extent to fit (other tiled sources do not); ${keep}`,
       }
     );
@@ -228,7 +229,7 @@ function resolveFitTo(
     if (bounds) return { kind: 'bounds', bounds };
     return {
       kind: 'unsupported',
-      reason: `fitTo.source "${fitTo.source}" has no coordinates to fit; ${keep}`,
+      reason: `\`fitTo.source\` \`${fitTo.source}\` has no coordinates to fit; ${keep}`,
     };
   }
   if (source['prefetchedData'] !== undefined) {
@@ -606,7 +607,7 @@ export interface MapRendererEvents {
 type StateProvenance = 'default' | 'seed' | 'user';
 
 /** The declared-absence line for a runtime below the state floor. */
-const NO_STATE_SETTER = 'the running maplibre-gl has no setGlobalStateProperty (needs >= 5.6)';
+const noStateSetter = (running: string | undefined) => `\`global-state\` needs ${floorText(STATE_RUNTIME_FLOOR, running)}`;
 
 /**
  * Main class for rendering maps from configuration
@@ -764,8 +765,8 @@ export class MapRenderer {
   private popupsManager: PopupsManager | null = null;
   /** Layer types this runtime cannot render, warned once each (U14). */
   private warnedUnsupportedTypes = new Set<string>();
-  /** `flow` / `field` layers already told they need a newer maplibre-gl (once per layer, AE3). */
-  private warnedFlowFloor = new Set<string>();
+  /** Layers already told they need a newer maplibre-gl (`floorReason`; once per layer, AE3). */
+  private warnedFloor = new Set<string>();
   /**
    * A WebGL context came back and the `flow` / `field` layers it took off
    * the map are not on it again yet: the restored style's `style.load`
@@ -998,7 +999,7 @@ export class MapRenderer {
     const urls = policy?.allowedOrigins ? basemapUrls(mapStyle, protomaps) : undefined;
     const refusal =
       urls === null
-        ? Object.assign(new Error("a key of its inline style nests too deeply to check against the page's allowedOrigins."), {
+        ? Object.assign(new Error(`a key of its inline style nests too deeply to check against ${ALLOWED_ORIGINS_WORDS}.`), {
             name: 'OriginRefused',
             url: '',
           })
@@ -1498,10 +1499,13 @@ export class MapRenderer {
         // A narrow map opens MapLibre's compact attribution expanded, across
         // a bottom-left legend/slot (ml-aot.26) or scale bar (ml-aot.38):
         // start it collapsed instead, and again if a resize (phone rotation)
-        // re-expands it. (Constructing the layout touches no DOM.)
+        // re-expands it, or its credit arriving with a source's data first
+        // makes it compact (UI review L2; MapLibre's own `sourcedata` handler
+        // runs before any `data` listener). (Constructing the layout touches no DOM.)
         const chrome = this.chromeLayout();
         chrome.collapseCompactAttribution();
         this.map.on('resize', () => this.chrome?.collapseCompactAttribution());
+        this.map.on('data', () => this.chrome?.collapseCompactAttribution(true));
 
         // Standalone markers: DOM pins with the document's popup content run
         // through the same trust gate as every popup sink (U5).
@@ -2016,12 +2020,13 @@ export class MapRenderer {
     // Version-gated layer types declare absence below their floor (U14,
     // the U8 precedent): one warning per type, the layer skipped, the rest
     // of the document unaffected — instead of MapLibre rejecting it.
-    if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
+    const reason = this.floorReason(layer);
+    if (reason) {
       // One warning per layer, naming it and the floor (AE3); the map's notice too.
-      if (!this.warnedFlowFloor.has(layer.id)) {
-        this.warnedFlowFloor.add(layer.id);
-        const message = `The ${layer.type} layer "${layer.id}" is not drawn: it needs maplibre-gl ${FLOW_RUNTIME_FLOOR} or later (running ${this.mapVersion()}).`;
-        console.warn(`[maplibre-yaml] ${message}`);
+      if (!this.warnedFloor.has(layer.id)) {
+        this.warnedFloor.add(layer.id);
+        const message = `Layer \`${layer.id}\` isn't drawn: ${reason}.`;
+        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
         this.options.onError?.(new Error(message), false, { kind: 'layer', layerId: layer.id });
       }
       return undefined;
@@ -2030,9 +2035,8 @@ export class MapRenderer {
       if (!this.warnedUnsupportedTypes.has(layer.type)) {
         this.warnedUnsupportedTypes.add(layer.type);
         console.warn(
-          `[maplibre-yaml] \`${layer.type}\` layers need maplibre-gl ` +
-            `${COLOR_RELIEF_RUNTIME_FLOOR} or later (running ${this.mapVersion()}); ` +
-            `skipping layer "${layer.id}" and any other ${layer.type} layers.`
+          `[maplibre-yaml] Layer "${layer.id}" and any other ${layer.type} layers aren't drawn: ` +
+            `${layer.type} layers need ${floorText(COLOR_RELIEF_RUNTIME_FLOOR, this.mapVersion())}.`
         );
       }
       return undefined;
@@ -2060,11 +2064,10 @@ export class MapRenderer {
     if (font) return { ...layer, layout: { ...layout, 'text-font': font } } as Layer;
     if (!this.warnedNoTextFont) {
       this.warnedNoTextFont = true;
-      console.warn(
-        `[maplibre-yaml] layer "${layer.id}" shows text but has no text-font, and the ` +
-          `basemap names no font to borrow, so MapLibre asks the glyphs server for its ` +
-          `default font. Add text-font: ["<a font your glyphs: URL serves>"] to the ` +
-          `layer's layout (OpenFreeMap: "Noto Sans Regular").`
+      // Worded by the messages chunk (off the CDN entry); its first clause without it.
+      const id = layer.id;
+      void loadMessages().then((m) =>
+        console.warn(`[maplibre-yaml] ${consoleText(m?.describeNoTextFont(id) ?? `Layer \`${id}\` shows text but has no \`text-font\`.`)}`)
       );
     }
     return layer;
@@ -2111,6 +2114,23 @@ export class MapRenderer {
   private mapVersion(): string | undefined {
     const fromMap = (this.map as unknown as { version?: unknown }).version;
     return typeof fromMap === 'string' ? fromMap : runtimeVersion();
+  }
+
+  /**
+   * Why `layer` isn't drawn on this runtime, as the notice words it after
+   * "isn't drawn: " — a `flow` / `field` layer below its floor, or a layer
+   * reading `global-state` below 5.6 (which MapLibre would refuse) — or
+   * `undefined`. The params panel offers no checkbox for such a layer.
+   */
+  private floorReason(layer: Layer): string | undefined {
+    if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
+      return `${layer.type} layers need ${floorText(FLOW_RUNTIME_FLOOR, this.mapVersion())}`;
+    }
+    const l = layer as { paint?: unknown; layout?: unknown; filter?: unknown };
+    if (!this.stateSetter() && JSON.stringify([l.paint, l.layout, l.filter]).includes('"global-state"')) {
+      return `it reads \`global-state\`, which needs ${floorText(STATE_RUNTIME_FLOOR, this.mapVersion())}`;
+    }
+    return undefined;
   }
 
   /**
@@ -2415,7 +2435,8 @@ export class MapRenderer {
     this.seedParameters(options.parameters as Record<string, unknown> | undefined, options.state);
     const toggleableLayers = layers.flatMap((layer) => {
       const l = layer as unknown as Record<string, unknown>;
-      if (!isToggleableLayer(l)) return [];
+      // A layer this runtime doesn't draw (`floorReason`) gets no checkbox: it has its notice.
+      if (!isToggleableLayer(l) || this.floorReason(layer)) return [];
       // Hidden is hidden however it was spelled: `visible: false` or the
       // spec-native `layout: { visibility: "none" }` passthrough — unless
       // the reader toggled it, which outlives a rebuild (KTD6).
@@ -2441,6 +2462,7 @@ export class MapRenderer {
       values: this.getState(),
       toggleableLayers,
       stateSupported: typeof setState === 'function',
+      runtime: this.mapVersion(),
     };
     // A rebuild with nothing left to show (or a hidden panel) takes its slot
     // out of the corner — an empty slot would still take a gap there — and
@@ -2488,12 +2510,8 @@ export class MapRenderer {
         this.emit('layer:visibility', { layerId, visible });
       },
     });
-    if (
-      this.notTime(panelConfig.parameters) &&
-      typeof setState !== 'function'
-    ) {
-      console.warn(`[maplibre-yaml] this document declares \`parameters:\`, but ${NO_STATE_SETTER}; the panel shows a notice instead of controls.`);
-    }
+    // Below 5.6 the panel's own line says the controls aren't shown, and
+    // `applyStateDefaults` said why on the console: no second console line.
   }
 
   /** The params panel's slot in the corner system, at `corner`: after a legend there, before playback and author slots. */
@@ -2525,7 +2543,7 @@ export class MapRenderer {
     if (!state || Object.keys(state).length === 0) return;
     // Below 5.6 a time parameter's key is still recorded (it fills source URLs, ml-nb1.4 U6); the rest warn.
     if (typeof this.stateSetter() !== 'function' && this.notTime(state)) {
-      console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${NO_STATE_SETTER}; \`global-state\` expressions will read null.`);
+      console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${noStateSetter(this.mapVersion())}; layers that read it aren't drawn.`);
     }
     this.syncState(state, Object.keys(state));
   }
@@ -2668,7 +2686,7 @@ export class MapRenderer {
     }
     // Below 5.6 a call with any key but a time parameter's writes nothing (ml-nb1.4 U6).
     if (!this.stateSetter() && this.notTime(values)) {
-      throw new Error(`[maplibre-yaml] setState: ${NO_STATE_SETTER}`);
+      throw new Error(`[maplibre-yaml] setState: ${noStateSetter(this.mapVersion())}`);
     }
     this.emitStateChange(this.writeState(values, 'user'));
     // The panel's controls show the values in place (a playback step keeps focus and an open menu); rebuilt when one can't.

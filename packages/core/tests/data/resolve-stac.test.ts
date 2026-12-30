@@ -343,7 +343,7 @@ describe("allowedOrigins (ml-k8l): every hop and the asset are checked before th
     expect(r.failures).toHaveLength(1);
     expect(r.failures[0]!.error.name).toBe("OriginRefused");
     expect(r.failures[0]!.error.message).toBe(
-      `\`${DISTRICTS}\` wasn't requested: its origin, http://fixtures.test, isn't in the page's allowedOrigins.`
+      `\`${DISTRICTS}\` wasn't requested: its origin, http://fixtures.test, isn't in the page's allowed origins (\`allowed-origins\` on <ml-map>, \`allowedOrigins\` on the Astro components).`
     );
   });
 
@@ -354,7 +354,7 @@ describe("allowedOrigins (ml-k8l): every hop and the asset are checked before th
     const r = await result;
     expect(fetchJson.mock.calls.map(([url]) => url).filter((url) => url.startsWith(ELSEWHERE))).toEqual([]);
     expect(r.failures.map((f) => [f.sourceId, f.error.name])).toEqual([["imagery-source", "OriginRefused"]]);
-    expect(r.failures[0]!.error.message).toContain("its origin, http://elsewhere.test, isn't in the page's allowedOrigins");
+    expect(r.failures[0]!.error.message).toContain("its origin, http://elsewhere.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)");
   });
 
   it("a refused asset href: the source fails with the refusal, its url never set", async () => {
@@ -364,7 +364,7 @@ describe("allowedOrigins (ml-k8l): every hop and the asset are checked before th
     expect(r.document.sources.districts).toBe(doc.sources.districts);
     expect(r.failures.map((f) => f.error.name)).toEqual(["OriginRefused"]);
     expect(r.failures[0]!.error.message).toBe(
-      `\`${ELSEWHERE}cloud-native/districts.parquet\` wasn't requested: its origin, http://elsewhere.test, isn't in the page's allowedOrigins.`
+      `\`${ELSEWHERE}cloud-native/districts.parquet\` wasn't requested: its origin, http://elsewhere.test, isn't in the page's allowed origins (\`allowed-origins\` on <ml-map>, \`allowedOrigins\` on the Astro components).`
     );
   });
 });

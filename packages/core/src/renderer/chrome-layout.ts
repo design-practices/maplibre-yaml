@@ -78,6 +78,12 @@ export class ChromeLayout {
   private readonly corners = new Map<ChromeCorner, HTMLElement>();
   /** Each mounted piece's rank (unranked: after every ranked one). */
   private readonly ranks = new WeakMap<Element, number>();
+  /**
+   * Compact attributions already collapsed since they last went compact: a
+   * later `compact-show` on one of these is the reader's (i) toggle, which
+   * {@link collapseCompactAttribution} with `onlyNew` leaves alone.
+   */
+  private readonly settled = new WeakSet<Element>();
 
   constructor(private readonly host: HTMLElement) {}
 
@@ -134,6 +140,9 @@ export class ChromeLayout {
     const after = Array.from(host.children).find((child) => child !== el && (this.ranks.get(child) ?? Infinity) > rank);
     host.insertBefore(el, after ?? null);
     this.shareRows();
+    // A piece arriving in bottom-left after the chrome went up (playback,
+    // a live update): MapLibre may have expanded the attribution meanwhile.
+    if (corner === "bottom-left") this.collapseCompactAttribution(true);
   }
 
   /** Take a piece out of its corner (a moved or emptied panel); the corners' shared widths follow. */
@@ -182,14 +191,28 @@ export class ChromeLayout {
    * corner -- the scale bar, by default -- count too (ml-aot.38); its logo
    * alone does not.
    *
+   * MapLibre expands it whenever it first goes compact, and an attribution
+   * with no text yet never goes compact: one whose credit arrives with a
+   * source's data after the chrome went up expanded then, over a bottom-left
+   * playback control (UI review L2). So the renderer calls this again after
+   * every map data event with `onlyNew`, which collapses only an attribution
+   * that went compact since the last call -- MapLibre's expansion, never
+   * the reader's (i) toggle.
+   *
+   * @param onlyNew - Skip attributions already collapsed since they went compact.
    * @returns Whether an expanded attribution was collapsed.
    */
-  collapseCompactAttribution(): boolean {
+  collapseCompactAttribution(onlyNew = false): boolean {
     if (!this.bottomLeftOccupied()) return false;
     let collapsed = false;
-    for (const attribution of this.host.querySelectorAll<HTMLElement>(
-      ".maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show"
-    )) {
+    for (const attribution of this.host.querySelectorAll<HTMLElement>(".maplibregl-ctrl-attrib")) {
+      if (!attribution.classList.contains("maplibregl-compact")) {
+        this.settled.delete(attribution);
+        continue;
+      }
+      if (onlyNew && this.settled.has(attribution)) continue;
+      this.settled.add(attribution);
+      if (!attribution.classList.contains("maplibregl-compact-show")) continue;
       attribution.classList.remove("maplibregl-compact-show");
       attribution.removeAttribute("open");
       collapsed = true;

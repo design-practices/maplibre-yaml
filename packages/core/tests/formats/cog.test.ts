@@ -597,7 +597,7 @@ describe("the cog:// protocol core registers", () => {
         error = e;
       }
       expect(isFormatError(error), version).toBe(true);
-      expect((error as Error).message).toContain(`needs maplibre-gl 4.5 or later; this page runs ${version}`);
+      expect((error as Error).message).toContain(`needs maplibre-gl 4.5 or later, and this page runs ${version}`);
     }
     expect(install(host("4.5.0").host)).toBe("installed");
   });

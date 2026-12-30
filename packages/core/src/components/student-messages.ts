@@ -283,6 +283,9 @@ export function describeLayerProblem(layerId: string, message: string): string {
     if (detail.startsWith(prefix)) detail = detail.slice(prefix.length);
   }
   detail = detail.replace(/\s+$/, "");
+  // Our own notice already names the layer ("Layer `x` isn't drawn: it needs
+  // …", a flow layer's own words): say it once, not wrapped in a second one.
+  if (detail.startsWith(`Layer \`${layerId}\``)) return detail;
 
   // A static value: `color expected, "bleu" found`; inside an expression:
   // `Could not parse color from value 'bleu'`.
@@ -295,11 +298,24 @@ export function describeLayerProblem(layerId: string, message: string): string {
   const hint = colourHint ?? propertyHint;
 
   return (
-    `Layer \`${layerId}\` didn't draw: ${detail}` +
+    `Layer \`${layerId}\` isn't drawn: ${detail}` +
     (/[.?!]$/.test(detail) ? "" : ".") +
     (hint ? ` Did you mean "${hint}"?` : "")
   );
 }
+
+/** A label layer with no `text-font` on a basemap that names no font to borrow (ml-aot.53): the console's fix. */
+export function describeNoTextFont(layerId: string): string {
+  return (
+    `Layer \`${layerId}\` shows text but has no \`text-font\`, and the basemap names none to borrow: ` +
+    'add `text-font: ["<a font your glyphs: URL serves>"]` to its `layout`.'
+  );
+}
+
+/** `<ml-map>`'s console line when MapLibre's stylesheet isn't on the page (worded here, off the CDN entry). */
+export const MAPLIBRE_CSS_MISSING =
+  "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map may look wrong: import " +
+  "`maplibre-gl/dist/maplibre-gl.css`, or link the same version's from a CDN.";
 
 /**
  * A document source failed at runtime (tiles, a TileJSON, a PMTiles archive).
@@ -312,16 +328,48 @@ export function describeSourceProblem(
   sourceId: string,
   message: string,
   error?: unknown,
-  context: { pageUrl?: string; base?: string | null; basemap?: boolean } = {}
+  context: {
+    pageUrl?: string;
+    base?: string | null;
+    basemap?: boolean;
+    /** The document's layers: a layer's inline source (`<id>-source`) is named for its layer. */
+    layers?: readonly unknown[] | undefined;
+    /** The document's own URL (relative-path advice for an inline source's file). */
+    documentUrl?: string | null | undefined;
+  } = {}
 ): string {
+  // MapLibre's own request failure ("AJAXError: Not Found (404): <url>"),
+  // said in words: the status, then the file (ui-review W2).
+  const ajax = ajaxFailureOf(message);
+  // A layer's inline source: the author never wrote `<id>-source`.
+  const owner = (context.layers as Array<{ id?: unknown; source?: { data?: unknown } }> | undefined)?.find(
+    (layer) => typeof layer?.source === "object" && `${String(layer.id)}-source` === sourceId
+  );
+  const data = owner?.source?.data;
+  // Its GeoJSON file (`data: <url>`) reads as a `url:` file's does.
+  if (owner && typeof data === "string") {
+    const failed = Object.assign(new Error(ajax ? `HTTP ${ajax.status}: ${ajax.text} for ${data}` : message), { url: data });
+    return describeDataProblem(String(owner.id), failed, {
+      pageUrl: context.pageUrl,
+      documentUrl: context.documentUrl ?? undefined,
+      filePage: context.pageUrl?.startsWith("file:") ?? false,
+      base: context.base,
+    });
+  }
   // The basemap's own file (a Protomaps basemap's pmtiles:, or a PMTiles
   // source inside a basemap style): the author never named that source.
-  const subject = context.basemap ? "The basemap" : `Source \`${sourceId}\``;
-  let text = `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
+  const subject = context.basemap
+    ? "The basemap"
+    : owner
+      ? `The source of layer \`${String(owner.id)}\``
+      : `Source \`${sourceId}\``;
+  let text = ajax
+    ? `${subject} didn't load (${ajax.status} ${ajax.text}): \`${ajax.url}\`${ajax.rest || "."}`
+    : `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
   const e = error as { failure?: FormatFailure; cause?: { failure?: FormatFailure } } | undefined;
   // A PMTiles tile error crosses MapLibre's worker boundary as a plain
   // error: the message survives, the failure object does not (ml-aot.102).
-  const failure = e?.failure ?? e?.cause?.failure ?? httpFailureOf(message);
+  const failure = e?.failure ?? e?.cause?.failure ?? ajax ?? httpFailureOf(message);
   if (failure?.code === "http" && failure.status === 404 && context.pageUrl) {
     // Where the browser looked, as for a data file that 404'd.
     const resolved = resolveUrl(failure.url, context.pageUrl);
@@ -342,6 +390,17 @@ export function describeSourceProblem(
 function httpFailureOf(message: string): FormatFailure | undefined {
   const m = /^`([^`]+)` didn't load \((\d{3})\b/.exec(message);
   return m ? { code: "http", format: "pmtiles", url: m[1]!, status: Number(m[2]) } : undefined;
+}
+
+/**
+ * MapLibre's request failure (`AJAXError: Not Found (404): <url>`), as an
+ * HTTP failure, with whatever a caller appended to it (a refused Protomaps
+ * key's advice) as `rest`.
+ */
+function ajaxFailureOf(message: string): (FormatFailure & { status: number; text: string; rest: string }) | undefined {
+  const m = /^AJAXError: ([^\n]*?) ?\((\d{3})\): (\S+)([^]*)$/.exec(message.trimEnd());
+  const status = Number(m?.[2]);
+  return m ? { code: "http", format: "pmtiles", url: m[3]!, status, text: m[1] || STATUS_TEXT[status] || "", rest: m[4]! } : undefined;
 }
 
 /** `https://host/x/y` on a page at `https://host/…` → `/x/y`; otherwise unchanged. */
@@ -471,8 +530,8 @@ export function describeDataProblem(
 /** `config.fitTo.source` names no source (ml-aot.51). */
 export function describeFitToProblem(source: string, suggestion?: string): string {
   return (
-    `fitTo.source "${source}" names no source in sources:` +
-    (suggestion ? ` — did you mean "${suggestion}"?` : ".") +
+    `\`fitTo.source\` \`${source}\` names no source in \`sources:\`` +
+    (suggestion ? ` — did you mean \`${suggestion}\`?` : ".") +
     " The map keeps its own center and zoom."
   );
 }
