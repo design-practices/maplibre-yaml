@@ -21,6 +21,7 @@ Companion to ADR-002. The ADR decides the cut and the rules; this document says 
 | CLI | `@nolli/cli`, bin `nolli` (alias `mlym` kept) | validate, emit, convert, schema, init, breaks, prepare, bake, preview | `@nolli/document`, formats plugin; `@nolli/runtime` for preview | framework, lockstep |
 | npx entry | `nolli` (bare; replaces the `maplibre-yaml` wrapper) | `npx nolli init` with no install | `@nolli/cli` | framework, lockstep |
 | Formats plugin | `maplibre-gl-*`, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
+| 3D Tiles renderer | `@nolli/3d-tiles` (provisional; private and unpublished today as `@maplibre-yaml/3d-tiles`) | draws `3d-tiles` sources and layers with three.js and 3DTilesRendererJS in a MapLibre custom layer; registers a host core reads. No document-free API, so by the coupling rule it is nolli-ring; type-only imports from core today. Its own README already says the name waits for the new namespace | peers `maplibre-gl`, `three`, `3d-tiles-renderer`; `@nolli/document` types | framework, lockstep (revisit if it gains a plain-MapLibre entry point) |
 | Effects plugin | `maplibre-gl-effects` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
 
 Not a package: `docs/` (the framework site at the new domain), `examples/`, `e2e/`. They stay in this monorepo, as do both plugins for now; ADR-002 "Ecosystem structure" gives the spin-out triggers and the rule that plugin docs stay out of the framework site. The Python package is deferred and will be its own repository.
@@ -50,7 +51,9 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `scrollytelling/` | R | the DOM-free engine stays R (Astro depends on R anyway); `keys.ts` → D |
 | `ui/` | R | whole |
 | `formats/` | split, see below | |
-| `effects-host.ts`, `capabilities.ts` | D | `effects-host.ts` folds into the plugin slot (RFC); `capabilities.ts` stays policy |
+| `effects-host.ts`, `tiles-host.ts`, `capabilities.ts` | D | `effects-host.ts` and `tiles-host.ts` (added in 0.12, a line-for-line copy of the effects slot for 3D Tiles) fold into the plugin slot as the `effects` and `tiles` kinds (RFC); `capabilities.ts` stays policy |
+| `tiles-words.ts`, `emitter/lower-3d-tiles.ts`, `parser/tiles-checks.ts`, `schemas/sources/3d-tiles.ts` | D | the `3d-tiles` source and layer's schema, checks, wording and emit lowering (0.12) |
+| `renderer/tiles-layers.ts` | R | attaches the 3D Tiles host to the live map |
 | `extension-slots.ts`, `extensions-eager.ts` | split | the `classify`, `source-checks`, `sun` slots → D; the `extras`, `messages` slots → R |
 | `react.ts`, `register*.ts`, `maplibre.ts`, `index.ts` | R | entries |
 
@@ -242,17 +245,26 @@ Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `
 - [ ] Read the MapLibre trademark policy once; confirm "built on MapLibre" in the tagline, no logo, and the `maplibre-*` plugin name is descriptive use.
 - [ ] Decide the formats plugin name after geomatico answers (ml-0vdf.1).
 
+### First tree PR after the 0.12 cut: brand indirection (behaviour-neutral, before the lint rule)
+
+Route every brand-bearing contract surface through one place each, so release day changes constants rather than 400 files: one brand constant (console prefix, sentences), one docs base URL, one i18n prefix that accepts both spellings on read, one event dispatcher that emits both names, one metadata-key table that writes new and reads both, one config-file list. Rows 3, 3b–3e, 6 and 7b above. Lives in the runtime, the emitter and the CLI loader. Bead ml-0vdf.7.
+
 ### In the integration branch (`release/nolli`, publishes prereleases)
 
 | # | Surface | Today | Change | Count |
 |---|---|---|---|---|
 | 1 | npm package names | `@maplibre-yaml/core`, `astro`, `cli`, `effects`; `maplibre-yaml` wrapper | `@nolli/document`, `@nolli/runtime`, `@nolli/astro`, `@nolli/cli`, bare `nolli`, `maplibre-gl-effects`, `maplibre-gl-*` formats; changesets `fixed` group for the four framework packages, plugins outside it | 853 files |
 | 2 | Element tags | `<ml-map>`, `<ml-scrollytelling>` | `<map-doc>`, `<map-story>`; old tags registered as aliases | 441 / 120 |
-| 3 | Custom events | `ml-map:loading` | dispatch both old and new names during the alias period | few |
-| 4 | CSS classes | `ml-*` prefix | **deliberately unchanged**; say so in the upgrade guide ("ml" reads as map layer; students' stylesheets keep working) | 93 |
+| 3 | DOM events | twenty distinct `ml-map:*` and `ml-scrollytelling:*` events (`error`, `load`, `update-applied`, `layer-click`, `source-loaded`, …); docs, examples and map-party listen to eight of them | one dispatcher emits both the old and the new name during the alias period | 20 names |
+| 3b | i18n string keys | authors write `maplibre-yaml.Legend.Title: …` in `locale:` tables; ten docs pages teach it | new prefix on write; **accept both prefixes on read** for the alias period (a document-format compatibility item, not just UI) | 1 constant, 10 docs pages |
+| 3c | style.json metadata keys | `maplibre-yaml:classify`, `grid-sources`, `3d-tiles-sources`, `description`, `dev-reload`, written into exported styles and read back by the runtime and parser | one key table: write the new prefix, read both | 5 keys in 5 files |
+| 3d | Config file names | the CLI loader reads `maplibre-yaml.config.{json,yml,yaml,js,mjs}` | add `nolli.config.*` first in the list, keep the old names | 1 list |
+| 3e | CLI identity | citty command name, SARIF tool `name` and `informationUri` | `nolli`, new repository URL | 2 files |
+| 4 | CSS classes | five distinct `ml-*` classes in core, mentioned on three docs pages | **deliberately unchanged** for the rename (students' stylesheets keep working); cheap to revisit inside the chrome design-system work, which owns these classes | 5 classes |
 | 5 | CLI | bins `maplibre-yaml`, `mlym`; `npx maplibre-yaml` in docs | bin `nolli`, `mlym` kept as alias; `npx nolli` in docs | 302 / 42 |
-| 6 | Console prefix | `[maplibre-yaml]` | `[nolli]` | 105 |
+| 6 | Console prefix and student-facing sentences | `[maplibre-yaml]` at 105 sites; about ten notice and chunk-card sentences name the library as the actor | one brand constant for both | 105 + ~10 |
 | 7 | Internal keys | effects-host symbol, host-link key, story-impl symbol | per the RFC: plugin-slot key with one-minor fallback; host link follows the version; story-impl follows the slot pattern | 78 files |
+| 7b | Docs links in source | six hard-coded links to the current domain inside hints and notices | one docs base-URL constant | 6 |
 | 8 | `$schema` URLs | `docs.maplibre-yaml.org/schema/...` | new documents get `nolli.dev/schema/...`; **serve the schema files at both domains**, not just a redirect; old URLs valid indefinitely | 27 + 10 docs |
 | 9 | Docs site | `docs.maplibre-yaml.org`, title "maplibre-yaml" | `nolli.dev` at the root documents the framework only, plus an Ecosystem page linking the plugins; path-for-path 301 from the old domain; title, README, front page, social cards | 256 |
 | 9b | Plugin docs | effects guide, contract matrix and gallery pages inside the framework docs | each plugin gets a complete README in its package folder and example pages at a neutral URL (repository GitHub Pages, not under `nolli.dev`); the "Writing effects" guide and contract matrix move to the effects package's docs folder (ADR-002, Ecosystem structure) | |
