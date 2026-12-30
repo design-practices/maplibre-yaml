@@ -311,7 +311,7 @@ const LOOKS = [
   import "../components/maplibre-worker"; // first: maplibre-gl 6's worker URL
   import "maplibre-gl/dist/maplibre-gl.css";
   import "@maplibre-yaml/core/register";
-  import { registerEffect, backends, z } from "@maplibre-yaml/effects/register";
+  import { registerEffect, backends, z, getAttachedEffects } from "@maplibre-yaml/effects/register";
   import { parse } from "yaml";
   import type { Map as MLMap } from "maplibre-gl";
 
@@ -326,6 +326,14 @@ const LOOKS = [
     plan: { water: string; land: string; fig: string[] };
     /** The abridged document shown on the stage. */
     doc: string[];
+    /**
+     * The camera the stage hands over, over the document's own: an integer
+     * zoom (a zoom-dependent height is evaluated at the tile's integer zoom
+     * and the next and blended, so only an integer zoom gives every tile its
+     * full height) and a pitch that keeps the view inside the tiles that are
+     * warm.
+     */
+    demo: Partial<Camera>;
   };
 
   const $ = (id: string) => document.getElementById(id)!;
@@ -357,6 +365,7 @@ const LOOKS = [
       paper: "#f6efe0", ink: "#3a2a33", mute: "#6f5f68", rule: "#d8cbb2", wash: "#e7dabf", scheme: "light",
       acc: ["#b8623a", "#806e98", "#4f7f9f", "#688c52"], key: "#5d4a7e", str: "#9c4f2c", num: "#3f6f8f",
       plan: { water: "#7fa8c4", land: "#d8cbb2", fig: ["#3a2a33", "#dca447", "#cf7f55", "#806e98"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 10 },
       doc: [
         "# watercolour.yaml (abridged)", "type: map", "id: watercolour", "config:",
         "  center: [-74.0145, 40.7045]", "  zoom: 15.7", "  pitch: 72", "  bearing: 10",
@@ -372,6 +381,7 @@ const LOOKS = [
       paper: "#030716", ink: "#ffd9a0", mute: "#8ea2d8", rule: "#15296a", wash: "#0d1630", scheme: "dark",
       acc: ["#ff7a3a", "#ffbe5c", "#9fd0ff", "#ff2a12"], key: "#9fd0ff", str: "#ffbe5c", num: "#ff7a3a",
       plan: { water: "#13204a", land: "#15296a", fig: ["#3c5a9e", "#ffbe5c", "#ff7a3a", "#9fd0ff"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
       doc: [
         "# night-kodachrome.yaml (abridged)", "type: map", "id: night-kodachrome", "config:",
         "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
@@ -386,6 +396,7 @@ const LOOKS = [
       paper: "#060606", ink: "#f2efe8", mute: "#9a9a9a", rule: "#3a3a3a", wash: "#161616", scheme: "dark",
       acc: ["#ffffff", "#d8d8d8", "#9a9a9a", "#5a5a5a"], key: "#ffffff", str: "#d8d8d8", num: "#9a9a9a",
       plan: { water: "#262626", land: "#3a3a3a", fig: ["#9a9a9a", "#f2efe8", "#d8d8d8", "#5a5a5a"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
       doc: [
         "# night.yaml (abridged)", "type: map", "id: night", "config:",
         "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
@@ -443,7 +454,7 @@ const LOOKS = [
   const captions = (): [number, number, string][] => [
     [0.235, 0.42, "A nolli document is one YAML file: the camera, the layers, and the effects on them."],
     [0.56, 0.76, "MapLibre GL turns the layers into geometry. This is Lower Manhattan in plan: buildings against ground and water."],
-    [0.78, 1.1, `Then the document's camera takes over: zoom ${END.zoom}, pitch ${END.pitch}. The map is live, so drag it.`],
+    [0.78, 1.1, "Then the camera pitches and the city stands up. The map is live, so drag it."],
   ];
 
   /* ---------- layout ---------- */
@@ -578,6 +589,29 @@ const LOOKS = [
 
   /* ---------- the live map: the look's document in <ml-map>, its shaders registered ---------- */
   let el: MLMapElement | null = null, map: MLMap | null = null, mapReady = false, arrived = false, mounting = 0;
+  /** The map is warm: tiles and effect meshes are built at the demo camera, and it has been moved to the plan. */
+  let warm = false;
+  /** Tiles and effects are in at the camera the reader is handed. */
+  let handoffReady = false;
+  /** Resolves once the map's tiles are loaded and every attached effect has built its visible tiles (or given up), within a bound. */
+  function settled(m: MLMap, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      let done = false;
+      const finish = () => { if (!done) { done = true; m.off("render", check); m.off("idle", check); resolve(); } };
+      const check = () => {
+        if (performance.now() - t0 > ms) return finish();
+        if (!m.loaded() || !m.areTilesLoaded()) return;
+        const fx = getAttachedEffects(m);
+        if (fx.length === 0) return; // the element attaches once the map has loaded
+        Promise.all(fx.map((e) => e.handle?.ready())).then(finish);
+      };
+      m.on("render", check);
+      m.on("idle", check);
+      setTimeout(finish, ms);
+      check();
+    });
+  }
   const docs = new Map<string, Promise<Doc>>();
   const loadDoc = (file: string) => {
     let p = docs.get(file);
@@ -591,16 +625,24 @@ const LOOKS = [
     mod.register({ registerEffect, backends, z });
     registered.add(dir);
   }
-  /** The look's document as the hero runs it: plan camera, no panel or playback, heights that rise with the zoom. */
+  /**
+   * The look's document as the hero runs it: the demo camera over the
+   * document's (the map starts there, warm, and is moved to the plan once
+   * its tiles and effects are in), no panel or playback, and heights that
+   * rise with the zoom from 0 at the plan zoom to their own value at the
+   * integer zoom at or below the demo zoom, so every tile ends at full
+   * height whatever its overscale.
+   */
   function heroDocument(doc: Doc): { hero: Doc; end: Camera } {
     const d = structuredClone(doc);
     const c = d.config ?? {};
-    const end: Camera = { center: c.center, zoom: c.zoom, pitch: c.pitch ?? 0, bearing: c.bearing ?? 0 };
-    d.config = { ...c, center: PLAN_C, zoom: zPlan, pitch: 0, bearing: end.bearing, scrollZoom: false, doubleClickZoom: false, keyboard: false };
+    const end: Camera = { center: c.center, zoom: c.zoom, pitch: c.pitch ?? 0, bearing: c.bearing ?? 0, ...L.demo };
+    const zEnd = Math.min(Math.floor(end.zoom), end.zoom);
+    d.config = { ...c, ...end, scrollZoom: false, doubleClickZoom: false, keyboard: false };
     d.controls = { parameters: false, attribution: c.attribution ?? d.controls?.attribution };
     for (const layer of d.layers ?? []) {
       if (layer.type !== "fill-extrusion") continue;
-      const rise = (v: unknown) => ["interpolate", ["linear"], ["zoom"], zPlan, 0, end.zoom, v ?? 0];
+      const rise = (v: unknown) => ["interpolate", ["linear"], ["zoom"], zPlan, 0, zEnd, v ?? 0];
       layer.paint = { ...layer.paint, "fill-extrusion-height": rise(layer.paint?.["fill-extrusion-height"]), "fill-extrusion-base": rise(layer.paint?.["fill-extrusion-base"]) };
     }
     return { hero: d, end };
@@ -609,7 +651,7 @@ const LOOKS = [
   function status(text: string) { statusEl.textContent = text; statusEl.hidden = !text; }
   async function mountMap() {
     const n = ++mounting;
-    map = null; mapReady = false; arrived = false; maskStale = true; secondPass = false; RUNS = [];
+    map = null; mapReady = false; arrived = false; warm = false; handoffReady = false; maskStale = true; secondPass = false; RUNS = [];
     el?.remove(); el = null;
     status("");
     try {
@@ -627,8 +669,13 @@ const LOOKS = [
       e.config = heroDoc;
       const m = await e.mapReady();
       if (n !== mounting) return;
-      map = m; mapReady = true;
+      map = m;
       if (coarse) m.cooperativeGestures.enable(); // one finger scrolls the page; two move the map
+      // Warm up where the reader will be handed the map, then go to the plan.
+      await settled(m, 12000);
+      if (n !== mounting) return;
+      m.jumpTo({ center: PLAN_C, zoom: zPlan, pitch: 0, bearing: END.bearing });
+      warm = true; mapReady = true;
       // The mask needs the plan camera and the tiles. `areTilesLoaded()` is
       // vacuously true before any tile is requested, so wait for `loaded()`
       // too, and keep trying until the query returns buildings. An idle map
@@ -645,15 +692,25 @@ const LOOKS = [
     }
   }
   function driveMap(T: { mapA: number; rise: number; live: boolean }) {
-    if (!map || !mapReady) return;
+    if (!map || !mapReady || !warm) return;
     const on = T.mapA > 0.001;
     mapHost.style.opacity = String(T.mapA);
-    mapHost.style.pointerEvents = T.live ? "auto" : "none";
-    if (!(T.live && arrived)) map.jumpTo({ // scroll holds the camera until the end, then lets go
+    // Scroll holds the camera until the end, then lets go. Once the reader has
+    // the map, a small scroll back does not take it away again; scrolling up
+    // into the rise does.
+    const hold = !arrived || T.rise < 0.6;
+    if (hold) map.jumpTo({
       center: [lerp(PLAN_C[0], END.center[0], T.rise), lerp(PLAN_C[1], END.center[1], T.rise)],
       zoom: lerp(zPlan, END.zoom, T.rise), pitch: END.pitch * T.rise, bearing: END.bearing,
     });
-    arrived = T.live && on;
+    if (T.live && on && !arrived) {
+      arrived = true;
+      handoffReady = false;
+      const m = map;
+      settled(m, 8000).then(() => { if (m === map && arrived) { handoffReady = true; dirty = true; } });
+    }
+    if (!T.live) { arrived = false; handoffReady = false; }
+    mapHost.style.pointerEvents = T.live && handoffReady ? "auto" : "none";
   }
 
   /* ---------- looks ---------- */
@@ -772,7 +829,7 @@ const LOOKS = [
   (window as any).__landing = {
     get p() { return p; }, get mapReady() { return mapReady; }, get maskStale() { return maskStale; },
     get runs() { return RUNS.length; }, get figure() { return RUNS.reduce((n, r) => { for (let k = 2; k < r.length; k += 3) if (r[k]! >= 2) n++; return n; }, 0); },
-    get map() { return map; }, get end() { return END; },
+    get map() { return map; }, get end() { return END; }, get warm() { return warm; }, get handoffReady() { return handoffReady; },
     rebuild() { if (map && el?.config) { maskStale = true; buildPlanFromMap(map, el.config); } return { stale: maskStale, runs: RUNS.length, figure: this.figure }; },
     probe() {
       if (!map || !el?.config) return null;
