@@ -13,7 +13,7 @@
  * Two readers see it: the map's author, who needs the fix (paths, folders,
  * did-you-mean), and a visitor to the published site, who only needs to
  * know part of the map is missing. So it leads with one plain line and puts
- * the author's detail in a "Details for the site's author" disclosure,
+ * the author's detail in a "Details for the map's author" disclosure,
  * open while the author is developing (see `author-hints.ts`) and closed on
  * a published site, where a click still opens it.
  *

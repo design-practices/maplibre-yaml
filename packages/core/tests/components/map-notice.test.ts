@@ -1,7 +1,7 @@
 /**
  * The on-page notice reads well to a site's visitors (0.8.1 review F1):
  * a plain lead line ("Part of this map couldn't load"), with the author's
- * fix (paths, folders, did-you-mean) in a "Details for the site's author"
+ * fix (paths, folders, did-you-mean) in a "Details for the map's author"
  * disclosure -- open while the page is served from this computer
  * (localhost, file://), closed on a published site. Every detail stays in
  * the page; the notice stays dismissible and role="status".
@@ -25,7 +25,7 @@ describe("map notice for visitors and authors", () => {
     expect(root.querySelector("strong")!.textContent).toBe("Part of this map couldn't load");
     const details = root.querySelector("details")!;
     expect(details.open).toBe(false);
-    expect(details.querySelector("summary")!.textContent).toBe("Details for the site's author");
+    expect(details.querySelector("summary")!.textContent).toBe("Details for the map's author");
     expect(details.textContent).toContain("Data file /data/x.geojson didn't load");
     expect(root.querySelector("button[aria-label='Dismiss this notice']")).not.toBeNull();
   });

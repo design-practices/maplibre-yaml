@@ -296,7 +296,7 @@ test("a field the fetched data does not have: console warning and author note, f
   // layers are added: the hint must judge the fetched data, not the empty
   // placeholder the source starts with).
   const field = page.locator("#field .ml-map-notice");
-  await expect(field).toContainText("Notes for this map's author", { timeout: 60_000 });
+  await expect(field).toContainText("Notes for the map's author", { timeout: 60_000 });
   await expect(field).toContainText('classify field: "Cases" is not a property of any feature');
   await expect(field).toContainText('Did you mean "cases"?');
   await expect(field).toContainText('"population"');

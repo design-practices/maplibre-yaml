@@ -139,8 +139,8 @@ draws Chinese, Japanese and Korean labels from the reader's own fonts.
 | --- | --- | --- |
 | `maplibre-yaml.Legend.Title` | Legend | The legend's header (plain maps) and button (stories) |
 | `maplibre-yaml.Notice.Title` | Part of this map couldn't load | The notice shown when a layer or data file fails |
-| `maplibre-yaml.Notice.HintsTitle` | Notes for this map's author | The notice when it holds only author hints (shown while developing, or with `debug`) |
-| `maplibre-yaml.Notice.AuthorDetails` | Details for the site's author | The notice's disclosure; a story's missing-image note |
+| `maplibre-yaml.Notice.HintsTitle` | Notes for the map's author | The notice when it holds only author hints (shown while developing, or with `debug`) |
+| `maplibre-yaml.Notice.AuthorDetails` | Details for the map's author | The notice's disclosure; a story's missing-image note |
 | `maplibre-yaml.Notice.Dismiss` | Dismiss this notice | The notice's close button (label and tooltip) |
 | `maplibre-yaml.Notice.More` | …and `{count}` more (see the browser console). | The notice, past six problems |
 | `maplibre-yaml.Notice.ZoomIn` | Too many features to show here — zoom in to see them. | Over the map while a file read by view holds more features in view than one read takes |
@@ -191,7 +191,7 @@ Astro's `<FullPageMap>` draws).
 
 - **Messages for the map's author** (why a layer isn't drawn, which file
   wasn't found, "did you mean" hints) are in English; they are diagnostics,
-  listed under the notice's "Details for the site's author".
+  listed under the notice's "Details for the map's author".
 - **Anything shown before the document is read** (a `src` that didn't load,
   YAML that doesn't parse, Astro's "Loading story…") has no `locale:` to
   read yet. These only appear while a map is broken.

@@ -112,9 +112,9 @@ test.describe("layer problems keep the map working (ml-aot.15)", () => {
     expect(await notice.getAttribute("role")).toBe("status");
     const shown = await text(page, "#map .ml-map-notice");
     expect(shown).toContain("Part of this map couldn't load");
-    // The author's fix sits under "Details for the site's author": open on
+    // The author's fix sits under "Details for the map's author": open on
     // this local page, closed (one click away) on a published site.
-    expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the site's author");
+    expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the map's author");
     expect(await page.locator("#map .ml-map-notice details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(true);
     expect(shown).toContain("Layer typo-layer isn't drawn: Source citeis doesn't exist. Did you mean cities?");
     // Every id in the notice is code, one way (ui-review W9).
@@ -281,7 +281,7 @@ test.describe("src fetch failures (ml-aot.13)", () => {
     await expect(note).toBeVisible({ timeout: 15_000 });
     // What a visitor reads: one plain line, no file names or instructions.
     await expect(note.locator(".chapter-media-missing-lead")).toHaveText("This chapter's image couldn't load.");
-    await expect(note.locator("summary")).toHaveText("Details for the site's author");
+    await expect(note.locator("summary")).toHaveText("Details for the map's author");
     expect(await note.locator("details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false);
     const visible = await note.innerText();
     expect(visible).not.toContain("Volcano.SVG");

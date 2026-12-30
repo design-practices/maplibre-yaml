@@ -76,7 +76,7 @@ test.describe("author hints show while developing, failures always (ml-aot.57)",
     expect(text).toContain(FAILURE);
     for (const hint of HINTS) expect(text).toContain(hint);
     // Nothing failed on map 2: its notice is worded as notes, not a failure.
-    await expect(page.locator("#hints-only .ml-map-notice strong")).toHaveText("Notes for this map's author");
+    await expect(page.locator("#hints-only .ml-map-notice strong")).toHaveText("Notes for the map's author");
     expect(await noticeText(page, "hints-only")).toContain('"legend" belongs at the top level');
     await page.screenshot({ path: "e2e/results/small_hints-localhost.png" });
     expect(seen.errors).toEqual([]);
@@ -109,7 +109,7 @@ test.describe("author hints show while developing, failures always (ml-aot.57)",
     expect(
       await page.locator("#mixed .ml-map-notice details").evaluate((d: HTMLDetailsElement) => d.open)
     ).toBe(true);
-    await expect(page.locator("#hints-only .ml-map-notice strong")).toHaveText("Notes for this map's author");
+    await expect(page.locator("#hints-only .ml-map-notice strong")).toHaveText("Notes for the map's author");
     // Turning debug off again takes the hints (not the failure) back off.
     await page.evaluate(() => document.querySelectorAll("ml-map").forEach((m) => m.removeAttribute("debug")));
     const after = await noticeText(page, "mixed");
