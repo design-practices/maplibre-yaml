@@ -2246,6 +2246,51 @@
       ],
       "docsSee": "The 40 MB Natural Earth file draws from worker tiles, hover and the popup work, and the page stays responsive while it loads.",
       "docsGap": "none"
+    },
+    {
+      "id": "ui-review-0-12",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "Fixes from the pre-0.12 UI review: popup focus, hover and Escape; focus after playback ends and after dismissing the notice; error card contrast; slots on CDN error cards; compact attribution over playback on phones; the story legend below the params panel; the notice clear of corners and popups; one wording convention for notices, runtime floors and error titles; truthful global-state handling below maplibre-gl 5.6.",
+      "theme": "fixes",
+      "demo": "/examples/verification/ui-a11y/popups.html",
+      "demoAlt": [
+        "/examples/verification/slots-error-card.html",
+        "/examples/verification/notice-clear-of-chrome.html",
+        "/examples/verification/null-earth/index.html"
+      ],
+      "see": "popups.html: type in the text field and hover a point — focus stays in the field; move onto the popup and click its link; Escape closes it. slots-error-card.html shows only the error card. notice-clear-of-chrome.html at a phone width: the notice sits clear of the legend, params and zoom buttons, under an open popup, with a 44 px close button.",
+      "specs": [
+        {
+          "file": "e2e/ui-a11y.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/notice-clear-of-chrome.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/playback-clear-of-attribution.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "e2e/slots.spec.ts",
+          "grep": "L1"
+        },
+        {
+          "file": "e2e/scrollytelling.spec.ts",
+          "grep": "L3"
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/ui-a11y.spec.ts e2e/notice-clear-of-chrome.spec.ts e2e/playback-clear-of-attribution.spec.ts && pnpm exec playwright test e2e/slots.spec.ts e2e/scrollytelling.spec.ts -g L",
+      "gap": "none",
+      "docs": "/examples/wind-and-temperature/",
+      "docsAlt": [
+        "/guides/time/"
+      ],
+      "docsSee": "On a phone width, the playback bar is not covered by the attribution after the map loads; Step forward to the last hour and focus stays on the button. Hover a feature with a popup on any gallery page while typing in the page's search box: focus stays in the box.",
+      "docsGap": "none"
     }
   ]
 }
