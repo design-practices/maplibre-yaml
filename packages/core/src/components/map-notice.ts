@@ -114,6 +114,7 @@ export class MapNotice {
     if (!this.root || !this.list) this.mount(doc);
     if (!this.root || !this.list) return;
     if (!this.root.isConnected) this.host.appendChild(this.root);
+    this.watch();
     if (this.title) {
       this.title.textContent = this.t(
         this.failures > 0 ? "maplibre-yaml.Notice.Title" : "maplibre-yaml.Notice.HintsTitle"
@@ -136,8 +137,79 @@ export class MapNotice {
     else this.list.appendChild(item);
   }
 
+  /**
+   * Move the panel clear of the occupied top corners (UI review L5): the
+   * map's chrome (legend, params panel, slots) and MapLibre's own controls.
+   * Centred where the centred band clears both; else centred in the room
+   * between them, when that holds a readable line; else (a phone) below
+   * the taller corner. Set as the panel's own `--ml-notice-*` properties,
+   * which a host's `--ml-map-notice-*` (a story's legend, ml-aot.108)
+   * still overrides. Re-run when the map or a corner changes size.
+   */
+  private place(): void {
+    const root = this.root;
+    if (!root?.isConnected) return;
+    const host = this.host.getBoundingClientRect();
+    if (host.width === 0) return;
+    // Each top corner's occupied box, relative to the host: [left, right, bottom].
+    const extent = (side: "left" | "right") => {
+      let near = side === "left" ? 0 : host.width;
+      let bottom = 0;
+      for (const corner of this.host.querySelectorAll<HTMLElement>(
+        `.maplibregl-ctrl-top-${side}, .ml-map-chrome-top-${side}`
+      )) {
+        this.resize?.observe(corner);
+        for (const piece of Array.from(corner.children)) {
+          const r = piece.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          near = side === "left" ? Math.max(near, r.right - host.left) : Math.min(near, r.left - host.left);
+          bottom = Math.max(bottom, r.bottom - host.top);
+        }
+      }
+      return { near, bottom };
+    };
+    const left = extent("left");
+    const right = extent("right");
+    const band = Math.min(480, host.width - 20);
+    const gapLeft = left.near + 8;
+    const gapRight = right.near - 8;
+    const style = root.style;
+    for (const p of ["top", "left", "max-width"]) style.removeProperty(`--ml-notice-${p}`);
+    if (gapLeft <= (host.width - band) / 2 && gapRight >= (host.width + band) / 2) return;
+    if (gapRight - gapLeft >= 240) {
+      style.setProperty("--ml-notice-left", `${(gapLeft + gapRight) / 2}px`);
+      style.setProperty("--ml-notice-max-width", `${Math.min(480, gapRight - gapLeft)}px`);
+    } else {
+      style.setProperty("--ml-notice-top", `${Math.ceil(Math.max(left.bottom, right.bottom)) + 8}px`);
+    }
+  }
+
+  private resize: ResizeObserver | undefined;
+  private mutations: MutationObserver | undefined;
+
+  /**
+   * Place the panel now, and again whenever the map or a top corner changes
+   * size or a chrome corner appears. Not in a story: its pinned legend
+   * places the notice through `--ml-map-notice-*` (ml-aot.108).
+   */
+  private watch(): void {
+    if (this.host.closest("ml-scrollytelling")) return;
+    if (!this.resize && typeof ResizeObserver !== "undefined") {
+      this.resize = new ResizeObserver(() => this.place());
+      this.resize.observe(this.host);
+    }
+    if (!this.mutations && typeof MutationObserver !== "undefined") {
+      this.mutations = new MutationObserver(() => this.place());
+      this.mutations.observe(this.host, { childList: true });
+    }
+    this.place();
+  }
+
   /** Remove the panel and forget every message. */
   clear(): void {
+    this.resize?.disconnect();
+    this.mutations?.disconnect();
+    this.resize = this.mutations = undefined;
     this.root?.remove();
     this.root = null;
     this.list = null;
@@ -149,6 +221,8 @@ export class MapNotice {
   }
 
   private mount(doc: Document): void {
+    // A finger needs a 44 px close target (WCAG 2.5.5); a mouse keeps 24 px.
+    const coarse = doc.defaultView?.matchMedia?.("(pointer: coarse)").matches ?? false;
     const root = doc.createElement("div");
     root.className = NOTICE_CLASS;
     root.setAttribute("role", "status");
@@ -157,16 +231,20 @@ export class MapNotice {
       "position: absolute",
       // A host can move the notice clear of its own chrome (a story's
       // pinned legend on a phone, ml-aot.108) through these properties.
-      "top: var(--ml-map-notice-top, 10px)",
-      "left: var(--ml-map-notice-left, 50%)",
+      // Else the notice's own placement clear of the top corners (place()).
+      "top: var(--ml-map-notice-top, var(--ml-notice-top, 10px))",
+      "left: var(--ml-map-notice-left, var(--ml-notice-left, 50%))",
       "transform: var(--ml-map-notice-transform, translateX(-50%))",
-      "z-index: 5",
+      // Above the chrome corners (1), level with MapLibre's controls (2,
+      // which it keeps clear of), below popups (3): a popup the reader
+      // opened is never covered by it (UI review W5).
+      "z-index: 2",
       "box-sizing: border-box",
       "width: max-content",
-      "max-width: var(--ml-map-notice-max-width, min(480px, calc(100% - 20px)))",
+      "max-width: var(--ml-map-notice-max-width, var(--ml-notice-max-width, min(480px, calc(100% - 20px))))",
       "max-height: 45%",
       "overflow: auto",
-      "padding: 8px 32px 8px 12px",
+      `padding: 8px ${coarse ? 44 : 32}px 8px 12px`,
       "background: #fffbeb",
       "color: #78350f",
       "border: 1px solid #f59e0b",
@@ -199,10 +277,10 @@ export class MapNotice {
     close.title = this.t("maplibre-yaml.Notice.Dismiss");
     close.style.cssText = [
       "position: absolute",
-      "top: 4px",
-      "right: 4px",
-      "width: 24px",
-      "height: 24px",
+      `top: ${coarse ? 0 : 4}px`,
+      `right: ${coarse ? 0 : 4}px`,
+      `width: ${coarse ? 44 : 24}px`,
+      `height: ${coarse ? 44 : 24}px`,
       "border: 0",
       "border-radius: 4px",
       "background: transparent",

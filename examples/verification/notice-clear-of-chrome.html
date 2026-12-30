@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Notice clear of the map's chrome</title>
+  <!--
+    UI review L5/W5 — the on-map notice ("part of this map couldn't load")
+    sat top-centre at z-index 5: on a tablet or a phone it covered the
+    top-corner legend, params panel and zoom buttons, and it drew over open
+    popups. PASS = the notice sits where the top corners leave room (between
+    them, or below the taller one on a phone) and covers none of them; the
+    popup, dragged over the notice, draws above it; on a touch screen the
+    notice's close button is at least 44 px square.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/notice-clear-of-chrome.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    ml-map { display: block; height: 100%; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <ml-map id="map">
+    <script type="text/yaml">
+type: map
+id: notice-clear-of-chrome
+config:
+  center: [0, 20]
+  zoom: 1.6
+  mapStyle: "/examples/verification/configs/local-style.json"
+controls:
+  navigation: { enabled: true, position: top-right }
+legend:
+  position: top-right
+  title: Places
+  items:
+    - { color: "#e63946", label: A place, shape: circle }
+popups:
+  - at: [0, 0]
+    closeOnClick: false
+    content:
+      - h3:
+          - str: "A popup"
+      - p:
+          - str: "Opened by the reader, it draws above the notice."
+layers:
+  - id: dot
+    label: Places of interest nearby
+    type: circle
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - type: Feature
+            geometry: { type: Point, coordinates: [0, 0] }
+            properties: {}
+    paint:
+      circle-radius: 6
+      circle-color: "#e63946"
+  - id: missing
+    label: Missing data
+    type: circle
+    source:
+      type: geojson
+      url: "/examples/verification/data/does-not-exist.geojson"
+    paint:
+      circle-color: "#457b9d"
+    </script>
+  </ml-map>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>
