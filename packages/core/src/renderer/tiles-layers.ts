@@ -207,8 +207,28 @@ export async function addTilesLayer(lm: TilesManagerSide, layer: Layer, beforeId
       const above = at >= 0 ? order[at + 1] : lm.resolveBefore(layer, beforeId);
       if (lm.map.getLayer(layer.id)) lm.map.removeLayer(layer.id);
       drawWithHost(lm, late, layer, source, above);
+      withdrawNotice(lm, layer.id);
     });
   }
+}
+
+/** What this chunk calls on the `<ml-map>` showing the map's notice (its own method; internal). */
+interface NoticeHolder {
+  withdrawNotices?: (...about: string[]) => void;
+}
+
+/**
+ * The host now draws the layer: its "not drawn" line comes off the map's
+ * notice (the element's lines about `layer:<id>`), and a later notice from
+ * the host about it may show. Done from here rather than through a renderer
+ * event so the CDN entry carries none of it; a map in another element
+ * (a story's) keeps its line.
+ */
+function withdrawNotice(lm: TilesManagerSide, layerId: string): void {
+  noticed.get(lm.map)?.delete(layerId);
+  const container = (lm.map as { getContainer?: () => HTMLElement }).getContainer?.();
+  const el = container?.closest?.("ml-map") as NoticeHolder | null | undefined;
+  if (typeof el?.withdrawNotices === "function") el.withdrawNotices(`layer:${layerId}`);
 }
 
 /** The host's custom layer under the layer's id, with its zoom range, visibility and (Google) attribution block. */

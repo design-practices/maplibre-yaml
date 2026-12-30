@@ -25,6 +25,10 @@
  *                                  the worker, which v6 locates relative to
  *                                  its own `import.meta.url`)
  *  - `/vendor/maplibre-gl.css`     resolved from node_modules
+ *  - `/vendor/three/*`, `/vendor/3d-tiles-renderer/*`  the 3D Tiles
+ *                                  package's peers, from its devDependencies
+ *                                  (packages/3d-tiles), for the 3D Tiles
+ *                                  pages' import maps
  *  - `/dem/{z}/{x}/{y}.png`        a synthesised elevation tile, so the
  *                                  hillshade fixture loads without S3
  *  - `/relief/{z}/{x}/{y}.png`     seamless synthetic mountains (terrarium),
@@ -81,7 +85,7 @@
  *                                  tripwire, ml-37r.18 U7)
  */
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, join, normalize, dirname } from "node:path";
@@ -100,6 +104,18 @@ const PORT = Number(process.env.VERIFY_PORT ?? 4174);
 //   VERIFY_MAPLIBRE_DIR=/tmp/ml4/node_modules/maplibre-gl VERIFY_PORT=4591 pnpm verify:browser e2e/x.spec.ts
 const MAPLIBRE_DIR =
   process.env.VERIFY_MAPLIBRE_DIR ?? dirname(require.resolve("maplibre-gl/package.json"));
+
+/**
+ * The 3D Tiles package's peers, served under `/vendor/three/` and
+ * `/vendor/3d-tiles-renderer/` (ml-3mwb.7.17 U7): resolved from
+ * packages/3d-tiles, whose devDependencies pin the versions it is tested
+ * with, so every CI leg runs the 3D Tiles specs with no CDN.
+ */
+const tilesPeer = (name) => {
+  const dir = join(ROOT, "packages/3d-tiles/node_modules", name);
+  return existsSync(dir) ? realpathSync(dir) : dir;
+};
+const TILES_PEERS = { three: tilesPeer("three"), "3d-tiles-renderer": tilesPeer("3d-tiles-renderer") };
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -126,6 +142,9 @@ const TYPES = {
   ".parquet": "application/vnd.apache.parquet",
   ".tif": "image/tiff",
   ".fgb": "application/octet-stream",
+  // 3D Tiles fixtures and the 3D Tiles package's decoders (ml-3mwb.7.17).
+  ".glb": "model/gltf-binary",
+  ".wasm": "application/wasm",
 };
 
 /**
@@ -810,6 +829,16 @@ const server = createServer(async (req, res) => {
     }
     if (path === "/bundled/maplibre-gl-shared.mjs" && MAPLIBRE_ESM_ONLY) {
       return send(200, await readFile(join(MAPLIBRE_DIR, "dist/maplibre-gl-shared.mjs")), TYPES[".mjs"]);
+    }
+    // The 3D Tiles package's peers (ml-3mwb.7.17 U7): three and
+    // 3d-tiles-renderer at the versions packages/3d-tiles pins as
+    // devDependencies, so the 3D Tiles pages' import maps resolve locally.
+    const peer = /^\/vendor\/(three|3d-tiles-renderer)\/(.+)$/.exec(path);
+    if (peer) {
+      const dir = TILES_PEERS[peer[1]];
+      const file = normalize(join(dir, peer[2]));
+      if (!file.startsWith(dir + "/") || !existsSync(file)) return send(404, "not found", "text/plain");
+      return send(200, await readFile(file), TYPES[extname(file)] ?? "application/octet-stream");
     }
     if (path === "/vendor/maplibre-gl.css") {
       return send(200, await readFile(join(MAPLIBRE_DIR, "dist/maplibre-gl.css")), TYPES[".css"]);
