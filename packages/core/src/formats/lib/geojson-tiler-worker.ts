@@ -11,10 +11,10 @@
  *
  * In:  `{ t: "init", options }`, then `{ t: "chunk", buf }`… (transferred),
  *      `{ t: "end" }`; then `{ t: "tile", id, z, x, y }`, `{ t: "cancel", id }`,
- *      `{ t: "columns", id, fields }`.
+ *      `{ t: "columns", id, fields }`, `{ t: "kinds", id, fields }`.
  * Out: `{ t: "hello" }` once started; `{ t: "ready", count, bbox }` or
  *      `{ t: "error", code, message }`; `{ t: "tile", id, buf }` (`buf` null:
- *      an empty tile), `{ t: "columns", id, columns }`.
+ *      an empty tile), `{ t: "columns", id, columns }`, `{ t: "kinds", id, kinds }`.
  *
  * Tiles are cut one per task, so a `cancel` (MapLibre aborted the request:
  * the map moved on) that arrives while tiles queue drops its tile unbuilt.
@@ -33,7 +33,8 @@ type Message =
   | { t: "end" }
   | { t: "tile"; id: number; z: number; x: number; y: number }
   | { t: "cancel"; id: number }
-  | { t: "columns"; id: number; fields: string[] };
+  | { t: "columns"; id: number; fields: string[] }
+  | { t: "kinds"; id: number; fields: string[] };
 
 const scope = self as unknown as Scope;
 let core: TilerCore | null = null;
@@ -108,6 +109,9 @@ scope.onmessage = ({ data }) => {
       return;
     case "columns":
       scope.postMessage({ t: "columns", id: data.id, columns: core ? core.columns(data.fields) : {} });
+      return;
+    case "kinds":
+      scope.postMessage({ t: "kinds", id: data.id, kinds: core ? core.kinds(data.fields) : {} });
       return;
   }
 };

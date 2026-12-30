@@ -17,8 +17,19 @@
       ?case=parity (default)        fill + classify, hover, popup, filters, fitTo
             disqualified            the same file under every disqualifier: geojson sources
             missing | broken        a 404, a file cut at 70% (invalid JSON)
+            nested                  a layer coloured by a nested value (Zoning.district):
+                                    tiled, its expressions read JSON text, and the page
+                                    is told so (ml-yor8)
       ?gzip                         served gzip, chunked (no Content-Length)
       ?threshold=100000             bytes (decoded)
+      ?crash=read | later           the tiler's worker stops while it reads the file, or
+                                    once the map has drawn from its tiles (a stand-in for
+                                    running out of memory): the file is read on the page
+                                    instead, the same map, and the console says why (ml-yor8)
+
+    A live edit of the source's `url:` across the threshold (?n=50, then a
+    3,000-parcel file, then back) moves the source between tiles and a
+    geojson source in place (e2e/large-geojson.spec.ts drives it).
 
     PASS (parity) = the parcels draw coloured by assessed value in five
     classes, outlined by land use; the legend lists five value classes;
@@ -41,9 +52,42 @@
   <header>Large GeoJSON — <span id="status">loading…</span></header>
   <div id="host"></div>
   <script type="module">
-    import "../../../packages/core/register.js";
-
     const q = new URLSearchParams(location.search);
+
+    // Every tiler worker the page starts, and whether it was ended (what the check reads);
+    // ?crash=: the worker stops as one out of memory does — an error event, then nothing.
+    window.__tilers = [];
+    const crash = q.get("crash");
+    const tilers = new Set();
+    window.Worker = class extends window.Worker {
+      constructor(url, options) {
+        super(url, options);
+        if (options?.name !== "maplibre-yaml geojson tiler") return;
+        this.record = { terminated: false, crashed: false };
+        this.chunks = 0;
+        window.__tilers.push(this.record);
+        tilers.add(this);
+      }
+      postMessage(message, transfer) {
+        super.postMessage(message, transfer);
+        // The first chunk: the network may deliver the whole file in one (a fast loopback does).
+        if (crash === "read" && message?.t === "chunk" && ++this.chunks === 1) this.crash();
+      }
+      terminate() {
+        if (this.record) this.record.terminated = true;
+        super.terminate();
+      }
+      crash() {
+        if (!this.record || this.record.terminated) return;
+        this.record.crashed = true;
+        this.terminate();
+        this.dispatchEvent(new ErrorEvent("error", { message: "Uncaught RangeError: Array buffer allocation failed (simulated)" }));
+      }
+    };
+    // Every tiler worker still running stops.
+    window.__crashTilers = () => tilers.forEach((worker) => worker.crash());
+
+    await import("../../../packages/core/register.js");
     const mode = q.get("mode") === "main" ? "main" : "tile";
     const n = Number(q.get("n") ?? 3000);
     const kase = q.get("case") ?? "parity";
@@ -137,10 +181,35 @@ layers:
   - { id: lots, type: fill, source: parcels, paint: { fill-color: "#2a9d8f" } }
 `;
 
+    // Coloured by a nested value: a geojson source hands the expression the object, vector tiles its JSON text.
+    const nested = `
+type: map
+id: large-geojson-nested
+config:
+  center: [-73.95, 40.7]
+  zoom: 12
+  mapStyle: "${STYLE}"
+  fitTo: { source: parcels, padding: 20 }
+sources:
+  parcels: { type: geojson, url: "${data}" }
+layers:
+  - id: zoned
+    type: fill
+    source: parcels
+    paint:
+      fill-color: [match, [get, district, [get, Zoning]], [R1, R2, R3], "#e76f51", [R4, R5, R6], "#2a9d8f", [R7, R8, R9], "#264653", "#d9d9d9"]
+  - id: plain
+    type: line
+    source: parcels
+    paint: { line-color: "#111827", line-width: [interpolate, [linear], [get, NumFloors], 1, 0.2, 12, 1.5] }
+`;
+
     const doc =
       kase === "disqualified"
         ? disqualified
-        : kase === "missing"
+        : kase === "nested"
+          ? nested
+          : kase === "missing"
           ? failing("/synthetic/missing.geojson")
           : kase === "broken"
             ? failing(`${data}&broken`)
@@ -162,9 +231,13 @@ layers:
 
     const status = document.getElementById("status");
     el.addEventListener("ml-map:layer-data-loaded", (e) => {
-      const source = el.getMap().getSource(kase === "parity" ? "parcels" : "plain");
-      status.textContent = `${e.detail.featureCount.toLocaleString()} parcels, ${mode === "tile" ? "tiled in a worker" : "parsed on the page"} (${source?.type} source)`;
+      const source = el.getMap().getSource(kase === "disqualified" ? "plain" : "parcels");
+      status.textContent = `${e.detail.featureCount.toLocaleString()} parcels, ${source?.type === "vector" ? "tiled in a worker" : "parsed on the page"} (${source?.type} source)`;
     });
+    // ?crash=later: drawn from tiles first, then the worker stops.
+    if (crash === "later") {
+      el.addEventListener("ml-map:layer-data-loaded", () => el.getMap().once("idle", () => window.__crashTilers()), { once: true });
+    }
   </script>
 </body>
 </html>

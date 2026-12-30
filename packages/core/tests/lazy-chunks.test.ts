@@ -540,7 +540,7 @@ describe("the seam", () => {
 
   it("the geojson-tiler chunk's sources import nothing of core, and its worker only its own files and the tiling libraries (ml-37r.18)", () => {
     const dir = join(PKG_ROOT, "src/formats/lib");
-    const files = ["geojson-tiler.ts", "geojson-tiler-worker.ts", "geojson-tiler-core.ts", "geojson-split.ts"];
+    const files = ["geojson-tiler.ts", "geojson-tiler-worker.ts", "geojson-tiler-core.ts", "geojson-split.ts", "geojson-tiler-layers.ts"];
     for (const file of files) {
       const code = readFileSync(join(dir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       const values = [...code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);

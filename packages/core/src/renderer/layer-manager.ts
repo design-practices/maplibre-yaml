@@ -27,7 +27,7 @@ import {
 import { DataFetcher, isLargeResponse, type LargeResponse } from "../data/data-fetcher";
 import { loadSourceData } from "../data/source-data";
 import type { TiledFile } from "../formats/lib/geojson-tiler";
-import { keepsGeoJSON } from "./large-geojson";
+import { MAIN_THREAD_GEOJSON_BYTES, keepsGeoJSON } from "./large-geojson";
 // Live data (polling, streaming, merging) is the `live` chunk (bundle
 // headroom, U4): types only here, the code through `getDecoder("live")`.
 import type { PollingManager } from "../data/polling-manager";
@@ -281,6 +281,24 @@ interface TiledSource {
   file: TiledFile;
   count?: number;
   bbox?: [[number, number], [number, number]];
+}
+
+/**
+ * A large GeoJSON load that may draw from tiles (ml-37r.18): first render's
+ * (`loadSized`), or a live `url:` edit's (`fetchInto`, ml-yor8). Each says
+ * how the source goes on the map and whom its data events name.
+ */
+interface TiledLoad {
+  sourceId: string;
+  /** Whom its data events name (with `perLayer`: every layer over the source, as a re-read's do). */
+  layerId: string;
+  perLayer?: boolean;
+  config: GeoJSONSourceConfig;
+  needsIds: boolean;
+  /** Whether this load is still the source's (no newer load, no teardown). */
+  current: () => boolean;
+  /** First render's: the source is placed, its layers may go on the map. */
+  place?: () => void;
 }
 
 /** How {@link LayerManager.addLayer} treats a layer's inline `url:` read. */
@@ -1309,6 +1327,7 @@ export class LayerManager {
     // never applies over it (ml-ic6y). A frame's own re-target comes here
     // after its preload was checked current.
     this.imageFrames.delete(sourceId);
+    const authored = next;
     next = this.time.fill(sourceId, next);
     // A refused URL (ml-k8l) leaves the source as it was; a GeoJSON source's is checked by retargetPipeline.
     if (next["type"] !== "geojson" && this.refused(sourceId, next)) return true;
@@ -1329,7 +1348,10 @@ export class LayerManager {
     if (this.tiled.has(sourceId)) return false;
     if (next["type"] === "geojson") {
       const reload = !prev || prev["url"] !== next["url"] || this.failed.has(sourceId);
-      await this.retargetPipeline(sourceId, next, { reload });
+      // Its next file is sized as on first render (ml-yor8): a large one is drawn from tiles, the layers moved onto them.
+      // (A line-gradient layer needs `lineMetrics` on its source, which keeps it on the main thread anyway.)
+      const large = this.largeLimit(authored, this.large?.lineGradientSources?.has(sourceId) ?? false);
+      await this.retargetPipeline(sourceId, next, { reload, large });
       return true;
     }
     const resolved = this.resolvedTileSpec(next, sourceId);
@@ -1383,8 +1405,10 @@ export class LayerManager {
    *
    * @param options.reload - Fetch the URL again now (it changed, or its
    *   last load failed) and `setData` the response if it is still current.
+   * @param options.large - With `reload`: the size from which the response
+   *   is drawn from tiles cut in a worker instead (large GeoJSON, ml-yor8).
    */
-  async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean } = {}): Promise<void> {
+  async retargetPipeline(sourceId: string, next: Record<string, unknown>, options: { reload?: boolean; large?: number | undefined } = {}): Promise<void> {
     this.imageFrames.delete(sourceId);
     this.geojsonReads.delete(sourceId);
     next = this.time.fill(sourceId, next);
@@ -1415,7 +1439,7 @@ export class LayerManager {
       this.nextGeneration(sourceId);
       this.sourceData.set(sourceId, emptyCollection());
     }
-    if (options.reload && after.url) this.geojsonReads.set(sourceId, this.fetchInto(sourceId, owner.layerId, after));
+    if (options.reload && after.url) this.geojsonReads.set(sourceId, this.fetchInto(sourceId, owner.layerId, after, options.large));
 
     // A source whose live updates never started (the `live` chunk didn't
     // download): this retry starts what its document asks for.
@@ -1515,7 +1539,7 @@ export class LayerManager {
    * this one's download, which reports nothing. Resolves false
    * when this read failed, true otherwise (applied, or the source moved on).
    */
-  private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig): Promise<boolean> {
+  private async fetchInto(sourceId: string, layerId: string, config: GeoJSONSourceConfig, limit?: number): Promise<boolean> {
     if (!this.allows(config.url)) return false;
     const generation = this.nextGeneration(sourceId);
     // Its own download, aborted by the source's next generation (a newer frame) or the map's teardown.
@@ -1526,7 +1550,21 @@ export class LayerManager {
     this.rereads.set(sourceId, read);
     for (const target of this.layersForPipeline(sourceId, layerId)) this.callbacks.onDataLoading?.(target);
     try {
-      const data = await loadSourceData(config as typeof config & { url: string }, { fetcher: this.dataFetcher, signal: read.signal });
+      let data = await loadSourceData(config as typeof config & { url: string }, {
+        fetcher: this.dataFetcher,
+        signal: read.signal,
+        large: limit,
+      });
+      if (isLargeResponse(data)) {
+        // A `geojson` source pointed at a large file (ml-yor8): drawn from tiles, as on first render.
+        if (!this.isCurrent(sourceId, generation)) {
+          data.cancel();
+          return true;
+        }
+        if (await this.drawTiled(this.editLoad(sourceId, layerId, config, generation), data)) return true;
+        // No tiler on this page: read here, as before.
+        data = await data.readRest();
+      }
       if (!this.isCurrent(sourceId, generation)) return true;
       this.deliverSourceData(sourceId, layerId, data);
       return true;
@@ -1539,6 +1577,25 @@ export class LayerManager {
       this.teardown.signal.removeEventListener("abort", stop);
       if (this.rereads.get(sourceId) === read) this.rereads.delete(sourceId);
     }
+  }
+
+  /**
+   * The {@link TiledLoad} of a live `url:` edit that met a large file
+   * (ml-yor8): the source and its layers are swapped onto the tiles in
+   * place, its feature ids as the source on the map has them, and its data
+   * events name every layer over it, as a re-read's do.
+   */
+  private editLoad(sourceId: string, layerId: string, config: GeoJSONSourceConfig, generation: number): TiledLoad {
+    // The ids the source on the map has (a highlighted inline layer's `generateId`).
+    const onMap = this.map.getStyle().sources[sourceId] as { generateId?: unknown } | undefined;
+    return {
+      sourceId,
+      layerId,
+      perLayer: true,
+      config,
+      needsIds: this.namedSourcesNeedingIds.has(sourceId) || onMap?.generateId === true,
+      current: () => this.isCurrent(sourceId, generation) && !this.destroyed,
+    };
   }
 
   /** New data for a source: remembered, set on the map, announced to every layer over it. */
@@ -2093,6 +2150,7 @@ export class LayerManager {
       if (current() && !this.map.getSource(sourceId)) this.addMapSource(sourceId, geojsonSpec(config, data, needsIds));
       place();
     };
+    const load: TiledLoad = { sourceId, layerId, config, needsIds, current, place };
     try {
       if (!this.allows(config.url)) return asGeoJSON(emptyCollection());
       this.callbacks.onDataLoading?.(layerId);
@@ -2107,7 +2165,7 @@ export class LayerManager {
           data.cancel();
           return place();
         }
-        if (await this.drawTiled(sourceId, layerId, config, needsIds, current, data, place)) return;
+        if (await this.drawTiled(load, data)) return;
         // No tiler on this page (its chunk, or `blob:` workers, refused): read here, as before.
         data = await data.readRest();
       }
@@ -2132,37 +2190,111 @@ export class LayerManager {
    * — nothing done — when this page has no tiler (the chunk didn't
    * download, or `blob:` workers are refused): the caller reads it here.
    * Rejects with the read's failure, worded as the main thread's read words it.
+   *
+   * A worker that stops after it started (ml-yor8) — while it reads, or
+   * later, while it cuts tiles — is not the file's failure: the file is
+   * read here instead, once ({@link untile}).
    */
-  private async drawTiled(
-    sourceId: string,
-    layerId: string,
-    config: GeoJSONSourceConfig,
-    needsIds: boolean,
-    current: () => boolean,
-    body: LargeResponse,
-    place: () => void
-  ): Promise<boolean> {
+  private async drawTiled(load: TiledLoad, body: LargeResponse): Promise<boolean> {
+    const { sourceId, config, needsIds, current } = load;
     // The chunk didn't download (offline, a blocker, a copied dist/ without chunks/): null.
     const file = await getDecoder("geojson-tiler").then((tiler) => tiler.openTiler(this.large!.addProtocol as never), () => null);
     if (!file) return false;
     if (!current()) {
       file.dispose();
       body.cancel();
-      place();
+      load.place?.();
       return true;
     }
     const ids: Record<string, unknown> = {};
     withFeatureIds(ids, config, needsIds);
-    this.addMapSource(sourceId, file.source(config, ids));
     const tiled: TiledSource = { file };
     this.tiled.set(sourceId, tiled);
-    place();
-    const facts = await file.read(body, config, ids, this.large!);
+    // A source that held its data here (a live edit's): the features are the worker's now.
+    this.sourceData.delete(sourceId);
+    this.putTiled(load, file, file.source(config, ids));
+    let facts: { count: number; bbox?: [[number, number], [number, number]] };
+    try {
+      facts = await file.read(body, config, ids, this.large!);
+    } catch (error) {
+      if (!file.crash || !current()) throw error;
+      await this.untile(load, file);
+      return true;
+    }
     if (!current()) return true;
     Object.assign(tiled, facts);
-    this.failed.delete(sourceId);
-    this.callbacks.onDataLoaded?.(layerId, facts.count);
+    this.tiledLoaded(load, facts.count);
+    // Still this file's source (no newer load, no teardown: either forgets it).
+    const mine = () => this.tiled.get(sourceId)?.file === file;
+    // The worker stopping later (a tile that ran it out of memory): read here, then.
+    void file.crashed?.then(() => (mine() ? this.untile(load, file) : undefined));
+    // A layer reading a property vector tiles can't hold as a geojson source
+    // does (nested values, nulls: geojson-tiler-layers) is told, once (ml-yor8).
+    void file.hints?.(sourceId, this.styleLayers().filter((l) => l.source === sourceId)).then((hints) => {
+      if (mine()) for (const h of hints) this.hintOnce(h.layerId, h.key, h.message);
+    }, no);
     return true;
+  }
+
+  /**
+   * A tiler worker stopped after it started (ml-yor8): out of memory on a
+   * huge file, a fault in its code — not the file's own failure. The file is
+   * read on the main thread instead, as when the page has no tiler, and the
+   * source goes back on the map as a `geojson` source with every layer over
+   * it; the console says why, once. A file too large for the main thread
+   * ({@link MAIN_THREAD_GEOJSON_BYTES}) is a data error instead, saying so.
+   * A failure is reported here, as a load's is.
+   */
+  private async untile(load: TiledLoad, file: TiledFile): Promise<void> {
+    const { sourceId, config, current } = load;
+    file.dispose();
+    const { notice, tooLarge } = file.stopped(sourceId, String(config.url));
+    try {
+      if (file.bytes >= MAIN_THREAD_GEOJSON_BYTES) throw tooLarge;
+      console.warn(notice);
+      const data = await loadSourceData(config as typeof config & { url: string }, {
+        fetcher: this.dataFetcher,
+        large: MAIN_THREAD_GEOJSON_BYTES,
+        signal: this.teardown.signal,
+      });
+      if (isLargeResponse(data)) {
+        data.cancel();
+        throw tooLarge;
+      }
+      if (!current()) return;
+      this.tiled.delete(sourceId);
+      this.putTiled(load, file, geojsonSpec(config, data, load.needsIds));
+      this.sourceData.set(sourceId, data);
+      this.tiledLoaded(load, data.features.length);
+    } catch (error) {
+      if (!current()) return;
+      this.failed.add(sourceId);
+      this.callbacks.onDataError?.(load.layerId, error as Error);
+    }
+  }
+
+  /**
+   * Put a load's source on the map as `spec` while the load is current:
+   * added, or — when the map has it as another kind (a large GeoJSON
+   * between tiles and a `geojson` source, ml-yor8) — swapped in with every
+   * layer over it (the chunk's `reseat`). First render's layers may follow.
+   */
+  private putTiled(load: TiledLoad, file: TiledFile, spec: Record<string, unknown>): void {
+    const { sourceId } = load;
+    const add = () => this.addMapSource(sourceId, spec);
+    if (load.current()) {
+      if (this.map.getSource(sourceId)) file.reseat(this.map, sourceId, this.styleLayers(), this.layerOrder(), add, spec["type"] === "vector" ? TILE_LAYER : undefined);
+      else add();
+    }
+    load.place?.();
+  }
+
+  /** A {@link TiledLoad}'s data is in: `count` features, announced as its kind of load announces them. */
+  private tiledLoaded(load: TiledLoad, count: number): void {
+    this.failed.delete(load.sourceId);
+    for (const target of load.perLayer ? this.layersForPipeline(load.sourceId, load.layerId) : [load.layerId]) {
+      this.callbacks.onDataLoaded?.(target, count);
+    }
   }
 
   /** The read behind {@link addGeoJSONSourceFromURL}: a fetch's failure is reported, a reader's thrown. */
