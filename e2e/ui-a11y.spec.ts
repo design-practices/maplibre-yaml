@@ -1,0 +1,143 @@
+/**
+ * Pre-0.12 UI review, accessibility findings — browser verification, which
+ * is also the demo (examples/verification/ui-a11y/).
+ *
+ * @remarks
+ * Each test is a finding's regression test, driven the way a reader meets
+ * it: a real pointer, real keys, and `document.activeElement` read back.
+ *
+ * - A1 (WCAG 3.2.1/2.4.3): a hover popup with a link never takes focus from
+ *   a page input the reader is typing in.
+ * - A2 (1.4.13): a hover popup can be moved onto (its link clicked) and
+ *   Escape dismisses it.
+ * - A14: Escape closes a pinned popup, and focus goes to the map canvas
+ *   rather than `<body>`.
+ *
+ * Runs on whichever maplibre-gl the e2e server vendors (the CI matrix covers
+ * 4, 5 and 6).
+ */
+import { test, expect, type Page } from "@playwright/test";
+
+const POPUPS = "/examples/verification/ui-a11y/popups.html";
+
+/** Hermetic: only this server. Page errors fail the test. */
+async function guard(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url) || /^(data|blob):/.test(url)) {
+      return route.continue();
+    }
+    errors.push(`external request (suite must stay hermetic): ${url}`);
+    return route.abort();
+  });
+  return errors;
+}
+
+/** Open the popups page; the page coordinates of each dot once it renders. */
+async function openPopups(page: Page): Promise<{ hover: { x: number; y: number }; click: { x: number; y: number } }> {
+  await page.goto(POPUPS, { waitUntil: "domcontentloaded" });
+  const handle = await page.waitForFunction(
+    () => {
+      const map = (document.querySelector("ml-map") as any)?.getMap?.();
+      if (!map || !map.isStyleLoaded?.() || !map.getLayer?.("hover-dot") || !map.getLayer?.("click-dot")) return null;
+      const r = map.getCanvas().getBoundingClientRect();
+      const at = (lngLat: [number, number], layer: string) => {
+        const p = map.project(lngLat);
+        return map.queryRenderedFeatures(p, { layers: [layer] }).length ? { x: r.left + p.x, y: r.top + p.y } : null;
+      };
+      const hover = at([-87.9, 41.88], "hover-dot");
+      const click = at([-87.5, 41.88], "click-dot");
+      return hover && click ? { hover, click } : null;
+    },
+    undefined,
+    { timeout: 60_000 }
+  );
+  return (await handle.jsonValue())!;
+}
+
+const activeId = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return el === document.body ? "body" : el?.id || el?.className || el?.tagName || null;
+  });
+
+test.describe("popups and the keyboard (ui-review A1, A2, A14)", () => {
+  test("A1: hovering a point whose popup has a link leaves focus in the page input being typed in", async ({ page }) => {
+    const errors = await guard(page);
+    const { hover } = await openPopups(page);
+    const notes = page.locator("#notes");
+    await notes.click();
+    await page.keyboard.type("abc");
+
+    await page.mouse.move(hover.x, hover.y);
+    const popup = page.locator(".maplibregl-popup");
+    await expect(popup).toBeVisible();
+    await expect(popup.getByRole("link", { name: "Read more" })).toBeVisible();
+    // MapLibre's focusAfterOpen moved focus to the link: keystrokes after the
+    // hover went into the popup and were lost.
+    await page.keyboard.type("def");
+    expect(await activeId(page)).toBe("notes");
+    await expect(notes).toHaveValue("abcdef");
+    expect(errors).toEqual([]);
+  });
+
+  test("A2: the hover popup can be moved onto and its link reached; it goes when the pointer leaves; Escape dismisses it", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    const { hover } = await openPopups(page);
+    const popup = page.locator(".maplibregl-popup");
+    const link = popup.getByRole("link", { name: "Read more" });
+
+    await page.mouse.move(hover.x, hover.y);
+    await expect(link).toBeVisible();
+    // Off the dot and onto the link, in small steps as a hand moves.
+    const box = (await link.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+    await page.waitForTimeout(600); // well past the hide grace
+    await expect(link, "the hover popup vanished as the pointer moved onto it").toBeVisible();
+    const hit = await link.evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a;
+    });
+    expect(hit, "something covers the hover popup's link").toBe(true);
+
+    // Leaving the popup (to empty map) dismisses it.
+    const canvas = (await page.locator(".maplibregl-canvas").boundingBox())!;
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height - 20, { steps: 5 });
+    await expect(popup).toHaveCount(0);
+
+    // Escape dismisses it without moving the pointer (from the page input).
+    await page.locator("#notes").focus();
+    await page.mouse.move(hover.x, hover.y);
+    await expect(popup).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    expect(await activeId(page)).toBe("notes");
+    expect(errors).toEqual([]);
+  });
+
+  test("A14: Escape closes a pinned popup and focus returns to the map, not <body>", async ({ page }) => {
+    const errors = await guard(page);
+    const { click } = await openPopups(page);
+    const popup = page.locator(".maplibregl-popup");
+
+    await page.mouse.click(click.x, click.y);
+    await expect(popup).toBeVisible();
+    // A pinned popup takes focus (MapLibre's default): its close button.
+    await expect(popup.locator(".maplibregl-popup-close-button")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator(".maplibregl-canvas")).toBeFocused();
+
+    // The close button, pressed from the keyboard, also hands focus back.
+    await page.mouse.click(click.x, click.y);
+    await expect(popup.locator(".maplibregl-popup-close-button")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator(".maplibregl-canvas")).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+});
