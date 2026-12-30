@@ -109,7 +109,7 @@ export function createErrorCard(doc: Document, options: ErrorCardOptions): HTMLE
       background: #fef2f2;
       border: 1px solid #fecaca;
       border-radius: 8px;
-      color: #dc2626;
+      color: #991b1b;
       font-family: system-ui, -apple-system, sans-serif;
       height: 100%;
       box-sizing: border-box;

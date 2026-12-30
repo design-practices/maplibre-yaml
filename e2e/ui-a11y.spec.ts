@@ -12,11 +12,20 @@
  *   Escape dismisses it.
  * - A14: Escape closes a pinned popup, and focus goes to the map canvas
  *   rather than `<body>`.
+ * - A3 (2.4.3): a playback step button that disables itself at the end
+ *   keeps focus.
+ * - A4 (2.4.3): dismissing the map notice (either notice) moves focus to
+ *   the map canvas; Escape inside it dismisses it.
+ * - A5 (1.4.3): the error card's text is at least 4.5:1 (computed here;
+ *   axe-core too when it is installed).
  *
  * Runs on whichever maplibre-gl the e2e server vendors (the CI matrix covers
  * 4, 5 and 6).
  */
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 
 const POPUPS = "/examples/verification/ui-a11y/popups.html";
 
@@ -67,6 +76,7 @@ test.describe("popups and the keyboard (ui-review A1, A2, A14)", () => {
   test("A1: hovering a point whose popup has a link leaves focus in the page input being typed in", async ({ page }) => {
     const errors = await guard(page);
     const { hover } = await openPopups(page);
+    console.log(`[ui-a11y] maplibre-gl ${await page.evaluate(() => (document.querySelector("ml-map") as any).getMap().version)}`);
     const notes = page.locator("#notes");
     await notes.click();
     await page.keyboard.type("abc");
@@ -178,6 +188,88 @@ test.describe("dismissing the map notice keeps focus on the map (ui-review A4)",
       expect(errors).toEqual([]);
     });
   }
+});
+
+/**
+ * Every text run in `selector` with its WCAG contrast ratio against the
+ * nearest opaque background (the error card's backgrounds are all opaque).
+ */
+async function textContrast(page: Page, selector: string): Promise<Array<{ text: string; color: string; background: string; ratio: number }>> {
+  return page.locator(selector).first().evaluate((root) => {
+    const rgb = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number);
+    const luminance = ([r, g, b]: number[]) => {
+      const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * lin(r!) + 0.7152 * lin(g!) + 0.0722 * lin(b!);
+    };
+    const backgroundOf = (el: Element | null): string => {
+      for (; el; el = el.parentElement) {
+        const bg = getComputedStyle(el).backgroundColor;
+        const alpha = rgb(bg)[3];
+        if (bg && bg !== "transparent" && (alpha === undefined || alpha === 1)) return bg;
+      }
+      return "rgb(255, 255, 255)";
+    };
+    const out: Array<{ text: string; color: string; background: string; ratio: number }> = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const el = node.parentElement;
+      if (!text || !el || el.closest("svg")) continue;
+      const color = getComputedStyle(el).color;
+      const background = backgroundOf(el);
+      const [a, b] = [luminance(rgb(color)), luminance(rgb(background))].sort((x, y) => y - x);
+      out.push({ text: text.slice(0, 40), color, background, ratio: Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100 });
+    }
+    return out;
+  });
+}
+
+/** axe-core's browser build, when installed (it is not a dependency of this repo). */
+function axeSource(): string | undefined {
+  try {
+    const require = createRequire(join(process.cwd(), "package.json"));
+    return readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+test.describe("the error card's text meets AA contrast (ui-review A5)", () => {
+  // (03-mapstyle-error.html, the other card page, imports maplibre-gl from esm.sh: not hermetic.)
+  const CARDS = [
+    ["a 404 style (student-errors/bad-style.html)", "/examples/verification/student-errors/bad-style.html"],
+    // A schema error: the card's per-problem rows (on their own background).
+    ["schema errors (student-errors/validation.html)", "/examples/verification/student-errors/validation.html"],
+  ] as const;
+
+  for (const [name, url] of CARDS) {
+    test(`A5: ${name} — every text run is at least 4.5:1`, async ({ page }) => {
+      const errors = await guard(page);
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      const card = page.locator(".ml-map-error").first();
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      const runs = await textContrast(page, ".ml-map-error");
+      expect(runs.length).toBeGreaterThan(1);
+      const failing = runs.filter((r) => r.ratio < 4.5);
+      expect(failing, JSON.stringify(failing, null, 1)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("A5: axe color-contrast finds nothing on the error cards", async ({ page }) => {
+    const axe = axeSource();
+    test.skip(!axe, "axe-core is not installed in node_modules (not a dependency of this repo); the computed-contrast tests above cover the card");
+    for (const [, url] of CARDS) {
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await expect(page.locator(".ml-map-error").first()).toBeVisible({ timeout: 30_000 });
+      await page.addScriptTag({ content: axe! });
+      const violations = await page.evaluate(async () => {
+        const result = await (window as any).axe.run(".ml-map-error", { runOnly: ["color-contrast"] });
+        return result.violations.flatMap((v: any) => v.nodes.map((n: any) => n.failureSummary));
+      });
+      expect(violations, url).toEqual([]);
+    }
+  });
 });
 
 /** The hours of examples/verification/configs/light-sun-time.yaml, in order. */
