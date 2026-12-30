@@ -21,7 +21,7 @@ export { documentChunkCard, storyChunkCard, tomlReaderCard } from "./chunk-cards
 
 /** Everything the card can show. */
 export interface ErrorCardOptions {
-  /** Heading, e.g. "Configuration Error". */
+  /** Heading, e.g. "The map's document has a problem". */
   title: string;
   /** One entry per problem; `path` (when set) is shown in bold before it. */
   errors: ParseError[];

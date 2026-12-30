@@ -2146,7 +2146,7 @@ export class MLMap extends BaseElement {
             error instanceof Error ? error.message : String(error)
           }`,
         },
-      ]);
+      ], { title: this.strings("maplibre-yaml.ErrorCard.MapError") });
     }
   }
 

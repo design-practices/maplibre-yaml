@@ -56,8 +56,9 @@ export const DEFAULT_STRINGS = {
 
   // Error cards that replace a document that was read but can't render.
   "maplibre-yaml.ErrorCard.HowToFix": "How to fix it:",
-  "maplibre-yaml.ErrorCard.ConfigurationError": "Configuration Error",
-  "maplibre-yaml.ErrorCard.MapError": "Map Error",
+  // Titles say what happened, in sentence case (keys kept from 0.11).
+  "maplibre-yaml.ErrorCard.ConfigurationError": "The map's document has a problem",
+  "maplibre-yaml.ErrorCard.MapError": "The map couldn't start",
   "maplibre-yaml.ErrorCard.StyleNotLoaded": "The basemap style didn't load",
   "maplibre-yaml.ErrorCard.StyleHint":
     "Check {key}: open the URL in a new browser tab to see what it returns. A " +

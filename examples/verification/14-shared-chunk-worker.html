@@ -14,7 +14,7 @@
     FAIL = a blank map and "Worker failed to load" (0.7.0 built the map
     while `register` evaluated, before setWorkerUrl ran).
     With ?noworker the page never sets the worker URL at all: on
-    maplibre-gl 6 it must show an on-page "Map Error" card naming
+    maplibre-gl 6 it must show an on-page "The map couldn't start" card naming
     setWorkerUrl() — not a silent blank map.
     Serve from the repo root:  pnpm verify:serve
     Then open: http://localhost:4174/examples/verification/14-shared-chunk-worker.html

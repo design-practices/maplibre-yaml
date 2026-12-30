@@ -76,7 +76,7 @@ test("with no worker URL at all, maplibre-gl 6 shows an on-page error card namin
 
   const result = await outcome(page);
   expect(result.ok).toBe(false);
-  expect(result.card).toContain("Map Error");
+  expect(result.card).toContain("The map couldn't start");
   expect(result.card).toMatch(/Worker failed to load/i);
   expect(result.card).toContain("setWorkerUrl()");
 });

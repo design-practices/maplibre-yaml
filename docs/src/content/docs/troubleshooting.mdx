@@ -20,7 +20,7 @@ that explains it.
 | A card saying the page was opened from a file | The HTML file was double-clicked (a `file://` address), and browsers block it from fetching the YAML | Serve the folder: [Run a local server](/getting-started/quick-start/#3-run-a-local-server) |
 | A blank map and *Worker failed to load* | maplibre-gl 6 inside a bundler can't find its worker | Set the worker URL: [Worker failed to load](#blank-map-and-worker-failed-to-load) |
 | The element stays empty and `customElements.get("ml-map")` is `undefined` | The script that defines `<ml-map>` didn't run | [`<ml-map>` isn't defined](#ml-map-isnt-defined) |
-| A card in place of the map ("Configuration Error") | The document has a YAML or validation error | Fix the line the card names: [An error card instead of the map](#an-error-card-instead-of-the-map) |
+| A card in place of the map ("The map's document has a problem") | The document has a YAML or validation error | Fix the line the card names: [An error card instead of the map](#an-error-card-instead-of-the-map) |
 | *YAML syntax error … `<!doctype html>`* after `npm run build` | `map.yaml` is next to `index.html`, so the build doesn't copy it | Move it into `public/`: [Using a bundler (Vite)](/getting-started/installation/#using-a-bundler-vite) |
 | A card asking for a basemap | `config:` has no `mapStyle` | Add one: [The basemap](/getting-started/first-map/#map-styles) |
 | The map is in the ocean, or far from your data | `center` is written latitude first | Write `[longitude, latitude]`: [Coordinates](/getting-started/first-map/#coordinates) |

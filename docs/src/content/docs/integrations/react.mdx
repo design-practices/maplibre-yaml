@@ -322,7 +322,7 @@ camera changed, and the map object and your listeners stay (a changed
 nothing, so a component that rebuilds the same document on every render
 doesn't touch the map. For very large inline GeoJSON, keep the value stable
 (module-level or memoized): the comparison serializes it. An invalid first
-document shows the "Configuration Error" card, as a YAML file would; an
+document shows the error card ("The map's document has a problem"), as a YAML file would; an
 invalid later one is refused with `ml-map:update-rejected` and the map kept
 ([Updating the document](/reference/elements/#updating-the-document)).
 
