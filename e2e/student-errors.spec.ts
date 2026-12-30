@@ -119,6 +119,11 @@ test.describe("layer problems keep the map working (ml-aot.15)", () => {
     expect(shown).toContain('Layer typo-layer isn\'t drawn: Source "citeis" doesn\'t exist. Did you mean "cities"?');
     expect(shown).toContain("Data file data/citys.geojson didn't load (404 Not Found), so layer missing-data has no data.");
     expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/citys\.geojson/);
+    // MapLibre's own `data: <url>` reads the same: the layer, not `missing-native-source`, and no AJAXError (ui-review W2).
+    expect(shown).toContain("Data file data/townz.geojson didn't load (404 Not Found), so layer missing-native has no data.");
+    expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/townz\.geojson/);
+    expect(shown).not.toContain("AJAXError");
+    expect(shown).not.toContain("missing-native-source");
     expect(shown).toMatch(/Layer bad-colour isn't drawn: .*'bleu'.* Did you mean "blue"\?/);
     // No error card: this is not a failed document.
     await expect(page.locator("#map .ml-map-error")).toHaveCount(0);

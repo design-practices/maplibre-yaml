@@ -2389,7 +2389,8 @@ export class MLMap extends BaseElement {
     const context = { pageUrl: this.ownerDocument.baseURI, base: this.base, ...(basemap ? { basemap: true } : {}) };
     return lazy(
       ["source", sourceId, error.message, context],
-      (m) => m.describeSourceProblem(sourceId, error.message, error, context),
+      // The document's layers: a layer's inline source is named for its layer (ui-review W2).
+      (m) => m.describeSourceProblem(sourceId, error.message, error, { ...context, documentUrl: this.documentUrl, layers: this.renderer?.getDocument().layers }),
       error.message
     );
   }

@@ -315,16 +315,51 @@ export function describeSourceProblem(
   sourceId: string,
   message: string,
   error?: unknown,
-  context: { pageUrl?: string; base?: string | null; basemap?: boolean } = {}
+  context: {
+    pageUrl?: string;
+    base?: string | null;
+    basemap?: boolean;
+    /** The document's layers: a layer's inline source (`<id>-source`) is named for its layer. */
+    layers?: readonly unknown[] | undefined;
+    /** The document's own URL (relative-path advice for an inline source's file). */
+    documentUrl?: string | null | undefined;
+  } = {}
 ): string {
+  // MapLibre's own request failure ("AJAXError: Not Found (404): <url>"),
+  // said in words: the status, then the file (ui-review W2).
+  const ajax = ajaxFailureOf(message);
+  // A layer's inline source: the author never wrote `<id>-source`.
+  const owner = context.layers?.find(
+    (layer) => isObject(layer) && isObject(layer["source"]) && `${String(layer["id"])}-source` === sourceId
+  ) as { id: string; source: { data?: unknown } } | undefined;
+  const data = owner?.source.data;
+  // Its GeoJSON file (`data: <url>`) reads as a `url:` file's does.
+  if (owner && typeof data === "string") {
+    const failed = Object.assign(
+      new Error(ajax ? `HTTP ${ajax.status}: ${STATUS_TEXT[ajax.status] ?? ""} for ${data}` : message),
+      { url: data }
+    );
+    return describeDataProblem(owner.id, failed, {
+      pageUrl: context.pageUrl,
+      documentUrl: context.documentUrl ?? undefined,
+      filePage: context.pageUrl?.startsWith("file:") ?? false,
+      base: context.base,
+    });
+  }
   // The basemap's own file (a Protomaps basemap's pmtiles:, or a PMTiles
   // source inside a basemap style): the author never named that source.
-  const subject = context.basemap ? "The basemap" : `Source \`${sourceId}\``;
-  let text = `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
+  const subject = context.basemap
+    ? "The basemap"
+    : owner
+      ? `The source of layer \`${owner.id}\``
+      : `Source \`${sourceId}\``;
+  let text = ajax
+    ? `${subject} didn't load (${`${ajax.status} ${STATUS_TEXT[ajax.status] ?? ""}`.trimEnd()}): \`${ajax.url}\`.`
+    : `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
   const e = error as { failure?: FormatFailure; cause?: { failure?: FormatFailure } } | undefined;
   // A PMTiles tile error crosses MapLibre's worker boundary as a plain
   // error: the message survives, the failure object does not (ml-aot.102).
-  const failure = e?.failure ?? e?.cause?.failure ?? httpFailureOf(message);
+  const failure = e?.failure ?? e?.cause?.failure ?? ajax ?? httpFailureOf(message);
   if (failure?.code === "http" && failure.status === 404 && context.pageUrl) {
     // Where the browser looked, as for a data file that 404'd.
     const resolved = resolveUrl(failure.url, context.pageUrl);
@@ -345,6 +380,15 @@ export function describeSourceProblem(
 function httpFailureOf(message: string): FormatFailure | undefined {
   const m = /^`([^`]+)` didn't load \((\d{3})\b/.exec(message);
   return m ? { code: "http", format: "pmtiles", url: m[1]!, status: Number(m[2]) } : undefined;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** MapLibre's request failure (`AJAXError: Not Found (404): <url>`), as an HTTP failure. */
+function ajaxFailureOf(message: string): (FormatFailure & { status: number }) | undefined {
+  const m = /^AJAXError: .*\((\d{3})\): (\S+)/.exec(message);
+  return m ? { code: "http", format: "pmtiles", url: m[2]!, status: Number(m[1]) } : undefined;
 }
 
 /** `https://host/x/y` on a page at `https://host/…` → `/x/y`; otherwise unchanged. */

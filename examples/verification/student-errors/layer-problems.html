@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Layer problems</title>
   <!--
-    ml-aot.15 — a source-name typo, a data file that 404s and a colour
-    MapLibre can't parse. PASS = the map loads with the big red dots (the good
-    layer), and a notice at the top lists the three problems by layer name,
+    ml-aot.15 — a source-name typo, a data file that 404s (as `url:` and as
+    MapLibre's own `data: <url>`) and a colour MapLibre can't parse. PASS = the map loads with the big red dots (the good
+    layer), and a notice at the top lists the four problems by layer name,
     with a did-you-mean for the typo and the colour. The second map is the
     same document with the `quiet` attribute: no notice. FAIL = no notice.
     Serve from the repo root:  pnpm verify:serve
@@ -26,7 +26,7 @@
   </script>
 </head>
 <body>
-  <header>PASS = red dots + a notice listing typo-layer (did you mean cities), missing-data (404), bad-colour (did you mean blue). Second map: same, no notice.</header>
+  <header>PASS = red dots + a notice listing typo-layer (did you mean cities), missing-data and missing-native (404), bad-colour (did you mean blue). Second map: same, no notice.</header>
   <main>
     <h2>Default</h2>
     <ml-map id="map" src="configs/layer-problems.yaml"></ml-map>

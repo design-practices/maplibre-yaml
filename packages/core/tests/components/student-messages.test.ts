@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import {
   describeDataProblem,
   describeLayerProblem,
+  describeSourceProblem,
   looksLikeHtml,
   srcFetchFailedCard,
   srcHtmlCard,
@@ -134,6 +135,29 @@ describe("runtime layer and data problems (ml-aot.15)", () => {
     expect(describeLayerProblem("wind", floor)).toBe(floor);
     const ramp = "Layer `t`: `field-color`: not a colour; it draws in #888 instead.";
     expect(describeLayerProblem("t", ramp)).toBe(ramp);
+  });
+
+  it("a layer's inline `data: <url>` that 404s names the layer and the file, as `url:` does (ui-review W2)", () => {
+    const layers = [{ id: "missing", type: "circle", source: { type: "geojson", data: "data/nope.geojson" } }];
+    const error = Object.assign(new Error("AJAXError: Not Found (404): http://localhost:4380/class/data/nope.geojson"), {
+      status: 404,
+      url: "http://localhost:4380/class/data/nope.geojson",
+    });
+    expect(
+      describeSourceProblem("missing-source", error.message, error, { pageUrl: "http://localhost:4380/class/index.html", layers })
+    ).toBe(
+      "Data file `data/nope.geojson` didn't load (404 Not Found), so layer `missing` has no data. " +
+        "The browser looked for http://localhost:4380/class/data/nope.geojson."
+    );
+  });
+
+  it("MapLibre's AJAXError reads as a status and a file, on a named source or a layer's other inline source (ui-review W2)", () => {
+    const message = "AJAXError: Not Found (404): https://tiles.example.com/3/1/2.pbf";
+    expect(describeSourceProblem("roads", message)).toBe("Source `roads` didn't load (404 Not Found): `https://tiles.example.com/3/1/2.pbf`.");
+    const layers = [{ id: "r", type: "line", source: { type: "vector", tiles: ["https://tiles.example.com/{z}/{x}/{y}.pbf"] } }];
+    expect(describeSourceProblem("r-source", message, undefined, { layers })).toBe(
+      "The source of layer `r` didn't load (404 Not Found): `https://tiles.example.com/3/1/2.pbf`."
+    );
   });
 
   it("a data 404 names the file, the status and the resolved URL", () => {
