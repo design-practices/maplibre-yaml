@@ -354,7 +354,7 @@ export function describeSourceProblem(
       ? `The source of layer \`${owner.id}\``
       : `Source \`${sourceId}\``;
   let text = ajax
-    ? `${subject} didn't load (${`${ajax.status} ${STATUS_TEXT[ajax.status] ?? ""}`.trimEnd()}): \`${ajax.url}\`.`
+    ? `${subject} didn't load (${`${ajax.status} ${STATUS_TEXT[ajax.status] ?? ""}`.trimEnd()}): \`${ajax.url}\`${ajax.rest || "."}`
     : `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
   const e = error as { failure?: FormatFailure; cause?: { failure?: FormatFailure } } | undefined;
   // A PMTiles tile error crosses MapLibre's worker boundary as a plain
@@ -385,10 +385,14 @@ function httpFailureOf(message: string): FormatFailure | undefined {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** MapLibre's request failure (`AJAXError: Not Found (404): <url>`), as an HTTP failure. */
-function ajaxFailureOf(message: string): (FormatFailure & { status: number }) | undefined {
-  const m = /^AJAXError: .*\((\d{3})\): (\S+)/.exec(message);
-  return m ? { code: "http", format: "pmtiles", url: m[2]!, status: Number(m[1]) } : undefined;
+/**
+ * MapLibre's request failure (`AJAXError: Not Found (404): <url>`), as an
+ * HTTP failure, with whatever a caller appended to it (a refused Protomaps
+ * key's advice) as `rest`.
+ */
+function ajaxFailureOf(message: string): (FormatFailure & { status: number; rest: string }) | undefined {
+  const m = /^AJAXError: [^\n]*?\((\d{3})\): (\S+)([^]*)$/.exec(message.trimEnd());
+  return m ? { code: "http", format: "pmtiles", url: m[2]!, status: Number(m[1]), rest: m[3]! } : undefined;
 }
 
 /** `https://host/x/y` on a page at `https://host/…` → `/x/y`; otherwise unchanged. */

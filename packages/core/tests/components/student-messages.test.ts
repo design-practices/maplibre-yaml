@@ -158,6 +158,10 @@ describe("runtime layer and data problems (ml-aot.15)", () => {
     expect(describeSourceProblem("r-source", message, undefined, { layers })).toBe(
       "The source of layer `r` didn't load (404 Not Found): `https://tiles.example.com/3/1/2.pbf`."
     );
+    // What a caller appended (a refused Protomaps key's advice) stays.
+    expect(
+      describeSourceProblem("protomaps", "AJAXError: Forbidden (403): https://api.protomaps.com/tiles/v4.json?key=… — Protomaps refused the key (HTTP 403).", undefined, { basemap: true })
+    ).toBe("The basemap didn't load (403 Forbidden): `https://api.protomaps.com/tiles/v4.json?key=…` — Protomaps refused the key (HTTP 403).");
   });
 
   it("a data 404 names the file, the status and the resolved URL", () => {
