@@ -30,6 +30,18 @@
       google = <Map Tiles API key>   set as google-maps-key on <ml-map> (never written anywhere else)
       tileset = default | high (fixture at 40 m ellipsoidal: ground: auto must draw 40 m at 0)
               | large (fixture 40x: for globe zooms)          (doc=fixture only)
+              | facets (no normals, as Google's tiles: an effect reads faceted normals)
+              | meta (a gml_id per tower, EXT_structural_metadata) | meta-swapped (the same
+                towers with their feature IDs numbered the other way: i.feature is the same)
+      effect = <type>  (any doc) the 3d-tiles layer gets effect: { type } through @maplibre-yaml/effects
+               (ml-3mwb.7.17 PR C; the effects package loads only with this): the built-ins
+               blueprint and tonal-hatch (it reads i.uv, neutral on a mesh: a flat tone, no strokes),
+               or this page's contract-shade (stripes in the world frame, pink up, teal sideways) and
+               probes: feature-probe (one colour per feature), normal-probe, lit-probe, height-probe.
+               PASS (PLATEAU, effect=blueprint): every building a blueprint, grid lines along its walls;
+               effect=feature-probe: one colour per building, the same at every zoom (a gml_id hash).
+               With fallback=1&host=none the same effect shades the fallback extrusions.
+      params = <json>  merged into that effect block (e.g. {"period":30})
       projection = mercator (default) | globe
       ground  = auto (default) | <metres>
       opacity = <0..1>    3d-tiles-opacity      color = <css colour>  3d-tiles-color
@@ -44,8 +56,8 @@
       basemap = style (doc=google): a drawing basemap with Google: PASS = the document is refused
                 (Terms of Service 3.2.3(e)) and nothing is requested from Google
       z, lng, lat, p, b    the camera          hud=0   hide the HUD (screenshots)
-    window.__tilesPkg: { el, map(), layer(id) (the custom layer: stats(), debugProject()),
-      notices, ready, hosted }.
+    window.__tilesPkg: { el, map(), layer(id) (the custom layer: stats(), debugProject(), whenDrawn()),
+      notices, ready, hosted, fx (the effects package, with effect=), effects() (the attached effects) }.
   -->
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
   <style>
@@ -98,6 +110,9 @@
       q.has("color") ? `      3d-tiles-color: "${q.get("color").replace(/"/g, "")}"` : null,
     ].filter(Boolean);
     const paint = paintLines.length ? `    paint:\n${paintLines.join("\n")}\n` : "";
+    // effect=<type>: on the 3d-tiles layer, as a flow-style block (params=<json> merged in)
+    const effectBlock = q.has("effect") ? { type: q.get("effect"), ...(q.has("params") ? JSON.parse(q.get("params")) : {}) } : null;
+    const effectYaml = effectBlock ? `    effect: ${JSON.stringify(effectBlock)}\n` : "";
     const fallback = q.get("fallback") === "1"
       ? `    fallback:
       type: fill-extrusion
@@ -135,7 +150,7 @@ layers:
     type: 3d-tiles
     source: photoreal
     ground: ${groundYaml}
-${paint}  - id: site
+${paint}${effectYaml}  - id: site
     type: circle
     source: site
     paint:
@@ -146,7 +161,13 @@ ${paint}  - id: site
 `;
       }
       if (doc === "fixture") {
-        const tileset = { high: "tileset-high.json", large: "tileset-large.json" }[q.get("tileset")] ?? "tileset.json";
+        const tileset = {
+          high: "tileset-high.json",
+          large: "tileset-large.json",
+          facets: "tileset-facets.json",
+          meta: "tileset-meta.json",
+          "meta-swapped": "tileset-meta-swapped.json",
+        }[q.get("tileset")] ?? "tileset.json";
         const large = q.get("tileset") === "large";
         const depth = q.get("depth") === "1";
         const footprints = fc([[square(-80, 0, 50, 50), { h: 120 }], [square(0, -30, 60, 40), { h: 70 }], [square(80, 20, 40, 60), { h: 40 }]]);
@@ -183,7 +204,7 @@ ${depth ? `  - id: red-front
     type: 3d-tiles
     source: city
     ground: ${groundYaml}
-${q.get("visible") === "0" ? "    visible: false\n" : ""}${paint}${fallback}${depth ? `  - id: blue-behind
+${q.get("visible") === "0" ? "    visible: false\n" : ""}${paint}${effectYaml}${fallback}${depth ? `  - id: blue-behind
     type: fill-extrusion
     source: behind
     paint:
@@ -213,7 +234,7 @@ layers:
     type: 3d-tiles
     source: shinjuku
     ground: ${groundYaml}
-${paint}  - id: route
+${paint}${effectYaml}  - id: route
     type: line
     source: route
     paint:
@@ -233,6 +254,37 @@ ${paint}  - id: route
     page.map = () => el.getMap?.();
     page.layer = (id) => page.map()?.getLayer(id)?.implementation;
     document.body.prepend(el);
+
+    // effect=<type>: the effects package and this page's probe effects, registered before the map.
+    if (effectBlock) {
+      await import("../../../packages/effects/dist/register.browser.js");
+      const fx = (page.fx = await import("../../../packages/effects/dist/index.browser.js"));
+      const probe = (type, body, extra = {}) =>
+        fx.registerEffect({ type, params: fx.z.object({}).strict(), fragment: `vec4 effect_color(EffectInput i) { ${body} }`, fallback: (_p, l) => l, ...extra });
+      // the effects demo's contract-shade (examples/verification/effects, doc=contract / doc=tiles)
+      fx.registerEffect({
+        type: "contract-shade",
+        params: fx.z.object({
+          up: fx.z.string().default("#e0457b"),
+          side: fx.z.string().default("#2a9d8f"),
+          paper: fx.z.string().default("#f2e8cf"),
+          period: fx.z.number().positive().default(12),
+        }).strict(),
+        uniforms: (p) => ({ u_up: p.up, u_side: p.side, u_paper: p.paper, u_period: p.period }),
+        fragment: `vec4 effect_color(EffectInput i) {
+  vec3 ink = i.isRoof ? u_up : u_side;
+  float band = step(0.5, fract((i.world.x + i.world.y + i.world.z) / u_period));
+  return vec4(mix(ink, u_paper, 0.65 * band), 1.0);
+}`,
+        fallback: (_p, layer) => layer,
+      });
+      // one input each (the spike's probes, tiles-effect.js): what the mesh supplies
+      probe("feature-probe", "vec3 c = 0.5 + 0.5 * cos(6.2831853 * (i.feature + vec3(0.0, 0.33, 0.67))); return vec4(c, 1.0);");
+      probe("normal-probe", "return vec4(i.normal * 0.5 + 0.5, 1.0);");
+      probe("lit-probe", "return vec4(vec3(0.15 + 0.85 * i.lit), 1.0);");
+      probe("height-probe", "float t = clamp(i.height / 120.0, 0.0, 1.0); return vec4(mix(vec3(0.1, 0.2, 0.9), vec3(1.0, 0.9, 0.1), t), 1.0);");
+      page.effects = () => (page.map() ? fx.getAttachedEffects(page.map()) : []);
+    }
 
     const registerPackage = async () => {
       await import("../../../packages/3d-tiles/dist/register.browser.js");

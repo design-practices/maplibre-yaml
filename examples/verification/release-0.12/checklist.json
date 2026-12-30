@@ -2123,6 +2123,67 @@
       "docsSee": "The '3D Tiles' section under Sources and layers documents the source and layer the package draws. Its code blocks are not live maps.",
       "docsGap": "no-docs-example",
       "docsGapNote": "the live docs example lands in PR D"
+    },
+    {
+      "id": "effects-tiles",
+      "packages": [
+        "@maplibre-yaml/effects: minor",
+        "@maplibre-yaml/3d-tiles: minor",
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "Effects shade 3D Tiles meshes: one registered effect, without backend:, shades a fill, a line, an extrusion and a `3d-tiles` layer's mesh (the new `backends.tiles`, picked by the layer's type), on Mercator and the globe, from maplibre-gl 5.24. The mesh supplies world, height, normal (faceted where a tileset has none, as Google's), lit, sun and a property-hashed feature; uv and edge read neutral. Without the 3D Tiles package the same effect shades the layer's fallback, and a package loaded late moves it to the mesh.",
+      "theme": "3d-tiles",
+      "demo": "/examples/verification/effects/index.html?doc=tiles",
+      "demoAlt": [
+        "/examples/verification/effects/index.html?doc=tiles&screen=",
+        "/examples/verification/effects/index.html?doc=tiles&host=none",
+        "/examples/verification/effects/index.html?doc=tiles-globe",
+        "/examples/verification/3d-tiles/package.html?effect=blueprint",
+        "/examples/verification/3d-tiles/package.html?effect=feature-probe",
+        "/examples/verification/3d-tiles/package.html?doc=fixture&tileset=facets&effect=normal-probe",
+        "/examples/verification/3d-tiles/package.html?doc=fixture&fallback=1&host=late&effect=contract-shade"
+      ],
+      "see": "doc=tiles: four columns over a dark ground, a park, a zigzag path, a block and three towers (the fixture 3D Tiles mesh), every one printed in the palette's four inks with the same diagonal stripes; with screen= (no pass) the tops are pink and paper stripes and the walls teal stripes, the towers exactly like the block, and no tower is orange. host=none: the same picture, the towers now being their fallback extrusions, with one notice naming @maplibre-yaml/3d-tiles. doc=tiles-globe: three tall towers on the right, on the sphere, pink tops and teal sides. package.html?effect=blueprint (network): PLATEAU's Shinjuku buildings as blueprints, a metre grid along every wall and roof, no outlines; effect=feature-probe: one colour per building that stays when you zoom in and out. tileset=facets&effect=normal-probe: the towers coloured by face direction, the same as without tileset=facets. host=late: the fallback's teal stripes, then after about a second the mesh's. No console errors except the one notice.",
+      "specs": [
+        {
+          "file": "e2e/effects-contract.spec.ts",
+          "grep": "tiles"
+        },
+        {
+          "file": "e2e/3d-tiles.spec.ts",
+          "grep": "effects on the mesh"
+        },
+        {
+          "file": "packages/effects/tests/tiles-backend.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/effects/tests/write-once.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/effect.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/peers.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/tiles-layers.test.ts",
+          "grep": "re-attaches the element's effects"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/effects-contract.spec.ts e2e/3d-tiles.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/tiles-backend.test.ts tests/write-once.test.ts && pnpm --filter @maplibre-yaml/3d-tiles test && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts",
+      "gap": "none",
+      "gapNote": "The browser specs run hermetically on every leg at or above 5.24 (the fixture tileset; below 5.24 the towers are their fallback and the effects declare absence). Not exercised: Google's photorealistic tiles with an effect (no real key; faceted normals are covered by a fixture without normals), and PLATEAU's property hash at scale: the maintainer checks package.html?effect=feature-probe over the network.",
+      "docs": "/guides/writing-effects/#3d-tiles-meshes",
+      "docsAlt": [
+        "/guides/writing-effects/#support-matrix"
+      ],
+      "docsSee": "The '3D Tiles meshes' section of Writing effects: what a mesh supplies, what reads neutral (uv, so tonal-hatch draws flat and blueprint loses its outlines), the fallback rule and the demos; the support matrix shows 3D Tiles meshes built on Mercator and the globe, terrain pending (ml-lneb). Its code blocks are not live maps.",
+      "docsGap": "no-docs-example",
+      "docsGapNote": "the live 3D Tiles docs example (a PLATEAU map) lands with the 3D Tiles guide in PR D"
     }
   ]
 }

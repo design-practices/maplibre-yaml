@@ -21,7 +21,10 @@
  *    for Google, mounts the Google attribution block.
  * 3. **No host:** the fallback, with one notice naming the package. When a
  *    host registers later (a page that imports the renderer after the map),
- *    the fallback is swapped for the host's layer in the same place.
+ *    the fallback is swapped for the host's layer in the same place, and an
+ *    `effect:` on the layer re-attaches, so it shades the mesh rather than
+ *    the fallback it was attached to (write once: the layer's type picks the
+ *    backend, ml-3mwb.7.17 U6).
  *
  * The fallback is the layer's `fallback:` body under the 3D Tiles layer's
  * id, `before`, zoom range and visibility (KTD4), added through the layer
@@ -208,13 +211,35 @@ export async function addTilesLayer(lm: TilesManagerSide, layer: Layer, beforeId
       if (lm.map.getLayer(layer.id)) lm.map.removeLayer(layer.id);
       drawWithHost(lm, late, layer, source, above);
       withdrawNotice(lm, layer.id);
+      const l = layer as { effect?: unknown; runtime?: { effect?: unknown } };
+      if (l.effect !== undefined || l.runtime?.effect !== undefined) reattachEffects(lm);
     });
   }
 }
 
-/** What this chunk calls on the `<ml-map>` showing the map's notice (its own method; internal). */
+/** What this chunk calls on the `<ml-map>` showing the map (its own methods; internal). */
 interface NoticeHolder {
   withdrawNotices?: (...about: string[]) => void;
+  reattachEffects?: () => void;
+}
+
+/** The `<ml-map>` whose map this is (a story's map lives in another element: none). */
+function elementOf(lm: TilesManagerSide): NoticeHolder | null | undefined {
+  const container = (lm.map as { getContainer?: () => HTMLElement }).getContainer?.();
+  return container?.closest?.("ml-map") as NoticeHolder | null | undefined;
+}
+
+/**
+ * The host now draws a layer that carries an `effect:`: the element detaches
+ * its effects and attaches them again, so the effect that was shading the
+ * fallback (through the fallback type's backend) now shades the mesh
+ * (through the tiles backend). Done from here, as {@link withdrawNotice}
+ * is, so the CDN entry carries none of it; a story's map keeps the
+ * effect on the layer it attached to.
+ */
+function reattachEffects(lm: TilesManagerSide): void {
+  const el = elementOf(lm);
+  if (typeof el?.reattachEffects === "function") el.reattachEffects();
 }
 
 /**
@@ -226,8 +251,7 @@ interface NoticeHolder {
  */
 function withdrawNotice(lm: TilesManagerSide, layerId: string): void {
   noticed.get(lm.map)?.delete(layerId);
-  const container = (lm.map as { getContainer?: () => HTMLElement }).getContainer?.();
-  const el = container?.closest?.("ml-map") as NoticeHolder | null | undefined;
+  const el = elementOf(lm);
   if (typeof el?.withdrawNotices === "function") el.withdrawNotices(`layer:${layerId}`);
 }
 

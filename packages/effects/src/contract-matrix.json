@@ -19,9 +19,9 @@
     {"kind":"model","projection":"mercator","status":"pending","floor":"5.0.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
     {"kind":"model","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=globe"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
     {"kind":"model","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.16","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
-    {"kind":"tiles","projection":"mercator","status":"pending","floor":"5.0.0","bead":"ml-3mwb.7.17","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
-    {"kind":"tiles","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-3mwb.7.17","demo":{"page":"/examples/verification/effects/index.html","query":"doc=globe"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
-    {"kind":"tiles","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.17","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&terrain=1"},"note":"shadows between kinds pending: ml-3mwb.7.18"},
+    {"kind":"tiles","projection":"mercator","status":"built","floor":"5.24.0","demo":{"page":"/examples/verification/effects/index.html","query":"doc=tiles&screen="},"note":"i.uv reads its neutral value, so hatching and outlines that read uv draw flat: ml-fug8 (triplanar uv); shadows between kinds pending: ml-3mwb.7.18"},
+    {"kind":"tiles","projection":"globe","status":"built","floor":"5.24.0","demo":{"page":"/examples/verification/effects/index.html","query":"doc=tiles-globe"},"note":"a planet-spanning tileset (Google) below about z6 draws from the view-centre anchor, a few pixels out 100 km away; shadows between kinds pending: ml-3mwb.7.18"},
+    {"kind":"tiles","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-lneb","demo":{"page":"/examples/verification/effects/index.html","query":"doc=tiles&terrain=1"},"note":"the mesh draws on the flat ground under terrain (a validation warning); shadows between kinds pending: ml-3mwb.7.18"},
     {"kind":"circle","projection":"mercator","status":"pending","floor":"5.0.0","bead":"ml-3mwb.7.11","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once"}},
     {"kind":"circle","projection":"globe","status":"pending","floor":"5.24.0","bead":"ml-3mwb.7.11","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&projection=globe&z=4"}},
     {"kind":"circle","projection":"terrain","status":"pending","floor":"6.23.0","bead":"ml-3mwb.7.11","demo":{"page":"/examples/verification/effects/index.html","query":"doc=write-once&terrain=1"}},
@@ -45,6 +45,7 @@
     {"id":"screen-migration","covers":"R18","demo":{"page":"/examples/verification/effects/index.html","query":"doc=screen&legacy=1&screen=legacy-probe"}},
     {"id":"portable-subset","covers":"R5","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&portable=bad"}},
     {"id":"globe-street-zoom","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=contract&projection=globe&screen="}},
-    {"id":"globe-lines","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=globe-lines"}}
+    {"id":"globe-lines","covers":"R7","demo":{"page":"/examples/verification/effects/index.html","query":"doc=globe-lines"}},
+    {"id":"tiles","covers":"AE1","demo":{"page":"/examples/verification/effects/index.html","query":"doc=tiles"}}
   ]
 }

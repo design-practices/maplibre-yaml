@@ -1,0 +1,56 @@
+# The effects contract on a 3D Tiles mesh on the sphere (ml-3mwb.7.17, the
+# 3D Tiles plan's U6): the matrix's demo for the tiles x globe cell
+# (packages/effects/src/contract-matrix.json). The committed fixture scaled
+# 40x (e2e/fixtures/3d-tiles/tileset-large.json: towers of 1.6-4.8 km over
+# 8 km of Shinjuku), so it covers pixels at z10.6, where MapLibre draws
+# the globe as a sphere; `contract-shade` (the doc=tiles effect, its
+# stripes 300 m apart here) shades it, pink on the towers' tops and teal
+# on their sides, in the right of the frame (where the matrix spec looks
+# for them, as on doc=tiles). Without the effects package (fx=0) the towers draw
+# orange, as the tileset paints them. Below maplibre-gl 5.24 the towers are
+# their fallback: (grey extrusions of the same footprints).
+type: map
+id: contract-tiles-globe
+projection:
+  type: globe
+config:
+  center: [139.556, 35.6695]
+  zoom: 10.6
+  pitch: 45
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  towers:
+    type: 3d-tiles
+    url: "{{origin}}/e2e/fixtures/3d-tiles/tileset-large.json"
+    attribution: "3D: maplibre-yaml test fixture"
+  footprints:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { h: 4800 }
+          geometry: { type: Polygon, coordinates: [[[139.64525, 35.68049], [139.66737, 35.68049], [139.66737, 35.69851], [139.64525, 35.69851], [139.64525, 35.68049]]] }
+        - type: Feature
+          properties: { h: 2800 }
+          geometry: { type: Polygon, coordinates: [[[139.67843, 35.67147], [139.70497, 35.67147], [139.70497, 35.68589], [139.67843, 35.68589], [139.67843, 35.67147]]] }
+        - type: Feature
+          properties: { h: 1600 }
+          geometry: { type: Polygon, coordinates: [[[139.71824, 35.68589], [139.73594, 35.68589], [139.73594, 35.70753], [139.71824, 35.70753], [139.71824, 35.68589]]] }
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: towers
+    type: 3d-tiles
+    source: towers
+    effect:
+      type: contract-shade
+      period: 300
+    fallback:
+      type: fill-extrusion
+      source: footprints
+      paint:
+        fill-extrusion-color: "#8a8a8a"
+        fill-extrusion-height: ["get", "h"]

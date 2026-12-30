@@ -23,7 +23,16 @@
  * - a layer type the contract covers but no backend draws yet: `effects on
  *   circle layers are not available yet`; one outside the contract
  *   (`background`, MapLibre `custom`): `effects do not apply to custom
- *   layers`.
+ *   layers`;
+ * - a 3D Tiles mesh (a `3d-tiles` layer, ml-3mwb.7.17) whose renderer
+ *   cannot take an effect: see below. Where the mesh is not
+ *   drawn at all — below maplibre-gl 5.24, or without
+ *   @maplibre-yaml/3d-tiles on the page — core draws the layer's
+ *   `fallback:` under its id, and the effect shades the fallback through
+ *   the backend of the fallback's own type (write once). A mesh whose
+ *   renderer cannot take an effect has its own wording, in the tiles
+ *   backend (backends/tiles/impl.ts `tilesUnshadeable`), so the main
+ *   entries carry none of it.
  *
  * @internal
  */
@@ -46,7 +55,7 @@ export function hasTerrain(map: MapLibreMap): boolean {
 }
 
 /** The backends the guard answers for. @internal */
-export type GuardKind = "extrusion" | "fill" | "line" | "frame";
+export type GuardKind = "extrusion" | "fill" | "line" | "frame" | "tiles";
 
 type Cell = { readonly status: string; readonly floor: string };
 type Projection = "mercator" | "globe" | "terrain";
@@ -57,6 +66,7 @@ const KINDS: Record<GuardKind, readonly [string, ...Array<keyof typeof MATRIX>]>
   fill: ["fills", "fill"],
   line: ["lines", "line"],
   frame: ["the whole frame", "frame"],
+  tiles: ["3D Tiles meshes", "tiles"],
 };
 
 /** True when version `a` is older than `b` ("6.12.0" < "6.23.0"; a pre-release counts as its release). */

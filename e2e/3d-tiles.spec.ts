@@ -24,6 +24,13 @@
  *   notice or console line, the session carried on, the tiles' credits in the
  *   Google block sorted by occurrence, `ground: auto` from a raycast, no
  *   basemap; a drawing basemap refused with nothing asked of Google.
+ * - **Effects on the mesh** (PR C, U6): an `effect:` on the layer shades the
+ *   mesh through @maplibre-yaml/effects' `tiles` backend — pixels only the
+ *   effect draws, where the static mesh is orange; detached, the orange is
+ *   back. The mesh's normals, or (a tileset without them, as Google's)
+ *   faceted ones that read the same; `i.feature` from a property
+ *   (`gml_id`), the same whichever way the tileset numbers its features;
+ *   the globe; a late package moves the effect from the fallback to the mesh.
  * - **The spike page** (index.html) still draws through the same vendored
  *   peers, and its effect prototype still shades (PR C builds on it).
  *
@@ -271,6 +278,148 @@ test.describe("the fixture tileset", () => {
     expect(await count(page, ORANGE)).toBeGreaterThan(3000);
     const notices = await page.evaluate(() => (window as any).__tilesPkg.notices as Array<{ message: string }>);
     expect(notices.map((n) => n.message)).toEqual([expect.stringMatching(/^The 3d-tiles layer "city" is not drawn: load @maplibre-yaml\/3d-tiles/)]);
+    expect(errors.filter((e) => !/The 3d-tiles layer "city" is not drawn/.test(e))).toEqual([]);
+  });
+});
+
+test.describe("effects on the mesh (PR C, U6)", () => {
+  test.skip(!DRAWS, BELOW_FLOOR);
+
+  // contract-shade's inks at full strength (its stripes mix them with paper): pink up, teal sideways
+  const TEAL = ([r, g, b]: Rgb) => g - r > 80 && b - r > 70;
+  const PINK = ([r, g, b]: Rgb) => r - g > 100 && b - g > 30;
+
+  /** The attached effects: type, backend, active, reason. */
+  const attached = (page: Page) =>
+    page.evaluate(() => (window as any).__tilesPkg.effects().map((e: any) => ({ layerId: e.layerId, backend: e.backend, active: e.active, reason: e.reason })));
+
+  /** Every effect's ready(): the mesh drawn with it. */
+  const effectsReady = (page: Page) => page.evaluate(() => Promise.all((window as any).__tilesPkg.effects().map((e: any) => e.handle?.ready())));
+
+  /** The map canvas, decoded (the notice hidden). */
+  async function png(page: Page): Promise<PNG> {
+    await settle(page);
+    return PNG.sync.read(await page.locator("ml-map canvas.maplibregl-canvas").screenshot({ style: ".ml-map-notice { visibility: hidden !important; }" }));
+  }
+
+  async function shaded(page: Page, query: string): Promise<string[]> {
+    const errors = await open(page, query);
+    await drawn(page, "city");
+    await effectsReady(page);
+    return errors;
+  }
+
+  test("one effect shades the mesh through the tiles backend: its inks where the static mesh is orange; detached, the mesh is three's again", async ({ page }) => {
+    const errors = await shaded(page, "doc=fixture&effect=contract-shade");
+    expect(await attached(page)).toEqual([{ layerId: "city", backend: "tiles", active: true }]);
+    const stats = await page.evaluate(() => (window as any).__tilesPkg.layer("city").stats());
+    expect(stats.effect).toMatch(/^contract-shade:/);
+    expect(stats.effectMaterials).toBeGreaterThan(0);
+    const [teal, pink, orange] = [await count(page, TEAL), await count(page, PINK), await count(page, ORANGE)];
+    console.log(`[3d-tiles] contract-shade on the mesh on ${VERSION}: teal ${teal}, pink ${pink}, orange ${orange}`);
+    expect(teal, "the walls: the effect's teal").toBeGreaterThan(2000);
+    expect(pink, "the tops: its pink").toBeGreaterThan(300);
+    // (a few hundred anti-aliased stripe edges between pink and paper read as orange; the static mesh is thousands)
+    expect(orange, "none of the static mesh's orange").toBeLessThan(400);
+    // the effect off: three's own material, unchanged
+    await page.evaluate(() => (window as any).__tilesPkg.effects().forEach((e: any) => e.detach()));
+    expect(await count(page, TEAL)).toBeLessThan(50);
+    expect(await count(page, ORANGE)).toBeGreaterThan(3000);
+    expect((await page.evaluate(() => (window as any).__tilesPkg.layer("city").stats())).effect).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  test("a tileset without normals (as Google's) reads each triangle's faceted normal: the same picture as the mesh's own normals", async ({ page }) => {
+    // normal-probe: i.normal * 0.5 + 0.5 — south walls (0, -1, 0) purple, tops (0, 0, 1) lavender, east walls pink, west walls teal
+    const classes: Array<[string, (rgb: Rgb) => boolean]> = [
+      ["south", ([r, g, b]) => Math.abs(r - 128) < 12 && g < 20 && Math.abs(b - 128) < 12],
+      ["up", ([r, g, b]) => Math.abs(r - 128) < 12 && Math.abs(g - 128) < 12 && b > 240],
+      ["east", ([r, g, b]) => r > 240 && Math.abs(g - 128) < 12 && Math.abs(b - 128) < 12],
+      ["west", ([r, g, b]) => r < 20 && Math.abs(g - 128) < 12 && Math.abs(b - 128) < 12],
+    ];
+    const tally = async () => {
+      const img = await png(page);
+      const n = classes.map(() => 0);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const rgb: Rgb = [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!];
+        classes.forEach(([, f], k) => f(rgb) && n[k]!++);
+      }
+      return n;
+    };
+    const errors = await shaded(page, "doc=fixture&effect=normal-probe");
+    const own = await tally();
+    await shaded(page, "doc=fixture&tileset=facets&effect=normal-probe");
+    const facets = await tally();
+    console.log(`[3d-tiles] normal-probe on ${VERSION}: own normals ${own.join("/")}, faceted ${facets.join("/")} (${classes.map((c) => c[0]).join("/")})`);
+    for (const [k, [name]] of classes.entries()) {
+      expect(own[k], `${name} faces, own normals`).toBeGreaterThan(name === "west" ? 100 : 1000);
+      expect(Math.abs(facets[k]! - own[k]!), `${name} faces: faceted as the mesh's own`).toBeLessThan(0.05 * own[k]! + 50);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("i.feature hashes a feature's property (gml_id): each tower the same colour whichever way the tileset numbers its features; without properties, one colour per feature ID", async ({ page }) => {
+    const errors = await shaded(page, "doc=fixture&tileset=meta&effect=feature-probe");
+    const meta = await png(page);
+    await shaded(page, "doc=fixture&tileset=meta-swapped&effect=feature-probe");
+    const swapped = await png(page);
+    await shaded(page, "doc=fixture&effect=feature-probe");
+    const ids = await png(page);
+    const diff = (a: PNG, b: PNG) => {
+      let n = 0;
+      for (let i = 0; i < a.data.length; i += 4) {
+        if (Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 24) n++;
+      }
+      return n;
+    };
+    /** The colours covering more than 500 pixels, background aside. */
+    const colours = (img: PNG) => {
+      const bins = new Map<string, number>();
+      for (let i = 0; i < img.data.length; i += 4) {
+        const rgb: Rgb = [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!];
+        if (BACKGROUND(rgb)) continue;
+        const key = rgb.map((v) => v >> 4).join(",");
+        bins.set(key, (bins.get(key) ?? 0) + 1);
+      }
+      return [...bins].filter(([, n]) => n > 500).map(([k]) => k);
+    };
+    const [same, byId] = [diff(meta, swapped), diff(meta, ids)];
+    console.log(`[3d-tiles] feature-probe on ${VERSION}: gml_id vs swapped IDs ${same} px differ, vs IDs only ${byId}; colours ${colours(meta).length} / ${colours(ids).length}`);
+    expect(same, "the same towers, the same colours: the hash is the property's").toBeLessThan(100);
+    expect(byId, "IDs alone hash otherwise").toBeGreaterThan(2000);
+    expect(colours(meta).length, "one colour per tower").toBeGreaterThanOrEqual(3);
+    expect(colours(ids).length, "one colour per feature ID").toBeGreaterThanOrEqual(3);
+    expect(errors).toEqual([]);
+  });
+
+  test("on the globe: the effect shades the mesh on the sphere", async ({ page }) => {
+    const errors = await shaded(page, `doc=fixture&tileset=large&projection=globe&z=10.5&effect=contract-shade&params=${encodeURIComponent('{"period":300}')}`);
+    const stats = await page.evaluate(() => (window as any).__tilesPkg.layer("city").stats());
+    expect(stats.variant).not.toBe("mercator");
+    expect(await attached(page)).toEqual([{ layerId: "city", backend: "tiles", active: true }]);
+    const program = await page.evaluate(() => (window as any).__tilesPkg.effects()[0].handle.debug.program());
+    expect(program.variant, "the effect's last frame was on the sphere").toBe("sphere");
+    const [teal, orange] = [await count(page, TEAL), await count(page, ORANGE)];
+    console.log(`[3d-tiles] contract-shade on the sphere on ${VERSION}: teal ${teal}, orange ${orange}`);
+    expect(teal).toBeGreaterThan(1500);
+    expect(orange).toBeLessThan(400);
+    expect(errors).toEqual([]);
+  });
+
+  test("write once: without the package the same effect shades the fallback (an extrusion); the package, loaded late, moves it to the mesh", async ({ page }) => {
+    const errors = await open(page, "doc=fixture&fallback=1&host=late&effect=contract-shade");
+    expect(await page.evaluate(() => (window as any).__tilesPkg.map().getLayer("city")?.type)).toBe("fill-extrusion");
+    await effectsReady(page);
+    expect(await attached(page)).toEqual([{ layerId: "city", backend: "extrusions", active: true }]);
+    expect(await count(page, TEAL), "the fallback's walls, shaded").toBeGreaterThan(1500);
+    await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.map().getLayer("city")?.type), { timeout: 15_000 }).toBe("custom");
+    await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.effects().map((e: any) => e.backend)), { timeout: 15_000 }).toEqual(["tiles"]);
+    await drawn(page, "city");
+    await effectsReady(page);
+    expect(await attached(page)).toEqual([{ layerId: "city", backend: "tiles", active: true }]);
+    expect(await count(page, TEAL), "the mesh's walls, shaded").toBeGreaterThan(2000);
+    expect(await count(page, AMBER)).toBeLessThan(50);
+    expect(await count(page, ORANGE)).toBeLessThan(400);
     expect(errors.filter((e) => !/The 3d-tiles layer "city" is not drawn/.test(e))).toEqual([]);
   });
 });

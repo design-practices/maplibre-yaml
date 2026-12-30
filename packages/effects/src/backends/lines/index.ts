@@ -3,29 +3,16 @@
  * @module @maplibre-yaml/effects/backends/lines
  *
  * @description
- * ml-3mwb U9 (KTD14), the fills stub's pattern: `registerEffect()` stays
- * synchronous, so the backend an effect names is this small object; its
- * `attach` loads the implementation from the stable-named lazy entry
- * `backends/lines.js` on first use and hands back a pending handle at
- * once. If the chunk can't load, the effect declares absence — one
- * warning, static line visible.
+ * ml-3mwb U9 (KTD14), the fills stub's pattern (shared/lazy.ts):
+ * `registerEffect()` stays synchronous, so the backend an effect names is
+ * this small object; its `attach` loads the implementation from the
+ * stable-named lazy entry `backends/lines.js` on first use and hands back a
+ * pending handle at once. If the chunk can't load, the effect declares
+ * absence — one warning, static line visible.
  */
 
-import type { Backend, BackendContext, BackendHandle } from "../../contract";
-import { warnOnce } from "../../log";
-import { notDrawnWarning } from "../shared/guard";
-
-type Impl = typeof import("./impl");
-
-let loading: Promise<Impl> | null = null;
-
-function load(): Promise<Impl> {
-  loading ??= import("./impl").catch((err: unknown) => {
-    loading = null;
-    throw err;
-  });
-  return loading;
-}
+import type { Backend } from "../../contract";
+import { lazyBackend } from "../shared/lazy";
 
 /**
  * The line backend: shader effects on `line` layers — `i.along`, `i.across`
@@ -34,51 +21,10 @@ function load(): Promise<Impl> {
  *
  * @experimental
  */
-export const lines: Backend = {
-  name: "lines",
-  layerTypes: ["line"],
-  attach<P>(ctx: BackendContext<P>): BackendHandle {
-    let inner: BackendHandle | null = null;
-    let failed: string | undefined;
-    let detached = false;
-    const loaded = load().then(
-      (impl) => {
-        if (!detached) inner = impl.attachLine(ctx);
-      },
-      (err: unknown) => {
-        failed = `the line backend could not load (${err instanceof Error ? err.message : String(err)})`;
-        warnOnce(notDrawnWarning(ctx.definition.type, ctx.layerId, failed));
-      }
-    );
-    const hook = (name: string, empty: unknown) => () => inner?.debug?.[name]?.() ?? empty;
-    return {
-      get active() {
-        return failed === undefined && (inner ? inner.active : !detached);
-      },
-      get reason() {
-        return failed ?? inner?.reason;
-      },
-      get stats() {
-        return inner?.stats;
-      },
-      get customLayerId() {
-        return inner?.customLayerId;
-      },
-      get beforeId() {
-        return inner?.beforeId;
-      },
-      debug: {
-        drawnTiles: hook("drawnTiles", []),
-        sun: hook("sun", null),
-        camera: hook("camera", null),
-        animation: hook("animation", null),
-        seams: hook("seams", null),
-      },
-      ready: () => loaded.then(() => inner?.ready()),
-      detach: () => {
-        detached = true;
-        inner?.detach();
-      },
-    };
-  },
-};
+export const lines: Backend = lazyBackend(
+  "lines",
+  ["line"],
+  "the line backend",
+  () => import("./impl").then((m) => m.attachLine),
+  [["drawnTiles", []], ["sun", null], ["camera", null], ["animation", null], ["seams", null]]
+);

@@ -36,12 +36,27 @@
  * spans the planet (Google's), it takes the lowest mesh hit of five rays
  * straight down around the map centre, again when the centre moves more
  * than {@link REGROUND_METRES}.
+ *
+ * Effects (ml-3mwb.7.17 U6). An `effect:` on the layer reaches the scene
+ * through the custom layer's `setEffect` (effect.ts): every tile material is
+ * patched in `onBeforeCompile` — the effect's colour replacing three's — and
+ * `u_fx_toFixed` takes the mesh to the effect's anchor frame: east/north/up
+ * metres at the tileset's centre (fixed when the root loads; a
+ * planet-spanning tileset's: the map centre when the effect arrived), at the
+ * ground height, so `i.world.z` is the height above MapLibre's ground.
  */
 
 import {
+  AdditiveBlending,
   AmbientLight,
+  BufferAttribute,
   Box3,
   Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  Texture,
   DirectionalLight,
   Group,
   Matrix4,
@@ -52,6 +67,8 @@ import {
   Vector3,
   Vector4,
   WebGLRenderer,
+  type Blending,
+  type BufferGeometry,
   type Material,
   type Mesh,
   type Object3D,
@@ -65,6 +82,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import type { TilesLayerContext, TilesLayerSpec } from "@maplibre-yaml/core";
 import { distanceMetres, ecefFromLngLat, ecefToEnu, enuToGlobe, enuToMercator, lngLatFromEcef, sunFromLight, type LightLike } from "./geo";
 import type { TilesBudget } from "./budget";
+import { patchShader, programKey, type MeshInfo, type TilesEffect, type TilesTextureSource } from "./effect";
 
 /** The tested three.js revision: the peer range is `~0.188.0` (DECISION 5). */
 export const TESTED_THREE_REVISION = "188";
@@ -92,6 +110,8 @@ export interface SceneInit {
   budget: TilesBudget;
   /** Where the Draco decoder and the Basis transcoder load from. */
   decoders: { draco: string; ktx2: string };
+  /** An effect set before the scene was built. */
+  effect?: TilesEffect | null;
 }
 
 /** What `render` gets on maplibre-gl 5.24+ (CustomRenderMethodInput). */
@@ -127,12 +147,19 @@ export interface SceneStats {
   /** `3d-tiles-opacity`, `3d-tiles-color` as applied. */
   opacity: number;
   color: string;
+  /** The effect's key while one shades the mesh (null without), and the materials it patched. */
+  effect: string | null;
+  effectMaterials: number;
 }
 
 /** The scene for one layer; the register entry's custom layer drives it. */
 export interface TilesScene {
   render(args: RenderArgs | ArrayLike<number>): void;
   setPaint(paint: Record<string, unknown>): void;
+  /** Shade the mesh with an effect, or (null) draw it as three does again. */
+  setEffect(effect: TilesEffect | null): void;
+  /** Settles once the visible tiles are loaded and drawn (with the effect, when one is set). */
+  whenDrawn(): Promise<void>;
   stats(): SceneStats;
   /** Where the last frame's matrices put a lng/lat at an ellipsoidal height (default: the ground), CSS px. */
   debugProject(lng: number, lat: number, h?: number): [number, number] | null;
@@ -188,6 +215,53 @@ interface Base {
   color?: Color;
   opacity: number;
   transparent: boolean;
+  blending: Blending;
+  premultipliedAlpha: boolean;
+  depthWrite: boolean;
+  /** What its first mesh gives an effect. */
+  info: MeshInfo;
+}
+
+/** The feature ID attribute 3DTilesRendererJS leaves on a mesh: b3dm's batch id, or EXT_mesh_features' first set. */
+function featureIdAttribute(geometry: BufferGeometry): "_batchid" | "_feature_id_0" | null {
+  return geometry.attributes["_batchid"] ? "_batchid" : geometry.attributes["_feature_id_0"] ? "_feature_id_0" : null;
+}
+
+type PropertyReader = (id: number) => Record<string, unknown> | null;
+
+/** Where a mesh's features' properties are: EXT_structural_metadata's property table, or a b3dm's batch table. */
+function propertiesOf(mesh: Mesh): PropertyReader | null {
+  const data = mesh.userData as {
+    meshFeatures?: { getFeatureInfo(): Array<{ propertyTable?: number | null }> };
+    structuralMetadata?: { getPropertyTableData(table: number, id: number): Record<string, unknown> };
+  };
+  const table = data.meshFeatures?.getFeatureInfo()?.[0]?.propertyTable;
+  if (data.structuralMetadata && typeof table === "number") {
+    const metadata = data.structuralMetadata;
+    return (id) => metadata.getPropertyTableData(table, id);
+  }
+  for (let o: Object3D | null = mesh; o; o = o.parent) {
+    const batch = (o as Object3D & { batchTable?: { getDataFromId(id: number): Record<string, unknown> } }).batchTable;
+    if (batch) return (id) => batch.getDataFromId(id);
+  }
+  return null;
+}
+
+/** Three's texture for the effect's decoded pixels: unflipped, straight alpha, mipmapped, repeating (the effects package's upload). */
+function effectTexture(source: TilesTextureSource): Texture {
+  const s = source as { width: number; height: number; data?: Uint8Array | Uint8ClampedArray };
+  const texture =
+    s.data && !(typeof ImageData !== "undefined" && source instanceof ImageData)
+      ? new DataTexture(new Uint8Array(s.data.buffer, s.data.byteOffset, s.data.byteLength), s.width, s.height)
+      : new Texture(source as TexImageSource);
+  texture.flipY = false;
+  texture.premultiplyAlpha = false;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 /** Build the scene for one `3d-tiles` layer. Throws when three.js can't run in this context (no WebGL2). */
@@ -271,26 +345,109 @@ export function createTilesScene(init: SceneInit): TilesScene {
   };
   setTint();
   const materials = new Map<Material, Base>();
+  // The effect (effect.ts), its textures and the frame uniforms the scene owns.
+  let effect: TilesEffect | null = init.effect ?? null;
+  let effectTextures: Record<string, { value: Texture }> = {};
+  const fxUniforms = {
+    u_fx_toFixed: { value: new Matrix4() },
+    u_fx_camera: { value: new Vector3() },
+    u_fx_on: { value: 0 },
+  };
   const applyPaint = (material: Material, base: Base) => {
     const m = material as Material & { color?: Color };
     if (base.color && m.color) m.color.copy(base.color).multiply(tint);
     material.opacity = base.opacity * opacity;
-    const transparent = base.transparent || opacity < 1;
-    if (material.transparent !== transparent) {
+    // With an effect: its premultiplied colour, blended as the contract's blend says (depth writes off unless opaque).
+    const blend = effect?.blend ?? "opaque";
+    const transparent = base.transparent || opacity < 1 || blend !== "opaque";
+    const premultiplied = effect ? true : base.premultipliedAlpha;
+    const blending = blend === "additive" ? AdditiveBlending : base.blending;
+    material.depthWrite = blend === "opaque" ? base.depthWrite : false;
+    if (material.transparent !== transparent || material.premultipliedAlpha !== premultiplied || material.blending !== blending) {
       material.transparent = transparent;
+      material.premultipliedAlpha = premultiplied;
+      material.blending = blending;
       material.needsUpdate = true;
     }
+  };
+
+  /** Patch a material once: its program then follows the current effect. */
+  const patch = (material: Material, base: Base) => {
+    material.customProgramCacheKey = () => programKey(effect, base.info);
+    material.onBeforeCompile = (shader) => {
+      if (!effect) return;
+      if (!patchShader(shader, effect, base.info)) return;
+      Object.assign(shader.uniforms, fxUniforms, effect.uniforms, effectTextures);
+    };
+  };
+
+  /** Each vertex's feature hash (`fx_feature`), from the feature's properties when the tileset has them. */
+  const writeFeatures = (mesh: Mesh) => {
+    const geometry = mesh.geometry;
+    const hash = effect?.feature;
+    const name = featureIdAttribute(geometry);
+    if (!hash || !name || geometry.attributes["fx_feature"]) return;
+    const ids = geometry.attributes[name]!;
+    const read = propertiesOf(mesh);
+    const seen = new Map<number, number>();
+    const out = new Float32Array(ids.count);
+    for (let v = 0; v < ids.count; v++) {
+      const id = Math.round(ids.getX(v));
+      let h = seen.get(id);
+      if (h === undefined) {
+        let properties: Record<string, unknown> | null = null;
+        try {
+          properties = read?.(id) ?? null;
+        } catch {
+          properties = null;
+        }
+        h = hash(properties, id);
+        seen.set(id, h);
+      }
+      out[v] = h;
+    }
+    geometry.setAttribute("fx_feature", new BufferAttribute(out, 1));
+  };
+
+  /** Every loaded mesh's materials recompile for the current effect (and its feature hashes are written). */
+  const refreshEffect = () => {
+    for (const t of Object.values(effectTextures)) t.value.dispose();
+    effectTextures = {};
+    if (effect) for (const [name, source] of Object.entries(effect.textures)) effectTextures[name] = { value: effectTexture(source) };
+    tiles.group.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      writeFeatures(mesh);
+      for (const material of materialsOf(mesh)) {
+        const base = materials.get(material);
+        if (!base) continue;
+        base.info.hasFeature = !!mesh.geometry.attributes["fx_feature"];
+        applyPaint(material, base);
+        material.needsUpdate = true;
+      }
+    });
+    repaint();
   };
 
   tiles.addEventListener("load-model", ({ scene: model }: { scene: Object3D }) => {
     model.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
+      writeFeatures(mesh);
       for (const material of materialsOf(mesh)) {
         if (materials.has(material)) continue;
         const c = (material as Material & { color?: Color }).color;
-        const base: Base = { opacity: material.opacity, transparent: material.transparent, ...(c ? { color: c.clone() } : {}) };
+        const base: Base = {
+          opacity: material.opacity,
+          transparent: material.transparent,
+          blending: material.blending,
+          premultipliedAlpha: material.premultipliedAlpha,
+          depthWrite: material.depthWrite,
+          info: { hasNormal: !!mesh.geometry.attributes["normal"], hasFeature: !!mesh.geometry.attributes["fx_feature"] },
+          ...(c ? { color: c.clone() } : {}),
+        };
         materials.set(material, base);
+        patch(material, base);
         applyPaint(material, base);
       }
     });
@@ -315,6 +472,8 @@ export function createTilesScene(init: SceneInit): TilesScene {
 
   // --- ground ----------------------------------------------------------------
   let ground: number | null = typeof spec.ground === "number" ? spec.ground : null;
+  /** The effect's anchor: the tileset's centre (city-scale), else the map centre when the effect first draws. */
+  let fixedAnchor: { lng: number; lat: number } | null = null;
   let groundFrom: SceneStats["groundFrom"] = typeof spec.ground === "number" ? "metres" : "pending";
   let planet = false;
   let groundAt: { lng: number; lat: number } | null = null;
@@ -323,6 +482,12 @@ export function createTilesScene(init: SceneInit): TilesScene {
     const mat = new Matrix4();
     if (!tiles.getOrientedBoundingBox(box, mat)) return;
     planet = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y) >= PLANET_SPAN_METRES;
+    if (!planet) {
+      const centre = new Vector3();
+      box.getCenter(centre).applyMatrix4(mat);
+      const c = lngLatFromEcef([centre.x, centre.y, centre.z]);
+      fixedAnchor = { lng: c.lng, lat: c.lat };
+    }
     if (spec.ground !== "auto" || planet) return;
     let lowest = Infinity;
     for (const x of [box.min.x, box.max.x])
@@ -385,7 +550,22 @@ export function createTilesScene(init: SceneInit): TilesScene {
   const view = new Matrix4();
   const proj = new Matrix4();
   const scale = new Vector3();
+  const inverse = new Matrix4();
   let variant = "mercator";
+  // whenDrawn(): settled one frame after the first with the visible tiles loaded (that frame compiled the programs).
+  let drawn: { promise: Promise<void>; resolve: () => void } | null = null;
+  let drawnNext = false;
+  const settle = () => {
+    if (!drawn) return;
+    if (!drawnNext) {
+      drawnNext = true;
+      repaint();
+      return;
+    }
+    drawn.resolve();
+    drawn = null;
+    drawnNext = false;
+  };
   let transition = 0;
   let triangles = 0;
 
@@ -436,11 +616,40 @@ export function createTilesScene(init: SceneInit): TilesScene {
         }
       }
 
+      // The effect's frame: the anchor frame, the camera in it, then the effect's own uniforms.
+      if (effect) {
+        fixedAnchor ??= { lng, lat };
+        const toFixed = fxUniforms.u_fx_toFixed.value;
+        toFixed.fromArray(ecefToEnu(fixedAnchor.lng, fixedAnchor.lat, ground ?? 0) as unknown as number[]).multiply(inverse.copy(local).invert());
+        fxUniforms.u_fx_camera.value.copy(camera.position).applyMatrix4(toFixed);
+        fxUniforms.u_fx_on.value = effect.frame(args) ? 1 : 0;
+      }
+
       renderer.resetState();
       renderer.render(scene, camera);
       triangles = renderer.info.render.triangles;
       const busy = (tiles as unknown as { stats: Record<string, number> }).stats;
       if (busy["downloading"] || busy["parsing"]) repaint();
+      else if (tiles.visibleTiles.size > 0 || rootFailed) settle();
+    },
+
+    setEffect(next) {
+      if (next === effect) return;
+      effect = next;
+      fxUniforms.u_fx_on.value = 0;
+      drawnNext = false;
+      refreshEffect();
+    },
+
+    whenDrawn() {
+      if (disposed) return Promise.resolve();
+      if (!drawn) {
+        let resolve!: () => void;
+        const promise = new Promise<void>((r) => (resolve = r));
+        drawn = { promise, resolve };
+      }
+      repaint();
+      return drawn.promise;
     },
 
     setPaint(paint) {
@@ -470,6 +679,8 @@ export function createTilesScene(init: SceneInit): TilesScene {
         credits: [...credits],
         opacity,
         color,
+        effect: effect?.key ?? null,
+        effectMaterials: effect ? materials.size : 0,
       };
     },
 
@@ -483,6 +694,10 @@ export function createTilesScene(init: SceneInit): TilesScene {
     dispose() {
       if (disposed) return;
       disposed = true;
+      drawn?.resolve();
+      drawn = null;
+      for (const t of Object.values(effectTextures)) t.value.dispose();
+      effectTextures = {};
       if (creditsTimer !== undefined) clearTimeout(creditsTimer);
       tiles.dispose();
       draco.dispose();

@@ -26,6 +26,7 @@ export type { TilesHostOptions } from "./host";
 export { deviceClass, tilesBudget, browserHints, TILES_BUDGETS } from "./budget";
 export type { DeviceClass, DeviceHints, TilesBudget } from "./budget";
 export type { SceneStats } from "./scene";
+export type { TilesEffect, TilesBlend, TilesUniform, TilesTextureSource } from "./effect";
 export {
   ecefFromLngLat,
   lngLatFromEcef,

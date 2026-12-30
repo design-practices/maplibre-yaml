@@ -9,7 +9,7 @@
     Serve:        pnpm verify:serve
     Open:         /examples/verification/effects/index.html
     Query params:
-      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral | globe | globe-lines
+      doc   = crosshatch | blueprint | heights | sun | pulse | screen | attributes | overture | park | fills | lines | roads | write-once | contract | neutral | globe | globe-lines | tiles | tiles-globe
                                        write-once: one effect, registered without backend:, on a fill, a line,
                                        an extrusion and a circle (ml-3mwb.7 U5); effect={"type":"wo-datastream"}
                                        and the other wo-* types are the looks' effects registered again unpinned
@@ -24,6 +24,15 @@
                                        __fx.transition() its globe↔Mercator transition (1 sphere … 0 flat)
                                        globe-lines: line effects alone on the sphere (z4, ~60°N): the stroke's width
                                        against the static line's, a translucent line across tile edges (ml-chh.20 U4)
+                                       tiles: AE1 with a 3D Tiles mesh (ml-3mwb.7.17): contract-shade, registered once
+                                       without backend:, on a fill, a line, an extrusion and the committed fixture
+                                       tileset (three towers, @maplibre-yaml/3d-tiles from packages/3d-tiles/dist,
+                                       three.js from /vendor/three/), under a palette screen pass; the matrix's
+                                       tiles x mercator demo. host=none: no 3D Tiles package — the layer's fallback:
+                                       (grey extrusions) renders, and the same effect shades it as an extrusion
+                                       tiles-globe: the fixture 40x (2-5 km towers) on the sphere at z10.6, shaded:
+                                       the matrix's tiles x globe demo
+                                       __fx.tiles(id): the 3D Tiles custom layer (stats(), whenDrawn())
       portable=bad                      (any doc; try doc=contract) every effect layer drawn by portable-bad, an effect
                                        outside the portable GLSL subset (#extension, precision mediump, gl_FragCoord):
                                        it draws, and the console names each construct once with its line
@@ -73,7 +82,15 @@
     #errors { position: fixed; top: 8px; left: 8px; right: 8px; color: #fff; background: #a00; padding: 8px; font: 12px monospace; white-space: pre-wrap; }
   </style>
   <script type="importmap">
-    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+    {
+      "imports": {
+        "maplibre-gl": "/vendor/maplibre-gl.esm.js",
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/",
+        "3d-tiles-renderer": "/vendor/3d-tiles-renderer/build/index.js",
+        "3d-tiles-renderer/plugins": "/vendor/3d-tiles-renderer/build/index.plugins.js"
+      }
+    }
   </script>
 </head>
 <body>
@@ -81,10 +98,14 @@
     import "/packages/core/register.js";
 
     const q = new URLSearchParams(location.search);
-    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral", "globe", "globe-lines"];
+    const DOCS = ["crosshatch", "blueprint", "heights", "sun", "pulse", "screen", "attributes", "overture", "park", "fills", "lines", "roads", "write-once", "contract", "neutral", "globe", "globe-lines", "tiles", "tiles-globe"];
     const docName = DOCS.includes(q.get("doc")) ? q.get("doc") : "crosshatch";
     const fxOn = q.get("fx") !== "0";
     const tiles = q.get("tiles") === "live" ? "live" : "fixture";
+    // doc=tiles / tiles-globe: the 3D Tiles package draws the 3d-tiles layer (host=none: it never loads,
+    // and the layer's fallback: renders instead). It reads three.js only when a map draws a tileset.
+    const tilesDoc = docName === "tiles" || docName === "tiles-globe";
+    if (tilesDoc && q.get("host") !== "none") await import("/packages/3d-tiles/dist/register.browser.js");
 
     // The effects package: built-ins + the core hook, then one custom effect
     // registered through the public API (the heights document uses it).
@@ -397,7 +418,7 @@ vec4 effect_color(EffectInput i) {
       // apart in the world frame every kind shares (i.world), pink on
       // upward-facing surfaces (fills, lines and roofs read i.isRoof true),
       // teal on walls.
-      if (docName === "contract" || docName === "globe") {
+      if (docName === "contract" || docName === "globe" || tilesDoc) {
         fx.registerEffect({
           type: "contract-shade",
           params: fx.z.object({
@@ -784,6 +805,8 @@ vec4 effect_color(EffectInput i) {
       transition: () => transition,
       /** The effects package (null with fx=0), for specs that attach by hand. */
       fx,
+      /** doc=tiles: the 3D Tiles custom layer under `id` (@maplibre-yaml/3d-tiles: stats(), whenDrawn()), or undefined. */
+      tiles: (id) => el.getMap()?.getLayer(id)?.implementation,
       /** The attached screen placements (first scene). */
       screen: () => scenes().flatMap((s) => s.screen),
       async whenScreenReady() {

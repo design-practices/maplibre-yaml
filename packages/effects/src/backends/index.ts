@@ -11,7 +11,9 @@
  * code a lazy chunk (`backends/screen.js`); `fills` and `lines` are small
  * synchronous stubs whose implementations are the lazy entries
  * `backends/fills.js` and `backends/lines.js`, fetched on the first fill
- * or line effect's attach (KTD14).
+ * or line effect's attach (KTD14). `tiles` (ml-3mwb.7.17) shades a
+ * document's `3d-tiles` layers, the mesh @maplibre-yaml/3d-tiles draws;
+ * its implementation is the lazy entry `backends/tiles.js`.
  *
  * @experimental
  */
@@ -21,6 +23,7 @@ import { extrusions } from "./extrusions/backend";
 import { screen } from "./screen/index";
 import { fills } from "./fills";
 import { lines } from "./lines";
+import { tiles } from "./tiles";
 
 /** @experimental */
 export const backends = {
@@ -32,9 +35,10 @@ export const backends = {
   fills,
   /** Shader effects on `line` layers: `i.along`, `i.across`, `i.width` (lazy; mercator only). */
   lines,
+  tiles,
 } as const;
 
-export { extrusions, screen, fills, lines };
+export { extrusions, screen, fills, lines, tiles };
 
 /**
  * The layer backends, which an effect without `backend:` attaches through:
@@ -45,7 +49,7 @@ export { extrusions, screen, fills, lines };
  * layer (the reason says which, shared/guard.ts `kindUnbuilt`).
  * @internal
  */
-export const LAYER_BACKENDS: readonly Backend[] = [extrusions, fills, lines];
+export const LAYER_BACKENDS: readonly Backend[] = [extrusions, fills, lines, tiles];
 
 /** The layer backend that draws `layerType`, if one does. @internal */
 export function backendFor(layerType: string | undefined): Backend | undefined {

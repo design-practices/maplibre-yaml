@@ -28,8 +28,8 @@ export type ContractKind =
   | "fill"
   | "line"
   | "frame"
-  | "model"
   | "tiles"
+  | "model"
   | "circle"
   | "symbol"
   | "heatmap"
@@ -44,15 +44,17 @@ export interface ContractKindDoc {
   status: "built" | "pending";
 }
 
-// The kinds, in the order the guide lists them.
+// The kinds, in the order the guide lists them. A 3D Tiles mesh is a document
+// `3d-tiles` layer, which @maplibre-yaml/3d-tiles draws in a MapLibre custom
+// layer (its `layerType` names the document's type, not MapLibre's "custom").
 export const CONTRACT_KINDS: readonly ContractKindDoc[] = [
   { id: "wall", label: "Extrusion walls", layerType: "fill-extrusion", status: "built" },
   { id: "roof", label: "Extrusion roofs", layerType: "fill-extrusion", status: "built" },
   { id: "fill", label: "Fills", layerType: "fill", status: "built" },
   { id: "line", label: "Lines", layerType: "line", status: "built" },
   { id: "frame", label: "The whole frame (screen passes)", layerType: null, status: "built" },
+  { id: "tiles", label: "3D Tiles meshes", layerType: "3d-tiles", status: "built" },
   { id: "model", label: "glTF models", layerType: null, status: "pending" },
-  { id: "tiles", label: "3D Tiles meshes", layerType: null, status: "pending" },
   { id: "circle", label: "Circles", layerType: "circle", status: "pending" },
   { id: "symbol", label: "Symbols (icons and text)", layerType: "symbol", status: "pending" },
   { id: "heatmap", label: "Heatmaps", layerType: "heatmap", status: "pending" },
@@ -115,7 +117,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: S("(along the segment, across the stroke): v is 0 on the stroke's left edge and 1 on its right"),
       frame: N(FRAME_LAYER),
       model: N("a model's surfaces are not walls or roofs (its texture coordinates are not the contract's uv)"),
-      tiles: N("a 3D Tiles mesh has no walls or roofs (its texture coordinates are not the contract's uv)"),
+      tiles: N("a 3D Tiles mesh has no walls or roofs (its texture coordinates are not the contract's uv), so hatching and outlines that read uv draw flat: the face's centre"),
       circle: S("the position across the circle's bounding square, (0.5, 0.5) at its centre"),
       symbol: S("the position across the icon's or glyph's quad"),
       heatmap: N(`a heatmap has ${NO_FACE}`),
@@ -155,7 +157,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: N(`a line is ${FLAT}: straight up`),
       frame: N(FRAME_LAYER),
       model: S("the mesh's normal, turned into the map's east/north/up frame"),
-      tiles: S("the mesh's normal, turned into the map's east/north/up frame"),
+      tiles: S("the mesh's normal, turned into the map's east/north/up frame; a mesh without normals (Google's photorealistic tiles) reads each triangle's faceted normal"),
       circle: N(`a circle is ${FLAT}: straight up`),
       symbol: N("a symbol has no surface normal: straight up"),
       heatmap: N(`a heatmap is ${FLAT}: straight up`),
@@ -195,7 +197,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: N(`a line is ${FLAT}`),
       frame: N(FRAME_LAYER),
       model: S("the mesh's height above the ground"),
-      tiles: S("the mesh's height above the map's ground plane"),
+      tiles: S("world.z: the mesh's height above the map's ground plane, as the layer's ground: sets it"),
       circle: N(`a circle is ${FLAT}`),
       symbol: N(`a symbol is placed on the ground`),
       heatmap: N(`a heatmap is ${FLAT}`),
@@ -215,7 +217,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: N(`a line is ${FLAT}, facing up`),
       frame: N(FRAME_LAYER),
       model: S("true where the mesh's surface faces up"),
-      tiles: S("true where the mesh's surface faces up"),
+      tiles: S("true where the mesh's surface faces up (normal.z > 0.7: on photogrammetry every flat patch, roads included)"),
       circle: N(`a circle is ${FLAT}, facing up`),
       symbol: N("a symbol is a flat layer, as fills are"),
       heatmap: N(`a heatmap is ${FLAT}, facing up`),
@@ -252,7 +254,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: S("the fragment's position on the ground (z 0)"),
       frame: N(FRAME_LAYER),
       model: S("the fragment's position"),
-      tiles: S("the fragment's position"),
+      tiles: S("the fragment's position, from the tileset's centre (fixed when it loads; a planet-spanning tileset's, such as Google's: the map's centre when the effect attached)"),
       circle: S("the fragment's position on the ground (z 0)"),
       symbol: S("the symbol's anchor on the ground (z 0)"),
       heatmap: S("the fragment's position on the ground (z 0)"),
@@ -292,7 +294,7 @@ const DRAFTS: Record<EffectInputName, Draft> = {
       line: S("the feature's hash (its promoteId, else its properties)"),
       frame: N(FRAME_LAYER),
       model: S("the hash of the feature that placed the model; 0 for a model placed without one"),
-      tiles: S("the hash of the mesh's feature ID where the tileset has feature IDs; 0 otherwise"),
+      tiles: S("the hash of the feature's properties (its batch table or property table row), the same in every tile and level of detail that carries them; a tileset with feature IDs but no properties: the ID's hash, per tile; 0 without feature IDs (Google's)"),
       circle: S("the feature's hash (its promoteId, else its properties)"),
       symbol: S("the feature's hash (its promoteId, else its properties)"),
       heatmap: N("a heatmap's colour pass draws a density, not features"),

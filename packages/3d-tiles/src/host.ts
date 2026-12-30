@@ -21,7 +21,12 @@
  *   follows the tiles layer's visibility and zoom range (a custom layer has
  *   no source of its own for the control to read);
  * - puts the layer back after a lost WebGL context on maplibre-gl 6, which
- *   rebuilds its style without custom layers (the flow layers' precedent).
+ *   rebuilds its style without custom layers (the flow layers' precedent),
+ *   with its paint and its effect;
+ * - takes an effect (ml-3mwb.7.17 U6): the custom layer names its document
+ *   type (`layerType: "3d-tiles"`), so @maplibre-yaml/effects' `tiles`
+ *   backend attaches an `effect:` on the layer to it and hands it the
+ *   assembled program (`setEffect`, effect.ts).
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -29,6 +34,7 @@ import type { TilesHost, TilesLayerContext, TilesLayerHandle, TilesLayerSpec } f
 import { deviceClass, tilesBudget, type DeviceClass, type TilesBudget } from "./budget";
 import { registerHost } from "./slot";
 import type { SceneStats, TilesScene } from "./scene";
+import type { TilesEffect } from "./effect";
 
 /** The earliest maplibre-gl a `3d-tiles` layer draws on (core's `TILES_RUNTIME_FLOOR`). */
 export const TILES_RUNTIME_FLOOR = "5.24.0";
@@ -121,9 +127,13 @@ export const attributionId = (layerId: string) => `${layerId}:3d-tiles-attributi
 export class TilesCustomLayer {
   readonly type = "custom";
   readonly renderingMode = "3d";
+  /** The document's layer type: what @maplibre-yaml/effects reads in place of MapLibre's "custom" (write once). */
+  readonly layerType = "3d-tiles";
   private scene: TilesScene | null = null;
   private removed = false;
   private paint: Record<string, unknown>;
+  private effect: TilesEffect | null = null;
+  private map: MapLibreMap | null = null;
   /** Why it draws nothing (no WebGL2, the peers didn't load), once known. */
   unavailable: string | null = null;
   /** Settles once the scene is built (or can't be). */
@@ -142,6 +152,7 @@ export class TilesCustomLayer {
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext | WebGLRenderingContext): void {
     this.removed = false;
+    this.map = map;
     this.ready = this.build(map, gl);
   }
 
@@ -174,6 +185,7 @@ export class TilesCustomLayer {
         context: this.context,
         budget,
         decoders: decoderPaths(this.options, mod.THREE_REVISION),
+        effect: this.effect,
       });
     } catch (error) {
       this.unavailable = `The 3d-tiles layer "${this.id}" is not drawn: ${error instanceof Error ? error.message : String(error)}`;
@@ -213,6 +225,24 @@ export class TilesCustomLayer {
   setPaint(paint: Record<string, unknown>): void {
     this.paint = { ...paint };
     this.scene?.setPaint(this.paint);
+  }
+
+  /** Shade the mesh with an effect (from @maplibre-yaml/effects' `tiles` backend), or (null) draw it unshaded again. */
+  setEffect(effect: TilesEffect | null): void {
+    this.effect = effect;
+    this.scene?.setEffect(effect);
+    this.map?.triggerRepaint();
+  }
+
+  /** The effect as last set. */
+  currentEffect(): TilesEffect | null {
+    return this.effect;
+  }
+
+  /** Settles once the scene is built and has drawn its visible tiles (with the effect, when one is set). */
+  async whenDrawn(): Promise<void> {
+    await this.ready;
+    await this.scene?.whenDrawn();
   }
 
   /** The scene's state; `null` until it is built. */
@@ -337,9 +367,10 @@ export function createTilesHost(options: TilesHostOptions = {}): TilesHost {
         dropAttribution();
         layer.dispose();
       };
-      const make = (paint: Record<string, unknown>) => {
+      const make = (paint: Record<string, unknown>, effect: TilesEffect | null = null) => {
         const made = new TilesCustomLayer(spec.id, spec, context, options, url, cleanup);
         made.setPaint(paint);
+        made.setEffect(effect);
         return made;
       };
       // A lost context: maplibre-gl 6 rebuilds the style without custom
@@ -348,7 +379,7 @@ export function createTilesHost(options: TilesHostOptions = {}): TilesHost {
         const put = () => {
           if (done || map.getLayer(spec.id) || !placement) return;
           layer.dispose();
-          layer = make(layer.currentPaint());
+          layer = make(layer.currentPaint(), layer.currentEffect());
           const before = placement.next && map.getLayer(placement.next) ? placement.next : undefined;
           map.addLayer(layer as never, before);
           if (placement.minzoom !== undefined || placement.maxzoom !== undefined) {

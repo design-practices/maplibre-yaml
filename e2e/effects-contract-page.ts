@@ -64,6 +64,9 @@ export function atLeast(version: string, floor: string): boolean {
   return true;
 }
 
+/** Core's notice for a `3d-tiles` layer below its floor (packages/core/src/renderer/tiles-layers.ts `tilesFloorMessage`). */
+const TILES_FLOOR_NOTICE = /The 3d-tiles layer "[^"]+" is not drawn: it needs maplibre-gl 5\.24\.0 or later \(running [^)]+\)\. (Its fallback: layer is shown instead|Nothing is drawn in its place \(it has no fallback:\))\./;
+
 /**
  * Collect page errors, console errors, `[effects]` warnings and off-origin
  * requests (each error fails the hermetic suite: every tile, style and
@@ -75,6 +78,9 @@ export async function guard(page: Page): Promise<{ errors: string[]; warnings: s
   const warnings: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
+    // Below the 3D Tiles floor (5.24) a `3d-tiles` layer is its fallback: and the map says so once, as an
+    // error notice (core's KTD5 wording): the one console error a demo with a 3D Tiles mesh expects there.
+    if (m.type() === "error" && !atLeast(VENDOR_VERSION, "5.24.0") && TILES_FLOOR_NOTICE.test(m.text())) return;
     if (m.type() === "error") errors.push(`console: ${m.text()}`);
     if (m.type() === "warning" && m.text().startsWith("[effects]")) warnings.push(m.text());
   });

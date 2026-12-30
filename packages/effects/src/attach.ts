@@ -243,12 +243,14 @@ function attachOne(
     // The backend: the definition's own when it names one (deprecated:
     // pinned, and its probe reports a layer it does not draw, as before),
     // else the one that draws this layer's type (write once, KTD4).
+    // A custom layer that names its document type (a 3D Tiles mesh: "3d-tiles") is drawn as that type.
     let backend = definition.backend;
     if (!backend) {
-      const layer = (map.getLayer?.(layerId) ?? undefined) as { type?: string } | undefined;
-      backend = backendFor(layer?.type);
+      const layer = (map.getLayer?.(layerId) ?? undefined) as { type?: string; implementation?: { layerType?: string } } | undefined;
+      const type = layer?.implementation?.layerType ?? layer?.type;
+      backend = backendFor(type);
       if (!backend) {
-        failure = layer ? kindUnbuilt(String(layer.type)) : `layer "${layerId}" is not in the map`;
+        failure = layer ? kindUnbuilt(String(type)) : `layer "${layerId}" is not in the map`;
         warnOnce(notDrawnWarning(effect.type, layerId, failure));
         return;
       }

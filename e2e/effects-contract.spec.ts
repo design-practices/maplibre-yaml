@@ -37,6 +37,15 @@
  * static with one warning naming the kind, and the built-ins and one effect
  * per look, unpinned, drawing on all three kinds.
  *
+ * The 3D Tiles kind (ml-3mwb.7.17 U6): its Mercator cell's demo is doc=tiles
+ * (the fixture tileset beside a fill, a line and an extrusion: the towers in
+ * the right-most column), its globe cell's doc=tiles-globe (the fixture 40x
+ * on the sphere). A `3d-tiles` layer is a MapLibre custom layer whose
+ * implementation names the document type, which is how this file (as the
+ * effects package) reads its kind. Below its 5.24 floor the layer is never
+ * a mesh: core draws its `fallback:`, and the floor notice is the one
+ * console error those legs expect (effects-contract-page.ts `guard`).
+ *
  * Then the guide's examples (ml-3mwb.7 U7): AE1 on doc=contract (one effect
  * shades the fill, the line and the extrusion, and the screen pass runs over
  * them), AE2 on doc=neutral (a fill reads i.along at its neutral value, 0),
@@ -93,6 +102,12 @@ const near = (c: readonly [number, number, number], tol = 2): Rgb => (r, g, b) =
 // contract.yaml's palette pass, as the colours it prints
 const PALETTE = [[0x23, 0x1f, 0x3a], [0xe0, 0x45, 0x7b], [0x2a, 0x9d, 0x8f], [0xf2, 0xe8, 0xcf]] as const;
 
+// tiles.yaml's columns: the park, the zigzag, the block, then the towers (the 3D Tiles mesh) from 0.71 on.
+const TOWERS = [0.71, 1] as const;
+// contract-shade's inks at full strength, strictly: the fixture's own orange (its static look) is neither
+const pinkStrict: Rgb = (r, g, b) => r - g > 100 && b - g > 30;
+const tilesInk: Rgb = (r, g, b) => pinkStrict(r, g, b) || teal(r, g, b);
+
 const PROBES: Record<string, Probe> = {
   // doc=contract&screen=: the block's walls teal (right column)
   wall: { ink: teal, region: RIGHT, min: 0.003, max: 0.0002, warning: LAYER_WARNING },
@@ -104,11 +119,13 @@ const PROBES: Record<string, Probe> = {
   line: { ink: pink, region: MIDDLE, min: 0.004, max: 0.0002, warning: LAYER_WARNING },
   // doc=contract: the palette pass prints the dark ground (#14181c) in its first ink, #231f3a
   frame: { ink: near(PALETTE[0]), min: 0.5, max: 0.001, warning: /^\[effects\] screen pass not drawn \(/ },
+  // doc=tiles&screen= / doc=tiles-globe: the towers' walls teal and tops pink, where the static mesh is orange
+  tiles: { ink: tilesInk, region: TOWERS, min: 0.004, max: 0.0002, warning: LAYER_WARNING },
 };
 
 const fmt = (x: number) => `${(100 * x).toFixed(2)}%`;
 /** The matrix kinds a layer type's effect draws (an extrusion draws walls and roofs). */
-const KINDS_OF: Record<string, readonly string[]> = { fill: ["fill"], line: ["line"], "fill-extrusion": ["wall", "roof"], circle: ["circle"] };
+const KINDS_OF: Record<string, readonly string[]> = { fill: ["fill"], line: ["line"], "fill-extrusion": ["wall", "roof"], circle: ["circle"], "3d-tiles": ["tiles"] };
 
 for (const cell of MATRIX) {
   const title = `${cell.kind} × ${cell.projection}`;
@@ -142,7 +159,14 @@ async function draws(page: Page, cell: Cell, probe: Probe) {
     expect(state.fxLayers.some((id) => id.startsWith("::fx-screen")), state.order.join(", ")).toBe(true);
   } else {
     // the demo's effects on this cell's kind (doc=globe also carries kinds still pending on the sphere)
-    const types = await page.evaluate((ids) => ids.map((id) => (window as any).__fx.map.getLayer(id)?.type as string), state.effects.map((e) => e.layerId));
+    // a layer's type as the effects package reads it: a custom layer naming its document type (a 3D Tiles mesh) is that type
+    const types = await page.evaluate((ids) =>
+      ids.map((id) => {
+        const l = (window as any).__fx.map.getLayer(id);
+        return (l?.implementation?.layerType ?? l?.type) as string;
+      }),
+      state.effects.map((e) => e.layerId)
+    );
     const mine = state.effects.filter((_, k) => (KINDS_OF[types[k]!] ?? []).includes(cell.kind));
     expect(mine.length, `an effect on a ${cell.kind} is attached`).toBeGreaterThan(0);
     mineIds = mine.map((e) => e.layerId);
@@ -357,6 +381,15 @@ async function absent(page: Page, cell: Cell, probe: Probe) {
  */
 const CONTRACT = EXAMPLES.find((e) => e.id === "write-once")!.demo;
 const NEUTRAL = EXAMPLES.find((e) => e.id === "neutral-values")!.demo;
+/** AE1 with a 3D Tiles mesh (ml-3mwb.7.17): tiles.yaml's four columns, the towers right-most. */
+const TILES = EXAMPLES.find((e) => e.id === "tiles")!.demo;
+const TILES_COLUMNS = [
+  { layerId: "park", kind: "fill", backend: "fills" },
+  { layerId: "zigzag", kind: "line", backend: "lines" },
+  { layerId: "block", kind: "fill-extrusion", backend: "extrusions" },
+  { layerId: "towers", kind: "3d-tiles", backend: "tiles" },
+] as const;
+const TILES_SPLITS = [0, 0.28, 0.51, TOWERS[0], 1];
 
 /** contract-shade's colours, its stripes included (pinkish or tealish): no static layer of contract.yaml has them. */
 const contractInk: Rgb = (r, g, b) => r - g > 40 || (g - r > 30 && b - r > 12);
@@ -466,6 +499,59 @@ test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
+  test("AE1 with a 3D Tiles mesh: one effect shades a fill, a line, an extrusion and the mesh, each through its own backend, and the screen pass runs over them (doc=tiles)", async ({ page }) => {
+    const seen = await guard(page);
+    const { errors, warnings } = seen;
+    await open(page, TILES, "fx=0");
+    const still = await shot(page);
+    if (!atLeast(VENDOR_VERSION, "5.24.0")) {
+      // below the 3D Tiles floor the towers are their fallback: (an extrusion) and, below 5, every effect declares absence
+      expect(await page.evaluate(() => (window as any).__fx.map.getLayer("towers")?.type)).toBe("fill-extrusion");
+      if (VENDOR_MAJOR < 5) return guideExampleAbsent(page, seen, TILES, still, 4, 1, TILES_SPLITS);
+    }
+    await open(page, TILES, "screen=");
+    const effects = await attachedWithBackend(page);
+    expect(effects).toHaveLength(4);
+    for (const { layerId, backend } of TILES_COLUMNS) {
+      const fx = effects.find((e: any) => e.layerId === layerId);
+      expect(fx, `contract-shade attached to ${layerId}`).toBeDefined();
+      expect(fx.type).toBe("contract-shade");
+      expect(fx.active, `${layerId}: ${fx.reason}`).toBe(true);
+      expect(fx.backend, `${layerId} is drawn by the backend its type picks`).toBe(backend);
+    }
+    const drawn = await shot(page);
+    // the fill, the line and the extrusion as on doc=contract; the towers by the strict inks (the static mesh is orange)
+    const shaded = columnShares(still, (i) => contractInk(...rgbAt(drawn, i)), TILES_SPLITS);
+    const towers = columnShares(still, (i) => tilesInk(...rgbAt(drawn, i)), TILES_SPLITS)[3]!;
+    const towersStill = columnShares(still, (i) => tilesInk(...rgbAt(still, i)), TILES_SPLITS)[3]!;
+    console.log(`[guide] AE1 + 3D Tiles on ${VENDOR_VERSION}: contract-shade over ${TILES_COLUMNS.map((c, k) => `${c.kind} ${fmt(k < 3 ? shaded[k]! : towers)}`).join(", ")}; the static mesh ${fmt(towersStill)}`);
+    for (const [k, c] of TILES_COLUMNS.slice(0, 3).entries()) expect(shaded[k], `${c.kind}: the one effect shades the shape`).toBeGreaterThan(0.8);
+    expect(towers, "the 3D Tiles mesh: the one effect's inks over its walls and tops").toBeGreaterThan(0.35);
+    expect(towersStill, "the static mesh has none of them").toBeLessThan(0.01);
+    expect(share(still, contractInk, [0, TOWERS[0]]), "the static layers have none of the effect's colours").toBeLessThan(0.0005);
+
+    // the document as written: the palette pass over the scene, the mesh included
+    await open(page, TILES);
+    const state = await fxState(page);
+    expect(state.scenes).toHaveLength(1);
+    expect(state.scenes[0]!.active, state.scenes[0]!.reason).toBe(true);
+    const pass = state.order.findIndex((id) => id.startsWith("::fx-screen"));
+    expect(pass, state.order.join(", ")).toBeGreaterThan(-1);
+    for (const fx of state.effects) {
+      expect(fx.active, `${fx.layerId}: ${fx.reason}`).toBe(true);
+      expect(state.order.indexOf(fx.customLayerId!), `${fx.layerId}'s effect draws before the pass`).toBeLessThan(pass);
+    }
+    const printed = await shot(page);
+    let inks = 0;
+    for (let i = 0; i < printed.data.length; i += 4) if (PALETTE.some((c) => near(c, 1)(...rgbAt(printed, i)))) inks++;
+    const stripes = columnShares(still, (i) => { const [r, g, b] = rgbAt(printed, i); return near(PALETTE[1])(r, g, b) || near(PALETTE[2])(r, g, b); }, TILES_SPLITS);
+    console.log(`[guide] AE1 + 3D Tiles pass on ${VENDOR_VERSION}: ${fmt(inks / (printed.width * printed.height))} in the palette's inks; pink or teal over ${stripes.map(fmt).join(", ")}`);
+    expect(inks / (printed.width * printed.height), "every pixel is one of the palette's inks").toBeGreaterThan(0.99);
+    for (const [k, c] of TILES_COLUMNS.entries()) expect(stripes[k], `${c.kind}: the effect's stripes survive the pass`).toBeGreaterThan(0.3);
+    expect(warnings.filter((w) => LAYER_WARNING.test(w) || w.startsWith("[effects] screen pass not drawn")), warnings.join("\n")).toEqual([]);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
   test("AE2: an effect that reads i.along, on a fill, reads along's neutral value 0 and draws without a warning (doc=neutral)", async ({ page }) => {
     const seen = await guard(page);
     const { errors, warnings } = seen;
@@ -534,8 +620,8 @@ test.describe("the guide's examples (ml-3mwb.7 U7)", () => {
 const GUARD_REASON = new RegExp(
   "^(" +
     [
-      "effects on (extrusions|fills|lines|the whole frame) are not available on (globe|terrain) yet",
-      "terrain is not available for (extrusions|fills|lines|the whole frame) yet",
+      "effects on (extrusions|fills|lines|the whole frame|3D Tiles meshes) are not available on (globe|terrain) yet",
+      "terrain is not available for (extrusions|fills|lines|the whole frame|3D Tiles meshes) yet",
       "(globe|terrain) needs maplibre-gl [0-9.]+ or later \\(running [^)]+\\)",
       "maplibre-gl 5 or later is required( \\(running [^)]+\\))?",
       "effects on circle layers are not available yet",
@@ -570,7 +656,8 @@ test.describe("pending globe and terrain demos declare absence (ml-3mwb.7 U3)", 
         ([ids, names]) => {
           const map = (window as any).__fx.map;
           return ids.map((id) => {
-            const type = map.getLayer(id)?.type as string;
+            const l = map.getLayer(id);
+            const type = (l?.implementation?.layerType ?? l?.type) as string;
             return { type, opacity: names[type] ? map.getPaintProperty(id, names[type]) : undefined };
           });
         },

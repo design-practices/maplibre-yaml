@@ -12,6 +12,15 @@
 //   so `ground: auto` (the root's lowest bound) must draw 40 m at MapLibre's 0.
 // - tileset-large.json: the same towers scaled 40x (2-5 km), so they cover
 //   pixels at globe zooms (z10), where MapLibre draws the sphere.
+// - tileset-facets.json + towers-facets.glb: the towers without normals, as
+//   Google's photorealistic tiles come (an effect's i.normal is then each
+//   triangle's faceted normal; ml-3mwb.7.17 U6).
+// - tileset-meta.json + towers-meta.glb: the towers with an
+//   EXT_structural_metadata property table, a `gml_id` per tower (as
+//   PLATEAU's buildings carry one); towers-meta-swapped.glb (in
+//   tileset-meta-swapped.json) numbers the same towers' feature IDs the
+//   other way round, each keeping its gml_id: an effect's i.feature hashes
+//   the property, so each tower reads the same value in both (U6).
 // - google/: a stand-in for Google's Photorealistic 3D Tiles API, answered
 //   by the spec's route for tile.googleapis.com: root.json spans the planet
 //   (as Google's does: `ground: auto` raycasts) and names its children with a
@@ -65,24 +74,36 @@ function box([cx, cz], w, d, h, feature, out, y0 = 0) {
   }
 }
 
-/** The three towers into `g`. */
-function towers(g) {
-  box([-80, 0], 50, 50, 120, 0, g);
-  box([0, 30], 60, 40, 70, 1, g);
-  box([80, -20], 40, 60, 40, 2, g);
+/** The three towers into `g`, with the feature IDs `ids` (west to east). */
+function towers(g, ids = [0, 1, 2]) {
+  box([-80, 0], 50, 50, 120, ids[0], g);
+  box([0, 30], 60, 40, 70, ids[1], g);
+  box([80, -20], 40, 60, 40, ids[2], g);
   return g;
 }
 
 const mesh = () => ({ pos: [], nrm: [], uv: [], fid: [], idx: [] });
 
-/** A glb of one mesh: orange (or `rgba`), uncompressed, `asset.copyright` as given. */
-function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [0.85, 0.42, 0.18, 1], features = 3 }) {
+/**
+ * A glb of one mesh: orange (or `rgba`), uncompressed, `asset.copyright` as
+ * given; without NORMAL when `normals` is false; with an
+ * EXT_structural_metadata property table of one string property `gml_id`
+ * (row = feature ID) when `names` lists one per feature.
+ */
+function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [0.85, 0.42, 0.18, 1], features = 3, normals = true, names = null }) {
   const f32 = (a) => Buffer.from(new Float32Array(a).buffer);
-  const chunks = [f32(g.pos), f32(g.nrm), f32(g.uv), f32(g.fid), Buffer.from(new Uint16Array(g.idx).buffer)];
+  const chunks = [f32(g.pos), ...(normals ? [f32(g.nrm)] : []), f32(g.uv), f32(g.fid), Buffer.from(new Uint16Array(g.idx).buffer)];
+  const indices = chunks.length - 1;
+  if (names) {
+    const bytes = names.map((n) => Buffer.from(n, "utf8"));
+    const offsets = [0];
+    for (const b of bytes) offsets.push(offsets[offsets.length - 1] + b.length);
+    chunks.push(Buffer.concat(bytes), Buffer.from(new Uint32Array(offsets).buffer));
+  }
   const pad4 = (b, fill = 0) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), fill)]) : b);
   let offset = 0;
   const views = chunks.map((c, i) => {
-    const v = { buffer: 0, byteOffset: offset, byteLength: c.length, target: i === 4 ? 34963 : 34962 };
+    const v = { buffer: 0, byteOffset: offset, byteLength: c.length, ...(i <= indices ? { target: i === indices ? 34963 : 34962 } : {}) };
     offset += pad4(c).length;
     return v;
   });
@@ -90,27 +111,40 @@ function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [
   const min = [0, 1, 2].map((k) => Math.min(...g.pos.filter((_, i) => i % 3 === k)));
   const max = [0, 1, 2].map((k) => Math.max(...g.pos.filter((_, i) => i % 3 === k)));
   const nverts = g.pos.length / 3;
+  const n = normals ? 1 : 0;
   const gltf = {
     asset: { version: "2.0", generator, copyright },
-    extensionsUsed: ["EXT_mesh_features"],
+    extensionsUsed: ["EXT_mesh_features", ...(names ? ["EXT_structural_metadata"] : [])],
+    ...(names
+      ? {
+          extensions: {
+            EXT_structural_metadata: {
+              schema: { id: "fixture", classes: { building: { properties: { gml_id: { type: "STRING" } } } } },
+              propertyTables: [
+                { class: "building", count: names.length, properties: { gml_id: { values: indices + 1, stringOffsets: indices + 2, stringOffsetType: "UINT32" } } },
+              ],
+            },
+          },
+        }
+      : {}),
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
     meshes: [{
       primitives: [{
-        attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, _FEATURE_ID_0: 3 },
-        indices: 4,
+        attributes: { POSITION: 0, ...(normals ? { NORMAL: 1 } : {}), TEXCOORD_0: 1 + n, _FEATURE_ID_0: 2 + n },
+        indices: 3 + n,
         material: 0,
-        extensions: { EXT_mesh_features: { featureIds: [{ featureCount: features, attribute: 0 }] } },
+        extensions: { EXT_mesh_features: { featureIds: [{ featureCount: features, attribute: 0, ...(names ? { propertyTable: 0 } : {}) }] } },
       }],
     }],
     materials: [{ pbrMetallicRoughness: { baseColorFactor: rgba, metallicFactor: 0, roughnessFactor: 1 } }],
     accessors: [
       { bufferView: 0, componentType: 5126, count: nverts, type: "VEC3", min, max },
-      { bufferView: 1, componentType: 5126, count: nverts, type: "VEC3" },
-      { bufferView: 2, componentType: 5126, count: nverts, type: "VEC2" },
-      { bufferView: 3, componentType: 5126, count: nverts, type: "SCALAR" },
-      { bufferView: 4, componentType: 5123, count: g.idx.length, type: "SCALAR" },
+      ...(normals ? [{ bufferView: 1, componentType: 5126, count: nverts, type: "VEC3" }] : []),
+      { bufferView: 1 + n, componentType: 5126, count: nverts, type: "VEC2" },
+      { bufferView: 2 + n, componentType: 5126, count: nverts, type: "SCALAR" },
+      { bufferView: 3 + n, componentType: 5123, count: g.idx.length, type: "SCALAR" },
     ],
     bufferViews: views,
     buffers: [{ byteLength: bin.length }],
@@ -145,6 +179,14 @@ writeFileSync(join(OUT, "towers.glb"), glb(towers(mesh()), { copyright: "maplibr
 writeFileSync(join(OUT, "tileset.json"), tileset("towers.glb"));
 writeFileSync(join(OUT, "tileset-high.json"), tileset("towers.glb", { h: 40 }));
 writeFileSync(join(OUT, "tileset-large.json"), tileset("towers.glb", { scale: 40 }));
+writeFileSync(join(OUT, "towers-facets.glb"), glb(towers(mesh()), { copyright: "maplibre-yaml test fixture", normals: false }));
+writeFileSync(join(OUT, "tileset-facets.json"), tileset("towers-facets.glb"));
+// gml_id by feature ID: west to east the towers are GML[0], GML[1], GML[2] in both (PLATEAU-like ids)
+const GML = ["bldg_6f1c2e", "bldg_a93b07", "bldg_24d8f5"];
+writeFileSync(join(OUT, "towers-meta.glb"), glb(towers(mesh()), { copyright: "maplibre-yaml test fixture", names: GML }));
+writeFileSync(join(OUT, "tileset-meta.json"), tileset("towers-meta.glb"));
+writeFileSync(join(OUT, "towers-meta-swapped.glb"), glb(towers(mesh(), [2, 0, 1]), { copyright: "maplibre-yaml test fixture", names: [GML[1], GML[2], GML[0]] }));
+writeFileSync(join(OUT, "tileset-meta-swapped.json"), tileset("towers-meta-swapped.glb"));
 
 // The Google stand-in. Each tile is a child of a planet-spanning root.
 const GOOGLE = join(OUT, "google");

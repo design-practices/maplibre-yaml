@@ -26,8 +26,11 @@ on export.
 Backends: `backends.extrusions` (`fill-extrusion` layers), `backends.fills`
 (`fill` layers) and `backends.lines` (`line` layers: `i.along`, metres along
 the line and continuous across tile seams, and `i.across`, −1 … +1 across the
-stroke — datastreams and streaks). The fill and line backends load their code
-on first use (`backends/fills.js`, `backends/lines.js`).
+stroke — datastreams and streaks) and `backends.tiles` (`3d-tiles` layers: the
+mesh @maplibre-yaml/3d-tiles draws, maplibre-gl 5.24+). The fill, line and 3D
+Tiles backends load their code on first use (`backends/fills.js`,
+`backends/lines.js`, `backends/tiles.js`); the 3D Tiles one carries no
+three.js — it hands the assembled effect to the mesh's renderer.
 
 ## Use
 

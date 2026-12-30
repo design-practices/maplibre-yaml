@@ -1,0 +1,119 @@
+# The effects contract on a 3D Tiles mesh (ml-3mwb.7.17, the 3D Tiles plan's
+# U6; contract plan AE1): one effect, registered once without `backend:`, on
+# a fill, a line, an extrusion and a 3D Tiles mesh, with a screen pass over
+# the scene. The matrix's demo for the tiles x Mercator cell
+# (packages/effects/src/contract-matrix.json) and the "Writing effects"
+# guide's 3D Tiles example.
+#
+# Hermetic: GeoJSON and the committed fixture tileset
+# (e2e/fixtures/3d-tiles/tileset.json: three towers of 40-120 m at
+# Shinjuku, with normals and a feature ID per tower) over the local
+# background style, in four columns at zoom 15.6: the park (fill), the
+# zigzag (line), the block (fill-extrusion, 40 m) and the towers (3d-tiles).
+# The demo page registers `contract-shade` (doc=tiles): stripes u_period
+# metres apart in the one world frame every kind shares, pink on
+# upward-facing surfaces (fills, lines, roofs, the towers' tops: i.isRoof)
+# and teal on walls (the towers' sides: the mesh's own normals). The
+# `palette` pass then prints the whole frame in four inks.
+#
+# Without @maplibre-yaml/3d-tiles on the page (host=none), or below
+# maplibre-gl 5.24, the towers' `fallback:` renders under the layer's id —
+# grey extrusions of the same footprints — and the same effect shades it
+# as an extrusion (write once). Without the effects package (fx=0) every
+# layer renders as written: the towers orange, as the tileset paints them.
+type: map
+id: contract-tiles
+config:
+  center: [139.68794, 35.6895]
+  zoom: 15.6
+  pitch: 30
+  mapStyle: "{{origin}}/examples/verification/configs/local-style.json"
+sources:
+  park:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[139.68330, 35.69022], [139.68507, 35.69022], [139.68507, 35.68878], [139.68330, 35.68878], [139.68330, 35.69022]]]
+  zigzag:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[139.685949, 35.690311], [139.687497, 35.689906], [139.685949, 35.6895], [139.687497, 35.689094], [139.685949, 35.688689]]
+  block:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[139.688382, 35.689951], [139.68993, 35.689951], [139.68993, 35.689049], [139.688382, 35.689049], [139.688382, 35.689951]]]
+  towers:
+    type: 3d-tiles
+    url: "{{origin}}/e2e/fixtures/3d-tiles/tileset.json"
+    attribution: "3D: maplibre-yaml test fixture"
+  footprints:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { h: 120 }
+          geometry: { type: Polygon, coordinates: [[[139.690539, 35.689275], [139.691092, 35.689275], [139.691092, 35.689725], [139.690539, 35.689725], [139.690539, 35.689275]]] }
+        - type: Feature
+          properties: { h: 70 }
+          geometry: { type: Polygon, coordinates: [[[139.691368, 35.689049], [139.692032, 35.689049], [139.692032, 35.68941], [139.691368, 35.68941], [139.691368, 35.689049]]] }
+        - type: Feature
+          properties: { h: 40 }
+          geometry: { type: Polygon, coordinates: [[[139.692364, 35.68941], [139.692806, 35.68941], [139.692806, 35.689951], [139.692364, 35.689951], [139.692364, 35.68941]]] }
+layers:
+  - id: ground
+    type: background
+    paint:
+      background-color: "#14181c"
+  - id: park
+    type: fill
+    source: park
+    paint:
+      fill-color: "#3a7d44"
+    effect:
+      type: contract-shade
+  - id: zigzag
+    type: line
+    source: zigzag
+    layout:
+      line-join: round
+      line-cap: round
+    paint:
+      line-color: "#ffffff"
+      line-width: 22
+    effect:
+      type: contract-shade
+  - id: block
+    type: fill-extrusion
+    source: block
+    paint:
+      fill-extrusion-color: "#9a9a9a"
+      fill-extrusion-height: 40
+    effect:
+      type: contract-shade
+  - id: towers
+    type: 3d-tiles
+    source: towers
+    effect:
+      type: contract-shade
+    fallback:
+      type: fill-extrusion
+      source: footprints
+      paint:
+        fill-extrusion-color: "#8a8a8a"
+        fill-extrusion-height: ["get", "h"]
+screen:
+  - type: palette
+    colors: ["#231f3a", "#e0457b", "#2a9d8f", "#f2e8cf"]
+    dither: 0
