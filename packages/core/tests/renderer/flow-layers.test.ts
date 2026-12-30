@@ -371,8 +371,8 @@ describe("LayerManager: flow and field layers over grid sources", () => {
   it("a source: naming no grid is refused with the source's name", async () => {
     const { manager } = managed();
     manager.registerSources({ pts: { type: "geojson", data: EMPTY } });
-    await expect(manager.addLayer(field("t", { source: "tmep" }))).rejects.toThrow(/Source "tmep" doesn't exist/);
-    await expect(manager.addLayer(field("u", { source: "pts" }))).rejects.toThrow(/field layer draws a grid source; "pts" is type: geojson/);
+    await expect(manager.addLayer(field("t", { source: "tmep" }))).rejects.toThrow("Source `tmep` doesn't exist. Declare it under `sources:` as a `type: grid` source.");
+    await expect(manager.addLayer(field("u", { source: "pts" }))).rejects.toThrow("A field layer draws a grid source; `pts` is `type: geojson`.");
     // A failed add holds no claim on the source.
     expect(manager.sourceRefCount("pts")).toBe(0);
   });

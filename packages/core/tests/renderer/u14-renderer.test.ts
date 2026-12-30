@@ -293,7 +293,7 @@ describe("fitTo (U14)", () => {
       { onError },
       { places: { type: "geojson", url: "/data/places.geojson" } } as any
     );
-    expect(String(warn.mock.calls[0]![0])).toContain('did you mean "places"?');
+    expect(String(warn.mock.calls[0]![0])).toContain("did you mean `places`?");
     (renderer.getMap() as any).emit("load");
     const fit = onError.mock.calls.find((c) => c[2]?.kind === "fit");
     expect(fit).toBeDefined();

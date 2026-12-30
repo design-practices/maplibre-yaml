@@ -1644,7 +1644,7 @@ export class LayerManager {
     // MapLibre, as before.)
     if (this.claimedLayerIds.has(layer.id)) {
       throw new Error(
-        `Another layer already has id "${layer.id}": the first one is drawn and this ` +
+        `Another layer already has id \`${layer.id}\`: the first one is drawn and this ` +
           `one is skipped. Give each layer its own id.`
       );
     }
@@ -1865,9 +1865,9 @@ export class LayerManager {
           }
           const hint = suggest(sourceId, [...this.namedSources.keys(), ...styleSources]);
           throw new Error(
-            `Source "${sourceId}" doesn't exist.` +
-              (hint ? ` Did you mean "${hint}"?` : "") +
-              ` Declare it under sources:, or name a source from the basemap style.`
+            `Source \`${sourceId}\` doesn't exist.` +
+              (hint ? ` Did you mean \`${hint}\`?` : "") +
+              ` Declare it under \`sources:\`, or name a source from the basemap style.`
           );
         }
       } else {
@@ -1946,8 +1946,8 @@ export class LayerManager {
       this.sourceRefCounts.set(named, (this.sourceRefCounts.get(named) ?? 0) + 1);
       // The parser says both, with a did-you-mean; this is a hand-built document's.
       const spec = this.namedSources.get(named);
-      if (!spec) throw new Error(`Source "${named}" doesn't exist. Declare it under sources: as a type: grid source.`);
-      if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; "${named}" is type: ${String(spec["type"])}.`);
+      if (!spec) throw new Error(`Source \`${named}\` doesn't exist. Declare it under \`sources:\` as a \`type: grid\` source.`);
+      if (!isGridSource(spec)) throw new Error(`A ${type} layer draws a grid source; \`${named}\` is \`type: ${String(spec["type"])}\`.`);
     } else {
       await this.addSource(sourceId, layer, awaitData);
       // Torn down meanwhile: no chunk to download for a map that is gone (ml-vuqw).
@@ -2040,7 +2040,7 @@ export class LayerManager {
           ? `a "$ref" reference, which only the parser resolves (against the document's sources:)`
           : `an unrecognized source (type: ${JSON.stringify((source as any).type)})`;
       throw new Error(
-        `Layer "${layer.id}" has ${detail}. ` +
+        `Layer \`${layer.id}\` has ${detail}. ` +
           `Inline the source or use a block-level named source.`
       );
     }

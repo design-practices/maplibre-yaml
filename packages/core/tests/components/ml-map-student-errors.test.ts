@@ -149,7 +149,7 @@ describe("<ml-map> on-page errors", () => {
         suggestion: "places",
       });
       expect(noticeText(el)).toContain(
-        'fitTo.source "place" names no source in sources: — did you mean "places"? The map keeps its own center and zoom.'
+        "fitTo.source place names no source in sources: — did you mean places? The map keeps its own center and zoom."
       );
     });
 

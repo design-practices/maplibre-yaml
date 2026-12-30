@@ -116,7 +116,11 @@ test.describe("layer problems keep the map working (ml-aot.15)", () => {
     // this local page, closed (one click away) on a published site.
     expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the site's author");
     expect(await page.locator("#map .ml-map-notice details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(true);
-    expect(shown).toContain('Layer typo-layer isn\'t drawn: Source "citeis" doesn\'t exist. Did you mean "cities"?');
+    expect(shown).toContain("Layer typo-layer isn't drawn: Source citeis doesn't exist. Did you mean cities?");
+    // Every id in the notice is code, one way (ui-review W9).
+    for (const id of ["typo-layer", "citeis", "cities"]) {
+      await expect(notice.locator("code").filter({ hasText: new RegExp(`^${id}$`) }).first()).toBeVisible();
+    }
     expect(shown).toContain("Data file data/citys.geojson didn't load (404 Not Found), so layer missing-data has no data.");
     expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/citys\.geojson/);
     // MapLibre's own `data: <url>` reads the same: the layer, not `missing-native-source`, and no AJAXError (ui-review W2).
@@ -199,7 +203,7 @@ test.describe("src fetch failures (ml-aot.13)", () => {
     expect(layer).toEqual({ type: "line", sources: ["walk-source"] });
     await expect(page.locator("#map .ml-map-notice")).toBeVisible({ timeout: 30_000 });
     const shown = await text(page, "#map .ml-map-notice");
-    expect(shown).toContain('Another layer already has id "walk": the first one is drawn and this one is skipped.');
+    expect(shown).toContain("Another layer already has id walk: the first one is drawn and this one is skipped.");
     expect(errors).toEqual([]);
   });
 

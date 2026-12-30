@@ -953,7 +953,7 @@ describe("LayerManager", () => {
       const second = manager.addLayer(inline("walk", "circle") as any);
       await first;
       await expect(second).rejects.toThrow(
-        'Another layer already has id "walk": the first one is drawn and this one is skipped. Give each layer its own id.'
+        "Another layer already has id `walk`: the first one is drawn and this one is skipped. Give each layer its own id."
       );
       expect(mockMap.addSource).toHaveBeenCalledTimes(1);
       expect(mockMap.addLayer).toHaveBeenCalledTimes(1);
@@ -962,7 +962,7 @@ describe("LayerManager", () => {
 
     it("a layer that failed to add does not hold its id", async () => {
       const bad = { id: "walk", type: "line", visible: true, toggleable: false, source: "nope" };
-      await expect(manager.addLayer(bad as any)).rejects.toThrow(/Source "nope" doesn't exist/);
+      await expect(manager.addLayer(bad as any)).rejects.toThrow("Source `nope` doesn't exist.");
       await expect(manager.addLayer(inline("walk", "line") as any)).resolves.toBeUndefined();
     });
 

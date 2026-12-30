@@ -518,8 +518,8 @@ export function describeDataProblem(
 /** `config.fitTo.source` names no source (ml-aot.51). */
 export function describeFitToProblem(source: string, suggestion?: string): string {
   return (
-    `fitTo.source "${source}" names no source in sources:` +
-    (suggestion ? ` — did you mean "${suggestion}"?` : ".") +
+    `\`fitTo.source\` \`${source}\` names no source in \`sources:\`` +
+    (suggestion ? ` — did you mean \`${suggestion}\`?` : ".") +
     " The map keeps its own center and zoom."
   );
 }

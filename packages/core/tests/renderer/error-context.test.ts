@@ -133,7 +133,7 @@ describe("MapRenderer error context", () => {
     expect(fatal).toBe(false);
     expect(context).toEqual({ kind: "layer", layerId: "typo" });
     expect((error as Error).message).toBe(
-      'Source "citeis" doesn\'t exist. Did you mean "cities"? Declare it under sources:, or name a source from the basemap style.'
+      "Source `citeis` doesn't exist. Did you mean `cities`? Declare it under `sources:`, or name a source from the basemap style."
     );
   });
 });

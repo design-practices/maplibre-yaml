@@ -195,8 +195,8 @@ function resolveFitTo(
     return {
       kind: 'unsupported',
       reason:
-        `fitTo.source "${fitTo.source}" names no entry in \`sources:\`` +
-        (suggestion ? ` — did you mean "${suggestion}"?` : '') +
+        `\`fitTo.source\` \`${fitTo.source}\` names no entry in \`sources:\`` +
+        (suggestion ? ` — did you mean \`${suggestion}\`?` : '') +
         ` (inline layer sources cannot be named — move it to \`sources:\`); ${keep}`,
       missing: { suggestion },
     };
@@ -217,7 +217,7 @@ function resolveFitTo(
       fromKnown ?? {
         kind: 'unsupported',
         reason:
-          `fitTo.source "${fitTo.source}" is a ${String(source['type'])} source; only ` +
+          `\`fitTo.source\` \`${fitTo.source}\` is a ${String(source['type'])} source; only ` +
           `GeoJSON sources and COGs have an extent to fit (other tiled sources do not); ${keep}`,
       }
     );
@@ -228,7 +228,7 @@ function resolveFitTo(
     if (bounds) return { kind: 'bounds', bounds };
     return {
       kind: 'unsupported',
-      reason: `fitTo.source "${fitTo.source}" has no coordinates to fit; ${keep}`,
+      reason: `\`fitTo.source\` \`${fitTo.source}\` has no coordinates to fit; ${keep}`,
     };
   }
   if (source['prefetchedData'] !== undefined) {
