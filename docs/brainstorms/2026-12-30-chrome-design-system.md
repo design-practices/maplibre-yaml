@@ -38,13 +38,14 @@ Popups are MapLibre's `Popup` with HTML from `popup-builder.ts` and no styling s
 - **`color-scheme` and `light-dark()`**, available in every modern browser: one declaration per colour, and `color-scheme` can be set per component, so a panel can be forced light over a dark basemap.
 - **WCAG 2.2**: targets at least 24 by 24 CSS px, focus indicators at 3:1 contrast, focus never obscured by author content. Numbers, not opinions.
 - **Datawrapper's legends and the Axis Maps guide**: auto-generated keys with customization, two to five classes, collapse to a panel on small screens, and interactivity only where it earns its cost.
-- **The landing page (ml-0vdf.7)** has already decided DM Serif Display for the wordmark, Geist for text, and that a *look* sets every colour on the page. The chrome tokens inherit those decisions rather than make new ones.
+- **The landing page (ml-0vdf.7)** has already decided DM Serif Display for the wordmark and Geist for text, and it lets a *look* set the page's colours. The chrome takes the typography decision. It does **not** take the colour-from-look idea as its basis: the maintainer wants rational, extensible defaults for every surface, not a palette that depends on which effect is loaded (P0). A look may re-point the semantic tier as an *override*; the default never needs one.
 
 ## 3. Principles
 
+- **P0. Rational defaults, derived not chosen.** Every default value comes from a stated rule, written next to the token: type sizes from one ratio, spacing from a 4-point grid, colours from a neutral ramp with contrast targets, radii and the ring from MapLibre's existing values, durations from two steps. Nothing is hand-tuned without a rationale, nothing is idiosyncratic, and a new surface gets its values by applying the same rules rather than by taste. The reference points are the quiet defaults of Base UI, Radix and `maplibre-theme`'s modern theme, not a signature style.
 - **P1. With MapLibre, not against it.** Same corner spacing (10 px), same radius and ring by default, and a bridge to MapLibre's theme variables. A reader should not be able to tell where MapLibre's controls end and ours begin.
 - **P2. Legible over any basemap.** Light, dark, imagery, or one of the effects looks. Surfaces and text adapt; the chrome never assumes a white map.
-- **P3. One token set everywhere.** Runtime chrome, docs site, playground, landing page: one DTCG file, generated CSS, no second palette anywhere.
+- **P3. One token set everywhere, extensible by tiers.** Runtime chrome, docs site, playground, landing page: one DTCG file, generated CSS, no second palette anywhere. Extension happens by adding a semantic or component token that derives from the primitives, never by adding a new primitive for one surface.
 - **P4. Semantics first, skin second.** Every component has a named anatomy, state as data attributes, dynamic numbers as variables. The default theme is one consumer of those hooks; an author's CSS is another.
 - **P5. Students never need CSS, authors never need to replace a component.** Document keys cover the common cases; tokens cover the look; parts cover the rest; slots stay for full replacement.
 - **P6. Accessible by construction.** WCAG 2.2 AA is an acceptance test, not a guideline: target size, focus appearance, focus not obscured, reduced motion, contrast over the actual basemap.
@@ -92,7 +93,7 @@ One file, `tokens.json` in the W3C Design Tokens format, generates `--nolli-*` C
 
 Typography: the landing page chose Geist. The runtime cannot ship a webfont, so the chrome defaults to a system stack and exposes `--nolli-font`; pages that load Geist set it in one line, and the docs and landing do.
 
-Colour: the landing's rule that *a look sets every colour* means the semantic tier can be re-pointed by a look. The chrome exposes exactly the semantic tokens a look would set.
+Colour: the default is a neutral ramp (one hue-less scale of about ten steps, each step's lightness chosen to meet stated contrast targets against its neighbours) plus one accent, with `light-dark()` pairs derived from the same ramp, so the dark theme is a rule applied to the light one and not a second palette. The notice roles (`info`, `warning`, `error`) are the only chromatic exceptions and each carries its own contrast rationale. A look may re-point the semantic tier as an override through the same tokens (P0 and the landing page's experiments), but the chrome never depends on a look being present.
 
 ### 4e. Modes and the MapLibre bridge
 
@@ -141,7 +142,7 @@ Every interactive target at least 24 by 24 CSS px or spaced to equivalent; focus
 
 - **Independent of the package split.** This work lives in `core/src/components`, `renderer`, `ui`, `scrollytelling` and `i18n/strings.ts`, the runtime side of the map, and touches styles, markup and attributes, not imports. The split's prep touches imports and module boundaries. They can run in parallel with low conflict, or this can start after the lint and knot PRs land; the maintainer's call **[DECISION 6]**.
 - **Before the nolli release, under the current names.** Landing it in 0.13.x means the nolli launch inherits the new chrome instead of shipping the old one with a new name. The CSS class rename the checklist deferred folds in here.
-- **Token file first, shared with the landing page now.** ml-0vdf.7 is deciding colours and type as it goes; the DTCG file should exist before it merges so both consume one source.
+- **Token file first, shared with the landing page now.** ml-0vdf.7 is deciding colours and type as it goes; the DTCG file should exist before it merges so both consume one source. The landing may override the semantic tier per look; the primitives and the rules behind them are the chrome's and are not negotiable per look.
 - **Not in scope:** MapLibre's own controls, the map style, `emit`, the docs site's chrome beyond consuming the tokens.
 
 ## 9. Decisions for the maintainer
