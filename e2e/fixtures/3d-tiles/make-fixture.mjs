@@ -22,13 +22,12 @@
 //   other way round, each keeping its gml_id: an effect's i.feature hashes
 //   the property, so each tower reads the same value in both (U6).
 // - google/: a stand-in for Google's Photorealistic 3D Tiles API, answered
-//   by the spec's route for tile.googleapis.com: root.json spans the planet
-//   (as Google's does: `ground: auto` raycasts) and names its children with a
-//   `session` (as Google's does: the auth plugin carries it on), and the two
-//   tiles carry Google-style `asset.copyright` lines ("Data SIO, NOAA;Google"
-//   and "Google"), so the credits read "Google; Data SIO, NOAA" sorted by
-//   occurrence. a.glb is the towers on a 400 m ground slab, b.glb a slab
-//   beside it.
+//   by the spec's route for tile.googleapis.com, shaped like Google's (see
+//   the section below): an ECEF root box at the Earth's centre, a nested
+//   tileset JSON carrying the `session`, a coarse tile that sags under the
+//   true surface, refined to the towers and a slab at ellipsoidal 40 m; the
+//   fine tiles' `asset.copyright` ("Data SIO, NOAA;Google" and "Google") read
+//   "Google; Data SIO, NOAA" sorted by occurrence.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,9 +87,10 @@ const mesh = () => ({ pos: [], nrm: [], uv: [], fid: [], idx: [] });
  * A glb of one mesh: orange (or `rgba`), uncompressed, `asset.copyright` as
  * given; without NORMAL when `normals` is false; with an
  * EXT_structural_metadata property table of one string property `gml_id`
- * (row = feature ID) when `names` lists one per feature.
+ * (row = feature ID) when `names` lists one per feature; its node carrying
+ * `matrix` (column-major, glTF's y-up frame) when given, as Google's tiles do.
  */
-function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [0.85, 0.42, 0.18, 1], features = 3, normals = true, names = null }) {
+function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [0.85, 0.42, 0.18, 1], features = 3, normals = true, names = null, matrix = null }) {
   const f32 = (a) => Buffer.from(new Float32Array(a).buffer);
   const chunks = [f32(g.pos), ...(normals ? [f32(g.nrm)] : []), f32(g.uv), f32(g.fid), Buffer.from(new Uint16Array(g.idx).buffer)];
   const indices = chunks.length - 1;
@@ -129,7 +129,7 @@ function glb(g, { copyright, generator = "maplibre-yaml spike fixture", rgba = [
       : {}),
     scene: 0,
     scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0 }],
+    nodes: [{ mesh: 0, ...(matrix ? { matrix } : {}) }],
     meshes: [{
       primitives: [{
         attributes: { POSITION: 0, ...(normals ? { NORMAL: 1 } : {}), TEXCOORD_0: 1 + n, _FEATURE_ID_0: 2 + n },
@@ -188,35 +188,104 @@ writeFileSync(join(OUT, "tileset-meta.json"), tileset("towers-meta.glb"));
 writeFileSync(join(OUT, "towers-meta-swapped.glb"), glb(towers(mesh(), [2, 0, 1]), { copyright: "maplibre-yaml test fixture", names: [GML[1], GML[2], GML[0]] }));
 writeFileSync(join(OUT, "tileset-meta-swapped.json"), tileset("towers-meta-swapped.glb"));
 
-// The Google stand-in. Each tile is a child of a planet-spanning root.
+// The Google stand-in, shaped like Google's Photorealistic 3D Tiles (ml-d0gv):
+// - root.json: a box centred at the Earth's centre, half-axes past the
+//   planet's radius, no transform, no content; its one child's content is a
+//   nested tileset JSON named with the `session` (the auth plugin carries it
+//   on to every later request, which names none);
+// - coarse.json: one coarse tile 222 km across (2 x 2 degrees), content
+//   coarse.glb: the ellipsoid surface at 40 m (Tokyo's ellipsoidal ground,
+//   the geoid ~37 m above the ellipsoid) as two flat triangles from its
+//   corners, so mid-tile the mesh sags ~1.9 km under the true surface, as a
+//   coarse level of detail of a curved planet does; credits "Data SIO,
+//   NOAA;Landsat / Copernicus";
+// - its REPLACE children, geometricError 0: a.glb (the towers on a 400 m
+//   slab) and b.glb (a slab beside it), standing at ellipsoidal 40 m.
+// Every glb carries its ECEF place as its node's `matrix` in glTF's y-up
+// frame (positions small and local), no tile transform: Google's layout.
+// Bounding volumes are ECEF oriented boxes.
 const GOOGLE = join(OUT, "google");
 mkdirSync(GOOGLE, { recursive: true });
+const SESSION = "fixture-session-1";
+const GROUND = 40;
+/** Column-major product a*b of 4x4s. */
+const mul = (a, b) => {
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  return o;
+};
+// glTF y-up to 3D Tiles z-up (x, y, z) -> (x, -z, y), and back.
+const Y_UP_TO_Z_UP = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
+const Z_UP_TO_Y_UP = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+/** A glTF node matrix (y-up) that puts local y-up metres (x east, y up, z south) at lng/lat/h in ECEF. */
+const nodeMatrix = (lng, lat, h) => mul(Z_UP_TO_Y_UP, mul(enuToEcef(lng, lat, h), Y_UP_TO_Z_UP));
+/** An ECEF oriented box: east/north/up half-sizes around the ENU point (e, n, u) at the anchor. */
+function ecefBox(e, n, u, he, hn, hu, h = GROUND) {
+  const m = enuToEcef(LNG, LAT, h);
+  const c = [0, 1, 2].map((k) => m[12 + k] + m[k] * e + m[4 + k] * n + m[8 + k] * u);
+  return [...c, ...[0, 1, 2].map((k) => m[k] * he), ...[0, 1, 2].map((k) => m[4 + k] * hn), ...[0, 1, 2].map((k) => m[8 + k] * hu)];
+}
+/** ECEF of lng/lat/h (WGS84). */
+function ecef(lngDeg, latDeg, h) {
+  const t = enuToEcef(lngDeg, latDeg, h);
+  return [t[12], t[13], t[14]];
+}
+/** ECEF to the anchor's local y-up frame (x east, y up, z south) at height `h0`. */
+function toLocal(p, h0) {
+  const m = enuToEcef(LNG, LAT, h0);
+  const d = [p[0] - m[12], p[1] - m[13], p[2] - m[14]];
+  const dot = (k) => d[0] * m[k] + d[1] * m[k + 1] + d[2] * m[k + 2];
+  return [dot(0), dot(8), -dot(4)];
+}
+
+// The towers on a slab (a) and a slab beside it (b), at GROUND.
 const slab = (g, [cx, cz], size) => box([cx, cz], size, size, 1, 3, g, -1);
 const a = towers(mesh());
 slab(a, [0, 0], 400);
-writeFileSync(join(GOOGLE, "a.glb"), glb(a, { copyright: "Data SIO, NOAA;Google", generator: "maplibre-yaml Google stand-in", features: 4 }));
+const fine = { generator: "maplibre-yaml Google stand-in", features: 4, normals: false, matrix: nodeMatrix(LNG, LAT, GROUND) };
+writeFileSync(join(GOOGLE, "a.glb"), glb(a, { ...fine, copyright: "Data SIO, NOAA;Google" }));
 const b = mesh();
 slab(b, [400, 0], 400);
-writeFileSync(join(GOOGLE, "b.glb"), glb(b, { copyright: "Google", generator: "maplibre-yaml Google stand-in", features: 4 }));
-const SESSION = "fixture-session-1";
-const child = (uri, east) => {
-  const dLng = (east + 200) / 90420, dLng0 = (east - 200) / 90420, dLat = 200 / 110950;
-  return {
-    transform: enuToEcef(LNG, LAT, H),
-    boundingVolume: { region: [(LNG + dLng0) * R, (LAT - dLat) * R, (LNG + dLng) * R, (LAT + dLat) * R, -2, 130] },
-    geometricError: 0,
+writeFileSync(join(GOOGLE, "b.glb"), glb(b, { ...fine, copyright: "Google" }));
+
+// The coarse tile: the ellipsoid at GROUND from its four corners (2 x 2 degrees), two triangles.
+const coarse = mesh();
+const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => toLocal(ecef(LNG + x, LAT + y, GROUND), GROUND));
+for (const p of corners) {
+  coarse.pos.push(...p);
+  coarse.nrm.push(0, 1, 0);
+  coarse.uv.push(0, 0);
+  coarse.fid.push(0);
+}
+coarse.idx.push(0, 1, 2, 0, 2, 3); // counter-clockwise seen from above (y up, z south)
+writeFileSync(
+  join(GOOGLE, "coarse.glb"),
+  glb(coarse, { copyright: "Data SIO, NOAA;Landsat / Copernicus", generator: "maplibre-yaml Google stand-in", rgba: [0.2, 0.35, 0.25, 1], features: 1, normals: false, matrix: nodeMatrix(LNG, LAT, GROUND) })
+);
+const files = (name, session = false) => `/v1/3dtiles/datasets/fixture/files/${name}${session ? `?session=${SESSION}` : ""}`;
+writeFileSync(join(GOOGLE, "coarse.json"), JSON.stringify({
+  asset: { version: "1.0" },
+  geometricError: 20000,
+  root: {
+    boundingVolume: { box: ecefBox(0, 0, -1000, 112000, 112000, 3000) },
+    geometricError: 20000,
     refine: "REPLACE",
-    content: { uri: `/v1/3dtiles/datasets/fixture/files/${uri}?session=${SESSION}` },
-  };
-};
+    content: { uri: files("coarse.glb") },
+    children: [
+      { boundingVolume: { box: ecefBox(0, 0, 60, 200, 200, 62) }, geometricError: 0, refine: "REPLACE", content: { uri: files("a.glb") } },
+      { boundingVolume: { box: ecefBox(400, 0, 0, 200, 200, 2) }, geometricError: 0, refine: "REPLACE", content: { uri: files("b.glb") } },
+    ],
+  },
+}, null, 2) + "\n");
+const R_EARTH = 7972671; // Google's root box half-axis (m)
 writeFileSync(join(GOOGLE, "root.json"), JSON.stringify({
   asset: { version: "1.0" },
-  geometricError: 1e7,
+  geometricError: 1e100,
   root: {
-    boundingVolume: { region: [-Math.PI, -Math.PI / 2, Math.PI, Math.PI / 2, -1000, 10000] },
-    geometricError: 1e7,
+    boundingVolume: { box: [0, 0, 0, R_EARTH, 0, 0, 0, R_EARTH, 0, 0, 0, R_EARTH] },
+    geometricError: 1e100,
     refine: "REPLACE",
-    children: [child("a.glb", 0), child("b.glb", 400)],
+    children: [{ boundingVolume: { box: ecefBox(0, 0, -1000, 112000, 112000, 3000) }, geometricError: 20000, content: { uri: files("coarse.json", true) } }],
   },
 }, null, 2) + "\n");
 console.log("wrote the 3D Tiles fixtures to", OUT);

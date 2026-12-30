@@ -429,15 +429,21 @@ interface GoogleLog {
   requests: Array<{ path: string; key: string | null; session: string | null }>;
 }
 
-/** Answer tile.googleapis.com from e2e/fixtures/3d-tiles/google (root.json names its tiles with a session). */
-async function routeGoogle(page: Page, log: GoogleLog, refuse = false): Promise<void> {
+/**
+ * Answer tile.googleapis.com from e2e/fixtures/3d-tiles/google (Google's
+ * shape: an ECEF root, a nested tileset named with the session, a coarse
+ * tile refined to fine ones). `fineMs` holds the fine tiles back that long,
+ * as Google's deeper levels arrive after the coarse ones (ml-d0gv).
+ */
+async function routeGoogle(page: Page, log: GoogleLog, refuse = false, fineMs = 0): Promise<void> {
   const cors = { "access-control-allow-origin": "*" };
   await page.route("https://tile.googleapis.com/**", async (route: Route) => {
     const url = new URL(route.request().url());
     log.requests.push({ path: url.pathname, key: url.searchParams.get("key"), session: url.searchParams.get("session") });
     if (refuse) return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: 403, message: "API key not valid." } }), headers: cors });
-    const file = url.pathname === "/v1/3dtiles/root.json" ? "root.json" : /\/files\/([\w-]+\.glb)$/.exec(url.pathname)?.[1];
+    const file = url.pathname === "/v1/3dtiles/root.json" ? "root.json" : /\/files\/([\w-]+\.(?:glb|json))$/.exec(url.pathname)?.[1];
     if (!file) return route.fulfill({ status: 404, body: "not found", headers: cors });
+    if (fineMs > 0 && /^[ab]\.glb$/.test(file)) await new Promise((r) => setTimeout(r, fineMs));
     return route.fulfill({
       status: 200,
       body: readFileSync(join(FIXTURE, "google", file)),
@@ -486,15 +492,66 @@ test.describe("Google Photorealistic 3D Tiles (a stand-in API)", () => {
     expect(style.sources).toEqual(["site"]);
     expect(style.types.filter((t: string) => t !== "background" && t !== "circle" && t !== "custom")).toEqual([]);
 
-    // ground: auto on a planet-spanning root: the lowest hit under the centre (the slab's top, 1 m).
+    // ground: auto on a planet-spanning root: the lowest hit under the centre (the slab's top, 41 m ellipsoidal), from a fine tile.
     expect(stats.groundFrom).toBe("raycast");
-    expect(stats.ground).toBeCloseTo(1, 0);
+    expect(stats.ground).toBeCloseTo(41, 0);
+    expect(stats.groundError).toBe(0);
     expect(stats.errorTarget).toBeGreaterThanOrEqual(20); // Google's recommended setting
     expect(await count(page, ORANGE)).toBeGreaterThan(2000);
 
     // The key is in no notice, no console line.
     expect(await page.evaluate(() => (window as any).__tilesPkg.notices)).toEqual([]);
     expect(logged.join("\n")).not.toContain(KEY);
+    expect(errors).toEqual([]);
+  });
+
+  /** The Google stand-in's layer, sampled: its stats and the mesh's orange pixels. */
+  async function sample(page: Page): Promise<{ stats: Stats; orange: number }> {
+    const stats = await page.evaluate(() => (window as any).__tilesPkg.layer("photoreal").stats());
+    return { stats, orange: await count(page, ORANGE) };
+  }
+
+  // ml-d0gv: in production Google's mesh flashed at the street-zoom first load, then was gone for good (no error):
+  // `ground: auto` grounded on the first, coarse tile under the centre — a coarse level of detail of the curved
+  // planet sags ~1.6 km under the true surface mid-tile — so the fine tiles that replaced it stood 1.6 km up, out
+  // of the camera's view, and with no tile visible Google's credits line was empty. Zooming far out and back
+  // showed them. The stand-in now has Google's shape (an ECEF root, a nested tileset, a coarse tile refined to
+  // fine ones that arrive later), so this is that first load.
+  test("first load at street zoom: the coarse tile never grounds the mesh; the fine mesh and its credits stay for seconds, and after a zoom out and back", async ({ page }) => {
+    const log: GoogleLog = { requests: [] };
+    const errors = await guard(page);
+    await routeGoogle(page, log, false, 1500);
+    await page.goto(`${PAGE}?hud=0&doc=google&google=${KEY}`);
+    await page.waitForFunction(() => !!(window as any).__tilesPkg?.ready);
+    await page.evaluate(() => (window as any).__tilesPkg.ready);
+
+    // While only the coarse tile is in, the ground comes from the fine tiles' bounding volume, not the sagging mesh.
+    await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.layer("photoreal")?.stats?.()?.tilesLoaded ?? 0), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    const early: Stats = await page.evaluate(() => (window as any).__tilesPkg.layer("photoreal").stats());
+    if (early.ground !== null) expect(Math.abs(early.ground - 41)).toBeLessThan(100);
+
+    await drawn(page, "photoreal", 2);
+    // The credits follow the visible tiles at most every 500 ms: the coarse tile's give way to the fine ones'.
+    await expect.poll(() => page.evaluate(() => (window as any).__tilesPkg.layer("photoreal").stats().credits)).toEqual(["Google", "Data SIO, NOAA"]);
+    // Over three seconds the fine mesh stays drawn, grounded on itself, its credits in the Google block.
+    for (let i = 0; i < 4; i++) {
+      const { stats, orange } = await sample(page);
+      expect(orange, `orange pixels at sample ${i}`).toBeGreaterThan(2000);
+      expect(stats.tilesVisible).toBeGreaterThanOrEqual(2);
+      expect(stats.groundFrom).toBe("raycast");
+      expect(stats.ground).toBeCloseTo(41, 0);
+      expect(stats.credits).toEqual(["Google", "Data SIO, NOAA"]);
+      await page.waitForTimeout(1000);
+    }
+    await expect(page.locator(".ml-map-chrome-bottom-left .ml-map-google-attribution-credits")).toHaveText("Google; Data SIO, NOAA");
+
+    // Zoomed far out and back to the street: the same mesh, at the same ground.
+    await page.evaluate(() => (window as any).__tilesPkg.map().jumpTo({ zoom: 8, pitch: 0 }));
+    await settle(page);
+    await page.evaluate(() => (window as any).__tilesPkg.map().jumpTo({ zoom: 16.2, pitch: 55 }));
+    const back = await drawn(page, "photoreal", 2);
+    expect(back.ground).toBeCloseTo(41, 0);
+    expect(await count(page, ORANGE)).toBeGreaterThan(2000);
     expect(errors).toEqual([]);
   });
 

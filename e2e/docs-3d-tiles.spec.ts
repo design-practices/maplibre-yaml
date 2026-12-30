@@ -110,7 +110,7 @@ async function docsGuard(page: Page, tileset = "tileset.json"): Promise<Seen> {
     seen.console.push(m.text());
     if (m.type() === "error") seen.errors.push(`console: ${m.text()}`);
   });
-  await page.route("**/*", (route: Route) => {
+  await page.route("**/*", async (route: Route) => {
     const url = new URL(route.request().url());
     if (/^(localhost|127\.0\.0\.1)$/.test(url.hostname) || /^(data|blob):/.test(url.protocol)) return route.continue();
     if (url.origin === "https://tiles.openfreemap.org") {
@@ -134,8 +134,10 @@ async function docsGuard(page: Page, tileset = "tileset.json"): Promise<Seen> {
     }
     if (url.origin === "https://tile.googleapis.com") {
       seen.google.push({ path: url.pathname, key: url.searchParams.get("key") });
-      const file = url.pathname === "/v1/3dtiles/root.json" ? "root.json" : /\/files\/([\w-]+\.glb)$/.exec(url.pathname)?.[1];
+      const file = url.pathname === "/v1/3dtiles/root.json" ? "root.json" : /\/files\/([\w-]+\.(?:glb|json))$/.exec(url.pathname)?.[1];
       if (!file) return route.fulfill({ status: 404, body: "not found", headers: CORS });
+      // Google's fine tiles arrive after its coarse ones (ml-d0gv: the coarse tile then must not ground the mesh).
+      if (/^[ab]\.glb$/.test(file)) await new Promise((r) => setTimeout(r, 1000));
       return route.fulfill({
         status: 200,
         body: readFileSync(join(FIXTURE, "google", file)),
@@ -333,7 +335,14 @@ test.describe("Google Photorealistic 3D Tiles (/guides/google-photorealistic-3d-
     await expect(block).toBeVisible();
     await expect(block).toContainText("Google Maps");
     await expect(block.locator(".ml-map-google-attribution-credits")).toHaveText("Google; Data SIO, NOAA");
-    expect(await count(page, GOOGLE_MAP, ORANGE)).toBeGreaterThan(1500);
+    // The mesh stays (ml-d0gv: it flashed, then was gone), grounded on its fine tiles.
+    for (let i = 0; i < 3; i++) {
+      expect(await count(page, GOOGLE_MAP, ORANGE), `orange pixels at sample ${i}`).toBeGreaterThan(1500);
+      await page.waitForTimeout(1000);
+    }
+    const stats = await page.evaluate((s) => (document.querySelector(s) as any).getMap().getLayer("photoreal").implementation.stats(), GOOGLE_MAP);
+    expect(stats.groundFrom).toBe("raycast");
+    expect(stats.ground).toBeCloseTo(41, 0);
     // Google is the basemap: the style draws a background, our line and the mesh, nothing else.
     const types = (await layerTypes(page, GOOGLE_MAP)).map((l) => l.slice(l.lastIndexOf(":") + 1));
     expect(types.filter((t) => !["background", "line", "custom", "fill"].includes(t))).toEqual([]);
