@@ -113,12 +113,14 @@ describe("ParamsBuilder", () => {
   it("below the state floor, parameter controls become one declared-absence notice", () => {
     const container = build({
       stateSupported: false,
+      runtime: "4.7.1",
       parameters: { minPop: { type: "range", min: 0, max: 20 } },
       state: { minPop: { default: 5 } },
     });
     expect(container.querySelector("input, select")).toBeNull();
     const notice = container.querySelector(".ml-map-params-notice")!;
-    expect(notice.textContent).toContain("5.6");
+    // What happens, not a false promise of defaults (ui-review W1).
+    expect(notice.textContent).toBe("Parameter controls need maplibre-gl 5.6 or later (this page runs 4.7.1), so they aren't shown.");
   });
 
   it("below the state floor, a time parameter keeps its dropdown beside one notice for the others (ml-nb1.4)", () => {

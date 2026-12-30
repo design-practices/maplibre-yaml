@@ -715,7 +715,7 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     expect(staticImports(code)).toEqual([]);
     expect(dynamicImports(code)).toEqual([]);
     // Wording only the entry has: the fallback decision and the queue live there, not in the chunk.
-    for (const marker of ["setGlobalStateProperty (needs >= 5.6)", "overrides `attributionControl: true`", "Failed to create map"]) {
+    for (const marker of ["layers that read it aren't drawn", "overrides `attributionControl: true`", "Failed to create map"]) {
       expect(code.includes(marker), `chunks/update.js has entry wording: ${marker}`).toBe(false);
     }
     expect(main.includes("so the document's layer is skipped")).toBe(false);
@@ -893,7 +893,7 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
         "The document is empty. Add a map or a story to it.",
         "file-format readers on demand from the folder its script came from",
         "overrides `attributionControl: true`",
-        "setGlobalStateProperty (needs >= 5.6)",
+        "layers that read it aren't drawn",
       ]) {
         expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
         expect(code.includes(marker), `chunks/${name}.js has a copy of entry code: ${marker}`).toBe(false);

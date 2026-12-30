@@ -453,8 +453,46 @@ describe("MapRenderer", () => {
       renderer.getMap().emit("load");
 
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0]![0]).toContain("setGlobalStateProperty");
+      expect(warn.mock.calls[0]![0]).toBe(
+        "[maplibre-yaml] this document declares `state:`, but `global-state` needs maplibre-gl 5.6 or later; layers that read it aren't drawn."
+      );
       warn.mockRestore();
+    });
+
+    it("below 5.6 a layer reading `global-state` isn't drawn, says why with the page's version, and gets no checkbox (ui-review W1)", async () => {
+      runtime.version = "4.7.1";
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onError = vi.fn();
+      renderer = new MapRenderer(
+        container,
+        config,
+        [
+          { id: "pts", label: "Points", type: "circle", source: "s", paint: { "circle-radius": ["global-state", "r"] } },
+          { id: "plain", label: "Plain", type: "circle", source: "s", paint: { "circle-radius": 4 } },
+        ] as any,
+        { parameters: { r: { type: "range", min: 2, max: 12 } }, state: { r: { default: 6 } }, onError } as any
+      );
+      try {
+        // MockMap has no setGlobalStateProperty — that IS the sub-5.6 runtime.
+        const map = renderer.getMap() as any;
+        map.emit("load");
+        const message = "Layer `pts` isn't drawn: it reads `global-state`, which needs maplibre-gl 5.6 or later (this page runs 4.7.1).";
+        await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+        expect(onError).toHaveBeenCalledWith(new Error(message), false, { kind: "layer", layerId: "pts" });
+        expect(warn).toHaveBeenCalledWith(
+          '[maplibre-yaml] Layer "pts" isn\'t drawn: it reads "global-state", which needs maplibre-gl 5.6 or later (this page runs 4.7.1).'
+        );
+        expect(map.addLayer.mock.calls.map(([spec]: [{ id: string }]) => spec.id)).not.toContain("pts");
+        // The panel: a truthful line in place of the controls, and no checkbox for the layer that isn't drawn.
+        expect(container.querySelector(".ml-map-params-notice")!.textContent).toBe(
+          "Parameter controls need maplibre-gl 5.6 or later (this page runs 4.7.1), so they aren't shown."
+        );
+        const toggles = [...container.querySelectorAll(".ml-map-params input[type=checkbox]")].map((input) => input.closest("label")!.textContent);
+        expect(toggles).toEqual(["Plain"]);
+      } finally {
+        runtime.version = undefined;
+        warn.mockRestore();
+      }
     });
 
     it("skips an object entry without `default` instead of passing the object through", () => {

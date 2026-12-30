@@ -349,8 +349,8 @@ describe("below maplibre-gl 5.6 (no setGlobalStateProperty)", () => {
     expect(renderer.getState()).toEqual({ time: "t2" });
     expect(state).toEqual([{ values: { time: "t2" }, changed: ["time"] }]);
     expect(gridUrls("wind")).toEqual(["data/wind-t0.png", "data/wind-t2.png"]);
-    expect(() => renderer.setState({ year: 2020 })).toThrow(/setGlobalStateProperty/);
-    expect(() => renderer.setState({ time: "t1", year: 2020 })).toThrow(/setGlobalStateProperty/);
+    expect(() => renderer.setState({ year: 2020 })).toThrow(/`global-state` needs maplibre-gl 5\.6 or later/);
+    expect(() => renderer.setState({ time: "t1", year: 2020 })).toThrow(/`global-state` needs maplibre-gl 5\.6 or later/);
     expect(renderer.getState()).toEqual({ time: "t2" });
     warn.mockRestore();
   });

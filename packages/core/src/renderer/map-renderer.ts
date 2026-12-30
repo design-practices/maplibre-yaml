@@ -39,7 +39,7 @@ import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, STATE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault, verticalFieldOfViewNotice } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
@@ -606,7 +606,7 @@ export interface MapRendererEvents {
 type StateProvenance = 'default' | 'seed' | 'user';
 
 /** The declared-absence line for a runtime below the state floor. */
-const NO_STATE_SETTER = 'the running maplibre-gl has no setGlobalStateProperty (needs >= 5.6)';
+const noStateSetter = (running: string | undefined) => `\`global-state\` needs ${floorText(STATE_RUNTIME_FLOOR, running)}`;
 
 /**
  * Main class for rendering maps from configuration
@@ -2115,12 +2115,17 @@ export class MapRenderer {
 
   /**
    * Why `layer` isn't drawn on this runtime, as the notice words it after
-   * "isn't drawn: " — a `flow` / `field` layer below its floor — or
-   * `undefined`.
+   * "isn't drawn: " — a `flow` / `field` layer below its floor, or a layer
+   * reading `global-state` below 5.6 (which MapLibre would refuse) — or
+   * `undefined`. The params panel offers no checkbox for such a layer.
    */
   private floorReason(layer: Layer): string | undefined {
     if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
       return `${layer.type} layers need ${floorText(FLOW_RUNTIME_FLOOR, this.mapVersion())}`;
+    }
+    const l = layer as { paint?: unknown; layout?: unknown; filter?: unknown };
+    if (!this.stateSetter() && JSON.stringify([l.paint, l.layout, l.filter]).includes('"global-state"')) {
+      return `it reads \`global-state\`, which needs ${floorText(STATE_RUNTIME_FLOOR, this.mapVersion())}`;
     }
     return undefined;
   }
@@ -2427,7 +2432,8 @@ export class MapRenderer {
     this.seedParameters(options.parameters as Record<string, unknown> | undefined, options.state);
     const toggleableLayers = layers.flatMap((layer) => {
       const l = layer as unknown as Record<string, unknown>;
-      if (!isToggleableLayer(l)) return [];
+      // A layer this runtime doesn't draw (`floorReason`) gets no checkbox: it has its notice.
+      if (!isToggleableLayer(l) || this.floorReason(layer)) return [];
       // Hidden is hidden however it was spelled: `visible: false` or the
       // spec-native `layout: { visibility: "none" }` passthrough — unless
       // the reader toggled it, which outlives a rebuild (KTD6).
@@ -2453,6 +2459,7 @@ export class MapRenderer {
       values: this.getState(),
       toggleableLayers,
       stateSupported: typeof setState === 'function',
+      runtime: this.mapVersion(),
     };
     // A rebuild with nothing left to show (or a hidden panel) takes its slot
     // out of the corner — an empty slot would still take a gap there — and
@@ -2504,7 +2511,7 @@ export class MapRenderer {
       this.notTime(panelConfig.parameters) &&
       typeof setState !== 'function'
     ) {
-      console.warn(`[maplibre-yaml] this document declares \`parameters:\`, but ${NO_STATE_SETTER}; the panel shows a notice instead of controls.`);
+      console.warn(`[maplibre-yaml] this document declares \`parameters:\`, but ${noStateSetter(this.mapVersion())}; the panel shows a notice instead of controls.`);
     }
   }
 
@@ -2537,7 +2544,7 @@ export class MapRenderer {
     if (!state || Object.keys(state).length === 0) return;
     // Below 5.6 a time parameter's key is still recorded (it fills source URLs, ml-nb1.4 U6); the rest warn.
     if (typeof this.stateSetter() !== 'function' && this.notTime(state)) {
-      console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${NO_STATE_SETTER}; \`global-state\` expressions will read null.`);
+      console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${noStateSetter(this.mapVersion())}; layers that read it aren't drawn.`);
     }
     this.syncState(state, Object.keys(state));
   }
@@ -2680,7 +2687,7 @@ export class MapRenderer {
     }
     // Below 5.6 a call with any key but a time parameter's writes nothing (ml-nb1.4 U6).
     if (!this.stateSetter() && this.notTime(values)) {
-      throw new Error(`[maplibre-yaml] setState: ${NO_STATE_SETTER}`);
+      throw new Error(`[maplibre-yaml] setState: ${noStateSetter(this.mapVersion())}`);
     }
     this.emitStateChange(this.writeState(values, 'user'));
     // The panel's controls show the values in place (a playback step keeps focus and an open menu); rebuilt when one can't.

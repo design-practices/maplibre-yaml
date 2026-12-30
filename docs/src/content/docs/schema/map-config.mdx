@@ -619,9 +619,11 @@ Choosing "flat" in the panel lowers every building to 3 metres.
   `controls.playback` plays is left out of the panel: playback is its
   control.
 - **It needs maplibre-gl 5.6 or later.** On an older version the controls
-  are replaced by one notice, while the layer checkboxes still work. A
-  `type: time` parameter is the exception: maplibre-yaml fills it into URLs
-  itself, so it works on any supported version.
+  are replaced by one line saying so, and a layer that reads `global-state`
+  isn't drawn: the map's notice names it, and the panel offers no checkbox
+  for it. Other layers' checkboxes still work. A `type: time` parameter is
+  the exception: maplibre-yaml fills it into URLs itself, so it works on any
+  supported version.
 - The panel's changes fire `ml-map:parameter-change` and
   `ml-map:layer-visibility` ([`<ml-map>` events](/reference/elements/#ml-map-events)).
 - **A page script reads and writes the same values** with the element's

@@ -79,10 +79,10 @@ export const DEFAULT_STRINGS = {
     'for example `<ml-map style="display:block; height:400px">` — or in your CSS: ' +
     "`ml-map { display: block; height: 400px; }`",
 
-  // The params panel (`state:` + `parameters:`) below maplibre-gl 5.6.
+  // The params panel (`state:` + `parameters:`) below maplibre-gl 5.6, in
+  // place of its controls: {version} is the maplibre-gl the page runs.
   "maplibre-yaml.Params.StateUnsupported":
-    "Parameter controls need maplibre-gl ≥ 5.6 (global state); this map renders " +
-    "with the document's defaults.",
+    "Parameter controls need maplibre-gl 5.6 or later (this page runs {version}), so they aren't shown.",
 
   // `controls.playback`: its buttons', speed menu's and jump menu's accessible names.
   "maplibre-yaml.Playback.Play": "Play",

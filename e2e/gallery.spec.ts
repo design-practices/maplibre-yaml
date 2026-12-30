@@ -989,6 +989,38 @@ test.describe("params panel: parameters: + toggleable: drive the map (U8)", () =
     await expect(page.locator(".ml-map-params input")).toHaveCount(0);
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  // ui-review W1: the panel's line and the map's notice say what happens to
+  // a layer that reads `global-state`, and no control is offered that does nothing.
+  test("a layer reading global-state: drawn and driven at 5.6+; below it, not drawn, said truthfully, no checkbox", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    if (vendorHasGlobalState()) {
+      await openExample(page, "params-state-floor", ["pts", "plain"]);
+      await expect(page.locator(".ml-map-params input[type=range]")).toHaveCount(1);
+      await expect(page.locator(".ml-map-params input[type=checkbox]")).toHaveCount(2);
+      await expect(page.locator(".ml-map-notice")).toHaveCount(0);
+      expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
+      return;
+    }
+    await openExample(page, "params-state-floor", ["plain"]);
+    const line =
+      `Layer pts isn't drawn: it reads global-state, which needs maplibre-gl 5.6 or later ` +
+      `(this page runs ${VENDOR_MAPLIBRE_VERSION}).`;
+    await expect(page.locator(".ml-map-notice")).toContainText(line);
+    await expect(page.locator(".ml-map-params-notice")).toHaveText(
+      `Parameter controls need maplibre-gl 5.6 or later (this page runs ${VENDOR_MAPLIBRE_VERSION}), so they aren't shown.`
+    );
+    // `plain` draws and keeps its checkbox; `pts` has none.
+    await expect(page.locator(".ml-map-params input[type=checkbox]")).toHaveCount(1);
+    await expect(page.locator(".ml-map-params label").filter({ hasText: "Plain" })).toHaveCount(1);
+    await expect(page.locator(".ml-map-params label").filter({ hasText: "Points" })).toHaveCount(0);
+    expect(await page.evaluate(() => !!(document.getElementById("map") as any).getMap().getLayer("pts"))).toBe(false);
+    // The notice's line is logged as the map's (non-fatal) error too; nothing else.
+    const others = errors.filter((e) => !/isn't drawn: it reads .global-state./.test(e));
+    expect(others, `page errors:\n${others.join("\n")}`).toEqual([]);
+  });
 });
 
 test.describe("images: declared images register before layers (U6)", () => {

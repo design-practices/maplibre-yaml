@@ -66,10 +66,13 @@ export interface ParamsPanelConfig {
   /** Labeled, toggleable layers, in document order. */
   toggleableLayers?: ToggleableLayer[];
   /**
-   * Whether the runtime supports `setGlobalStateProperty` (≥ 5.6). False
-   * renders the declared-absence notice in place of parameter controls.
+   * Whether the runtime supports `setGlobalStateProperty` (maplibre-gl 5.6
+   * or later). False renders the declared-absence notice in place of
+   * parameter controls.
    */
   stateSupported: boolean;
+  /** The running maplibre-gl version, for that notice. */
+  runtime?: string | undefined;
 }
 
 export interface ParamsPanelCallbacks {
@@ -166,7 +169,7 @@ export class ParamsBuilder {
         noticed = true;
         const notice = document.createElement("div");
         notice.className = "ml-map-params-notice";
-        notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported");
+        notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported", { version: config.runtime ?? "an older one" });
         notice.style.cssText = "max-width:200px;color:#666;";
         panel.appendChild(notice);
       }
