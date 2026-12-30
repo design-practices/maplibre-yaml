@@ -69,6 +69,6 @@ test("on a phone the attribution stays collapsed over the bottom-left playback a
   await expect(attrib).toHaveClass(/maplibregl-compact-show/);
 
   // Below maplibre-gl 5 each flow/field layer reports its floor (flow-field-absence.spec.ts proves those); nothing else may.
-  const unexpected = errors.filter((e) => !/The (flow|field) layer "[\w-]+" is not drawn: it needs maplibre-gl 5\.0\.0/.test(e));
+  const unexpected = errors.filter((e) => !/Layer `[\w-]+` isn't drawn: (flow|field) layers need maplibre-gl 5\.0 or later/.test(e));
   expect(unexpected, `page errors:\n${unexpected.join("\n")}`).toEqual([]);
 });
