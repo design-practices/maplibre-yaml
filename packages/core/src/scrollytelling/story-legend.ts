@@ -138,6 +138,9 @@ export class StoryLegend {
   private destroyed = false;
   /** The `extras` chunk is on its way (or failed: then nothing more is asked). */
   private extrasAsked = false;
+  /** The map's chrome corner the legend stacks past, watched for size changes. */
+  private chromeWatched: HTMLElement | null = null;
+  private chromeObserver: ResizeObserver | null | undefined;
 
   /**
    * @param onProblem - Told, in a notice's words, when the legend's code
@@ -289,14 +292,37 @@ export class StoryLegend {
     this.setOpen(this.readerChoice ?? !this.placement.collapsed, false);
   }
 
-  /** Keep the legend clear of MapLibre's own controls and the rail. */
+  /**
+   * Keep the legend clear of MapLibre's own controls, the map's own chrome
+   * in that corner (its parameters panel, playback, slot children — UI
+   * review L3: the automatic panel sat under the legend at the same 10,10)
+   * and the rail. The chrome corner already sits past MapLibre's controls,
+   * so the legend goes below whichever reaches further, and follows the
+   * chrome's size as it changes.
+   */
   private place(corner: ControlPosition): void {
     const top = corner.startsWith("top");
     const left = corner.endsWith("left");
     const controls = this.host.querySelector<HTMLElement>(
       `:scope > .scrolly-map-container .maplibregl-ctrl-${corner}`
     );
-    const controlsExtent = controls && controls.offsetHeight > 0 ? controls.offsetHeight + 10 : 0;
+    let controlsExtent = controls && controls.offsetHeight > 0 ? controls.offsetHeight + 10 : 0;
+    const container = this.host.querySelector<HTMLElement>(":scope > .scrolly-map-container");
+    const chrome = container?.querySelector<HTMLElement>(`.ml-map-chrome-${corner}`);
+    if (chrome && chrome !== this.chromeWatched) {
+      this.chromeWatched = chrome;
+      this.chromeObserver ??= typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+        this.place(this.placement.corner);
+        this.clearNotice();
+      });
+      this.chromeObserver?.disconnect();
+      this.chromeObserver?.observe(chrome);
+    }
+    if (container && chrome?.childElementCount) {
+      const map = container.getBoundingClientRect();
+      const box = chrome.getBoundingClientRect();
+      controlsExtent = Math.max(controlsExtent, Math.ceil(top ? box.bottom - map.top : map.bottom - box.top));
+    }
     const railOnRight = !left && this.host.querySelector(":scope > .scrolly-map-container > .chapter-markers");
     const style = this.root.style;
     style.top = top ? `${10 + controlsExtent}px` : "";
@@ -369,6 +395,7 @@ export class StoryLegend {
    */
   destroy(): void {
     this.destroyed = true;
+    this.chromeObserver?.disconnect();
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     const container = this.host.querySelector<HTMLElement>(":scope > .scrolly-map-container");
     for (const p of ["top", "left", "transform", "max-width"]) container?.style.removeProperty(`--ml-map-notice-${p}`);

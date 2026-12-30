@@ -1181,6 +1181,52 @@ test.describe("<ml-scrollytelling src> in a plain page", () => {
     // The failure is logged once, as an error, naming the file.
     expect(errors.filter((e) => /ml-scrollytelling/.test(e))).toHaveLength(1);
   });
+
+  // UI review L3: the pinned legend measured only MapLibre's own control
+  // corner, not the map's chrome corner, so with a labelled layer (the
+  // automatic params panel, top-left) the two sat at the same 10,10 and the
+  // legend covered the panel. It now stacks below the panel's corner.
+  for (const vp of [
+    { width: 1280, height: 800, mobile: false },
+    { width: 390, height: 844, mobile: true },
+    { width: 844, height: 390, mobile: true },
+  ]) {
+    test(`the pinned legend and the map's params panel don't overlap (${vp.width}x${vp.height}, ui-review L3)`, async ({ browser, baseURL }) => {
+      const context = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        reducedMotion: "reduce",
+        ...(vp.mobile ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const errors = await guard(page, baseURL!);
+      await page.goto("/examples/verification/story-layout/index.html?doc=legend-params", { waitUntil: "domcontentloaded" });
+      await storyReady(page, "pts");
+      await page.evaluate(() => (document.querySelector("ml-scrollytelling") as any).mapElement.extrasReady());
+      // The automatic panel (or, below maplibre-gl 5.6, its one-line notice) is in the map's top-left corner.
+      const chrome = page.locator("ml-scrollytelling .ml-map-chrome-top-left");
+      await expect(chrome).toBeVisible();
+      const legend = page.locator("ml-scrollytelling .scrolly-legend");
+      // Its own corner rule: top-left (the panel's) but on a phone on its side, whose cards sit left.
+      await expect(legend).toHaveAttribute("data-corner", vp.width === 844 ? "top-right" : "top-left");
+
+      const overlap = async () => {
+        const [a, b] = await Promise.all([chrome.boundingBox(), legend.boundingBox()]);
+        if (!a || !b) return "missing";
+        const x = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const y = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        return x > 0 && y > 0 ? `overlap ${Math.round(x)}x${Math.round(y)}: panel ${JSON.stringify(a)}, legend ${JSON.stringify(b)}` : "clear";
+      };
+      await expect.poll(overlap).toBe("clear");
+      // Opened (a button on phones), the legend still keeps clear of the panel.
+      if ((await page.locator(".scrolly-legend-toggle").getAttribute("aria-expanded")) === "false") {
+        await page.locator(".scrolly-legend-toggle").click();
+        await expect(page.locator(".scrolly-legend-panel")).toBeVisible();
+      }
+      await expect.poll(overlap).toBe("clear");
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+  }
 });
 
 test.describe("<ml-scrollytelling> with inline YAML", () => {
