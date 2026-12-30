@@ -1,0 +1,517 @@
+---
+/**
+ * /landing-b/: the second landing-page proposition, beside /landing/ for
+ * review (ml-0vdf.7). The hero is one screen: the wordmark over the
+ * figure-ground plan of Lower Manhattan, hatched from the map's own tiles
+ * (the Nolli reference, present from the first frame, no scroll needed).
+ * Below it the page is a sequence of panes, each a real document beside its
+ * live map: a plain data map first (live feed, thematic colour, a popup), then
+ * two looks; then a document with a mistake and the card that names its line;
+ * then export, embed, the looks, and the principles.
+ *
+ * Only the pane in view has a map (the gallery's lesson: several effect maps
+ * at once exhaust a phone). Each look is mounted at its demo camera, warm,
+ * from the shared landing modules (src/landing/).
+ */
+import "@fontsource/dm-serif-display/400.css";
+import "@fontsource/dm-serif-display/400-italic.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import { LOOKS, lookVars } from "../landing/looks";
+import { yamlHtml } from "../landing/yaml-html";
+import { playgroundHref } from "../playground/starters.mjs";
+import earthquakesRaw from "../../public/configs/earthquake-tracker.yaml?raw";
+
+const DOCS = "/";
+const GALLERY = "/examples/effects-gallery/";
+const REPO = "https://github.com/design-practices/maplibre-yaml";
+
+const stripModeline = (s: string) => s.split("\n").filter((l) => !l.startsWith("# yaml-language-server")).join("\n").trimEnd();
+const earthquakes = stripModeline(earthquakesRaw).split("\n");
+const earthquakesHtml = yamlHtml(earthquakes);
+
+const watercolour = LOOKS[0]!, kodachrome = LOOKS[1]!;
+const looksHtml = Object.fromEntries(LOOKS.map((l) => [l.id, yamlHtml(l.excerpt, undefined, l.knobs ?? [])]));
+
+/** A document with one mistake: the card names the line and the key it probably meant. */
+const broken = [
+  "type: map",
+  "id: cafes",
+  "config:",
+  "  center: [-73.99, 40.73]",
+  "  zoom: 13",
+  "  mapStyle: \"https://tiles.openfreemap.org/styles/positron\"",
+  "layers:",
+  "  - id: cafes",
+  "    type: cirlce",
+  "    source:",
+  "      type: geojson",
+  "      data:",
+  "        type: FeatureCollection",
+  "        features:",
+  "          - type: Feature",
+  "            geometry: { type: Point, coordinates: [-73.9897, 40.7308] }",
+  "            properties: { name: \"Think Coffee\" }",
+  "    paint:",
+  "      circle-color: \"#b8623a\"",
+  "      circle-radius: 6",
+];
+const brokenHtml = yamlHtml(broken, (i) => (i === 8 ? "y-wrong" : undefined));
+const brokenYaml = broken.join("\n");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>nolli: write a map as a document</title>
+    <meta
+      name="description"
+      content="nolli runs a YAML map document on MapLibre GL: the camera, the data, the layers and the effects on them, in one file. Formerly maplibre-yaml."
+    />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="hero" id="hero">
+      <canvas id="plan" aria-hidden="true"></canvas>
+      <div id="hero-map" class="hero-map" aria-hidden="true"></div>
+      <nav class="nav" aria-label="Site">
+        <a class="nav-mark plate" href="/landing-b/">nolli</a>
+        <div class="nav-links plate">
+          <a href={DOCS}>Docs</a>
+          <a href={GALLERY}>Looks</a>
+          <a href="/playground/">Playground</a>
+          <a href={REPO}>GitHub</a>
+        </div>
+      </nav>
+      <div class="hero-copy">
+        <h1 class="wordmark">nolli</h1>
+        <p class="tag plate">
+          <b>Write a map as a document.</b>
+          <span>One YAML file holds the camera, the data, the layers and the effects on them. nolli runs it on MapLibre GL. Formerly maplibre-yaml.</span>
+        </p>
+        <div class="cta">
+          <a class="btn solid" href={DOCS}>Read the docs</a>
+          <a class="btn line" href="#data">See a document</a>
+        </div>
+      </div>
+      <p class="hero-note plate">Lower Manhattan in plan, drawn from the map's own tiles: buildings against ground and water.</p>
+    </header>
+
+    <main>
+      <section class="pane" id="data" data-pane="data">
+        <div class="pane-doc">
+          <h2>Live data, one file.</h2>
+          <p>The past week's earthquakes from the USGS feed, fetched again every minute, coloured and sized by magnitude. Click one.</p>
+          <pre class="yaml"><code set:html={earthquakesHtml} /></pre>
+          <p class="pane-links">
+            <a href="/configs/earthquake-tracker.yaml" download>earthquake-tracker.yaml</a>
+            <span aria-hidden="true">·</span>
+            <a href={playgroundHref("/configs/earthquake-tracker.yaml")}>Open in the playground</a>
+          </p>
+        </div>
+        <div class="pane-map" data-map="data" data-src="/configs/earthquake-tracker.yaml"></div>
+      </section>
+
+      <section class="pane" id="watercolour" data-pane="watercolour" style={lookVars(watercolour)}>
+        <div class="pane-doc">
+          <h2>A look is the same kind of file.</h2>
+          <p>Lower Manhattan in watercolour, lit by the sun the document sets. Each <code>effect:</code> is a shader the page registers; without it, the layer draws as written. Tap an <button type="button" class="y-knob y-knob-demo" tabindex="-1" aria-hidden="true">underlined</button> value to change it: the map follows.</p>
+          <pre class="yaml"><code set:html={looksHtml.watercolour} /></pre>
+          <p class="pane-links">
+            <a href={`/looks/${watercolour.file}`} download>{watercolour.file}</a>, the whole file
+            <span aria-hidden="true">·</span>
+            <a href={`${GALLERY}#watercolour`}>In the gallery</a>
+          </p>
+        </div>
+        <div class="pane-map" data-map="look" data-look="watercolour"></div>
+      </section>
+
+      <section class="pane" id="kodachrome" data-pane="kodachrome" style={lookVars(kodachrome)}>
+        <div class="pane-doc">
+          <h2>Same city, another document.</h2>
+          <p>Night, in deep blue: light trails on the avenues, a share of windows lit, film grain over the frame.</p>
+          <pre class="yaml"><code set:html={looksHtml.kodachrome} /></pre>
+          <p class="pane-links">
+            <a href={`/looks/${kodachrome.file}`} download>{kodachrome.file}</a>, the whole file
+            <span aria-hidden="true">·</span>
+            <a href={`${GALLERY}#night`}>In the gallery</a>
+          </p>
+        </div>
+        <div class="pane-map" data-map="look" data-look="kodachrome"></div>
+      </section>
+
+      <section class="pane pane-check" id="checks" data-pane="check">
+        <div class="pane-doc">
+          <h2>It checks itself.</h2>
+          <p>A document is validated before it draws. A mistake is named with its line, and a typo with the key it probably meant. Editors get the same from the schema.</p>
+          <pre class="yaml"><code set:html={brokenHtml} /></pre>
+        </div>
+        <div class="pane-map pane-card" data-map="check">
+          <ml-map quiet>
+            <script type="text/yaml" set:html={"\n" + brokenYaml + "\n"} />
+          </ml-map>
+        </div>
+      </section>
+
+      <section class="sec wash">
+        <h2>Plain MapLibre underneath.</h2>
+        <p>Every key either compiles to the MapLibre style spec or declares behaviour the runtime adds: a popup, a refresh, an effect. Export writes the style and says what did not fit.</p>
+        <div class="code">nolli emit map.yaml &gt; style.json</div>
+        <p class="note">Then <code>style.json</code> runs in any MapLibre page with no nolli code at all. <a href="/examples/classics/">Two classics, live beside their export.</a></p>
+      </section>
+
+      <section class="sec">
+        <h2>Put it on a page.</h2>
+        <p>Save the document, then point a <code>&lt;map-doc&gt;</code> element at it. A plain HTML page from a CDN, an Astro site, or a React, Vue or Svelte app: the element is the same in each.</p>
+        <div class="code">&lt;map-doc src="map.yaml"&gt;&lt;/map-doc&gt;</div>
+        <p class="note">Review note: the element running on this page is still <code>&lt;ml-map&gt;</code>; <code>&lt;map-doc&gt;</code> is its name after the rename.</p>
+      </section>
+
+      <section class="sec wash">
+        <h2>Six looks.</h2>
+        <p>Each look is one document and the shaders it registers. Take one as a starting point, or write your own effect against the same contract.</p>
+        <div class="lookgrid">
+          {LOOKS.map((l) => (
+            <a class="look" href={`${GALLERY}#${l.dir}`} style={lookVars(l)}>
+              <span class="look-swatch" aria-hidden="true" style={`background: linear-gradient(to bottom, ${[l.plan.water, l.plan.land, ...l.plan.fig, l.ink, ...l.acc].map((c, i, a) => `${c} ${(i * 100) / a.length}% ${((i + 1) * 100) / a.length}%`).join(",")})`}></span>
+              <h3>{l.label}</h3>
+              <p>{l.blurb}</p>
+            </a>
+          ))}
+        </div>
+        <a class="more" href={GALLERY}>All six looks, with their documents and shaders</a>
+      </section>
+
+      <section class="sec">
+        <h2>Four principles</h2>
+        <ol class="principles">
+          <li style="--c:var(--a1)">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 12h30M16 22h36M16 32h26M6 42h24M16 52h40" /></svg>
+            <h3>Ergonomic</h3>
+            <p>The camera, sources, layers and controls sit in one YAML document. You don't write load handlers or keep add-source and add-layer calls in order.</p>
+          </li>
+          <li style="--c:var(--a2)">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 10h14M24 10h36M4 20h26M36 20h24M4 30h38M48 30h12M4 40h20M30 40h30M4 50h32M42 50h18" /></svg>
+            <h3>Efficient</h3>
+            <p>nolli manages the parts that are easy to get wrong: source and layer lifecycles, tile protocols, and work that belongs on a worker thread.</p>
+          </li>
+          <li style="--c:var(--a3)">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 10h26M14 24h26M24 38h26M34 52h26" /></svg>
+            <h3>Extensible</h3>
+            <p>A layer takes an <code>effect:</code> block, and you can register shaders of your own. Past that, the MapLibre map is there to script directly.</p>
+          </li>
+          <li style="--c:var(--a4)">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 8h20M12.4 16h39.2M8 24h48M6 32h52M8 40h48M12.4 48h39.2M22 56h20" /></svg>
+            <h3>For everyone</h3>
+            <p>Open source. Use it, read it, change it, and send your changes back.</p>
+          </li>
+        </ol>
+      </section>
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light;
+    --paper: #f6efe0; --ink: #3a2a33; --mute: #6f5f68; --rule: #d8cbb2; --wash: #e7dabf;
+    --a1: #b8623a; --a2: #806e98; --a3: #4f7f9f; --a4: #688c52;
+    --y-key: #5d4a7e; --y-str: #9c4f2c; --y-num: #3f6f8f;
+    --display: "DM Serif Display", Georgia, "Times New Roman", serif;
+    --body: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+    --gut: clamp(16px, 5vw, 72px);
+    --pitch: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--body); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  code { font-family: var(--mono); font-size: 0.92em; }
+  :focus-visible { outline: 3px solid var(--a2); outline-offset: 3px; }
+  .plate { background: var(--paper); color: var(--ink); }
+
+  /* The hero: one screen, the plan under the wordmark. */
+  .hero {
+    position: relative; height: 100svh; min-height: 560px; overflow: hidden;
+    background: repeating-linear-gradient(to bottom, var(--paper) 0 6px, var(--ink) 6px 8px, var(--paper) 8px var(--pitch));
+  }
+  #plan { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hero-map { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+  .hero-map ml-map { position: absolute; inset: 0; display: block; }
+  .nav { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 10px 12px; padding: 20px var(--gut); }
+  .nav-mark { font-family: var(--display); font-style: italic; font-size: 28px; line-height: 1; padding: 4px 12px 6px; text-decoration: none; }
+  .nav-links { display: flex; }
+  .nav-links a { font-size: 14px; font-weight: 500; padding: 9px 12px; text-decoration: none; }
+  .nav-links a:hover { background: var(--ink); color: var(--paper); }
+  .hero-copy {
+    position: absolute; left: var(--gut); right: var(--gut); top: 50%; transform: translateY(-50%); z-index: 2;
+    display: flex; flex-direction: column; align-items: flex-start; gap: clamp(14px, 2.4vh, 28px);
+  }
+  .wordmark {
+    margin: 0; font-family: var(--display); font-style: italic; font-weight: 400; line-height: 0.86; letter-spacing: -0.01em;
+    font-size: clamp(104px, min(27vw, 44vh), 420px); color: var(--paper);
+    -webkit-text-stroke: 0.014em var(--ink); paint-order: stroke fill; text-shadow: 0.013em 0.013em 0 var(--ink); padding-right: 0.08em;
+  }
+  .tag { margin: 0; padding: 10px 16px 12px; max-width: min(100%, 34em); }
+  .tag b { display: block; font-size: clamp(20px, 2.2vw, 30px); font-weight: 500; line-height: 1.2; text-wrap: balance; }
+  .tag span { display: block; font-size: clamp(15px, 1.25vw, 17px); line-height: 1.45; color: var(--mute); margin-top: 6px; }
+  .cta { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { font: 500 15px/1 var(--body); padding: 14px 18px; text-decoration: none; border: 2px solid var(--ink); display: inline-flex; align-items: center; gap: 8px; }
+  .btn.solid { background: var(--ink); color: var(--paper); }
+  .btn.line { background: var(--paper); color: var(--ink); }
+  .btn.line:hover { background: var(--wash); }
+  .hero-note { position: absolute; left: var(--gut); bottom: 24px; z-index: 2; margin: 0; font-size: 14px; line-height: 1.4; padding: 8px 12px; max-width: 36em; color: var(--mute); }
+
+  /* A pane: the document beside its map. */
+  .pane {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); min-height: 100svh;
+    background: var(--paper); color: var(--ink); border-top: 2px solid var(--rule);
+  }
+  .pane-doc { padding: clamp(32px, 6vh, 64px) var(--gut); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .pane-doc h2 { font-family: var(--display); font-weight: 400; font-size: clamp(30px, 3.6vw, 48px); line-height: 1.04; margin: 0; text-wrap: balance; }
+  .pane-doc > p { margin: 0; max-width: 46ch; font-size: 17px; line-height: 1.5; }
+  .pane-links { font-size: 14px; color: var(--mute); display: flex; gap: 8px; flex-wrap: wrap; }
+  .pane-map { position: relative; min-height: 60vh; background: var(--wash); }
+  .pane-map ml-map { position: absolute; inset: 0; display: block; }
+  .pane-map[data-map="data"] { background: #f0ede6; }
+  .pane-card { display: flex; align-items: center; justify-content: center; padding: var(--gut); }
+  .pane-card ml-map { position: static; width: min(100%, 36em); min-height: 0; }
+  .yaml {
+    margin: 0; padding: 14px 16px; border: 2px solid var(--rule); overflow: auto; max-height: 62vh;
+    font: 400 clamp(12.5px, 0.95vw, 14.5px) / 1.5 var(--mono); tab-size: 2; color: var(--ink); background: transparent;
+  }
+  .y-line { display: block; }
+  .y-key { color: var(--y-key); } .y-str { color: var(--y-str); } .y-num { color: var(--y-num); }
+  .y-comment { color: var(--mute); font-style: italic; } .y-mute { color: var(--mute); }
+  .y-swatch { display: inline-block; width: 0.8em; height: 0.8em; vertical-align: -0.1em; border: 1px solid var(--mute); }
+  .y-wrong { background: color-mix(in srgb, var(--a1) 22%, transparent); outline: 2px solid var(--a1); }
+  .y-knob {
+    font: inherit; color: inherit; background: color-mix(in srgb, var(--a1) 14%, transparent); border: 0; padding: 0 0.2em; margin: 0 -0.2em;
+    border-bottom: 2px solid var(--a1); cursor: pointer; border-radius: 2px;
+  }
+  .y-knob:hover { background: color-mix(in srgb, var(--a1) 28%, transparent); }
+  .y-knob-demo { font-size: inherit; cursor: default; }
+
+  .sec { padding: clamp(56px, 10vh, 112px) var(--gut); display: flex; flex-direction: column; gap: 24px; align-items: flex-start; background: var(--paper); color: var(--ink); border-top: 2px solid var(--rule); }
+  .sec.wash { background: var(--wash); }
+  .sec h2 { font-family: var(--display); font-weight: 400; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.04; margin: 0; text-wrap: balance; }
+  .sec > p { margin: 0; max-width: 60ch; font-size: 18px; line-height: 1.55; }
+  .sec .note { font-size: 15px; line-height: 1.5; color: var(--mute); max-width: 70ch; }
+  .sec .code { max-width: 100%; overflow-x: auto; border: 2px solid currentColor; padding: 16px 18px; font: 400 clamp(14px, 1.6vw, 19px) / 1.4 var(--mono); white-space: pre; }
+  .lookgrid { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2.4vw, 32px); margin-top: 10px; }
+  .look { display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: var(--ink); background: var(--paper); border: 2px solid var(--rule); padding: 12px 12px 18px; }
+  .look:hover { border-color: var(--ink); }
+  .look-swatch { display: block; width: 100%; aspect-ratio: 8 / 5; }
+  .look h3 { margin: 6px 0 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(26px, 2.4vw, 34px); line-height: 1; }
+  .look p { margin: 0; font-size: 16px; line-height: 1.5; max-width: 40ch; }
+  .more { font-size: 17px; font-weight: 500; text-underline-offset: 4px; }
+  .principles { list-style: none; margin: 14px 0 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(24px, 3vw, 48px); }
+  .principles li { display: flex; flex-direction: column; gap: 12px; border-top: 3px solid var(--c); padding-top: 20px; }
+  .principles svg { width: 56px; height: 56px; stroke: var(--c); stroke-width: 3.5; fill: none; }
+  .principles h3 { margin: 8px 0 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(28px, 2.6vw, 38px); line-height: 1; }
+  .principles p { margin: 0; font-size: 16px; line-height: 1.55; }
+
+  @media (max-width: 1100px) { .principles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 900px) {
+    .pane { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .pane-map { order: -1; min-height: 56svh; }
+    .pane-card { min-height: 0; }
+    .yaml { max-height: none; }
+    .nav-links a:nth-child(2), .nav-links a:nth-child(3) { display: none; }
+    .lookgrid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) { .principles { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+  /* MapLibre's chrome in the pane's colours. */
+  .pane-map .maplibregl-ctrl-attrib { font-family: var(--body); }
+  .pane-map .maplibregl-cooperative-gesture-screen { font-family: var(--body); }
+</style>
+
+<script>
+  import "../components/maplibre-worker"; // first: maplibre-gl 6's worker URL
+  import "maplibre-gl/dist/maplibre-gl.css";
+  import "@maplibre-yaml/core/register";
+  import type { Map as MLMap } from "maplibre-gl";
+  import { LOOKS, lookById } from "../landing/looks";
+  import { loadDoc, mountLook, pageDocument, settled, type Doc, type MLMapElement } from "../landing/looks-runtime";
+
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mixHex = (a: string, b: string, t: number) => { const x = hex(a), y = hex(b); return `rgb(${x.map((v, i) => Math.round(lerp(v, y[i]!, t))).join(",")})`; };
+
+  /* ---------- the hero: the plan, hatched from the map's own tiles ----------
+     The watercolour look is mounted hidden at the plan camera. Once its tiles
+     are in, water and building features are read back, projected with the
+     map's own projection, drawn to a mask, and each line of the field is cut
+     into runs: thin over water, pale over ground, thick and coloured over a
+     building. Until then the field is plain lines, which is the first paint. */
+  const hero = document.getElementById("hero")!, cv = document.getElementById("plan") as HTMLCanvasElement, ctx = cv.getContext("2d")!;
+  const heroMapHost = document.getElementById("hero-map")!;
+  const PLAN: { center: [number, number]; zoom: number; bearing: number } = { center: [-74.0098, 40.7062], zoom: 14.7, bearing: 10 };
+  const look = lookById("watercolour");
+  let W = 0, H = 0, dpr = 1, P = 14, base = 2, N = 0, RUNS: number[][] = [], TAB: string[][] = [];
+  const lineY = (i: number) => Math.round(H / 2) + (i - Math.floor(N / 2)) * P;
+  function layout() {
+    W = hero.clientWidth; H = hero.clientHeight; if (!W || !H) return;
+    dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    P = clamp(Math.floor(H / 52), 7, 14); hero.style.setProperty("--pitch", P + "px");
+    base = Math.max(1.25, Math.round(P * 0.14 * 4) / 4); N = Math.ceil(H / P) + 4;
+    const to = [look.plan.water, look.plan.land, ...look.plan.fig];
+    TAB = to.map((c) => Array.from({ length: 16 }, (_, q) => mixHex(look.ink, c, q / 15)));
+    RUNS = []; draw();
+    heroMap?.resize(); stale = true;
+  }
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = look.paper; ctx.fillRect(0, 0, W, H);
+    const thick = P * 0.72;
+    for (let i = 0; i < N; i++) {
+      const y = lineY(i); if (y < -P || y > H + P) continue;
+      const r = RUNS[i] ?? [0, W, 1];
+      for (let k = 0; k < r.length; k += 3) {
+        const x0 = r[k]!, x1 = r[k + 1]!, c = r[k + 2]!, w = c >= 2 ? thick : base;
+        ctx.fillStyle = RUNS[i] ? TAB[c]![15]! : look.ink;
+        ctx.fillRect(x0, y - w / 2, x1 - x0, w);
+      }
+    }
+  }
+  function hashRing(ring: number[][]) {
+    const a = ring[0] ?? [0, 0];
+    let h = Math.round((a[0]! + 180) * 1e5) * 31 + Math.round((a[1]! + 90) * 1e5);
+    h = (h ^ (h >>> 13)) * 0x5bd1e995; h ^= h >>> 15;
+    return (h >>> 0) % 4;
+  }
+  let heroMap: MLMap | null = null, stale = true, passes = 0;
+  function buildPlan(m: MLMap, doc: Doc) {
+    const mask = document.createElement("canvas"); mask.width = W; mask.height = H;
+    const g = mask.getContext("2d", { willReadFrequently: true })!;
+    const ring = (r: number[][]) => { r.forEach((pt, k) => { const q = m.project(pt as [number, number]); if (k) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); };
+    const polys = (f: any): number[][][][] => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : []);
+    g.fillStyle = "rgb(255,0,0)"; g.fillRect(0, 0, W, H);
+    const layers: any[] = doc.layers ?? [];
+    for (const l of layers) if (l.type === "fill" && l["source-layer"] === "water") {
+      g.fillStyle = "#000";
+      for (const f of m.querySourceFeatures(l.source, { sourceLayer: l["source-layer"], filter: l.filter })) for (const poly of polys(f)) { g.beginPath(); poly.forEach(ring); g.fill("evenodd"); }
+    }
+    let buildings = 0;
+    for (const l of layers) if (l.type === "fill-extrusion") {
+      for (const f of m.querySourceFeatures(l.source, { sourceLayer: l["source-layer"], filter: l.filter })) {
+        buildings++;
+        for (const poly of polys(f)) { g.fillStyle = `rgb(255,255,${40 + hashRing(poly[0]!) * 60})`; g.beginPath(); poly.forEach(ring); g.fill("evenodd"); }
+      }
+    }
+    if (!buildings) return;
+    const d = g.getImageData(0, 0, W, H).data, runs: number[][] = new Array(N);
+    let figure = 0;
+    for (let i = 0; i < N; i++) {
+      const y = lineY(i), out: number[] = [];
+      if (y >= 0 && y < H) {
+        let o = y * W * 4, x0 = 0, cur = -1;
+        for (let x = 0; x <= W; x++, o += 4) {
+          let c = -2;
+          if (x < W) { const G = d[o + 1]!; c = G > 127 ? 2 + clamp(Math.round((d[o + 2]! * 255 / G - 40) / 60), 0, 3) : d[o]! > 127 ? 1 : 0; }
+          if (c !== cur || x - x0 >= 96) { if (cur >= 0 && x > x0) { out.push(x0, x, cur); if (cur >= 2) figure++; } x0 = x; cur = c; }
+        }
+      } else out.push(0, W, 1);
+      runs[i] = out;
+    }
+    if (!figure) return; // tiles not in yet
+    RUNS = runs; draw(); stale = false;
+    if (passes++ === 0) setTimeout(() => { stale = true; }, 2500); // one more pass once the whole viewport is covered
+  }
+  async function mountHero() {
+    try {
+      const doc = pageDocument(await loadDoc(look.file), { ...PLAN, pitch: 0 }, { interactive: false });
+      const { map } = await mountLook(heroMapHost, look, doc, { "camera": "host", "aria-hidden": "true" });
+      heroMap = map;
+      const tryMask = () => { if (stale && map.loaded() && map.areTilesLoaded()) buildPlan(map, doc); };
+      map.on("render", tryMask); map.on("idle", tryMask);
+    } catch (err) { console.warn("[landing-b] the hero map could not load; the field stays plain lines", err); }
+  }
+  addEventListener("resize", layout);
+  layout();
+  mountHero();
+
+  /* ---------- the panes: one live map at a time ----------
+     A pane's map mounts when the pane is within a screen of the viewport and
+     is removed when it is two screens away. The data map is the element on a
+     src; a look is mounted from the shared runtime at its demo camera. */
+  const panes = [...document.querySelectorAll<HTMLElement>(".pane-map[data-src], .pane-map[data-look]")];
+  const mounted = new Map<HTMLElement, { el: MLMapElement; token: number; doc?: Doc }>();
+  let token = 0;
+  async function mountPane(host: HTMLElement) {
+    if (mounted.has(host)) return;
+    const t = ++token;
+    const entry: { el: MLMapElement; token: number; doc?: Doc } = { el: null as unknown as MLMapElement, token: t };
+    mounted.set(host, entry);
+    try {
+      if (host.dataset.src) {
+        const el = document.createElement("ml-map") as MLMapElement;
+        el.setAttribute("src", host.dataset.src);
+        el.setAttribute("quiet", "");
+        host.append(el); entry.el = el;
+        const map = await el.mapReady();
+        if (mounted.get(host)?.token !== t) return;
+        map.scrollZoom.disable(); if (coarse) map.cooperativeGestures.enable();
+      } else {
+        const l = lookById(host.dataset.look!);
+        const doc = pageDocument(await loadDoc(l.file), l.demo, { scrollZoom: false, doubleClickZoom: false, keyboard: false });
+        if (mounted.get(host)?.token !== t) return;
+        host.style.opacity = "0";
+        const { el, map } = await mountLook(host, l, doc, { "camera": "document", "aria-label": `Lower Manhattan, the ${l.label} look. Drag to move it.` });
+        entry.el = el; entry.doc = doc;
+        if (mounted.get(host)?.token !== t) { el.remove(); return; }
+        if (coarse) map.cooperativeGestures.enable();
+        await settled(map, 12000); // warm before it shows: tiles and effect meshes
+        host.style.transition = "opacity 600ms"; host.style.opacity = "1";
+      }
+    } catch (err) {
+      console.warn("[landing-b] a pane's map could not load", err);
+    }
+  }
+  function unmountPane(host: HTMLElement) {
+    const entry = mounted.get(host); if (!entry) return;
+    mounted.delete(host); entry.el?.remove(); host.style.opacity = "";
+  }
+  const near = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) mountPane(e.target as HTMLElement); }), { rootMargin: "30% 0px" });
+  const far = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) unmountPane(e.target as HTMLElement); }), { rootMargin: "150% 0px" });
+  for (const p of panes) { near.observe(p); far.observe(p); }
+
+  /* ---------- knobs: tap a value in the excerpt and the map follows ----------
+     A state knob writes the key (the sun moves); an effect or camera knob
+     changes the document and applies it to the running map in place. */
+  const knobIndex = new Map<string, number>();
+  document.addEventListener("click", async (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".y-knob[data-knob]");
+    if (!btn) return;
+    const section = btn.closest<HTMLElement>(".pane")!, host = section.querySelector<HTMLElement>(".pane-map")!;
+    const l = lookById(section.dataset.pane!), knob = l.knobs?.find((k) => k.id === btn.dataset.knob);
+    const entry = mounted.get(host);
+    if (!knob || !entry?.el || !entry.doc) return;
+    const i = ((knobIndex.get(`${l.id}:${knob.id}`) ?? 0) + 1) % knob.values.length;
+    knobIndex.set(`${l.id}:${knob.id}`, i);
+    const text = knob.values[i]!, value = JSON.parse(text);
+    btn.textContent = text;
+    const swatch = btn.nextElementSibling;
+    if (swatch instanceof HTMLElement && swatch.classList.contains("y-swatch") && /^#[0-9a-f]{6}$/i.test(value)) swatch.style.background = value;
+    const doc = entry.doc;
+    if (knob.kind === "state") { entry.el.setState({ [knob.key]: value }); return; }
+    if (knob.kind === "camera") doc.config[knob.key] = value;
+    else { const layer = (doc.layers as any[]).find((x) => x.id === knob.layer); if (layer?.effect) layer.effect[knob.key] = value; }
+    const result = await entry.el.update(structuredClone(doc));
+    if (result.outcome !== "applied") console.warn("[landing-b] knob update:", result.outcome, result.errors);
+  });
+
+  /* A handle for the review capture (not an API). */
+  (window as any).__landing = {
+    get figure() { return RUNS.reduce((n, r) => { for (let k = 2; k < r.length; k += 3) if (r[k]! >= 2) n++; return n; }, 0); },
+    get mounted() { return [...mounted.keys()].map((h) => h.dataset.look ?? h.dataset.map); },
+    looks: LOOKS.map((l) => l.id),
+  };
+</script>
