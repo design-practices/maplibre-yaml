@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { projectStyle, applyRuntimeGate, EmitError } from "../../src/emitter";
 import { normalizeMapBlock } from "../../src/model";
-import { supportsState, meetsVersion, allowsHtml, allowsOrigin } from "../../src/capabilities";
+import { supportsState, meetsVersion, floorText, allowsHtml, allowsOrigin } from "../../src/capabilities";
 import type { V1MapInput } from "../../src/model";
 
 const emptyGeojson = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
@@ -185,6 +185,11 @@ describe("capability policy", () => {
     expect(meetsVersion("6.0.0", "5.6.0")).toBe(true);
     expect(meetsVersion("^5.6.0", "5.6.0")).toBe(true);
     expect(meetsVersion(undefined, "5.6.0")).toBe(false);
+  });
+
+  it("words a runtime floor one way: major.minor, then the page's version (ui-review W12)", () => {
+    expect(floorText("5.0.0", "4.7.1")).toBe("maplibre-gl 5.0 or later (this page runs 4.7.1)");
+    expect(floorText("5.24.0")).toBe("maplibre-gl 5.24 or later");
   });
 
   it("gates state on the floor", () => {

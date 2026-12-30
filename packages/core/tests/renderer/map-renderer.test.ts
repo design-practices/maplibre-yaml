@@ -959,7 +959,7 @@ describe("MapRenderer", () => {
       renderer.getMap().emit("load");
       const globeWarns = warn.mock.calls.filter((c) => String(c[0]).includes("projection"));
       expect(globeWarns).toHaveLength(1);
-      expect(String(globeWarns[0]![0])).toContain("5.0.0");
+      expect(String(globeWarns[0]![0])).toContain("it needs maplibre-gl 5.0 or later");
       warn.mockRestore();
     });
 

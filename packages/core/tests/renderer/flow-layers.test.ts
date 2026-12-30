@@ -212,7 +212,6 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
 import { LayerManager } from "../../src/renderer/layer-manager";
 import { MapRenderer, type MapRendererOptions } from "../../src/renderer/map-renderer";
 import { getDecoder, prefetchDecoder } from "../../src/formats/decoders";
-import { FLOW_RUNTIME_FLOOR } from "../../src/capabilities";
 import type { AppliedDocument } from "../../src/renderer/update/types";
 import type { Layer } from "../../src/schemas/layer.schema";
 
@@ -456,10 +455,16 @@ describe("MapRenderer: flow and field layers", () => {
     await ready;
     expect(map.order()).toEqual(["land", "c"]);
     expect(map.addLayer.mock.calls.filter(([spec]: [any]) => spec.type === "custom")).toEqual([]);
-    const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(FLOW_RUNTIME_FLOOR));
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/field layer "t".*5\.0\.0.*4\.7\.1/);
-    expect(lines[1]).toMatch(/flow layer "w".*5\.0\.0.*4\.7\.1/);
+    const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("maplibre-gl 5.0 or later"));
+    // The floor as major.minor and the page's own version, said once (ui-review W3, W12).
+    expect(lines).toEqual([
+      '[maplibre-yaml] Layer "t" isn\'t drawn: field layers need maplibre-gl 5.0 or later (this page runs 4.7.1).',
+      '[maplibre-yaml] Layer "w" isn\'t drawn: flow layers need maplibre-gl 5.0 or later (this page runs 4.7.1).',
+    ]);
+    expect(onError.mock.calls.map(([error]) => error.message)).toEqual([
+      "Layer `t` isn't drawn: field layers need maplibre-gl 5.0 or later (this page runs 4.7.1).",
+      "Layer `w` isn't drawn: flow layers need maplibre-gl 5.0 or later (this page runs 4.7.1).",
+    ]);
     expect(onError.mock.calls.map(([, fatal, context]) => [fatal, context])).toEqual([
       [false, { kind: "layer", layerId: "t" }],
       [false, { kind: "layer", layerId: "w" }],
@@ -468,7 +473,7 @@ describe("MapRenderer: flow and field layers", () => {
     expect(vi.mocked(getDecoder).mock.calls.map(([name]) => name)).not.toContain("flow");
     // An update that re-adds the skipped layers says nothing again.
     await renderer.update(doc([field("t"), circle("c"), flow("w")]), { failedSources: new Set(), urlsRebased: false, reload: true });
-    expect(warn.mock.calls.filter((call) => String(call[0]).includes(FLOW_RUNTIME_FLOOR))).toHaveLength(2);
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("maplibre-gl 5.0 or later"))).toHaveLength(2);
     expect(map.order()).toEqual(["land", "c"]);
   });
 
@@ -545,8 +550,8 @@ describe("MapRenderer: flow and field layers", () => {
   it("the chunk's own absence notice (no WebGL2, …) reaches the console and the map's notice, against the layer", async () => {
     const onError = vi.fn();
     await loaded(doc([field("t")]), { onError });
-    lastMade("t").host.warn('The field layer "t" is not drawn (no WebGL2); the rest of the map renders.');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('field layer "t" is not drawn'));
+    lastMade("t").host.warn("Layer `t` isn't drawn: no WebGL2; the rest of the map renders.");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Layer "t" isn\'t drawn'));
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("no WebGL2") }), false, {
       kind: "layer",
       layerId: "t",

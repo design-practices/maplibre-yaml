@@ -465,7 +465,7 @@ test.describe("gallery twins: each shipped example's YAML renders via <ml-map>",
       const projection = await page.evaluate(
         () => (document.getElementById("map") as any).getMap().getProjection?.()?.type ?? null
       );
-      const absences = warnings.filter((w) => w.includes("projection") && w.includes("5.0.0"));
+      const absences = warnings.filter((w) => w.includes("projection") && w.includes("maplibre-gl 5.0 or later"));
       if (vendorHasGlobe()) {
         expect(projection, `${slug} projection`).toBe("globe");
         expect(absences, `${slug} must not warn on 5.x`).toEqual([]);

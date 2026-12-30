@@ -217,6 +217,15 @@ export function meetsVersion(version: string | undefined, floor: string): boolea
   return (c ?? 0) >= (z ?? 0);
 }
 
+/**
+ * A runtime floor as every notice words it: `maplibre-gl 5.6 or later (this
+ * page runs 4.7.1)` — the floor as major.minor, the running version when
+ * known. The caller writes the verb ("needs " / "need ").
+ */
+export function floorText(floor: string, running?: string): string {
+  return `maplibre-gl ${floor.replace(/\.\d+$/, "")} or later${running ? ` (this page runs ${running})` : ""}`;
+}
+
 /** Whether the target runtime can carry `state:` through to the emitted style. */
 export function supportsState(policy: CapabilityPolicy): boolean {
   if (policy.inlineState) return false;

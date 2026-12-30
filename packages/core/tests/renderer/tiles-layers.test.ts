@@ -88,7 +88,9 @@ describe("no host registered", () => {
     const [id, message] = side.callbacks.onLayerWarning.mock.calls[0]!;
     expect(id).toBe("city");
     expect(message).toContain(TILES_PACKAGE);
-    expect(message).toMatch(/Its fallback: layer is shown instead/);
+    expect(message).toBe(
+      "Layer `city` isn't drawn: load `@maplibre-yaml/3d-tiles` on the page to draw it. Its `fallback:` layer is shown instead."
+    );
     // A second add of the same layer (a live update) says nothing new.
     await addTilesLayer(side, layer(), undefined, true);
     expect(side.callbacks.onLayerWarning).toHaveBeenCalledTimes(1);
@@ -237,7 +239,9 @@ describe("absence before the host is asked", () => {
     await addTilesLayer(side, layer(), undefined, true);
     expect(calls).toEqual([]);
     expect(added).toHaveLength(1);
-    expect(side.callbacks.onLayerWarning.mock.calls[0]![1]).toMatch(/needs maplibre-gl 5\.24\.0 or later \(running 4\.7\.1\)/);
+    expect(side.callbacks.onLayerWarning.mock.calls[0]![1]).toBe(
+      "Layer `city` isn't drawn: 3d-tiles layers need maplibre-gl 5.24 or later (this page runs 4.7.1). Its `fallback:` layer is shown instead."
+    );
   });
 
   it("a refused tileset URL: the fallback, no notice of its own (the refusal was the source's)", async () => {
@@ -286,7 +290,9 @@ describe("Google (R10, R11)", () => {
     await addTilesLayer(side, google(), undefined, true);
     expect(calls).toEqual([]);
     expect(chrome.mount).not.toHaveBeenCalled();
-    expect(side.callbacks.onLayerWarning.mock.calls[0]![1]).toMatch(/has no key, and the page supplies none \(google-maps-key on <ml-map>/);
+    expect(side.callbacks.onLayerWarning.mock.calls[0]![1]).toBe(
+      "Layer `photoreal` isn't drawn: its `provider: google` source has no key, and the page supplies none (`google-maps-key` on <ml-map>, `googleMapsKey` on the Astro components). Nothing is drawn in its place (it has no `fallback:`)."
+    );
   });
 
   it("allowedOrigins without Google's origin: refused as the source's error, never asked for", async () => {

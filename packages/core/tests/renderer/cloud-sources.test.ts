@@ -69,7 +69,7 @@ describe("pmtiles install()", () => {
       error = e;
     }
     expect(isFormatError(error) && error.failure).toMatchObject({ code: "decoder" });
-    expect((error as Error).message).toContain("it needs maplibre-gl 4 or later; this page runs 3.6.2");
+    expect((error as Error).message).toContain("it needs maplibre-gl 4.0 or later, and this page runs 3.6.2");
   });
 
   it("classifies what the archive reader throws", async () => {

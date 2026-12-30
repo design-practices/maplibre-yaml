@@ -283,6 +283,9 @@ export function describeLayerProblem(layerId: string, message: string): string {
     if (detail.startsWith(prefix)) detail = detail.slice(prefix.length);
   }
   detail = detail.replace(/\s+$/, "");
+  // Our own notice already names the layer ("Layer `x` isn't drawn: it needs
+  // …", a flow layer's own words): say it once, not wrapped in a second one.
+  if (detail.startsWith(`Layer \`${layerId}\``)) return detail;
 
   // A static value: `color expected, "bleu" found`; inside an expression:
   // `Could not parse color from value 'bleu'`.
@@ -295,7 +298,7 @@ export function describeLayerProblem(layerId: string, message: string): string {
   const hint = colourHint ?? propertyHint;
 
   return (
-    `Layer \`${layerId}\` didn't draw: ${detail}` +
+    `Layer \`${layerId}\` isn't drawn: ${detail}` +
     (/[.?!]$/.test(detail) ? "" : ".") +
     (hint ? ` Did you mean "${hint}"?` : "")
   );

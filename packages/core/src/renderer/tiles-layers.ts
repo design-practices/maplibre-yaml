@@ -43,7 +43,7 @@ import type { z } from "zod/v3";
 import type { LayerSchema } from "../schemas";
 import type { ChromeLayout } from "./chrome-layout";
 import type { CapabilityPolicy } from "../capabilities";
-import { TILES_RUNTIME_FLOOR, meetsVersion, originRefusal } from "../capabilities";
+import { TILES_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal } from "../capabilities";
 import { runtimeVersion } from "./maplibre-interop";
 import { getTilesHost, onTilesHost, type TilesHost, type TilesSourceSpec } from "../tiles-host";
 
@@ -54,31 +54,30 @@ type Obj = Record<string, unknown>;
 export const TILES_PACKAGE = "@maplibre-yaml/3d-tiles";
 
 /** Where the page's Google Maps key goes, as the notice names it. */
-const GOOGLE_PAGE_KEY = "google-maps-key on <ml-map>, googleMapsKey on the Astro components";
+const GOOGLE_PAGE_KEY = "`google-maps-key` on <ml-map>, `googleMapsKey` on the Astro components";
 
 /** What the map shows instead. */
 function fallbackWords(fallback: boolean): string {
-  return fallback ? "Its fallback: layer is shown instead." : "Nothing is drawn in its place (it has no fallback:).";
+  return fallback ? "Its `fallback:` layer is shown instead." : "Nothing is drawn in its place (it has no `fallback:`).";
 }
 
 /** The notice when nothing on the page draws the layer. */
 export function tilesNoHostMessage(layerId: string, fallback: boolean): string {
-  return `The 3d-tiles layer "${layerId}" is not drawn: load ${TILES_PACKAGE} on the page to draw it. ${fallbackWords(fallback)}`;
+  return `Layer \`${layerId}\` isn't drawn: load \`${TILES_PACKAGE}\` on the page to draw it. ${fallbackWords(fallback)}`;
 }
 
 /** The notice below {@link TILES_RUNTIME_FLOOR}. */
 export function tilesFloorMessage(layerId: string, running: string | undefined, fallback: boolean): string {
   return (
-    `The 3d-tiles layer "${layerId}" is not drawn: it needs maplibre-gl ${TILES_RUNTIME_FLOOR} or later` +
-    (running ? ` (running ${running})` : "") +
-    `. ${fallbackWords(fallback)}`
+    `Layer \`${layerId}\` isn't drawn: 3d-tiles layers need ${floorText(TILES_RUNTIME_FLOOR, running)}. ` +
+    fallbackWords(fallback)
   );
 }
 
 /** The notice for a Google source with no key on the page or in the document. */
 export function tilesKeylessMessage(layerId: string, fallback: boolean): string {
   return (
-    `The 3d-tiles layer "${layerId}" is not drawn: its provider: google source has no key, and the page ` +
+    `Layer \`${layerId}\` isn't drawn: its \`provider: google\` source has no key, and the page ` +
     `supplies none (${GOOGLE_PAGE_KEY}). ${fallbackWords(fallback)}`
   );
 }

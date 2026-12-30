@@ -66,7 +66,7 @@ import { timeSources, fillTemplates, type TimeSources } from "./time-sources";
 import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
-import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
+import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
 
 type Layer = z.infer<typeof LayerSchema>;
 type GeoJSONSourceConfig = z.infer<typeof GeoJSONSourceSchema>;
@@ -974,9 +974,9 @@ export class LayerManager {
     return true;
   }
 
-  /** "needs maplibre-gl X or later (running Y), so the key is ignored and <tail>." */
+  /** "needs maplibre-gl X.Y or later (this page runs A.B.C), so the key is ignored and <tail>." */
   private floorNotice(floor: string, tail: string): string {
-    return `needs maplibre-gl ${floor} or later (running ${this.runtimeVersion()}), so the key is ignored and ${tail}.`;
+    return `needs ${floorText(floor, this.runtimeVersion())}, so the key is ignored and ${tail}.`;
   }
 
   /**

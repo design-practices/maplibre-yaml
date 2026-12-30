@@ -39,7 +39,7 @@ import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault, verticalFieldOfViewNotice } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
@@ -764,8 +764,8 @@ export class MapRenderer {
   private popupsManager: PopupsManager | null = null;
   /** Layer types this runtime cannot render, warned once each (U14). */
   private warnedUnsupportedTypes = new Set<string>();
-  /** `flow` / `field` layers already told they need a newer maplibre-gl (once per layer, AE3). */
-  private warnedFlowFloor = new Set<string>();
+  /** Layers already told they need a newer maplibre-gl (`floorReason`; once per layer, AE3). */
+  private warnedFloor = new Set<string>();
   /**
    * A WebGL context came back and the `flow` / `field` layers it took off
    * the map are not on it again yet: the restored style's `style.load`
@@ -2016,12 +2016,13 @@ export class MapRenderer {
     // Version-gated layer types declare absence below their floor (U14,
     // the U8 precedent): one warning per type, the layer skipped, the rest
     // of the document unaffected — instead of MapLibre rejecting it.
-    if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
+    const reason = this.floorReason(layer);
+    if (reason) {
       // One warning per layer, naming it and the floor (AE3); the map's notice too.
-      if (!this.warnedFlowFloor.has(layer.id)) {
-        this.warnedFlowFloor.add(layer.id);
-        const message = `The ${layer.type} layer "${layer.id}" is not drawn: it needs maplibre-gl ${FLOW_RUNTIME_FLOOR} or later (running ${this.mapVersion()}).`;
-        console.warn(`[maplibre-yaml] ${message}`);
+      if (!this.warnedFloor.has(layer.id)) {
+        this.warnedFloor.add(layer.id);
+        const message = `Layer \`${layer.id}\` isn't drawn: ${reason}.`;
+        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
         this.options.onError?.(new Error(message), false, { kind: 'layer', layerId: layer.id });
       }
       return undefined;
@@ -2030,9 +2031,8 @@ export class MapRenderer {
       if (!this.warnedUnsupportedTypes.has(layer.type)) {
         this.warnedUnsupportedTypes.add(layer.type);
         console.warn(
-          `[maplibre-yaml] \`${layer.type}\` layers need maplibre-gl ` +
-            `${COLOR_RELIEF_RUNTIME_FLOOR} or later (running ${this.mapVersion()}); ` +
-            `skipping layer "${layer.id}" and any other ${layer.type} layers.`
+          `[maplibre-yaml] Layer "${layer.id}" and any other ${layer.type} layers aren't drawn: ` +
+            `${layer.type} layers need ${floorText(COLOR_RELIEF_RUNTIME_FLOOR, this.mapVersion())}.`
         );
       }
       return undefined;
@@ -2111,6 +2111,18 @@ export class MapRenderer {
   private mapVersion(): string | undefined {
     const fromMap = (this.map as unknown as { version?: unknown }).version;
     return typeof fromMap === 'string' ? fromMap : runtimeVersion();
+  }
+
+  /**
+   * Why `layer` isn't drawn on this runtime, as the notice words it after
+   * "isn't drawn: " — a `flow` / `field` layer below its floor — or
+   * `undefined`.
+   */
+  private floorReason(layer: Layer): string | undefined {
+    if (isFlowLayerType(layer.type) && !this.supportsLayerType(layer.type)) {
+      return `${layer.type} layers need ${floorText(FLOW_RUNTIME_FLOOR, this.mapVersion())}`;
+    }
+    return undefined;
   }
 
   /**

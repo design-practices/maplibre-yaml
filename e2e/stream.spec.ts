@@ -262,7 +262,7 @@ test("a stream that can't connect keeps its layer and data, says so once, and re
   expect(unreachable()).toHaveLength(3);
 
   // The layer is on the map (before the fix it was removed: "Layer
-  // `unreachable-dots` didn't draw") and draws its inline point.
+  // `unreachable-dots` isn't drawn") and draws its inline point.
   await page.waitForFunction(
     () => {
       const map = (document.getElementById("unreachable") as any)?.getMap?.();

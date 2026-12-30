@@ -227,7 +227,7 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "keyed styles (MapTiler, Stadia",
     "The map kept its last document",
     "How to configure:",
-    "didn't draw: ",
+    "parse color from value",
   ],
   // `light.sun` (ml-3mwb U3): NOAA's refraction constants and the sun's
   // checks' wording. A map without `light.sun` downloads none of it.

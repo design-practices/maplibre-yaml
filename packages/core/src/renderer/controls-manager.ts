@@ -118,8 +118,8 @@ export class ControlsManager {
         this.addedControls.push(control);
       } else {
         console.warn(
-          "[maplibre-yaml] `controls.globe` needs maplibre-gl >= 5.0.0 (GlobeControl); " +
-            "the control is not shown."
+          "[maplibre-yaml] `controls.globe` needs maplibre-gl 5.0 or later (`GlobeControl`); " +
+            "the control isn't shown."
         );
       }
     }

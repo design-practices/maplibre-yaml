@@ -116,10 +116,10 @@ test.describe("layer problems keep the map working (ml-aot.15)", () => {
     // this local page, closed (one click away) on a published site.
     expect(await page.locator("#map .ml-map-notice summary").innerText()).toBe("Details for the site's author");
     expect(await page.locator("#map .ml-map-notice details").evaluate((d) => (d as HTMLDetailsElement).open)).toBe(true);
-    expect(shown).toContain('Layer typo-layer didn\'t draw: Source "citeis" doesn\'t exist. Did you mean "cities"?');
+    expect(shown).toContain('Layer typo-layer isn\'t drawn: Source "citeis" doesn\'t exist. Did you mean "cities"?');
     expect(shown).toContain("Data file data/citys.geojson didn't load (404 Not Found), so layer missing-data has no data.");
     expect(shown).toMatch(/The browser looked for http:\/\/localhost:\d+\/examples\/verification\/student-errors\/data\/citys\.geojson/);
-    expect(shown).toMatch(/Layer bad-colour didn't draw: .*'bleu'.* Did you mean "blue"\?/);
+    expect(shown).toMatch(/Layer bad-colour isn't drawn: .*'bleu'.* Did you mean "blue"\?/);
     // No error card: this is not a failed document.
     await expect(page.locator("#map .ml-map-error")).toHaveCount(0);
 

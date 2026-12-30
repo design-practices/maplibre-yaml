@@ -116,7 +116,7 @@ describe("basemap style failures (ml-aot.14)", () => {
 describe("runtime layer and data problems (ml-aot.15)", () => {
   it("drops MapLibre's layers.<id>. prefix and adds a colour did-you-mean", () => {
     expect(describeLayerProblem("cities", 'layers.cities.paint.circle-color: color expected, "bleu" found')).toBe(
-      'Layer `cities` didn\'t draw: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
+      'Layer `cities` isn\'t drawn: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
     );
     expect(describeLayerProblem("p", "layers.p.paint.circle-color[2]: Could not parse color from value 'bleu'")).toContain(
       'Did you mean "blue"?'
@@ -125,8 +125,15 @@ describe("runtime layer and data problems (ml-aot.15)", () => {
 
   it("an unknown paint property gets the spec key", () => {
     expect(describeLayerProblem("cities", 'layers.cities.paint.circleColor: unknown property "circleColor"')).toBe(
-      'Layer `cities` didn\'t draw: paint.circleColor: unknown property "circleColor". Did you mean "circle-color"?'
+      'Layer `cities` isn\'t drawn: paint.circleColor: unknown property "circleColor". Did you mean "circle-color"?'
     );
+  });
+
+  it("a notice that already names its layer is said once, not wrapped in a second (ui-review W3)", () => {
+    const floor = "Layer `wind` isn't drawn: flow layers need maplibre-gl 5.0 or later (this page runs 4.7.1).";
+    expect(describeLayerProblem("wind", floor)).toBe(floor);
+    const ramp = "Layer `t`: `field-color`: not a colour; it draws in #888 instead.";
+    expect(describeLayerProblem("t", ramp)).toBe(ramp);
   });
 
   it("a data 404 names the file, the status and the resolved URL", () => {

@@ -156,7 +156,7 @@ test.describe(`fill-layer-blend on maplibre-gl ${VENDOR_VERSION}`, () => {
 
     const notices = warnings.filter((w) => /fill-layer-blend/.test(w));
     expect(notices, `notices:\n${warnings.join("\n")}`).toHaveLength(1);
-    expect(notices[0]).toContain("6.18.0");
+    expect(notices[0]).toContain("needs maplibre-gl 6.18 or later (this page runs");
     expect(notices[0]).toContain(VENDOR_VERSION);
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });

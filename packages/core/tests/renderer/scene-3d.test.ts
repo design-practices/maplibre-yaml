@@ -22,11 +22,11 @@ describe("applyProjection", () => {
     expect(map.setProjection).toHaveBeenCalledWith({ type: "globe" });
   });
 
-  it("globe on a runtime without setProjection warns once, naming the 5.0.0 floor", () => {
+  it("globe on a runtime without setProjection warns once, naming the 5.0 floor", () => {
     const warn = quiet();
     expect(applyProjection({}, { type: "globe" })).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/5\.0\.0.*mercator/);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/it needs maplibre-gl 5\.0 or later.*mercator/);
   });
 
   it("mercator on a runtime without setProjection is already true — no warning", () => {
@@ -59,7 +59,7 @@ describe("applySky", () => {
     const warn = quiet();
     expect(applySky({}, { "sky-color": "#00f" })).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toContain("4.5.0");
+    expect(String(warn.mock.calls[0]![0])).toContain("it needs maplibre-gl 4.5 or later");
   });
 });
 
@@ -99,6 +99,6 @@ describe("applyTerrain", () => {
   it("a runtime without setTerrain warns once, naming the 2.2.0 floor", () => {
     const warn = quiet();
     expect(applyTerrain({}, { source: "dem" }, false)).toBe("failed");
-    expect(String(warn.mock.calls[0]![0])).toContain("2.2.0");
+    expect(String(warn.mock.calls[0]![0])).toContain("it needs maplibre-gl 2.2 or later");
   });
 });

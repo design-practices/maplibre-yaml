@@ -32,7 +32,7 @@ describe("map notice for visitors and authors", () => {
 
   it("opens the details while the page is served from this computer", () => {
     const h = host();
-    new MapNotice(h, { openDetails: true }).add("Layer `a` didn't draw.");
+    new MapNotice(h, { openDetails: true }).add("Layer `a` isn't drawn.");
     expect(h.querySelector<HTMLDetailsElement>(".ml-map-notice details")!.open).toBe(true);
   });
 

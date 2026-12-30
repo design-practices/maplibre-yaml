@@ -228,9 +228,9 @@ when:
   layers' render arguments, which maplibre-gl 4 doesn't give);
 - a `provider: google` source has no key ([below](#keys)).
 
-The map shows one notice saying why, such as: *The 3d-tiles layer
-"shinjuku" is not drawn: load @maplibre-yaml/3d-tiles on the page to draw
-it. Its fallback: layer is shown instead.* The rest of the document draws as
+The map shows one notice saying why, such as: "Layer `shinjuku` isn't
+drawn: load `@maplibre-yaml/3d-tiles` on the page to draw it. Its
+`fallback:` layer is shown instead." The rest of the document draws as
 usual. Because the fallback takes the layer's id, `before:`, its zoom range
 and its visibility, everything that names the layer (the layer control, a
 story chapter's `layers:`, a live update) works on whichever one is drawn.

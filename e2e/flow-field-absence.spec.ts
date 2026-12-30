@@ -20,7 +20,8 @@ import { ORIGIN, PAGE, VENDOR_MAJOR, VENDOR_VERSION, guard, editDocument, flowCo
 
 test.use({ viewport: { width: 900, height: 600 } });
 
-const FLOOR = /The (flow|field) layer "([\w-]+)" is not drawn: it needs maplibre-gl 5\.0\.0 or later \(running ([\d.]+)\)/;
+// The notice (`ml-map:error`) carries backticks; the console quotes them (ui-review W3, W12).
+const FLOOR = /Layer [`"]([\w-]+)[`"] isn't drawn: (flow|field) layers need maplibre-gl 5\.0 or later \(this page runs ([\d.]+)\)/;
 
 test(`flow and field layers on maplibre-gl ${VENDOR_VERSION}: ${VENDOR_MAJOR < 5 ? "one warning per layer naming the floor; the rest renders (AE3)" : "drawn, no floor warning"}`, async ({ page }) => {
   const errors = await guard(page);
@@ -66,7 +67,7 @@ test(`flow and field layers on maplibre-gl ${VENDOR_VERSION}: ${VENDOR_MAJOR < 5
   await page.waitForFunction(() => (window as any).__mapErrors.length >= 2);
   const notices = await page.evaluate(() => (window as any).__mapErrors as Array<{ message: string; fatal: boolean }>);
   const named = notices.map((n) => FLOOR.exec(n.message)).filter(Boolean) as RegExpExecArray[];
-  expect(named.map((m) => `${m[1]} ${m[2]}`).sort()).toEqual(["field temp-field", "flow wind-flow"]);
+  expect(named.map((m) => `${m[2]} ${m[1]}`).sort()).toEqual(["field temp-field", "flow wind-flow"]);
   expect(named.every((m) => m[3] === VENDOR_VERSION)).toBe(true);
   expect(notices.every((n) => n.fatal === false)).toBe(true);
   expect(warnings).toHaveLength(2);

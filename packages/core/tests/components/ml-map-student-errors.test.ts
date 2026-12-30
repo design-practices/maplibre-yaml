@@ -127,7 +127,7 @@ describe("<ml-map> on-page errors", () => {
       expect(notice.getAttribute("role")).toBe("status");
       expect(noticeText(el)).toContain("Part of this map couldn't load");
       expect(noticeText(el)).toContain(
-        'Layer cities didn\'t draw: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
+        'Layer cities isn\'t drawn: paint.circle-color: color expected, "bleu" found. Did you mean "blue"?'
       );
       expect(notice.querySelector("code")?.textContent).toBe("cities");
     });

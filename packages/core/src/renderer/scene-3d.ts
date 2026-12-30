@@ -27,6 +27,7 @@ import {
   TERRAIN_RUNTIME_FLOOR,
   SKY_RUNTIME_FLOOR,
   GLOBE_RUNTIME_FLOOR,
+  floorText,
 } from "../capabilities";
 
 /** The slice of a maplibre-gl `Map` these helpers touch — all optional. */
@@ -59,8 +60,8 @@ export function applyProjection(map: Scene3DMap, projection: ProjectionConfig): 
   if (projection.type === "mercator") return true;
   console.warn(
     `${PREFIX} this document declares \`projection: { type: ${projection.type} }\`, ` +
-      "but the running maplibre-gl has no setProjection (needs >= " +
-      `${GLOBE_RUNTIME_FLOOR}); the map renders in mercator.`
+      `but the running maplibre-gl has no \`setProjection\` (it needs ${floorText(GLOBE_RUNTIME_FLOOR)}); ` +
+      "the map renders in mercator."
   );
   return false;
 }
@@ -70,7 +71,7 @@ export function applySky(map: Scene3DMap, sky: SkyConfig): boolean {
   if (typeof map.setSky !== "function") {
     console.warn(
       `${PREFIX} this document declares \`sky:\`, but the running maplibre-gl has ` +
-        `no setSky (needs >= ${SKY_RUNTIME_FLOOR}); the map renders without sky or fog.`
+        `no \`setSky\` (it needs ${floorText(SKY_RUNTIME_FLOOR)}); the map renders without sky or fog.`
     );
     return false;
   }
@@ -102,7 +103,7 @@ export function applyTerrain(
   if (typeof map.setTerrain !== "function") {
     console.warn(
       `${PREFIX} this document declares \`terrain:\`, but the running maplibre-gl has ` +
-        `no setTerrain (needs >= ${TERRAIN_RUNTIME_FLOOR}); the map renders flat.`
+        `no \`setTerrain\` (it needs ${floorText(TERRAIN_RUNTIME_FLOOR)}); the map renders flat.`
     );
     return "failed";
   }

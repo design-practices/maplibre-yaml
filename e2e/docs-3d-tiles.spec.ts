@@ -222,10 +222,10 @@ test.describe("3D Tiles guide (/guides/3d-tiles/)", () => {
     const seen = await docsGuard(page);
     await page.goto(GUIDE, { waitUntil: "domcontentloaded" });
     await showLazy(page, MAIN);
-    await expect(page.locator(`${MAIN} .ml-map-notice`)).toContainText('The 3d-tiles layer "shinjuku" is not drawn: it needs maplibre-gl 5.24.0 or later');
+    await expect(page.locator(`${MAIN} .ml-map-notice`)).toContainText("Layer shinjuku isn't drawn: 3d-tiles layers need maplibre-gl 5.24 or later");
     expect(await page.evaluate((s) => (document.querySelector(s) as any).getMap().getLayer("shinjuku")?.type, MAIN)).toBe("fill-extrusion");
     expect(seen.plateau).toEqual([]);
-    const errors = expected(seen.errors, "it needs maplibre-gl 5.24.0 or later");
+    const errors = expected(seen.errors, "3d-tiles layers need maplibre-gl 5.24 or later");
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
 
@@ -314,14 +314,14 @@ test.describe("Google Photorealistic 3D Tiles (/guides/google-photorealistic-3d-
     const seen = await open(page);
     await expect(page.locator(GOOGLE_MAP)).not.toHaveAttribute("google-maps-key", /.*/);
     const notice = page.locator(`${GOOGLE_MAP} .ml-map-notice`);
-    await expect(notice).toContainText('The 3d-tiles layer "photoreal" is not drawn: its provider: google source has no key');
+    await expect(notice).toContainText("Layer photoreal isn't drawn: its provider: google source has no key");
     await expect(notice).toContainText("google-maps-key");
     await page.waitForTimeout(500);
     expect(seen.google).toEqual([]);
     await expect(page.locator(`${GOOGLE_MAP} .ml-map-google-attribution`)).toHaveCount(0);
     // The document's own line still draws on the background.
     expect(await page.evaluate((s) => !!(document.querySelector(s) as any).getMap().getLayer("walk"), GOOGLE_MAP)).toBe(true);
-    const errors = expected(seen.errors, "its provider: google source has no key");
+    const errors = expected(seen.errors, "source has no key, and the page supplies none");
     expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
   });
 

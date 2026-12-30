@@ -173,7 +173,7 @@ export function install(host: ProtocolHost): InstallResult {
       code: "decoder",
       format: "pmtiles",
       url: "pmtiles://",
-      detail: `it needs maplibre-gl 4 or later; this page runs ${host.version}`,
+      detail: `it needs maplibre-gl 4.0 or later, and this page runs ${host.version}`,
     });
   }
 
