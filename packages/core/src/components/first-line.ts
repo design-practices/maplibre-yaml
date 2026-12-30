@@ -145,6 +145,21 @@ export function bareErrorCard(
   return card;
 }
 
+/**
+ * Make a notice dismissible: its close button, or Escape inside it, removes
+ * it. Focus inside it moves to the map canvas first, rather than falling to
+ * `<body>` with the removed button (ui-review A4, WCAG 2.4.3). Both notices
+ * (this file's and the catalogue's) use it.
+ */
+export function dismissible(root: HTMLElement, close: HTMLElement, host: HTMLElement): void {
+  const dismiss = () => {
+    if (root.contains(root.ownerDocument.activeElement)) host.querySelector<HTMLElement>(".maplibregl-canvas")?.focus();
+    root.remove();
+  };
+  close.addEventListener("click", dismiss);
+  root.addEventListener("keydown", (e) => e.key === "Escape" && dismiss());
+}
+
 /** More than this many lines collapse into "and N more", as on the catalogue's notice. */
 const BARE_MAX_ITEMS = 6;
 
@@ -189,7 +204,7 @@ export class BareNotice {
       close.setAttribute("aria-label", this.strings("maplibre-yaml.Notice.Dismiss"));
       close.style.cssText = "position: absolute; top: 4px; right: 4px; border: 0; background: transparent; color: inherit; font: 18px/1 sans-serif; cursor: pointer;";
       // Dismissing hides what is listed; a new line brings it back.
-      close.addEventListener("click", () => root.remove());
+      dismissible(root, close, this.host);
       root.append(title, list, close);
       this.root = root;
       this.list = list;

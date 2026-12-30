@@ -25,7 +25,7 @@
  */
 
 import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings";
-import { appendMessage, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
+import { appendMessage, dismissible, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
 import { isLocalPage } from "./local-page.js";
 
 // The notice's class, its line kinds and its text rendering are the entry's
@@ -211,7 +211,7 @@ export class MapNotice {
       "cursor: pointer",
     ].join("; ");
     // Dismissing hides what is listed; a NEW problem brings the panel back.
-    close.addEventListener("click", () => root.remove());
+    dismissible(root, close, this.host);
 
     root.append(title, details, close);
     this.root = root;

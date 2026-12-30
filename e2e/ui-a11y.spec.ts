@@ -142,6 +142,44 @@ test.describe("popups and the keyboard (ui-review A1, A2, A14)", () => {
   });
 });
 
+test.describe("dismissing the map notice keeps focus on the map (ui-review A4)", () => {
+  /** student-errors/data-kinds.html: a map that draws and lists two problems in its notice. */
+  async function openNotice(page: Page, bare: boolean) {
+    const errors = await guard(page);
+    // Without the catalogue chunk, <ml-map> shows the entry's BareNotice.
+    if (bare) await page.route("**/chunks/messages.js*", (route) => route.abort("internetdisconnected"));
+    await page.goto("/examples/verification/student-errors/data-kinds.html", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => (document.getElementById("map") as any).mapReady());
+    const notice = page.locator("#map .ml-map-notice");
+    await expect(notice).toContainText(/csv/i);
+    // The catalogue's notice has a <details>; the bare one doesn't.
+    await expect(notice.locator("details")).toHaveCount(bare ? 0 : 1);
+    return { errors: bare ? errors.filter((e) => !e.includes("messages.js")) : errors, notice };
+  }
+
+  for (const bare of [false, true]) {
+    const which = bare ? "BareNotice (no catalogue chunk)" : "MapNotice";
+    test(`A4: ${which} — the close button, from the keyboard, hands focus to the map canvas`, async ({ page }) => {
+      const { errors, notice } = await openNotice(page, bare);
+      const close = notice.locator("button");
+      await close.focus();
+      await page.keyboard.press("Enter");
+      await expect(notice).toHaveCount(0);
+      await expect(page.locator("#map .maplibregl-canvas"), "focus fell to <body>").toBeFocused();
+      expect(errors).toEqual([]);
+    });
+
+    test(`A4: ${which} — Escape inside the notice dismisses it, focus to the map canvas`, async ({ page }) => {
+      const { errors, notice } = await openNotice(page, bare);
+      await notice.locator("button").focus();
+      await page.keyboard.press("Escape");
+      await expect(notice).toHaveCount(0);
+      await expect(page.locator("#map .maplibregl-canvas")).toBeFocused();
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
 /** The hours of examples/verification/configs/light-sun-time.yaml, in order. */
 const HOURS = ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"];
 
