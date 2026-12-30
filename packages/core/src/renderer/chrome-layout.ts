@@ -94,26 +94,26 @@ export class ChromeLayout {
 
     const el = document.createElement("div");
     el.className = `ml-map-chrome ml-map-chrome-${corner}`;
-    el.style.position = "absolute";
-    el.style.zIndex = "1";
-    el.style.display = "flex";
+    // One spacing in a corner, MapLibre's own between its groups (ui-review L9).
+    el.style.cssText = "position:absolute;z-index:1;display:flex;gap:10px;pointer-events:none";
     // Bottom corners grow upward so the first-registered piece hugs the edge.
     el.style.flexDirection = corner.startsWith("bottom") ? "column-reverse" : "column";
-    el.style.gap = "8px";
-    el.style.pointerEvents = "none";
     // MapLibre's own control corner (z-index 2, same 10px inset) may already
     // occupy this corner — nudge the chrome corner past it so a navigation
     // control and the params panel compose instead of overlapping. Controls
     // added AFTER the first chrome mount are not re-measured (documented).
+    // The corner's height already holds the 10px margin at its edge, so the
+    // first piece sits 10px past the last control, as the controls sit apart.
     const controls = this.host.querySelector<HTMLElement>(
       `.maplibregl-ctrl-${corner}`
     );
-    const controlsExtent =
-      controls && controls.offsetHeight > 0 ? controls.offsetHeight + 10 : 0;
-    const inset = 10 + controlsExtent;
+    const inset = 10 + (controls?.offsetHeight || 0);
     el.style.maxHeight = `calc(100% - ${inset + 10}px)`;
     el.style[corner.startsWith("top") ? "top" : "bottom"] = `${inset}px`;
     el.style[corner.endsWith("left") ? "left" : "right"] = "10px";
+    // Bottom-left pieces stop 10px short of MapLibre's compact attribution
+    // (its (i): 24px, 10px from the edge) instead of running under it.
+    if (corner === "bottom-left") el.style.right = "44px";
     el.style.alignItems = corner.endsWith("left") ? "flex-start" : "flex-end";
 
     this.host.appendChild(el);

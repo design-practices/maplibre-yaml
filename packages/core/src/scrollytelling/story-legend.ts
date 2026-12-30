@@ -306,7 +306,8 @@ export class StoryLegend {
     const controls = this.host.querySelector<HTMLElement>(
       `:scope > .scrolly-map-container .maplibregl-ctrl-${corner}`
     );
-    let controlsExtent = controls && controls.offsetHeight > 0 ? controls.offsetHeight + 10 : 0;
+    // The corner's height holds its edge margin: 10 px past the last control (ui-review L9).
+    let controlsExtent = controls?.offsetHeight || 0;
     const container = this.host.querySelector<HTMLElement>(":scope > .scrolly-map-container");
     const chrome = container?.querySelector<HTMLElement>(`.ml-map-chrome-${corner}`);
     if (chrome && chrome !== this.chromeWatched) {
@@ -365,15 +366,15 @@ export class StoryLegend {
     const bandRight = bandLeft + width;
     if (legend.right <= bandLeft || legend.left >= bandRight) return;
     const left = this.placement.corner.endsWith("left");
-    const room = left ? map.right - 10 - (legend.right + 8) : legend.left - 8 - (map.left + 10);
+    const room = left ? map.right - 10 - (legend.right + 10) : legend.left - 10 - (map.left + 10);
     if (room >= 320) {
       // Beside the legend.
-      style.setProperty("--ml-map-notice-left", `${left ? legend.right + 8 - map.left : 10}px`);
+      style.setProperty("--ml-map-notice-left", `${left ? legend.right + 10 - map.left : 10}px`);
       style.setProperty("--ml-map-notice-transform", "none");
       style.setProperty("--ml-map-notice-max-width", `${Math.min(480, room)}px`);
     } else {
       // Below it.
-      style.setProperty("--ml-map-notice-top", `${Math.ceil(legend.bottom - map.top) + 8}px`);
+      style.setProperty("--ml-map-notice-top", `${Math.ceil(legend.bottom - map.top) + 10}px`);
     }
   }
 

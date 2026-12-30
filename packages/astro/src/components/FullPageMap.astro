@@ -351,7 +351,7 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
   .ml-map-controls {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
 
   /* The document's own navigation control already zooms (ml-aot.40). */
@@ -373,38 +373,29 @@ const documentBase = base === false ? undefined : (base ?? import.meta.env.BASE_
     display: none;
   }
 
+  /* MapLibre's own control button: 29 px, white, its group's 2 px ring. */
   .ml-control-btn {
-    width: 40px;
-    height: 40px;
-    background: white;
+    width: 29px;
+    height: 29px;
+    padding: 0;
+    background: #fff;
     border: none;
     border-radius: 4px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     color: #333;
-    transition: all 0.2s ease;
   }
 
   .ml-control-btn:hover {
-    background: #f8f8f8;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  }
-
-  .ml-control-btn:active {
-    transform: scale(0.95);
+    background: #f2f2f2;
   }
 
   .ml-control-btn svg {
+    width: 16px;
+    height: 16px;
     pointer-events: none;
-  }
-
-  @media (max-width: 768px) {
-    .ml-control-btn {
-      width: 36px;
-      height: 36px;
-    }
   }
 </style>

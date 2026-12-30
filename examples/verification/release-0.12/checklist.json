@@ -2291,6 +2291,35 @@
       ],
       "docsSee": "On a phone width, the playback bar is not covered by the attribution after the map loads; Step forward to the last hour and focus stays on the button. Hover a feature with a popup on any gallery page while typing in the page's search box: focus stays in the box.",
       "docsGap": "none"
+    },
+    {
+      "id": "ui-visual-consistency",
+      "packages": [
+        "@maplibre-yaml/core: patch",
+        "@maplibre-yaml/astro: patch"
+      ],
+      "summary": "One look for the library's map chrome: legend, parameters panel, playback, the Google attribution block, a story's legend and the notice share MapLibre's 4 px radius and 2 px control ring (and, but the notice, one background, padding and 12 px type); playback's buttons are a 29 px MapLibre-style group with its parameter's label and a value menu that wraps on phones; corners keep MapLibre's 10 px spacing; boolean parameters are checkbox rows; one chevron disclosure for both legends; FullPageMap's buttons are 29 px.",
+      "theme": "fixes",
+      "demo": "/examples/verification/chrome-look.html",
+      "demoAlt": [
+        "/examples/verification/null-earth/index.html",
+        "/examples/verification/12-slots.html"
+      ],
+      "see": "chrome-look.html at any width: top-right, the legend 10 px below the +/- and compass and the parameters panel 10 px below it, all with the same thin grey ring; the legend's toggle ends in a chevron; 'Show the dot' is a checkbox and label on one line; bottom-left, playback headed 'Time of day' with three white buttons in one group, and at a phone width the hour menu on its own row, clear of the (i) button; the amber notice has the same corners and ring.",
+      "specs": [
+        {
+          "file": "e2e/chrome-look.spec.ts",
+          "grep": null
+        }
+      ],
+      "command": "pnpm exec playwright test e2e/chrome-look.spec.ts",
+      "gap": "none",
+      "docs": "/examples/wind-and-temperature/",
+      "docsAlt": [
+        "/guides/thematic-maps/"
+      ],
+      "docsSee": "The layer panel and the playback bar have the same white panel with a thin grey ring as the +/- buttons; playback's buttons are one white 29 px group under a 'Forecast hour' label, and on a phone width the time menu takes its own row instead of being cut off.",
+      "docsGap": "none"
     }
   ]
 }
