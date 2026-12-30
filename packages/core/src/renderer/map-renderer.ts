@@ -39,7 +39,7 @@ import { PopupsManager } from './popups-manager';
 import { geojsonBounds, type Bounds } from '../interactions/geometry-bounds';
 import type { InteractionHostHandlers } from '../interactions/types';
 import { swappedCenter } from '../utils/swapped-center';
-import { COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, STATE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
+import { ALLOWED_ORIGINS_WORDS, COLOR_RELIEF_RUNTIME_FLOOR, FLOW_RUNTIME_FLOOR, STATE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, isOriginEntry } from '../capabilities';
 import { flowNeededBy, isFlowLayerType } from './flow-needs';
 import { dragRotateForRuntime, globalStateForRuntime, maxBoundsForRuntime, stateDefault, verticalFieldOfViewNotice } from './map-options';
 import { MAPLIBRE_FUNCTION_OPTIONS } from '../parser/document-checks';
@@ -998,7 +998,7 @@ export class MapRenderer {
     const urls = policy?.allowedOrigins ? basemapUrls(mapStyle, protomaps) : undefined;
     const refusal =
       urls === null
-        ? Object.assign(new Error("a key of its inline style nests too deeply to check against the page's allowedOrigins."), {
+        ? Object.assign(new Error(`a key of its inline style nests too deeply to check against ${ALLOWED_ORIGINS_WORDS}.`), {
             name: 'OriginRefused',
             url: '',
           })

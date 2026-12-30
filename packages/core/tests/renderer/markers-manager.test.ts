@@ -162,7 +162,7 @@ describe("MarkersManager", () => {
 
     expect(markerInstances[0].options).toEqual({ color: "#333333" });
     expect(markerInstances[1].options.element.querySelector?.("img")?.src ?? markerInstances[1].options.element.src).toBe("https://icons.test/pin.png");
-    expect(warn.mock.calls[0]![0]).toContain("its origin, https://tracker.test, isn't in the page's allowedOrigins");
+    expect(warn.mock.calls[0]![0]).toContain("its origin, https://tracker.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)");
     expect(errors).toEqual([[0, "https://tracker.test/pin.png"]]);
     warn.mockRestore();
   });

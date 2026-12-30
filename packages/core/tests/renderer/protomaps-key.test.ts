@@ -205,7 +205,7 @@ describe("MapRenderer: Protomaps' hosted basemap (key:)", () => {
     map.emit("load");
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused" }), false, { kind: "basemap" });
     expect(onError.mock.calls[0][0].message).toBe(
-      `The basemap didn't load: \`${HOSTED}?key=…\` wasn't requested: its origin, https://api.protomaps.com, isn't in the page's allowedOrigins.`
+      `The basemap didn't load: \`${HOSTED}?key=…\` wasn't requested: its origin, https://api.protomaps.com, isn't in the page's allowed origins (\`allowed-origins\` on <ml-map>, \`allowedOrigins\` on the Astro components).`
     );
     expect(said(onError)).not.toContain(KEY);
     expect(said(onError)).not.toContain(PAGE_KEY);

@@ -162,10 +162,10 @@ describe("allowsOrigin: what allowedOrigins promises", () => {
 
   it("the refusal names the URL and its origin", () => {
     expect(originRefusal(POLICY, [undefined, "https://data.test/ok", `${EVIL}/a.geojson`])?.message).toBe(
-      "`https://evil.test/a.geojson` wasn't requested: its origin, https://evil.test, isn't in the page's allowedOrigins."
+      "`https://evil.test/a.geojson` wasn't requested: its origin, https://evil.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(originRefusal(POLICY, ["custom://x"])?.message).toBe(
-      "`custom://x` wasn't requested: it has no origin to find in the page's allowedOrigins."
+      "`custom://x` wasn't requested: it has no origin to find in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(originRefusal(POLICY, ["https://data.test/ok"])).toBeUndefined();
     expect(originRefusal({ trust: "untrusted" }, [`${EVIL}/a.geojson`])).toBeUndefined();
@@ -219,7 +219,7 @@ describe("LayerManager: a refused URL is never requested, and fails only its own
     expect(mockMap.addSource).toHaveBeenCalledWith("pts-source", { type: "geojson", data: EMPTY });
     expect(mockMap.addLayer).toHaveBeenCalledTimes(1);
     expect(refusals()).toEqual([["pts-source", "OriginRefused", `${EVIL}/a.geojson`]]);
-    expect(callbacks.onSourceError.mock.calls[0][1].message).toContain("its origin, https://evil.test, isn't in the page's allowedOrigins");
+    expect(callbacks.onSourceError.mock.calls[0][1].message).toContain("its origin, https://evil.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)");
     expect(callbacks.onDataError).not.toHaveBeenCalled();
     // `reload()` checks it again.
     expect(manager.failedSources().has("pts-source")).toBe(true);
@@ -437,7 +437,7 @@ describe("LayerManager: a refused URL is never requested, and fails only its own
     });
     await manager.addLayer(layer({ type: "geojson", url: GEOJSON }, "u"));
     expect(refusals().map(([id]: [string]) => id)).toEqual(["t", "r", "d"]);
-    expect(callbacks.onSourceError.mock.calls[0][1].message).toContain("data: URL");
+    expect(callbacks.onSourceError.mock.calls[0][1].message).toContain("a `data:` URL here can name further URLs");
     expect(sources.get("t").spec.tiles).toEqual(["data:application/x-protobuf;base64,"]);
     expect(sources.get("x").spec.tiles).toEqual(["data:image/png;base64,iVBORw0KGgo="]);
     expect(sources.get("g").spec.data).toBe(GEOJSON);
@@ -484,7 +484,7 @@ describe("review P2-a: popup images", () => {
     const builder = new PopupBuilder(POLICY);
     const refused = builder.build([{ p: [{ src: `${EVIL}/pixel.png` }] }] as never, {});
     expect(refused).not.toContain("<img");
-    expect(warn.mock.calls[0]![0]).toContain("its origin, https://evil.test, isn't in the page's allowedOrigins");
+    expect(warn.mock.calls[0]![0]).toContain("its origin, https://evil.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)");
     expect(builder.build([{ p: [{ src: "https://data.test/photo.png" }] }] as never, {})).toContain('<img src="https://data.test/photo.png"');
     expect(new PopupBuilder({ trust: "untrusted" }).build([{ p: [{ src: `${EVIL}/pixel.png` }] }] as never, {})).toContain("<img");
   });
@@ -499,7 +499,7 @@ describe("MapRenderer#refuseUrl: the check the renderer hands the effects host (
     const refused = renderer.refuseUrl(`${EVIL}/atlas.png`);
     expect(refused).toMatchObject({ name: "OriginRefused", url: `${EVIL}/atlas.png` });
     expect(refused?.message).toBe(
-      "`https://evil.test/atlas.png` wasn't requested: its origin, https://evil.test, isn't in the page's allowedOrigins."
+      "`https://evil.test/atlas.png` wasn't requested: its origin, https://evil.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(renderer.refuseUrl("https://data.test/atlas.png")).toBeUndefined();
     // A live policy: a change to the object the renderer holds applies at once.
@@ -539,7 +539,7 @@ describe("MapRenderer: the basemap, images: and the document's sources", () => {
     // The basemap kind, as a Protomaps basemap that can't be built reports: the message is the whole notice.
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: "OriginRefused", url: `${EVIL}/style.json` }), false, { kind: "basemap" });
     expect(onError.mock.calls[0][0].message).toBe(
-      "The basemap didn't load: `https://evil.test/style.json` wasn't requested: its origin, https://evil.test, isn't in the page's allowedOrigins."
+      "The basemap didn't load: `https://evil.test/style.json` wasn't requested: its origin, https://evil.test, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     renderer.destroy();
   });
