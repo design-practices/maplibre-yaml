@@ -844,7 +844,7 @@
         "/examples/verification/effects/index.html?doc=crosshatch&texture=.%2Fcrosshatch%2Fhatch-atlas.png&allow=http%3A%2F%2Flocalhost%3A4174",
         "/examples/verification/effects/index.html?doc=crosshatch&fx=0"
       ],
-      "see": "With the refused URL, the buildings draw plain and un-hatched, matching the fx=0 page. The console has exactly one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins.' The DevTools Network panel shows no request to refused.example. With the listed same-origin texture, the buildings are tonal-hatched and the Network panel shows hatch-atlas.png requested.",
+      "see": "With the refused URL, the buildings draw plain and un-hatched, matching the fx=0 page. The console has exactly one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components).' The DevTools Network panel shows no request to refused.example. With the listed same-origin texture, the buildings are tonal-hatched and the Network panel shows hatch-atlas.png requested.",
       "specs": [
         {
           "file": "e2e/effects.spec.ts",
@@ -866,7 +866,7 @@
       "docsAlt": [
         "/guides/effects/#built-in-params"
       ],
-      "docsSee": "Both maps set allowed-origins=\"https://tiles.openfreemap.org\" on <ml-map>. Refused: the badge reads 'static fallback', the buildings draw as plain paper-toned walls, and the notice and the console carry one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowedOrigins.' DevTools Network shows no request to refused.example. Allowed: the badge reads 'effect on: tonal-hatch', the buildings are tonal-hatched, and Network shows /classics/crosshatch/hatch-atlas.png requested from the page's own origin.",
+      "docsSee": "Both maps set allowed-origins=\"https://tiles.openfreemap.org\" on <ml-map>. Refused: the badge reads 'static fallback', the buildings draw as plain paper-toned walls, and the notice and the console carry one warning containing 'texture \"u_atlas\": `https://refused.example/hatch-atlas.png` wasn't requested: its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components).' DevTools Network shows no request to refused.example. Allowed: the badge reads 'effect on: tonal-hatch', the buildings are tonal-hatched, and Network shows /classics/crosshatch/hatch-atlas.png requested from the page's own origin.",
       "docsGap": "none"
     },
     {

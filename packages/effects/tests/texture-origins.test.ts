@@ -36,7 +36,7 @@ describe("resolveTexture under the host's refuseUrl", () => {
   it("never fetches a texture on a refused origin, and says why in core's words", async () => {
     await expect(resolveTexture(map, "u_atlas", "https://refused.example/atlas.png", refuseUrl)).rejects.toThrow(
       'texture "u_atlas": `https://refused.example/atlas.png` wasn\'t requested: ' +
-        "its origin, https://refused.example, isn't in the page's allowedOrigins."
+        "its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -94,7 +94,7 @@ describe("the fills backend asks the host's refuseUrl before fetching a texture"
     expect(fetchMock).not.toHaveBeenCalled();
     expect(handle.reason).toBe(
       'texture "u_atlas": `https://refused.example/atlas.png` wasn\'t requested: ' +
-        "its origin, https://refused.example, isn't in the page's allowedOrigins."
+        "its origin, https://refused.example, isn't in the page's allowed origins (`allowed-origins` on <ml-map>, `allowedOrigins` on the Astro components)."
     );
     expect(parks.getLayersOrder()).toEqual(["parks", "labels"]);
     expect(parks.getPaintProperty("parks", "fill-opacity")).toBe(0.7);
