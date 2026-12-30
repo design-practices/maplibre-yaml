@@ -183,8 +183,10 @@ there, and the ground is higher still.
 
 - `ground: auto` (the default) puts the tileset's lowest bounding height on
   MapLibre's ground. For a tileset that spans the planet (Google's), it
-  uses the mesh height under the map's centre, and measures again after
-  the centre moves 10 km.
+  uses the mesh height under the map's centre. It waits for a tile detailed
+  enough for the view, because a coarse tile of the curved planet sits far
+  below the real surface. It measures again as finer tiles load, and again
+  after the centre moves 10 km.
 - `ground: <metres>` names the ellipsoidal height to put on MapLibre's
   ground, when you know it: a survey's ground level, say.
 

@@ -328,7 +328,7 @@ ${paint}${effectYaml}  - id: route
         document.getElementById("stats").textContent = s
           ? Object.entries({ ...s, zoom: map?.getZoom().toFixed(2), cachedMB: s.cachedBytes == null ? null : (s.cachedBytes / 2 ** 20).toFixed(1), cachedBytes: undefined })
               .filter(([, v]) => v !== undefined)
-              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : typeof v === "number" ? +v.toFixed(3) : v}`)
+              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : typeof v === "number" ? +v.toFixed(3) : v && typeof v === "object" ? Object.entries(v).map(([n, x]) => `${n} ${typeof x === "number" ? +x.toFixed(1) : x}`).join(", ") : v}`)
               .join("\n")
           : page.notices.map((n) => n.message).join("\n") || "loading…";
       }, 500);

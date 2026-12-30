@@ -32,10 +32,19 @@
  *
  * Ground (`ground:`). MapLibre's ground is height 0; 3D Tiles heights are
  * ellipsoidal. A number is the ellipsoidal height drawn at MapLibre's 0.
- * `auto` takes the root bounding volume's lowest height; for a tileset that
- * spans the planet (Google's), it takes the lowest mesh hit of five rays
- * straight down around the map centre, again when the centre moves more
- * than {@link REGROUND_METRES}.
+ * `auto` takes the root bounding volume's lowest height. A tileset that spans
+ * the planet (Google's) has no lowest height: there the ground is measured
+ * under the map centre, from the mesh (the lowest of five rays straight
+ * down) or, before any fine mesh is under it, from the deepest bounding
+ * volume the centre's vertical crosses. Each measure carries its error —
+ * the hit tile's `geometricError` (what the spec says its mesh may be off
+ * by), half the volume's height — and a measure is taken only when it is
+ * finer than the one in use and its error is within `GROUND_TRUST` of
+ * the camera's distance, measured again whenever the tiles change. A coarse
+ * level of detail of a curved planet sags kilometres under the true surface
+ * mid-tile (ml-d0gv: grounding on it lifted Google's fine tiles out of view
+ * for good); its error bound keeps it out. After the centre moves more than
+ * {@link REGROUND_METRES} the next measure is taken whatever its predecessor.
  *
  * Effects (ml-3mwb.7.17 U6). An `effect:` on the layer reaches the scene
  * through the custom layer's `setEffect` (effect.ts): every tile material is
@@ -61,6 +70,7 @@ import {
   Group,
   Matrix4,
   PerspectiveCamera,
+  Ray,
   Raycaster,
   REVISION,
   Scene,
@@ -92,6 +102,13 @@ export const THREE_REVISION: string = REVISION;
 
 /** `ground: auto` on a planet-spanning tileset grounds again after the centre moves this far. */
 export const REGROUND_METRES = 10_000;
+
+/**
+ * A planet-spanning tileset's ground measure is taken only when its error is
+ * at most this fraction of the camera's distance from the centre: the mesh
+ * then stays in the view while finer tiles load (ml-d0gv).
+ */
+const GROUND_TRUST = 0.25;
 
 /** A root bounding box wider than this (m) spans the planet: no single lowest height grounds it. */
 const PLANET_SPAN_METRES = 2e6;
@@ -140,6 +157,10 @@ export interface SceneStats {
   ground: number | null;
   /** How the ground was taken: `metres` (the document), `bounds`, `raycast`, or `pending`. */
   groundFrom: "metres" | "bounds" | "raycast" | "pending";
+  /** A planet-spanning tileset's ground: the error of the measure in use (m; null otherwise or before one). */
+  groundError: number | null;
+  /** The camera's distance from the map centre on the ground, and its clip planes (m), last frame. */
+  camera: { distance: number; near: number; far: number };
   errorTarget: number;
   maxBytes: number;
   /** The last credits reported to core (Google). */
@@ -460,6 +481,11 @@ export function createTilesScene(init: SceneInit): TilesScene {
     });
   });
   tiles.addEventListener("needs-update", () => repaint());
+  // A planet's ground is measured again whenever what is under the centre may have changed.
+  const regroundSoon = () => {
+    groundDirty = true;
+  };
+  for (const type of ["load-model", "load-tileset", "tile-visibility-change"] as const) tiles.addEventListener(type, regroundSoon);
 
   // --- errors: the root's, once, with no key in the words --------------------
   let rootFailed = false;
@@ -477,6 +503,9 @@ export function createTilesScene(init: SceneInit): TilesScene {
   let groundFrom: SceneStats["groundFrom"] = typeof spec.ground === "number" ? "metres" : "pending";
   let planet = false;
   let groundAt: { lng: number; lat: number } | null = null;
+  /** The error of the planet ground in use (Infinity: none, or the centre moved on); measure again when the tiles change. */
+  let groundError = Infinity;
+  let groundDirty = true;
   tiles.addEventListener("load-root-tileset", () => {
     const box = new Box3();
     const mat = new Matrix4();
@@ -506,17 +535,72 @@ export function createTilesScene(init: SceneInit): TilesScene {
   const ray = new Raycaster();
   (ray as Raycaster & { firstHitOnly?: boolean }).firstHitOnly = true;
   const down = new Vector3(0, 0, -1);
-  /** The lowest mesh hit of five rays down around the anchor (m, in the anchor frame), or null. */
-  function lowestHit(): number | null {
+  interface GroundMeasure {
+    /** Ellipsoidal height (m). */
+    h: number;
+    /** What it may be off by (m). */
+    error: number;
+    from: "raycast" | "bounds";
+  }
+  type BoundingVolumeLike = { intersectsRay(ray: Ray): boolean; intersectRay(ray: Ray, target: Vector3): Vector3 | null };
+  type TileLike = { geometricError?: number; children?: TileLike[]; traversal?: unknown; engineData?: { boundingVolume?: BoundingVolumeLike } };
+  /** The tile a hit object belongs to (3DTilesRendererJS stamps it on every object of a tile's scene). */
+  const tileOf = (o: Object3D | null): TileLike | null => {
+    for (; o; o = o.parent) if (o.userData["tile"]) return o.userData["tile"] as TileLike;
+    return null;
+  };
+  /** The mesh under the centre: the lowest nearest hit of five rays down around the anchor, its error the coarsest hit tile's. */
+  function meshUnder(): GroundMeasure | null {
     let lowest: number | null = null;
+    let error = 0;
     for (const [x, y] of [[0, 0], [150, 0], [-150, 0], [0, 150], [0, -150]] as const) {
       ray.set(new Vector3(x, y, 20_000), down);
-      const hits: Array<{ point: Vector3 }> = [];
+      const hits: Array<{ point: Vector3; distance: number; object: Object3D }> = [];
       (tiles as unknown as { raycast(r: Raycaster, out: unknown[]): void }).raycast(ray, hits);
-      const z = hits[0]?.point.z;
-      if (z !== undefined && (lowest === null || z < lowest)) lowest = z;
+      // The traversal pushes every tile's hits unsorted: the nearest is the surface seen from above.
+      let hit: (typeof hits)[number] | null = null;
+      for (const h of hits) if (hit === null || h.distance < hit.distance) hit = h;
+      if (!hit) continue;
+      const e = tileOf(hit.object)?.geometricError;
+      error = Math.max(error, typeof e === "number" && Number.isFinite(e) ? e : Infinity);
+      if (lowest === null || hit.point.z < lowest) lowest = hit.point.z;
     }
-    return lowest;
+    return lowest === null ? null : { h: (ground ?? 0) + lowest, error, from: "raycast" };
+  }
+  const rayDown = new Ray();
+  const rayUp = new Ray();
+  const enter = new Vector3();
+  const leave = new Vector3();
+  /**
+   * The deepest bounding volume the centre's vertical crosses (a tileset's
+   * JSON is known before its meshes load, and Google's fine volumes are
+   * tight): its middle height, off by at most half its height.
+   */
+  function boundsUnder(lng: number, lat: number): GroundMeasure | null {
+    const top = ecefFromLngLat(lng, lat, 20_000);
+    const bottom = ecefFromLngLat(lng, lat, -20_000);
+    rayDown.origin.set(...top);
+    rayDown.direction.set(bottom[0] - top[0], bottom[1] - top[1], bottom[2] - top[2]).normalize();
+    rayUp.origin.set(...bottom);
+    rayUp.direction.copy(rayDown.direction).negate();
+    let found: GroundMeasure | null = null;
+    let tile = (tiles as unknown as { root: TileLike | null }).root;
+    while (tile) {
+      let next: TileLike | null = null;
+      for (const child of tile.children ?? []) {
+        const volume = child.traversal ? child.engineData?.boundingVolume : undefined;
+        if (!volume?.intersectsRay(rayDown)) continue;
+        if (!volume.intersectRay(rayDown, enter) || !volume.intersectRay(rayUp, leave)) continue;
+        const hi = lngLatFromEcef([enter.x, enter.y, enter.z]).h;
+        const lo = lngLatFromEcef([leave.x, leave.y, leave.z]).h;
+        if (!(hi >= lo)) continue;
+        next = child;
+        found = { h: (hi + lo) / 2, error: (hi - lo) / 2, from: "bounds" };
+        break;
+      }
+      tile = next;
+    }
+    return found;
   }
 
   // --- credits (Google) ------------------------------------------------------
@@ -585,6 +669,12 @@ export function createTilesScene(init: SceneInit): TilesScene {
 
   tiles.setCamera(camera);
 
+  /** The camera's distance and clip planes (m), from last frame's matrices. */
+  function cameraStats(): SceneStats["camera"] {
+    const m = camera.projectionMatrix.elements;
+    return { distance: camera.position.length(), near: m[14]! / (m[10]! - 1), far: m[14]! / (m[10]! + 1) };
+  }
+
   return {
     render(args) {
       if (disposed) return;
@@ -605,14 +695,25 @@ export function createTilesScene(init: SceneInit): TilesScene {
       tiles.setResolutionFromRenderer(camera, renderer);
       tiles.update();
 
-      // ground: auto on a planet: the mesh under the centre, again after a long move.
-      if (spec.ground === "auto" && planet && (groundAt === null || distanceMetres(groundAt, { lng, lat }) > REGROUND_METRES)) {
-        const hit = lowestHit();
-        if (hit !== null) {
-          ground = (ground ?? 0) + hit;
-          groundFrom = "raycast";
-          groundAt = { lng, lat };
-          repaint();
+      // ground: auto on a planet: the finest trusted measure under the centre, measured again as tiles change.
+      if (spec.ground === "auto" && planet) {
+        if (groundAt !== null && groundError !== Infinity && distanceMetres(groundAt, { lng, lat }) > REGROUND_METRES) {
+          groundError = Infinity;
+          groundDirty = true;
+        }
+        if (groundDirty && groundError > 0) {
+          groundDirty = false;
+          const reach = GROUND_TRUST * camera.position.length();
+          const mesh = meshUnder();
+          const box = boundsUnder(lng, lat);
+          const best = mesh && (!box || mesh.error <= box.error) ? mesh : box;
+          if (best && best.error < groundError && best.error <= reach) {
+            ground = best.h;
+            groundError = best.error;
+            groundFrom = best.from;
+            groundAt = { lng, lat };
+            repaint();
+          }
         }
       }
 
@@ -674,6 +775,8 @@ export function createTilesScene(init: SceneInit): TilesScene {
         cachedBytes: (tiles.lruCache as unknown as { cachedBytes?: number }).cachedBytes ?? null,
         ground,
         groundFrom,
+        groundError: planet && groundError !== Infinity ? groundError : null,
+        camera: cameraStats(),
         errorTarget: tiles.errorTarget,
         maxBytes: tiles.lruCache.maxBytesSize,
         credits: [...credits],

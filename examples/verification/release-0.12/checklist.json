@@ -2131,6 +2131,32 @@
       "docsSee": "The 3D Tiles guide's maps run the package (the docs build bundles it; the page says it is not on npm yet): PLATEAU's Shinjuku buildings draw on the streets under the basemap's labels, and orbiting the red column shows the mesh and the extrusion hiding each other. 'On the globe': Shinjuku at zoom 11.6 on the sphere; zoom out and the city stays on the globe. Scroll far past a map and back: it loads again (the maps mount only near the screen). The gallery page (docsAlt): the same buildings on a globe map, red, green, blue and yellow blocks floating 90 m up around a point with a magenta one higher, a black-and-white road line over the mesh, and 出典：国土交通省 PLATEAU in the attribution. No console errors."
     },
     {
+      "id": "3d-tiles-planet-scale",
+      "packages": [
+        "@maplibre-yaml/3d-tiles: patch"
+      ],
+      "summary": "Google Photorealistic 3D Tiles no longer flash and vanish on a street-zoom first load (ml-d0gv). `ground: auto` on a planet-spanning tileset grounded on the first, coarse tile under the centre, whose flat triangles sag kilometres under the curved planet, so the fine tiles that replaced it stood out of the camera's view for good and Google's credits line stayed empty. The ground now comes from the finest measure under the centre whose error (the hit tile's geometricError, or half the deepest bounding volume's height) is small beside the camera's distance, measured again as tiles change.",
+      "theme": "3d-tiles",
+      "demo": "/examples/verification/3d-tiles/package.html?doc=google",
+      "see": "Needs a Map Tiles API key (the HUD box; kept in this tab's sessionStorage only). Open at the page's street zoom and watch for ten seconds: Google's photo mesh of Shinjuku draws and stays (it no longer flashes for a second and goes black), the blue circle of ours on top, and the 'Google Maps' block bottom-left carries Google's copyright line under the label. The HUD's ground reads about 37-45 m (Tokyo's ellipsoidal height), from 'raycast'. Zoom out to eastern Japan and back to the street: the same mesh, at the same place. No console errors.",
+      "specs": [
+        {
+          "file": "e2e/3d-tiles.spec.ts",
+          "grep": "first load at street zoom: the coarse tile never grounds the mesh"
+        },
+        {
+          "file": "e2e/docs-3d-tiles.spec.ts",
+          "grep": "Google Photorealistic 3D Tiles (/guides/google-photorealistic-3d-tiles/)"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/3d-tiles.spec.ts e2e/docs-3d-tiles.spec.ts",
+      "gap": "none",
+      "gapNote": "The stand-in for Google's API now has Google's shape (an ECEF root box at the Earth's centre, a nested tileset carrying the session, a coarse tile 222 km across refined to fine tiles that arrive a second later, ECEF node matrices in the glTF); the new spec failed on the old ground (1.6 km off, no tile visible) and passes on 4.7.1 (skipped: below the floor), 5.24.0 and 6.12.0 locally. Google's real tile hierarchy, geometric errors and copyright lines were not exercised with a real key: the maintainer checks the docs page and doc=google over the network.",
+      "docs": "/guides/google-photorealistic-3d-tiles/",
+      "docsGap": "none",
+      "docsSee": "In a build with PUBLIC_GOOGLE_MAPS_KEY: Google's photo mesh of Shinjuku draws at the page's first view and stays (watch ten seconds: it must not flash and go black), the light blue line of the document's on top, and the 'Google Maps' block bottom-left with Google's copyright line (for example 'Google' and data providers) under the label, not the label alone. Zoom out and back in: the mesh stays in place. No console errors."
+    },
+    {
       "id": "effects-tiles",
       "packages": [
         "@maplibre-yaml/effects: minor",
