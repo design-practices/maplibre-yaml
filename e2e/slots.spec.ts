@@ -143,3 +143,42 @@ test("reload() of an inline-YAML document keeps its map, its script and its slot
 
   expect(errors, `page errors:\n${errors.join("\n")}`).toEqual([]);
 });
+
+/**
+ * UI review L1: the CDN entry (register.js) never imported components/styles.ts,
+ * so the rule hiding unmounted slot children was never on the page. On an
+ * invalid document the slot children stayed in normal flow above the error
+ * card — their text visible, the card pushed out of the element, the page
+ * scrolling. Only the card may show, inside the element.
+ */
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`an invalid document's error card hides the slot children and fits the element (${viewport.width}x${viewport.height}, ui-review L1)`, async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await page.setViewportSize(viewport);
+    await page.goto("/examples/verification/slots-error-card.html", { waitUntil: "domcontentloaded" });
+    const card = page.locator("ml-map .ml-map-error");
+    await expect(card).toBeVisible({ timeout: 60_000 });
+
+    for (const id of ["controls", "caption", "more", "legend"]) {
+      await expect(page.locator(`#${id}`), `slot child #${id} shows beside the error card`).toBeHidden();
+    }
+
+    const geometry = await page.evaluate(() => {
+      const host = document.getElementById("map")!.getBoundingClientRect();
+      const c = document.querySelector("ml-map .ml-map-error")!.getBoundingClientRect();
+      const se = document.scrollingElement!;
+      return { host, card: c, scrolls: se.scrollHeight > se.clientHeight + 1 };
+    });
+    expect(geometry.card.top).toBeGreaterThanOrEqual(geometry.host.top - 1);
+    expect(geometry.card.bottom).toBeLessThanOrEqual(geometry.host.bottom + 1);
+    expect(geometry.scrolls, "the page scrolls under the error card").toBe(false);
+
+    // The validation error is logged to the console by design; nothing else may be.
+    expect(errors.filter((e) => !e.startsWith("console:")), `page errors:\n${errors.join("\n")}`).toEqual([]);
+  });
+}

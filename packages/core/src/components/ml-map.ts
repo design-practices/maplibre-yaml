@@ -145,6 +145,24 @@ import {
 export const ML_MAP_SLOTS: readonly string[] = [...CHROME_CORNERS, "legend"];
 
 /**
+ * Hide the slot children until the renderer adopts them into a corner (they
+ * stop being direct children then): before the map loads, and for good under
+ * an error card. The same rule is in components/styles.ts, but the CDN entry
+ * (register.ts) never imports that module, so without this the children sat
+ * in normal flow above the card and pushed it out of the element (UI review
+ * L1). Only this rule — the rest of `defaultStyles` (a 400px default height)
+ * would hide the zero-height hint from CDN pages. Idempotent per document.
+ */
+function hideUnmountedSlots(doc: Document): void {
+  const id = "ml-map-slot-styles";
+  if (!doc.head || doc.getElementById(id)) return;
+  const style = doc.createElement("style");
+  style.id = id;
+  style.textContent = `${ML_MAP_SLOTS.map((name) => `ml-map>[slot=${name}]`).join()}{display:none}`;
+  doc.head.append(style);
+}
+
+/**
  * `detail` of `ml-map:error`. Two shapes: a document that failed to load
  * (parse, validation, fetch, or a missing config) carries the structured
  * `errors`; a MapLibre error at runtime carries the `error` and whether it was
@@ -1205,6 +1223,8 @@ export class MLMap extends BaseElement {
     // accessor and would be silently ignored. Re-route it through the setter
     // (the standard custom-element `_upgradeProperty` pattern).
     for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "googleMapsKey", "config"] as const) this.upgradeProperty(name);
+
+    hideUnmountedSlots(this.ownerDocument);
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
