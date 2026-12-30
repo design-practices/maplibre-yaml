@@ -141,3 +141,46 @@ test.describe("popups and the keyboard (ui-review A1, A2, A14)", () => {
     expect(errors).toEqual([]);
   });
 });
+
+/** The hours of examples/verification/configs/light-sun-time.yaml, in order. */
+const HOURS = ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"];
+
+test.describe("controls.playback keeps focus at the ends (ui-review A3)", () => {
+  test("A3: stepping to the last and first value from the keyboard leaves focus on the step button, now inert", async ({
+    page,
+  }) => {
+    const errors = await guard(page);
+    await page.goto("/examples/verification/light-sun-time.html", { waitUntil: "domcontentloaded" });
+    const control = page.locator(".ml-map-playback");
+    const forward = control.getByRole("button", { name: "Step forward" });
+    const back = control.getByRole("button", { name: "Step back" });
+    const hour = () => page.evaluate(() => (document.getElementById("map") as any).getState().hour);
+    await expect(forward).toBeEnabled({ timeout: 60_000 });
+    expect(await hour()).toBe("09:00");
+
+    // 09:00 → 20:00 (the last value; no loop), from the keyboard.
+    await forward.focus();
+    for (const h of HOURS.slice(4)) {
+      await page.keyboard.press("Enter");
+      await expect.poll(hour).toBe(h);
+    }
+    // Disabled for assistive tech and inert, but focus stays on it: a
+    // `disabled` button would have dropped it to <body>.
+    await expect(forward).toBeDisabled();
+    await expect(forward, "focus fell off the disabled step button").toBeFocused();
+    await expect(forward).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    expect(await hour()).toBe("20:00");
+
+    // Step back to 06:00, the first value.
+    await back.focus();
+    for (const h of HOURS.slice(0, -1).reverse()) {
+      await page.keyboard.press("Enter");
+      await expect.poll(hour).toBe(h);
+    }
+    await expect(back).toBeDisabled();
+    await expect(back).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+});

@@ -58,6 +58,8 @@ function create(host: ReturnType<typeof fakeHost>["host"], config: Partial<Playb
 
 const button = (el: HTMLElement, which: "toggle" | "back" | "forward") =>
   el.querySelector<HTMLButtonElement>(`[data-playback="${which}"]`)!;
+/** Disabled as assistive tech and the click handler see it (aria-disabled: the button keeps focus, ui-review A3). */
+const disabled = (b: HTMLButtonElement) => b.getAttribute("aria-disabled") === "true";
 const speedSelect = (el: HTMLElement) => el.querySelector<HTMLSelectElement>("select")!;
 const valueText = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-playback=value]")!.textContent;
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -78,10 +80,10 @@ describe("PlaybackControl", () => {
     const fake = fakeHost({ manual: true });
     const control = create(fake.host);
     const toggle = button(control.element, "toggle");
-    expect(toggle.disabled).toBe(true);
+    expect(disabled(toggle)).toBe(true);
     fake.settle();
     await flush();
-    expect(toggle.disabled).toBe(false);
+    expect(disabled(toggle)).toBe(false);
   });
 
   it("play advances one value per interval, waiting for each frame to settle before the next", async () => {
@@ -181,14 +183,14 @@ describe("PlaybackControl", () => {
     const fake = fakeHost({ current: "a" });
     const control = create(fake.host);
     await flush();
-    expect(button(control.element, "back").disabled).toBe(true);
+    expect(disabled(button(control.element, "back"))).toBe(true);
     button(control.element, "back").click();
     expect(fake.host.setState).not.toHaveBeenCalled();
 
     const looped = fakeHost({ current: "a" });
     const other = create(looped.host, { loop: true });
     await flush();
-    expect(button(other.element, "back").disabled).toBe(false);
+    expect(disabled(button(other.element, "back"))).toBe(false);
     button(other.element, "back").click();
     expect(looped.host.setState).toHaveBeenLastCalledWith({ t: "c" });
   });
@@ -198,11 +200,16 @@ describe("PlaybackControl", () => {
     const control = create(fake.host);
     await flush();
     const forward = button(control.element, "forward");
-    expect(forward.disabled).toBe(false);
+    expect(disabled(forward)).toBe(false);
     forward.click();
     expect(fake.host.setState).toHaveBeenLastCalledWith({ t: "c" });
     await flush();
-    expect(forward.disabled).toBe(true);
+    expect(disabled(forward)).toBe(true);
+    // It stays a focusable button (focus is not dropped to <body>), and a
+    // click on it does nothing.
+    expect(forward.disabled).toBe(false);
+    forward.click();
+    expect(fake.host.setState).toHaveBeenCalledTimes(1);
   });
 
   it("choosing 2× halves the step interval", async () => {
@@ -318,7 +325,7 @@ describe("PlaybackControl", () => {
     // The panel (or a host's setState) moved the key.
     labelled.host.setState({ t: "c" });
     expect(valueText(control.element)).toBe("3 Jan");
-    expect(button(control.element, "forward").disabled).toBe(true);
+    expect(disabled(button(control.element, "forward"))).toBe(true);
 
     const raw = create(fakeHost({ current: "b" }).host);
     await flush();
@@ -368,12 +375,12 @@ describe("PlaybackControl", () => {
       expect(fake.host.setState).toHaveBeenLastCalledWith({ t: "c" });
       expect(toggle.getAttribute("aria-label")).toBe("Play");
       // Paused: no step follows, and Play waits for the jump's frame.
-      expect(toggle.disabled).toBe(true);
+      expect(disabled(toggle)).toBe(true);
       await vi.advanceTimersByTimeAsync(1000);
       expect(fake.host.setState).toHaveBeenCalledTimes(1);
       fake.settle();
       await flush();
-      expect(toggle.disabled).toBe(false);
+      expect(disabled(toggle)).toBe(false);
     });
 
     it("follows a value written elsewhere (a step, the panel, a host's setState)", async () => {

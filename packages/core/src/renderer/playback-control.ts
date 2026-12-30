@@ -109,6 +109,13 @@ function icon(kind: keyof typeof ICONS): SVGSVGElement {
   return svg;
 }
 
+/** Disable a button and keep it focusable: a click on it is ignored (see the constructor). */
+function off(button: HTMLButtonElement, disabled: boolean): void {
+  button.setAttribute("aria-disabled", String(disabled));
+  button.style.opacity = disabled ? "0.45" : "";
+  button.style.cursor = disabled ? "default" : "pointer";
+}
+
 export class PlaybackControl {
   /** The control's root, in the page once mounted. */
   readonly element: HTMLElement = document.createElement("div");
@@ -175,7 +182,11 @@ export class PlaybackControl {
       button.replaceChildren(drawn);
       // margin:0 — a host page's flow spacing (Starlight's `* + *` margin-top) would stagger the row.
       button.style.cssText = "margin:0;min-width:28px;min-height:24px;cursor:pointer;";
-      button.addEventListener("click", act);
+      // aria-disabled, not disabled (ui-review A3): disabling the button that
+      // holds focus (step forward at the last value) drops focus to <body>.
+      button.addEventListener("click", () => {
+        if (button.getAttribute("aria-disabled") !== "true") act();
+      });
       el.appendChild(button);
     }
     this.back.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepBack"));
@@ -302,9 +313,9 @@ export class PlaybackControl {
     }
     this.toggle.setAttribute("aria-label", name);
     this.toggle.title = name;
-    this.toggle.disabled = !this.ready || (this.pending && !this.playing);
-    this.back.disabled = !this.ready || this.next(-1) < 0;
-    this.forward.disabled = !this.ready || this.next(1) < 0;
+    off(this.toggle, !this.ready || (this.pending && !this.playing));
+    off(this.back, !this.ready || this.next(-1) < 0);
+    off(this.forward, !this.ready || this.next(1) < 0);
   }
 
   /** The menu: its options rebuilt when the values or labels change (a live update), the current one selected. */
