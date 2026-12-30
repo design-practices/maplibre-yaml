@@ -6,7 +6,7 @@
  * e.g. `https://unpkg.com/@maplibre-yaml/core@0.9/register.js`. A pin left
  * behind after a release sends readers of the docs to the previous minor,
  * where the new features do not exist (ml-aot.92). This script keeps every
- * `@maplibre-yaml/<core|astro|cli>@<major>.<minor>` pin equal to that
+ * `@maplibre-yaml/<core|astro|cli|effects>@<major>.<minor>` pin equal to that
  * package's current `<major>.<minor>`.
  *
  * It runs after `changeset version` (root script `version-packages`, which
@@ -32,7 +32,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const PACKAGES = ["core", "astro", "cli"];
+const PACKAGES = ["core", "astro", "cli", "effects"];
 
 /** Where pins live. Directories are walked; files are read as they are. */
 const ROOTS = [
@@ -61,7 +61,7 @@ const SKIP = [
   "examples/verification",
 ];
 
-const PIN = /@maplibre-yaml\/(core|astro|cli)@(\d+)\.(\d+)(?![\d.])/g;
+const PIN = /@maplibre-yaml\/(core|astro|cli|effects)@(\d+)\.(\d+)(?![\d.])/g;
 /**
  * The docs site's versioned schema path, `/schema/v0.9/`: it holds core's
  * current release (docs/scripts/generate-agent-assets.mjs), so it follows
@@ -77,7 +77,7 @@ const SCHEMA_PATH = /\/schema\/v(\d+)\.(\d+)\//g;
  * package's current version.
  */
 const EXACT_PIN_FILES = new Set(["docs/src/content/docs/integrations/scrollytelling-html.mdx"]);
-const EXACT_PIN = /@maplibre-yaml\/(core|astro|cli)@(\d+\.\d+\.\d+)(?![\d.])/g;
+const EXACT_PIN = /@maplibre-yaml\/(core|astro|cli|effects)@(\d+\.\d+\.\d+)(?![\d.])/g;
 
 /** `{ core: "0.9.1", ... }` (or overrides), for the exact pins above. */
 export function currentVersions(overrides = {}) {
