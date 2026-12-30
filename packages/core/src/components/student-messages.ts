@@ -304,6 +304,14 @@ export function describeLayerProblem(layerId: string, message: string): string {
   );
 }
 
+/** `<ml-map>`'s console line when MapLibre's stylesheet isn't on the page (worded here, off the CDN entry). */
+export const MAPLIBRE_CSS_MISSING =
+  "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map " +
+  "canvas and controls may render incorrectly. Import it from the " +
+  'maplibre-gl package you installed (`import "maplibre-gl/dist/maplibre-gl.css"`), ' +
+  "or load the matching version from a CDN, for example: " +
+  '`<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@<version>/dist/maplibre-gl.css">`.';
+
 /**
  * A document source failed at runtime (tiles, a TileJSON, a PMTiles archive).
  *

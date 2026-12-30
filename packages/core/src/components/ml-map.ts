@@ -2487,10 +2487,8 @@ export class MLMap extends BaseElement {
     if (this.offsetParent === null) return;
     if (container.getBoundingClientRect().height > 0) return;
 
-    console.warn(
-      "[ml-map] The <ml-map> element has zero height, so the map will " +
-        "not be visible. Give it a height, for example: `ml-map { height: 400px; }`."
-    );
+    // The console says what the page's hint says (in English: an author diagnostic).
+    console.warn(`[ml-map] ${defaultStrings("maplibre-yaml.HeightHint")}`);
     if (!this.quiet) this.showHeightHint();
   }
 
@@ -2685,14 +2683,9 @@ export class MLMap extends BaseElement {
     // own load handler, which may queue after ours.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (!this.isConnected || MLMap.isMapLibreCssLoaded(doc)) return;
-
-    console.warn(
-      "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map " +
-        "canvas and controls may render incorrectly. Import it from the " +
-        'maplibre-gl package you installed (`import "maplibre-gl/dist/maplibre-gl.css"`), ' +
-        "or load the matching version from a CDN, for example: " +
-        '`<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@<version>/dist/maplibre-gl.css">`.'
-    );
+    // The fix is worded by the messages chunk (it is a problem page): the entry keeps the first clause.
+    const messages = await loadMessages();
+    console.warn(messages?.MAPLIBRE_CSS_MISSING ?? "[ml-map] MapLibre GL CSS does not appear to be loaded.");
   }
 
   /**
