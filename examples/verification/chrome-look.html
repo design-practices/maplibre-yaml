@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>The map's chrome, one look</title>
+  <!--
+    UI review L6/L8/L9/L10/W15 (pre-0.12 visual pass) — the library's own
+    map chrome shares one look: the legend, the params panel, the playback
+    control and the notice have the same corner radius and MapLibre's 2 px
+    control ring; the three panels the same background, padding and type.
+    PASS =
+    - top-right: MapLibre's +/− and compass, 10 px below them the legend, 10 px
+      below that the params panel; nothing overlaps at any window size;
+    - the legend's "Legend" toggle ends in a chevron (as a story's legend),
+      no browser triangle; it turns when the legend closes;
+    - "Show the dot" is a checkbox and its label on one line, as the layer
+      toggles below it;
+    - bottom-left: playback headed "Time of day", its three buttons one white
+      MapLibre-style group 29 px tall, the hour menu never cut off (on a phone
+      it takes a row of its own), clear of the (i) attribution button;
+    - the amber notice (a missing data file) with the panels' radius and ring.
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/chrome-look.html
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    ml-map { display: block; height: 100%; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <ml-map id="map">
+    <script type="text/yaml">
+type: map
+id: chrome-look
+config:
+  center: [0, 20]
+  zoom: 1.6
+  mapStyle: "/examples/verification/configs/local-style.json"
+controls:
+  navigation: { enabled: true, position: top-right }
+  parameters: { position: top-right }
+  playback:
+    parameter: hour
+    position: bottom-left
+legend:
+  position: top-right
+  title: Places
+  items:
+    - { color: "#e63946", label: A place, shape: circle }
+state:
+  hour: { default: "09:00" }
+  dot: { default: true }
+parameters:
+  hour:
+    type: time
+    label: Time of day
+    values: ["06:00", "09:00", "12:00", "15:00", "18:00"]
+    labels: ["06:00 morning", "09:00 mid-morning", "12:00 noon", "15:00 afternoon", "18:00 evening"]
+  dot:
+    type: toggle
+    label: Show the dot
+light:
+  sun:
+    date: 2026-06-21
+    time: "{hour}"
+    timezone: Europe/London
+layers:
+  - id: dot
+    label: Places of interest nearby
+    type: circle
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - type: Feature
+            geometry: { type: Point, coordinates: [0, 0] }
+            properties: {}
+    paint:
+      circle-radius: 6
+      circle-color: "#e63946"
+  - id: missing
+    label: Missing data
+    type: circle
+    source:
+      type: geojson
+      url: "/examples/verification/data/does-not-exist.geojson"
+    paint:
+      circle-color: "#457b9d"
+    </script>
+  </ml-map>
+  <script type="module" src="../../packages/core/register.js"></script>
+</body>
+</html>
