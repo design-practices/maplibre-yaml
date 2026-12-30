@@ -304,13 +304,18 @@ export function describeLayerProblem(layerId: string, message: string): string {
   );
 }
 
+/** A label layer with no `text-font` on a basemap that names no font to borrow (ml-aot.53): the console's fix. */
+export function describeNoTextFont(layerId: string): string {
+  return (
+    `Layer \`${layerId}\` shows text but has no \`text-font\`, and the basemap names none to borrow: ` +
+    'add `text-font: ["<a font your glyphs: URL serves>"]` to its `layout`.'
+  );
+}
+
 /** `<ml-map>`'s console line when MapLibre's stylesheet isn't on the page (worded here, off the CDN entry). */
 export const MAPLIBRE_CSS_MISSING =
-  "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map " +
-  "canvas and controls may render incorrectly. Import it from the " +
-  'maplibre-gl package you installed (`import "maplibre-gl/dist/maplibre-gl.css"`), ' +
-  "or load the matching version from a CDN, for example: " +
-  '`<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@<version>/dist/maplibre-gl.css">`.';
+  "[ml-map] MapLibre GL CSS does not appear to be loaded, so the map may look wrong: import " +
+  "`maplibre-gl/dist/maplibre-gl.css`, or link the same version's from a CDN.";
 
 /**
  * A document source failed at runtime (tiles, a TileJSON, a PMTiles archive).
@@ -337,17 +342,14 @@ export function describeSourceProblem(
   // said in words: the status, then the file (ui-review W2).
   const ajax = ajaxFailureOf(message);
   // A layer's inline source: the author never wrote `<id>-source`.
-  const owner = context.layers?.find(
-    (layer) => isObject(layer) && isObject(layer["source"]) && `${String(layer["id"])}-source` === sourceId
-  ) as { id: string; source: { data?: unknown } } | undefined;
-  const data = owner?.source.data;
+  const owner = (context.layers as Array<{ id?: unknown; source?: { data?: unknown } }> | undefined)?.find(
+    (layer) => typeof layer?.source === "object" && `${String(layer.id)}-source` === sourceId
+  );
+  const data = owner?.source?.data;
   // Its GeoJSON file (`data: <url>`) reads as a `url:` file's does.
   if (owner && typeof data === "string") {
-    const failed = Object.assign(
-      new Error(ajax ? `HTTP ${ajax.status}: ${STATUS_TEXT[ajax.status] ?? ""} for ${data}` : message),
-      { url: data }
-    );
-    return describeDataProblem(owner.id, failed, {
+    const failed = Object.assign(new Error(ajax ? `HTTP ${ajax.status}: ${ajax.text} for ${data}` : message), { url: data });
+    return describeDataProblem(String(owner.id), failed, {
       pageUrl: context.pageUrl,
       documentUrl: context.documentUrl ?? undefined,
       filePage: context.pageUrl?.startsWith("file:") ?? false,
@@ -359,10 +361,10 @@ export function describeSourceProblem(
   const subject = context.basemap
     ? "The basemap"
     : owner
-      ? `The source of layer \`${owner.id}\``
+      ? `The source of layer \`${String(owner.id)}\``
       : `Source \`${sourceId}\``;
   let text = ajax
-    ? `${subject} didn't load (${`${ajax.status} ${STATUS_TEXT[ajax.status] ?? ""}`.trimEnd()}): \`${ajax.url}\`${ajax.rest || "."}`
+    ? `${subject} didn't load (${ajax.status} ${ajax.text}): \`${ajax.url}\`${ajax.rest || "."}`
     : `${subject} didn't load: ${message.replace(/\s+$/, "")}`;
   const e = error as { failure?: FormatFailure; cause?: { failure?: FormatFailure } } | undefined;
   // A PMTiles tile error crosses MapLibre's worker boundary as a plain
@@ -390,17 +392,15 @@ function httpFailureOf(message: string): FormatFailure | undefined {
   return m ? { code: "http", format: "pmtiles", url: m[1]!, status: Number(m[2]) } : undefined;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * MapLibre's request failure (`AJAXError: Not Found (404): <url>`), as an
  * HTTP failure, with whatever a caller appended to it (a refused Protomaps
  * key's advice) as `rest`.
  */
-function ajaxFailureOf(message: string): (FormatFailure & { status: number; rest: string }) | undefined {
-  const m = /^AJAXError: [^\n]*?\((\d{3})\): (\S+)([^]*)$/.exec(message.trimEnd());
-  return m ? { code: "http", format: "pmtiles", url: m[2]!, status: Number(m[1]), rest: m[3]! } : undefined;
+function ajaxFailureOf(message: string): (FormatFailure & { status: number; text: string; rest: string }) | undefined {
+  const m = /^AJAXError: ([^\n]*?) ?\((\d{3})\): (\S+)([^]*)$/.exec(message.trimEnd());
+  const status = Number(m?.[2]);
+  return m ? { code: "http", format: "pmtiles", url: m[3]!, status, text: m[1] || STATUS_TEXT[status] || "", rest: m[4]! } : undefined;
 }
 
 /** `https://host/x/y` on a page at `https://host/…` → `/x/y`; otherwise unchanged. */

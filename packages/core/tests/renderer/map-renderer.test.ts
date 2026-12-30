@@ -330,7 +330,7 @@ describe("MapRenderer", () => {
       expect(container.querySelector(".ml-map-chrome")).toBeNull();
     });
 
-    it("parameters below the state floor warn once and render the notice", () => {
+    it("parameters below the state floor warn once (the `state:` line) and render the notice", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       renderer = new MapRenderer(container, config, [], {
         parameters: { minPop: { type: "range", min: 0, max: 20 } },
@@ -341,10 +341,10 @@ describe("MapRenderer", () => {
 
       expect(container.querySelector(".ml-map-params-notice")).not.toBeNull();
       expect(container.querySelector(".ml-map-params input")).toBeNull();
-      const panelWarns = warn.mock.calls.filter((c) =>
-        String(c[0]).includes("parameters")
-      );
-      expect(panelWarns).toHaveLength(1);
+      // One console line: the `state:` one says why; the panel says the rest on the page.
+      expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+        "[maplibre-yaml] this document declares `state:`, but `global-state` needs maplibre-gl 5.6 or later; layers that read it aren't drawn.",
+      ]);
       warn.mockRestore();
     });
 

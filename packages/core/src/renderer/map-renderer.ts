@@ -68,6 +68,7 @@ import type {
 import { NO_HINTS, emptySummary, needsRebuild } from './update/rebuild';
 import { documentOrderMoves } from './update/order';
 import { getDecoder, prefetchDecoder } from '../formats/decoders';
+import { loadMessages } from '../components/messages-slot';
 import { createStrings, type Strings } from '../i18n';
 import { mapLanguage } from './popup-builder';
 import { applyAccessibleName } from './accessible-name';
@@ -2060,11 +2061,10 @@ export class MapRenderer {
     if (font) return { ...layer, layout: { ...layout, 'text-font': font } } as Layer;
     if (!this.warnedNoTextFont) {
       this.warnedNoTextFont = true;
-      console.warn(
-        `[maplibre-yaml] layer "${layer.id}" shows text but has no text-font, and the ` +
-          `basemap names no font to borrow, so MapLibre asks the glyphs server for its ` +
-          `default font. Add text-font: ["<a font your glyphs: URL serves>"] to the ` +
-          `layer's layout (OpenFreeMap: "Noto Sans Regular").`
+      // Worded by the messages chunk (off the CDN entry); its first clause without it.
+      const id = layer.id;
+      void loadMessages().then((m) =>
+        console.warn(`[maplibre-yaml] ${consoleText(m?.describeNoTextFont(id) ?? `Layer \`${id}\` shows text but has no \`text-font\`.`)}`)
       );
     }
     return layer;
@@ -2507,12 +2507,8 @@ export class MapRenderer {
         this.emit('layer:visibility', { layerId, visible });
       },
     });
-    if (
-      this.notTime(panelConfig.parameters) &&
-      typeof setState !== 'function'
-    ) {
-      console.warn(`[maplibre-yaml] this document declares \`parameters:\`, but ${noStateSetter(this.mapVersion())}; the panel shows a notice instead of controls.`);
-    }
+    // Below 5.6 the panel's own line says the controls aren't shown, and
+    // `applyStateDefaults` said why on the console: no second console line.
   }
 
   /** The params panel's slot in the corner system, at `corner`: after a legend there, before playback and author slots. */

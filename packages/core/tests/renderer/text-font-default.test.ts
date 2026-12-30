@@ -112,8 +112,9 @@ describe("label layers without text-font (ml-aot.53)", () => {
     await renderer.addLayer(labels({ "text-field": "x" }) as any);
     await renderer.addLayer({ ...labels({ "text-field": "y" }), id: "more" } as any);
     expect(added[0].layout["text-font"]).toBeUndefined();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toContain('layer "names" shows text but has no text-font');
-    expect(String(warn.mock.calls[0]![0])).toContain("text-font:");
+    expect(String(warn.mock.calls[0]![0])).toContain('Layer "names" shows text but has no "text-font"');
+    expect(String(warn.mock.calls[0]![0])).toContain('text-font: ["<a font your glyphs: URL serves>"]');
   });
 });
