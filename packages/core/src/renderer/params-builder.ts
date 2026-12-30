@@ -30,6 +30,7 @@
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
 import { stateDefault } from "./map-options";
+import { CHROME_BOX } from "./chrome-style";
 
 /** One `parameters:` entry's presentation metadata (schema-validated). */
 export interface ParameterMeta {
@@ -114,6 +115,8 @@ function sliderText(raw: string, language: string | undefined): string {
   );
 }
 
+/** A checkbox row: a layer's toggle, and a boolean parameter's. */
+const LAYER_ROW = "display:flex;gap:6px;align-items:center;margin:4px 0;";
 
 export class ParamsBuilder {
   private readonly strings: Strings;
@@ -152,10 +155,8 @@ export class ParamsBuilder {
 
     const panel = document.createElement("div");
     panel.className = "ml-map-params";
-    panel.style.cssText =
-      "background:rgba(255,255,255,0.95);border-radius:4px;" +
-      "box-shadow:0 1px 4px rgba(0,0,0,0.3);padding:10px 12px;" +
-      "font:12px/1.5 system-ui,sans-serif;color:#333;min-width:min(160px, 100%);box-sizing:border-box;";
+    // The chrome's shared box (chrome-style.ts, ui-review L6).
+    panel.style.cssText = `${CHROME_BOX}min-width:min(160px, 100%);`;
 
     let noticed = false;
     for (const [key, meta] of Object.entries(config.parameters ?? {})) {
@@ -300,6 +301,9 @@ export class ParamsBuilder {
         break;
       }
       case "toggle": {
+        // A checkbox and its label on one line, as a layer's toggle row (ui-review L10).
+        row.style.cssText = LAYER_ROW;
+        caption.style.cssText = "";
         const input = document.createElement("input");
         input.type = "checkbox";
         input.checked = current === true;
@@ -312,7 +316,7 @@ export class ParamsBuilder {
         });
         // No state entry: the unchecked box must MEAN false to the map.
         if (current === undefined) callbacks.onStateChange?.(key, false, true);
-        row.appendChild(input);
+        row.prepend(input);
         break;
       }
       default:
@@ -335,7 +339,7 @@ export class ParamsBuilder {
   ): HTMLElement {
     const row = document.createElement("label");
     row.className = "ml-map-params-row ml-map-params-layer";
-    row.style.cssText = "display:flex;gap:6px;align-items:center;margin:4px 0;";
+    row.style.cssText = LAYER_ROW;
 
     const input = document.createElement("input");
     input.type = "checkbox";

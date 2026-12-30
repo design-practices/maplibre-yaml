@@ -11,17 +11,15 @@ import { legendHeadingText } from '../i18n/strings';
 import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/record';
 import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
+import { CHEVRON_STYLE, CHROME_BOX } from './chrome-style';
 
 /**
- * Inline base styles, matching the params panel's box. Core ships no
- * stylesheet, so without these the legend rendered as bare text and every
+ * Inline base styles: the chrome's shared box (chrome-style.ts). Core ships
+ * no stylesheet, so without these the legend rendered as bare text and every
  * swatch was a 0x0 span. Inline (not a stylesheet) for the same reason the
  * params panel is: nothing to load, and an author `slot="legend"` replaces it.
  */
-const LEGEND_BOX_STYLE =
-  'display:block;background:rgba(255,255,255,0.95);border-radius:4px;' +
-  'box-shadow:0 1px 4px rgba(0,0,0,0.3);padding:8px 12px;' +
-  'font:12px/1.5 system-ui,sans-serif;color:#333;min-width:min(140px, 100%);box-sizing:border-box;';
+const LEGEND_BOX_STYLE = `display:block;${CHROME_BOX}min-width:min(140px, 100%);`;
 
 const SYMBOL_STYLE = {
   circle: 'display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;',
@@ -110,8 +108,12 @@ export class LegendBuilder {
     // "Legend, expanded" whatever the author titled it. The author's
     // `title:` heads the panel instead.
     const heading = legendHeadingText(config?.title, this.strings);
+    //
+    // The summary draws the story legend's chevron (ui-review L10) in place
+    // of the browser's triangle: `display:flex` drops the marker, and the
+    // chevron turns with the details' `toggle`.
     let html = `<details class="maplibre-legend" style="${LEGEND_BOX_STYLE}"${config?.collapsed ? "" : " open"}>`;
-    html += `<summary class="legend-title" style="cursor:pointer;font-weight:600;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}</summary>`;
+    html += `<summary class="legend-title" style="cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px;list-style:none;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}<span aria-hidden="true" style="${CHEVRON_STYLE}"></span></summary>`;
     if (heading) {
       html += `<div class="legend-heading" style="font-weight:600;margin-top:4px;">${escapeHtml(heading)}</div>`;
     }
@@ -122,6 +124,13 @@ export class LegendBuilder {
     html += '</div></details>';
 
     el.innerHTML = html;
+    const details = el.querySelector('details');
+    const turn = () => {
+      const chevron = details?.querySelector<HTMLElement>('summary > span');
+      if (chevron) chevron.style.transform = `rotate(${details!.open ? 225 : 45}deg) translate(-1px,-1px)`;
+    };
+    details?.addEventListener('toggle', turn);
+    turn();
   }
 
   /**
