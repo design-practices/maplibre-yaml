@@ -1,5 +1,0 @@
----
-"@maplibre-yaml/effects": minor
----
-
-Line effects now draw on the globe where MapLibre shows the sphere, and through the transition between the sphere and the flat map, with the same inputs as on Mercator and no warning. Before, a line effect showed its static layer there with one warning. The line is drawn with MapLibre's own globe projection, its segments are cut on MapLibre's line grid so they follow the sphere, and the stroke keeps the static line's width in pixels anywhere on the globe, as MapLibre widens its own lines there. `i.along`, `i.across`, `i.width`, `i.uv` and `i.faceSize` are a line's Mercator values, and `i.along` still runs on unbroken across tile seams. Mercator meshes and pixels are unchanged. At a joint (a bend between two segments) Mercator decides exactly which segment draws each pixel; on the sphere a translucent joint can show one pixel drawn twice, or left out, along the line that splits it. A page with only line effects now also fetches the lazy `backends/globe.js` on its first sphere frame, showing the static line until it arrives; a page that never shows the sphere never fetches it.
