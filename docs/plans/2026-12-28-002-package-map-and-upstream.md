@@ -247,7 +247,7 @@ Maintainer agreed with every recommendation on 2026-12-29. Counts are files on `
 
 ### First tree PR after the 0.12 cut: brand indirection (behaviour-neutral, before the lint rule)
 
-Route every brand-bearing contract surface through one place each, so release day changes constants rather than 400 files: one brand constant (console prefix, sentences), one docs base URL, one i18n prefix that accepts both spellings on read, one event dispatcher that emits both names, one metadata-key table that writes new and reads both, one config-file list. Rows 3, 3b–3e, 6 and 7b above. Lives in the runtime, the emitter and the CLI loader. Bead ml-0vdf.7.
+Route every brand-bearing contract surface through one place each, so release day changes constants rather than 400 files: one brand constant (console prefix, sentences), one docs base URL, one i18n prefix that accepts both spellings on read, one event dispatcher that emits both names, one metadata-key table that writes new and reads both, one config-file list. Rows 3, 3b–3e, 6 and 7b above. Lives in the runtime, the emitter and the CLI loader. Bead ml-0vdf.8.
 
 ### In the integration branch (`release/nolli`, publishes prereleases)
 
