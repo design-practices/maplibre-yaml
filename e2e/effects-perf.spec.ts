@@ -101,13 +101,26 @@ const EFFECTS = [
  */
 const UNCAPPED = ["--disable-gpu-vsync", "--disable-frame-rate-limit"];
 
+/**
+ * GPU mode's ANGLE backend per OS: Metal on macOS, Direct3D 11 on Windows,
+ * Vulkan on Linux (where the render node and Vulkan driver must be readable).
+ * Asking for Vulkan on a Mac falls back to SwiftShader without an error.
+ */
+const GPU_ANGLE: Record<string, string[]> = {
+  darwin: ["--use-angle=metal"],
+  win32: ["--use-angle=d3d11"],
+  linux: ["--use-angle=vulkan", "--enable-features=Vulkan"],
+};
+const GPU_ARGS = [...(GPU_ANGLE[process.platform] ?? GPU_ANGLE.linux), "--ignore-gpu-blocklist", "--enable-gpu"];
+
 // This file's own browser launch (a `test.use` launchOptions starts its own
 // worker), so the other specs keep playwright.config's capped SwiftShader.
+// GPU mode runs headed: Playwright's headless shell rasterizes in software on
+// macOS whatever ANGLE backend it is asked for.
 test.use({
+  headless: GPU ? false : undefined,
   launchOptions: {
-    args: GPU
-      ? ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu", ...UNCAPPED]
-      : [...SWIFTSHADER_ARGS, ...UNCAPPED],
+    args: GPU ? [...GPU_ARGS, ...UNCAPPED] : [...SWIFTSHADER_ARGS, ...UNCAPPED],
   },
 });
 
@@ -122,8 +135,10 @@ function assertHardware(renderer: string): void {
   if (!GPU) return;
   expect(
     renderer,
-    `EFFECTS_PERF_GPU=1 rendered on a software rasterizer (${renderer}), not the GPU; check that this user can open ` +
-      "/dev/dri/renderD* (the render group) and that the Vulkan driver loads"
+    `EFFECTS_PERF_GPU=1 rendered on a software rasterizer (${renderer}), not the GPU; ` +
+      (process.platform === "linux"
+        ? "check that this user can open /dev/dri/renderD* (the render group) and that the Vulkan driver loads"
+        : `check that Chromium can use the GPU on ${process.platform} (chrome://gpu in a normal Chrome window)`)
   ).not.toMatch(SOFTWARE_RENDERER);
 }
 
