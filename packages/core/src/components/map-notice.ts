@@ -27,6 +27,7 @@
 import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings";
 import { appendMessage, dismissible, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
 import { isLocalPage } from "./local-page.js";
+import { CHROME_FONT, CHROME_RADIUS, CHROME_SHADOW } from "../renderer/chrome-style.js";
 
 // The notice's class, its line kinds and its text rendering are the entry's
 // (first-line.ts: the bare notice shows a missing chunk's line with no
@@ -171,8 +172,9 @@ export class MapNotice {
     const left = extent("left");
     const right = extent("right");
     const band = Math.min(480, host.width - 20);
-    const gapLeft = left.near + 8;
-    const gapRight = right.near - 8;
+    // The chrome's one spacing, 10 px (ui-review L9).
+    const gapLeft = left.near + 10;
+    const gapRight = right.near - 10;
     const style = root.style;
     for (const p of ["top", "left", "max-width"]) style.removeProperty(`--ml-notice-${p}`);
     if (gapLeft <= (host.width - band) / 2 && gapRight >= (host.width + band) / 2) return;
@@ -180,7 +182,7 @@ export class MapNotice {
       style.setProperty("--ml-notice-left", `${(gapLeft + gapRight) / 2}px`);
       style.setProperty("--ml-notice-max-width", `${Math.min(480, gapRight - gapLeft)}px`);
     } else {
-      style.setProperty("--ml-notice-top", `${Math.ceil(Math.max(left.bottom, right.bottom)) + 8}px`);
+      style.setProperty("--ml-notice-top", `${Math.ceil(Math.max(left.bottom, right.bottom)) + 10}px`);
     }
   }
 
@@ -248,9 +250,10 @@ export class MapNotice {
       "background: #fffbeb",
       "color: #78350f",
       "border: 1px solid #f59e0b",
-      "border-radius: 6px",
-      "box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18)",
-      "font: 13px/1.45 system-ui, -apple-system, sans-serif",
+      // A status message keeps its amber; the chrome's radius, ring and type (ui-review L6).
+      `border-radius: ${CHROME_RADIUS}`,
+      `box-shadow: ${CHROME_SHADOW}`,
+      `font: ${CHROME_FONT}`,
       "text-align: left",
       "overflow-wrap: anywhere",
     ].join("; ");

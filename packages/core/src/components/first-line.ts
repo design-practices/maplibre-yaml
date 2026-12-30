@@ -193,7 +193,7 @@ export class BareNotice {
         "position: absolute; top: var(--ml-map-notice-top, 10px); left: var(--ml-map-notice-left, 50%); " +
         "transform: var(--ml-map-notice-transform, translateX(-50%)); max-width: var(--ml-map-notice-max-width, min(480px, calc(100% - 20px))); " +
         "width: max-content; box-sizing: border-box; z-index: 2; max-height: 45%; overflow: auto; padding: 8px 32px 8px 12px; " +
-        "background: #fffbeb; color: #78350f; border: 1px solid #f59e0b; border-radius: 6px; font: 13px/1.45 system-ui, sans-serif;";
+        "background: #fffbeb; color: #78350f; border: 1px solid #f59e0b; border-radius: 4px; font: 12px/1.5 system-ui, sans-serif;";
       const title = doc.createElement("strong");
       title.textContent = this.strings("maplibre-yaml.Notice.Title");
       const list = doc.createElement("ul");

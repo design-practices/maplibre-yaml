@@ -45,6 +45,7 @@ import type { ChromeLayout } from "./chrome-layout";
 import type { CapabilityPolicy } from "../capabilities";
 import { TILES_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal } from "../capabilities";
 import { runtimeVersion } from "./maplibre-interop";
+import { CHROME_BOX } from "./chrome-style";
 import { getTilesHost, onTilesHost, type TilesHost, type TilesSourceSpec } from "../tiles-host";
 
 type Layer = z.infer<typeof LayerSchema>;
@@ -297,10 +298,12 @@ export function googleBlock(lm: TilesManagerSide): { el: HTMLElement; credits(li
   const el = document.createElement("div");
   el.className = "ml-map-google-attribution";
   el.setAttribute("aria-label", "Google Maps");
-  // The logo's clear space (10 dp left, right and top, 5 dp below), kept for the text form.
-  el.style.cssText =
-    "padding:10px 10px 5px;font:500 12px/1.3 system-ui,sans-serif;color:#202124;" +
-    "background:rgba(255,255,255,0.85);border-radius:4px;max-width:100%;";
+  // The chrome's shared box (chrome-style.ts, ui-review L6), but for its
+  // padding: the logo's clear space (10 dp left, right and top, 5 dp below),
+  // kept for the text form, and Google's own type (14 px name, 500 weight)
+  // and colours. The ring sits outside that clear space and touches neither
+  // the name nor the credits, so it is no effect on the attribution itself.
+  el.style.cssText = `${CHROME_BOX}padding:10px 10px 5px;font:500 12px/1.3 system-ui,sans-serif;color:#202124;max-width:100%;`;
   const name = document.createElement("div");
   name.textContent = "Google Maps";
   name.style.cssText = "font-size:14px;font-weight:600;";

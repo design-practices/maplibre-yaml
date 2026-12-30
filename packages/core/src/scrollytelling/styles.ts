@@ -394,7 +394,8 @@ ml-scrollytelling[debug] .scrolly-chapter.is-active {
   background: #000;
 }
 
-/* The story's legend (scrollytelling/story-legend): a layer of its own,
+/* The story's legend (scrollytelling/story-legend), in the map chrome's
+   one look (renderer/chrome-style.ts, ui-review L6): a layer of its own,
    pinned over the map and ABOVE the chapter column, so it is never covered
    by a card and never moves while the story scrolls. The layer has the
    map's sticky box (same top, same height, pulled up over it), so the two
@@ -433,13 +434,13 @@ ml-scrollytelling .scrolly-legend-toggle {
   gap: 6px;
   min-height: 32px;
   margin: 0;
-  padding: 6px 10px;
-  border: 1px solid rgba(31, 41, 55, 0.35);
+  padding: 6px 12px;
+  border: 0;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.97);
-  color: #1f2937;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-  font: 600 13px/1.2 system-ui, -apple-system, sans-serif;
+  background: rgba(255, 255, 255, 0.95);
+  color: #333;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  font: 600 12px/1.5 system-ui, sans-serif;
   cursor: pointer;
 }
 
@@ -471,9 +472,9 @@ ml-scrollytelling .scrolly-legend-panel {
   overscroll-behavior: contain;
   padding: 8px 12px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.97);
-  color: #333333;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  background: rgba(255, 255, 255, 0.95);
+  color: #333;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
 }
 
 ml-scrollytelling .scrolly-legend-panel[hidden] {
@@ -483,7 +484,6 @@ ml-scrollytelling .scrolly-legend-panel[hidden] {
 ml-scrollytelling .scrolly-legend-heading {
   margin: 0 0 6px;
   font-weight: 600;
-  font-size: 13px;
 }
 
 ml-scrollytelling .scrolly-legend-panel .legend-item:first-child {
