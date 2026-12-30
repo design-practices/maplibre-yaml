@@ -70,9 +70,11 @@ export function settled(m: MLMap, ms: number): Promise<void> {
   return new Promise((resolve) => {
     const t0 = performance.now();
     let done = false;
-    const finish = () => { if (!done) { done = true; m.off("render", check); m.off("idle", check); resolve(); } };
+    const finish = () => { if (!done) { done = true; m.off("render", check); m.off("idle", check); clearInterval(poll); resolve(); } };
     const check = () => {
-      if (performance.now() - t0 > ms) return finish();
+      // Past the bound, give up on the effects but never on the map itself:
+      // a pane revealed before its first frame is a black rectangle.
+      if (performance.now() - t0 > ms && m.loaded()) return finish();
       if (!m.loaded() || !m.areTilesLoaded()) return;
       const fx = getAttachedEffects(m);
       if (fx.length === 0) return; // the element attaches once the map has loaded
@@ -80,7 +82,7 @@ export function settled(m: MLMap, ms: number): Promise<void> {
     };
     m.on("render", check);
     m.on("idle", check);
-    setTimeout(finish, ms);
+    const poll = setInterval(check, 500); // a map that has stopped rendering fires neither event
     check();
   });
 }

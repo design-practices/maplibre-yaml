@@ -339,6 +339,7 @@ const brokenYaml = broken.join("\n");
   import type { Map as MLMap } from "maplibre-gl";
   import { LOOKS, lookById } from "../landing/looks";
   import { loadDoc, mountLook, pageDocument, settled, type Doc, type MLMapElement } from "../landing/looks-runtime";
+  import { getAttachedEffects } from "@maplibre-yaml/effects/register";
 
   const coarse = matchMedia("(pointer: coarse)").matches;
   const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -444,6 +445,7 @@ const brokenYaml = broken.join("\n");
      src; a look is mounted from the shared runtime at its demo camera. */
   const panes = [...document.querySelectorAll<HTMLElement>(".pane-map[data-src], .pane-map[data-look]")];
   const mounted = new Map<HTMLElement, { el: MLMapElement; token: number; doc?: Doc }>();
+  let lookQueue: Promise<void> = Promise.resolve();
   let token = 0;
   async function mountPane(host: HTMLElement) {
     if (mounted.has(host)) return;
@@ -464,12 +466,21 @@ const brokenYaml = broken.join("\n");
         const doc = pageDocument(await loadDoc(l.file), l.demo, { scrollZoom: false, doubleClickZoom: false, keyboard: false });
         if (mounted.get(host)?.token !== t) return;
         host.style.opacity = "0";
-        const { el, map } = await mountLook(host, l, doc, { "camera": "document", "aria-label": `Lower Manhattan, the ${l.label} look. Drag to move it.` });
-        entry.el = el; entry.doc = doc;
-        if (mounted.get(host)?.token !== t) { el.remove(); return; }
-        if (coarse) map.cooperativeGestures.enable();
-        await settled(map, 12000); // warm before it shows: tiles and effect meshes
-        host.style.transition = "opacity 600ms"; host.style.opacity = "1";
+        // One look at a time: two effect maps building at once starve each
+        // other (on a desktop two panes are near the viewport together), so
+        // a look waits for the one before it to settle.
+        const turn = lookQueue.then(async () => {
+          if (mounted.get(host)?.token !== t) return;
+          const { el, map } = await mountLook(host, l, doc, { "camera": "document", "aria-label": `Lower Manhattan, the ${l.label} look. Drag to move it.` });
+          entry.el = el; entry.doc = doc;
+          if (mounted.get(host)?.token !== t) { el.remove(); return; }
+          if (coarse) map.cooperativeGestures.enable();
+          await settled(map, 12000); // warm before it shows: tiles and effect meshes
+          if (mounted.get(host)?.token !== t) return;
+          host.style.transition = "opacity 600ms"; host.style.opacity = "1";
+        });
+        lookQueue = turn.catch(() => {});
+        await turn;
       }
     } catch (err) {
       console.warn("[landing-b] a pane's map could not load", err);
@@ -512,6 +523,12 @@ const brokenYaml = broken.join("\n");
   (window as any).__landing = {
     get figure() { return RUNS.reduce((n, r) => { for (let k = 2; k < r.length; k += 3) if (r[k]! >= 2) n++; return n; }, 0); },
     get mounted() { return [...mounted.keys()].map((h) => h.dataset.look ?? h.dataset.map); },
+    get effects() {
+      return [...mounted].map(([h, e]) => {
+        const m = e.el?.getMap?.();
+        return { pane: h.dataset.look ?? h.dataset.map, fx: m ? getAttachedEffects(m).map((x) => ({ type: x.type, active: x.active, reason: x.reason ?? null })) : null };
+      });
+    },
     looks: LOOKS.map((l) => l.id),
   };
 </script>

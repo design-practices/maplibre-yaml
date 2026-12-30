@@ -25,6 +25,9 @@ export type Look = {
    * zoom: a zoom-dependent height is evaluated at the tile's integer zoom
    * and the next and blended, so only an integer zoom gives every tile its
    * full height. A pitch that keeps the view inside the tiles that are warm.
+   * The night looks sit at 16: their window grid is drawn in metres (a
+   * floor is 3.4 m), and at 15 a window is about one pixel on a desktop
+   * screen, so the windows only showed on phones' denser screens.
    */
   demo: Camera;
   /** The excerpt of the document shown beside the map. */
@@ -73,7 +76,7 @@ export const LOOKS: Look[] = [
     paper: "#030716", ink: "#ffd9a0", mute: "#8ea2d8", rule: "#15296a", wash: "#0d1630", scheme: "dark",
     acc: ["#ff7a3a", "#ffbe5c", "#9fd0ff", "#ff2a12"], key: "#9fd0ff", str: "#ffbe5c", num: "#ff7a3a",
     plan: { water: "#13204a", land: "#15296a", fig: ["#3c5a9e", "#ffbe5c", "#ff7a3a", "#9fd0ff"] },
-    demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
+    demo: { center: [-74.0122, 40.7085], zoom: 16, pitch: 58, bearing: 30 },
     excerpt: [
       "# night-kodachrome.yaml", "type: map", "id: night-kodachrome", "config:",
       "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
@@ -94,7 +97,7 @@ export const LOOKS: Look[] = [
     paper: "#060606", ink: "#f2efe8", mute: "#9a9a9a", rule: "#3a3a3a", wash: "#161616", scheme: "dark",
     acc: ["#ffffff", "#d8d8d8", "#9a9a9a", "#5a5a5a"], key: "#ffffff", str: "#d8d8d8", num: "#9a9a9a",
     plan: { water: "#262626", land: "#3a3a3a", fig: ["#9a9a9a", "#f2efe8", "#d8d8d8", "#5a5a5a"] },
-    demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
+    demo: { center: [-74.0122, 40.7085], zoom: 16, pitch: 58, bearing: 30 },
     excerpt: [
       "# night.yaml", "type: map", "id: night", "config:",
       "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
