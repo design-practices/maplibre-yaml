@@ -2072,10 +2072,69 @@
     {
       "id": "3d-tiles-package",
       "packages": [
-        "@maplibre-yaml/3d-tiles: minor",
-        "@maplibre-yaml/core: patch"
+        "@maplibre-yaml/3d-tiles: minor"
       ],
       "summary": "New, experimental @maplibre-yaml/3d-tiles: imported once, it draws every <ml-map>'s `3d-tiles` layers with three.js and 3DTilesRendererJS in MapLibre's own context and depth buffer, on Mercator and the globe: any tileset by `url:`, or Google Photorealistic 3D Tiles (the key on every request, the session handled, the sorted credits in core's Google block). Ground, paint, visibility, attribution, a device-class cache budget and a lost-context rebuild. In core, a package loaded after the map takes the 'not drawn' line off the notice.",
+      "theme": "3d-tiles",
+      "demo": "/examples/verification/3d-tiles/package.html",
+      "demoAlt": [
+        "/examples/verification/3d-tiles/package.html?doc=fixture&depth=1",
+        "/examples/verification/3d-tiles/package.html?doc=fixture&tileset=large&projection=globe&z=10.5",
+        "/examples/verification/3d-tiles/package.html?doc=fixture&fallback=1&host=late",
+        "/examples/verification/3d-tiles/package.html?projection=globe&z=11.5",
+        "/examples/verification/3d-tiles/package.html?doc=google"
+      ],
+      "see": "Default (needs the network): PLATEAU's Shinjuku LOD2 buildings (the no_texture tileset) stand grey on OpenFreeMap positron, the red route line on top, and MapLibre's attribution reads '出典：国土交通省 PLATEAU'. Drag, rotate and pitch: the buildings stay on the streets, and the HUD shows tiles visible and the cache. doc=fixture&depth=1 (no network): three orange towers; a red block in front of the tallest stays whole and a blue block behind it is hidden. tileset=large&projection=globe&z=10.5: the towers (40x) stand on the globe, HUD variant 'globe'. fallback=1&host=late: amber blocks and the notice 'The 3d-tiles layer \"city\" is not drawn: load @maplibre-yaml/3d-tiles…', then after a second the orange towers in their place and no notice. projection=globe&z=11.5 on PLATEAU: zoom out through z12 and the buildings slide slightly against the basemap during the globe transition (documented), then sit right. doc=google: type a Map Tiles API key in the HUD box (kept in this tab's sessionStorage only): Google's photo mesh with no basemap, a blue circle of ours on top, and a 'Google Maps' block bottom-left with Google's copyright line under it. No console errors on any of these.",
+      "specs": [
+        {
+          "file": "e2e/3d-tiles.spec.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/host.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/geo.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/budget.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/peers.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/3d-tiles/tests/size-budgets.test.ts",
+          "grep": null
+        },
+        {
+          "file": "packages/core/tests/renderer/tiles-layers.test.ts",
+          "grep": "a host registered later takes the no-host line off the element's notice"
+        },
+        {
+          "file": "e2e/docs-3d-tiles.spec.ts",
+          "grep": "3D Tiles guide (/guides/3d-tiles/)"
+        }
+      ],
+      "command": "pnpm verify:browser e2e/3d-tiles.spec.ts && pnpm --filter @maplibre-yaml/3d-tiles test && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts",
+      "gap": "none",
+      "gapNote": "The browser spec runs hermetically on every leg at or above 5.24 (a fixture tileset, a stand-in for Google's API); below 5.24 one test checks absence with the package on the page. Google was not exercised with a real key, and phone memory was not measured on a device: the maintainer checks both on the default and doc=google pages over the network.",
+      "docs": "/guides/3d-tiles/",
+      "docsAlt": [
+        "/examples/gallery/add-3d-tiles-using-threejs/"
+      ],
+      "docsGap": "none",
+      "docsSee": "The 3D Tiles guide's maps run the package (the docs build bundles it; the page says it is not on npm yet): PLATEAU's Shinjuku buildings draw on the streets under the basemap's labels, and orbiting the red column shows the mesh and the extrusion hiding each other. 'On the globe': Shinjuku at zoom 11.6 on the sphere; zoom out and the city stays on the globe. Scroll far past a map and back: it loads again (the maps mount only near the screen). The gallery page (docsAlt): the same buildings on a globe map, red, green, blue and yellow blocks floating 90 m up around a point with a magenta one higher, a black-and-white road line over the mesh, and 出典：国土交通省 PLATEAU in the attribution. No console errors."
+    },
+    {
+      "id": "3d-tiles-late-host-notice",
+      "packages": [
+        "@maplibre-yaml/core: patch"
+      ],
+      "summary": "When the 3D Tiles renderer loads after a map already shows a 3d-tiles layer's fallback, that layer's \"not drawn\" line leaves the notice as the mesh replaces the fallback.",
       "theme": "3d-tiles",
       "demo": "/examples/verification/3d-tiles/package.html",
       "demoAlt": [
