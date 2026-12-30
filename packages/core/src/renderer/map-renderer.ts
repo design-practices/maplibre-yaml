@@ -1499,10 +1499,13 @@ export class MapRenderer {
         // A narrow map opens MapLibre's compact attribution expanded, across
         // a bottom-left legend/slot (ml-aot.26) or scale bar (ml-aot.38):
         // start it collapsed instead, and again if a resize (phone rotation)
-        // re-expands it. (Constructing the layout touches no DOM.)
+        // re-expands it, or its credit arriving with a source's data first
+        // makes it compact (UI review L2; MapLibre's own `sourcedata` handler
+        // runs before any `data` listener). (Constructing the layout touches no DOM.)
         const chrome = this.chromeLayout();
         chrome.collapseCompactAttribution();
         this.map.on('resize', () => this.chrome?.collapseCompactAttribution());
+        this.map.on('data', () => this.chrome?.collapseCompactAttribution(true));
 
         // Standalone markers: DOM pins with the document's popup content run
         // through the same trust gate as every popup sink (U5).

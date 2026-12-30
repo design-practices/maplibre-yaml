@@ -319,12 +319,15 @@ describe("ChromeLayout (KTD10)", () => {
     expect(chrome.collapseCompactAttribution()).toBe(false);
     expect(a.el.classList.contains("maplibregl-compact-show")).toBe(true);
 
-    // A bottom-left legend: the attribution starts collapsed, as after a drag.
+    // A bottom-left legend: the attribution starts collapsed, as after a drag
+    // (the bottom-left mount itself collapses it, UI review L2).
     chrome.mount("bottom-left", document.createElement("div"));
-    expect(chrome.collapseCompactAttribution()).toBe(true);
     expect(a.el.classList.contains("maplibregl-compact-show")).toBe(false);
     expect(a.el.hasAttribute("open")).toBe(false);
     expect(a.el.classList.contains("maplibregl-compact")).toBe(true);
+    a.el.classList.add("maplibregl-compact-show");
+    expect(chrome.collapseCompactAttribution()).toBe(true);
+    expect(a.el.classList.contains("maplibregl-compact-show")).toBe(false);
 
     // A wide map's (non-compact) attribution is never touched.
     const wideHost = document.createElement("div");
@@ -335,6 +338,34 @@ describe("ChromeLayout (KTD10)", () => {
     wideChrome.mount("bottom-left", document.createElement("div"));
     expect(wideChrome.collapseCompactAttribution()).toBe(false);
     expect(wide.el.hasAttribute("open")).toBe(true);
+  });
+
+  it("onlyNew collapses an attribution that went compact since, never the reader's (i) toggle (UI review L2)", () => {
+    const host = document.createElement("div");
+    const el = document.createElement("details");
+    // No credit yet: MapLibre leaves an empty attribution non-compact.
+    el.className = "maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-attrib-empty";
+    el.setAttribute("open", "");
+    host.appendChild(el);
+    const chrome = new ChromeLayout(host);
+    chrome.mount("bottom-left", document.createElement("div"));
+    expect(chrome.collapseCompactAttribution(true)).toBe(false);
+
+    // The credit arrives with a source's data: MapLibre goes compact, expanded.
+    el.className = "maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show";
+    expect(chrome.collapseCompactAttribution(true)).toBe(true);
+    expect(el.classList.contains("maplibregl-compact-show")).toBe(false);
+
+    // The reader opens it with (i): later data events leave it open.
+    el.classList.add("maplibregl-compact-show");
+    expect(chrome.collapseCompactAttribution(true)).toBe(false);
+    expect(el.classList.contains("maplibregl-compact-show")).toBe(true);
+
+    // Wide again, then narrow: MapLibre's fresh expansion is collapsed again.
+    el.classList.remove("maplibregl-compact", "maplibregl-compact-show");
+    expect(chrome.collapseCompactAttribution(true)).toBe(false);
+    el.classList.add("maplibregl-compact", "maplibregl-compact-show");
+    expect(chrome.collapseCompactAttribution(true)).toBe(true);
   });
 
   it("destroy removes every corner container", () => {
