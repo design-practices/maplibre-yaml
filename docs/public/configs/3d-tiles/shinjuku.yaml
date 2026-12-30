@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+type: map
+id: shinjuku-3d-tiles
+config:
+  center: [139.6925, 35.6895]
+  zoom: 15.8
+  pitch: 60
+  bearing: -25
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+sources:
+  shinjuku:
+    type: 3d-tiles
+    url: https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json
+    attribution: '<a href="https://www.mlit.go.jp/plateau/site-policy/">出典：国土交通省 PLATEAU</a>'
+  walk:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[139.6990, 35.6905], [139.6962, 35.6900], [139.6936, 35.6893], [139.6921, 35.6889]]
+  column:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: Polygon
+        coordinates: [[[139.689057, 35.691998], [139.689543, 35.691998], [139.689543, 35.691602], [139.689057, 35.691602], [139.689057, 35.691998]]]
+layers:
+  - id: shinjuku
+    type: 3d-tiles
+    source: shinjuku
+    ground: auto
+    fallback:
+      type: fill-extrusion
+      source: openmaptiles
+      source-layer: building
+      paint:
+        fill-extrusion-color: "#c8c2b8"
+        fill-extrusion-height: ["get", "render_height"]
+  - id: column
+    type: fill-extrusion
+    source: column
+    paint:
+      fill-extrusion-color: "#e11d48"
+      fill-extrusion-height: 260
+  - id: walk
+    type: line
+    source: walk
+    layout:
+      line-cap: round
+    paint:
+      line-color: "#2563eb"
+      line-width: 5

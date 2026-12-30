@@ -2052,21 +2052,22 @@
         {
           "file": "packages/cli/test/emit-3d-tiles.test.ts",
           "grep": null
+        },
+        {
+          "file": "e2e/docs-3d-tiles.spec.ts",
+          "grep": "Google Photorealistic 3D Tiles (/guides/google-photorealistic-3d-tiles/)"
         }
       ],
       "command": "pnpm verify:browser e2e/3d-tiles-core.spec.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts tests/parser/tiles-checks.test.ts tests/emitter/lower-3d-tiles.test.ts tests/components/ml-map-google-maps-key.test.ts && pnpm --filter @maplibre-yaml/core exec vitest run tests/components/ml-map-update.test.ts -t \"google-maps-key\" && pnpm --filter @maplibre-yaml/cli exec vitest run test/emit-3d-tiles.test.ts",
       "gap": "none",
       "gapNote": "No renderer exists yet: the host side is a page-code stub speaking the host slot's protocol, so this row proves the hand-off, not the mesh (PR B). The spec ran on maplibre-gl 4.7.1, 5.24.0 and 6.12.0 locally, not on 6.19. The Astro `googleMapsKey` prop has no test of its own; it is the `protomapsKey` prop's line, copied.",
-      "docs": "/schema/sources-and-layers/#3d-tiles",
+      "docs": "/guides/3d-tiles/",
       "docsAlt": [
-        "/reference/elements/",
-        "/integrations/astro/",
-        "/cli/reference/#emit",
-        "/guides/export-classes/"
+        "/guides/google-photorealistic-3d-tiles/",
+        "/schema/sources-and-layers/#3d-tiles"
       ],
-      "docsSee": "The '3D Tiles' section under Sources and layers shows a url: tileset document with a fallback, the key table (ground, 3d-tiles-opacity, 3d-tiles-color, fallback) and a Google document on a background-only style, with where the key goes and the terms in plain words. The code blocks are not live maps.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "the live example lands in PR D"
+      "docsGap": "none",
+      "docsSee": "The 3D Tiles guide: its first map is PLATEAU's Shinjuku buildings, grey, on positron with the street names over them, a blue line of the document's on top and a red 260 m column that the towers in front hide at its foot; the attribution reads 出典：国土交通省 PLATEAU. 'Edit this map in the playground' under it opens the same document in the playground, which doesn't load the 3D Tiles package: grey extrusions of the basemap's own buildings (the fallback, under the layer's id) and the notice 'The 3d-tiles layer \"shinjuku\" is not drawn: load @maplibre-yaml/3d-tiles on the page to draw it. Its fallback: layer is shown instead.' The guide's Google section states the terms in plain words (Google is the basemap, attribution, no caching or export, the key on the page) and its Export section the lossy fallback and YOUR_GOOGLE_MAPS_KEY. The Google page (docsAlt), in a build without PUBLIC_GOOGLE_MAPS_KEY: a dark background, a light blue line and the notice 'The 3d-tiles layer \"photoreal\" is not drawn: its provider: google source has no key, and the page supplies none (google-maps-key on <ml-map>, googleMapsKey on the Astro components)…'; with the variable set at build time: Google's photo mesh, the line on top, and a 'Google Maps' block bottom-left with the copyright line under it."
     },
     {
       "id": "3d-tiles-package",
@@ -2113,16 +2114,21 @@
         {
           "file": "packages/core/tests/renderer/tiles-layers.test.ts",
           "grep": "a host registered later takes the no-host line off the element's notice"
+        },
+        {
+          "file": "e2e/docs-3d-tiles.spec.ts",
+          "grep": "3D Tiles guide (/guides/3d-tiles/)"
         }
       ],
       "command": "pnpm verify:browser e2e/3d-tiles.spec.ts && pnpm --filter @maplibre-yaml/3d-tiles test && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts",
       "gap": "none",
       "gapNote": "The browser spec runs hermetically on every leg at or above 5.24 (a fixture tileset, a stand-in for Google's API); below 5.24 one test checks absence with the package on the page. Google was not exercised with a real key, and phone memory was not measured on a device: the maintainer checks both on the default and doc=google pages over the network.",
-      "docs": "/schema/sources-and-layers/#3d-tiles",
-      "docsAlt": [],
-      "docsSee": "The '3D Tiles' section under Sources and layers documents the source and layer the package draws. Its code blocks are not live maps.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "the live docs example lands in PR D"
+      "docs": "/guides/3d-tiles/",
+      "docsAlt": [
+        "/examples/gallery/add-3d-tiles-using-threejs/"
+      ],
+      "docsGap": "none",
+      "docsSee": "The 3D Tiles guide's maps run the package (the docs build bundles it; the page says it is not on npm yet): PLATEAU's Shinjuku buildings draw on the streets under the basemap's labels, and orbiting the red column shows the mesh and the extrusion hiding each other. 'On the globe': Shinjuku at zoom 11.6 on the sphere; zoom out and the city stays on the globe. Scroll far past a map and back: it loads again (the maps mount only near the screen). The gallery page (docsAlt): the same buildings on a globe map, red, green, blue and yellow blocks floating 90 m up around a point with a magenta one higher, a black-and-white road line over the mesh, and 出典：国土交通省 PLATEAU in the attribution. No console errors."
     },
     {
       "id": "effects-tiles",
@@ -2172,18 +2178,21 @@
         {
           "file": "packages/core/tests/renderer/tiles-layers.test.ts",
           "grep": "re-attaches the element's effects"
+        },
+        {
+          "file": "e2e/docs-3d-tiles.spec.ts",
+          "grep": "an effect on the mesh: blueprint shades the towers"
         }
       ],
       "command": "pnpm verify:browser e2e/effects-contract.spec.ts e2e/3d-tiles.spec.ts && pnpm --filter @maplibre-yaml/effects exec vitest run tests/tiles-backend.test.ts tests/write-once.test.ts && pnpm --filter @maplibre-yaml/3d-tiles test && pnpm --filter @maplibre-yaml/core exec vitest run tests/renderer/tiles-layers.test.ts",
       "gap": "none",
       "gapNote": "The browser specs run hermetically on every leg at or above 5.24 (the fixture tileset; below 5.24 the towers are their fallback and the effects declare absence). Not exercised: Google's photorealistic tiles with an effect (no real key; faceted normals are covered by a fixture without normals), and PLATEAU's property hash at scale: the maintainer checks package.html?effect=feature-probe over the network.",
-      "docs": "/guides/writing-effects/#3d-tiles-meshes",
+      "docs": "/guides/3d-tiles/#an-effect-on-the-mesh",
       "docsAlt": [
-        "/guides/writing-effects/#support-matrix"
+        "/guides/writing-effects/#3d-tiles-meshes"
       ],
-      "docsSee": "The '3D Tiles meshes' section of Writing effects: what a mesh supplies, what reads neutral (uv, so tonal-hatch draws flat and blueprint loses its outlines), the fallback rule and the demos; the support matrix shows 3D Tiles meshes built on Mercator and the globe, terrain pending (ml-lneb). Its code blocks are not live maps.",
-      "docsGap": "no-docs-example",
-      "docsGapNote": "the live 3D Tiles docs example (a PLATEAU map) lands with the 3D Tiles guide in PR D"
+      "docsGap": "none",
+      "docsSee": "'An effect on the mesh' in the 3D Tiles guide: the built-in blueprint on PLATEAU's Shinjuku buildings, blue walls and roofs with a light metre grid on every face (no face outlines: i.uv reads neutral on a mesh), where the guide's first map draws them grey. Writing effects' '3D Tiles meshes' section (docsAlt) links that map, says what a mesh supplies and what reads neutral, and its support matrix shows 3D Tiles meshes built on Mercator and the globe, terrain pending (ml-lneb)."
     }
   ]
 }

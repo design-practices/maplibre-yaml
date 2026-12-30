@@ -1,0 +1,16 @@
+---
+/**
+ * Loads `@maplibre-yaml/3d-tiles` on the page, so every `<ml-map>` on it
+ * draws its `3d-tiles` layers. The package is private (not on npm until the
+ * packages move to their new namespace): the docs build bundles it, and its
+ * peers three and 3d-tiles-renderer, from this repository's workspace, as it
+ * bundles `@maplibre-yaml/effects`. three.js and 3d-tiles-renderer load the
+ * first time a map draws a tileset, not with the page. Place it once on a
+ * page, beside its `LiveMap`s; `EffectsPackage` adds the effects package for
+ * an `effect:` on a 3D Tiles layer.
+ */
+---
+
+<script>
+  import '@maplibre-yaml/3d-tiles/register';
+</script>

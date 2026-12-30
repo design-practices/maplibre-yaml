@@ -1,0 +1,65 @@
+---
+title: "Google Photorealistic 3D Tiles"
+description: "A live map of Google Photorealistic 3D Tiles from a map document: provider: google, Google as the basemap, the key from the page, and what a build without a key shows."
+---
+
+import LiveMap from "../../../components/LiveMap.astro";
+import TilesPackage from "../../../components/TilesPackage.astro";
+import { Code } from "@astrojs/starlight/components";
+import google from "../../../../public/configs/3d-tiles/google.yaml?raw";
+
+<TilesPackage />
+
+:::caution[Experimental, and not on npm yet]
+Drawn by `@maplibre-yaml/3d-tiles`, which is not published to npm yet: see
+[3D Tiles › Load the package](/guides/3d-tiles/#load-the-package). This
+page runs the repository's build.
+:::
+
+A `provider: google` source draws Google's photorealistic mesh of the
+world. Google's terms make it the basemap: this page has this one map and no
+other, so Google's content is never shown near a map that isn't Google's.
+The rules, the key and the export are in
+[3D Tiles › Google Photorealistic 3D Tiles](/guides/3d-tiles/#google-photorealistic-3d-tiles).
+
+The map below is a document with no key in it. This page supplies the key:
+the docs build reads the `PUBLIC_GOOGLE_MAPS_KEY` environment variable and
+writes it as the map's `google-maps-key`. A build without the variable,
+such as a fork or a local preview, writes no attribute, and the map shows
+what any page without a key shows: no mesh, the line of ours on the
+background, and a notice that says where the key goes.
+
+<LiveMap
+  src="/configs/3d-tiles/google.yaml"
+  height="460px"
+  googleMapsKey={import.meta.env.PUBLIC_GOOGLE_MAPS_KEY}
+  playground={false}
+  caption="Google Photorealistic 3D Tiles of Shinjuku, keyed by the page, with a line of ours on top. Right-drag (or Ctrl-drag) to orbit."
+/>
+
+<Code code={google} lang="yaml" title="google.yaml" />
+
+What to look for, with a key: Google's photographed city, a light blue line
+of ours over it, and in the bottom-left corner a "Google Maps" block with
+the copyright line of the tiles in view under it. MapLibre's attribution
+control, bottom right, keeps the credits of our own data, separate from
+Google's.
+
+Without a key: the dark background, the blue line, and the notice *The
+3d-tiles layer "photoreal" is not drawn: its provider: google source has no
+key, and the page supplies none (google-maps-key on &lt;ml-map&gt;,
+googleMapsKey on the Astro components). Nothing is drawn in its place (it
+has no fallback:).*
+
+The page writes the key as Astro reads it:
+
+```astro
+<Map
+  src="/configs/3d-tiles/google.yaml"
+  googleMapsKey={import.meta.env.PUBLIC_GOOGLE_MAPS_KEY}
+/>
+```
+
+The deployed key belongs to whoever builds the site: restrict it to the
+Map Tiles API and to the site's domain in the Google Cloud console, and set
+a quota, since a key in a page is readable by anyone who opens it.

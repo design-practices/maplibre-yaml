@@ -11,8 +11,9 @@
  *    guide and reference links.
  *
  * An entry with `slug` has a page at /examples/gallery/<slug>/. An entry with
- * `upstream` (the example's name on maplibre.org) has no page here; its note
- * says what an author would write instead. `docs/test/gallery-data.test.mjs`
+ * `upstream` (the example's name on maplibre.org) and no `slug` has no page
+ * here; its note says what an author would write instead. An entry with both
+ * has a page whose upstream example was renamed after the page was made. `docs/test/gallery-data.test.mjs`
  * checks that every page has exactly one entry and every link target exists.
  *
  * Notes are one line of reader-facing text: `code` and [links](/path/) only.
@@ -54,6 +55,7 @@ const LANGUAGES = { label: "Accessibility & languages", href: "/guides/accessibi
 const MAP_CONFIG = { label: "Map configuration", href: "/schema/map-config/" };
 const JS_API = { label: "JavaScript API", href: "/integrations/vanilla-js/" };
 const EFFECTS = { label: "Effects (experimental)", href: "/guides/effects/" };
+const TILES = { label: "3D Tiles (experimental)", href: "/guides/3d-tiles/" };
 const STORY_HTML = { label: "Story maps in plain HTML", href: "/integrations/scrollytelling-html/" };
 const STORY_ASTRO = { label: "Story maps in Astro", href: "/integrations/astro-stories/" };
 
@@ -62,6 +64,7 @@ const REF_CONTROLS = { label: "`controls:`", href: "/reference/yaml/map/#control
 const REF_SOURCES = { label: "Sources", href: "/reference/yaml/sources/" };
 const REF_LAYERS = { label: "Layers", href: "/reference/yaml/layers/" };
 const REF_INTERACTIVE = { label: "`interactive:`", href: "/reference/yaml/layers/#interactive" };
+const REF_TILES = { label: "3D Tiles sources and layers", href: "/schema/sources-and-layers/#3d-tiles" };
 const REF_ELEMENT = { label: "`<ml-map>` methods, events and slots", href: "/reference/elements/" };
 
 /**
@@ -226,7 +229,7 @@ export const GROUPS = [
       { slug: "sky-fog-terrain", title: "Sky, fog and terrain", kind: "yaml" },
       { slug: "display-buildings-in-3d", title: "Display buildings in 3D", kind: "yaml" },
       { upstream: "add-a-3d-model-using-threejs", title: "Add a 3D model using three.js", kind: "yaml-js", note: "A three.js custom layer, added with `addLayer()` from `mapReady()` as in Add a custom style layer." },
-      { upstream: "add-3d-tiles-using-threejs", title: "Add 3D tiles using three.js", kind: "js", note: "Streams OGC 3D Tiles with a dedicated renderer and its decoders." },
+      { slug: "add-3d-tiles-using-threejs", upstream: "add-3d-tiles-3d-objects-and-models-using-threejs", title: "Add 3D Tiles, 3D objects and models using three.js", kind: "yaml", note: "A `3d-tiles` layer, drawn by the page's 3D Tiles package (experimental). The objects are floating `fill-extrusion` blocks; a glTF model is not a layer type yet.", guides: [TILES], reference: [REF_TILES] },
       { upstream: "add-a-3d-model-to-globe-using-threejs", title: "Add a 3D model to globe using three.js", kind: "js", note: "A three.js model placed with the globe projection's own matrices." },
       { upstream: "add-a-3d-model-with-babylonjs", title: "Add a 3D model with babylon.js", kind: "yaml-js", note: "A babylon.js custom layer, added with `addLayer()` from `mapReady()` as in Add a custom style layer." },
       { upstream: "add-a-3d-model-with-shadow-using-threejs", title: "Add a 3D model with shadow using three.js", kind: "yaml-js", note: "A three.js custom layer with a shadow, added with `addLayer()` from `mapReady()`." },
@@ -366,7 +369,7 @@ export function entryForSlug(slug) {
 /** The MapLibre example an entry replicates, or null for this site's own groups. */
 export function upstreamUrl(entry) {
   if (entry.group?.upstreamGroup === false) return null;
-  return `${UPSTREAM}${entry.slug ?? entry.upstream}/`;
+  return `${UPSTREAM}${entry.upstream ?? entry.slug}/`;
 }
 
 /** Counts for the index's summary line, computed so they cannot go stale. */

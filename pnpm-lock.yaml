@@ -44,6 +44,9 @@ importers:
 
   docs:
     dependencies:
+      3d-tiles-renderer:
+        specifier: 0.5.5
+        version: 0.5.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(three@0.188.0)
       '@astrojs/starlight':
         specifier: ^0.37.1
         version: 0.37.1(astro@5.16.6(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.32.0)(rollup@4.54.0)(sass@1.99.0)(tsx@4.23.0)(typescript@5.9.3)(yaml@2.9.1))
@@ -77,6 +80,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@maplibre-yaml/3d-tiles':
+        specifier: workspace:^
+        version: link:../packages/3d-tiles
       '@maplibre-yaml/astro':
         specifier: workspace:^
         version: link:../packages/astro
@@ -104,6 +110,9 @@ importers:
       sharp:
         specifier: ^0.34.2
         version: 0.34.5
+      three:
+        specifier: 0.188.0
+        version: 0.188.0
       yaml:
         specifier: ^2.8.2
         version: 2.9.1

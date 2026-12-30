@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+type: map
+id: shinjuku-photorealistic
+config:
+  center: [139.6925, 35.6895]
+  zoom: 16.2
+  pitch: 60
+  bearing: -25
+  # Google is the basemap: a style with no sources, only a colour.
+  mapStyle:
+    version: 8
+    sources: {}
+    layers:
+      - id: background
+        type: background
+        paint:
+          background-color: "#1b1f24"
+sources:
+  photoreal:
+    type: 3d-tiles
+    provider: google
+  walk:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[139.6990, 35.6905], [139.6962, 35.6900], [139.6936, 35.6893], [139.6921, 35.6889]]
+layers:
+  - id: photoreal
+    type: 3d-tiles
+    source: photoreal
+  - id: walk
+    type: line
+    source: walk
+    layout:
+      line-cap: round
+    paint:
+      line-color: "#38bdf8"
+      line-width: 5

@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=https://docs.maplibre-yaml.org/schema/latest/map.schema.json
+# Gallery twin of https://maplibre.org/maplibre-gl-js/docs/examples/add-3d-tiles-3d-objects-and-models-using-threejs/
+# Upstream streams a tileset whose licence is not stated, through page code;
+# this document draws PLATEAU's Shinjuku buildings (CC BY 4.0) as a
+# `3d-tiles` layer, which the page draws with @maplibre-yaml/3d-tiles.
+# Upstream's three.js spheres become floating fill-extrusions (a base above
+# the ground), its road lines are GeoJSON lines over the mesh.
+type: map
+id: add-3d-tiles-using-threejs
+config:
+  center: [139.6905, 35.6905]
+  zoom: 16
+  pitch: 55
+  bearing: -20
+  mapStyle: "https://tiles.openfreemap.org/styles/positron"
+projection:
+  type: globe
+controls:
+  navigation: true
+sources:
+  shinjuku:
+    type: 3d-tiles
+    url: https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json
+    attribution: '<a href="https://www.mlit.go.jp/plateau/site-policy/">出典：国土交通省 PLATEAU</a>'
+  objects:
+    type: geojson
+    data:
+      type: FeatureCollection
+      features:
+        - type: Feature
+          properties: { color: "#ff0000", base: 90, top: 106 }
+          geometry: { type: Polygon, coordinates: [[[139.689212, 35.691542], [139.689388, 35.691542], [139.689388, 35.691398], [139.689212, 35.691398], [139.689212, 35.691542]]] }
+        - type: Feature
+          properties: { color: "#00ff00", base: 90, top: 106 }
+          geometry: { type: Polygon, coordinates: [[[139.689212, 35.691002], [139.689388, 35.691002], [139.689388, 35.690858], [139.689212, 35.690858], [139.689212, 35.691002]]] }
+        - type: Feature
+          properties: { color: "#0000ff", base: 90, top: 106 }
+          geometry: { type: Polygon, coordinates: [[[139.689543, 35.691272], [139.68972, 35.691272], [139.68972, 35.691128], [139.689543, 35.691128], [139.689543, 35.691272]]] }
+        - type: Feature
+          properties: { color: "#ffff00", base: 90, top: 106 }
+          geometry: { type: Polygon, coordinates: [[[139.68888, 35.691272], [139.689057, 35.691272], [139.689057, 35.691128], [139.68888, 35.691128], [139.68888, 35.691272]]] }
+        - type: Feature
+          properties: { color: "#ff00ff", base: 120, top: 136 }
+          geometry: { type: Polygon, coordinates: [[[139.687912, 35.692572], [139.688088, 35.692572], [139.688088, 35.692428], [139.687912, 35.692428], [139.687912, 35.692572]]] }
+  roads:
+    type: geojson
+    data:
+      type: Feature
+      properties: {}
+      geometry:
+        type: LineString
+        coordinates: [[139.6990, 35.6905], [139.6962, 35.6900], [139.6936, 35.6893], [139.6921, 35.6889]]
+layers:
+  - id: shinjuku
+    type: 3d-tiles
+    source: shinjuku
+    fallback:
+      type: fill-extrusion
+      source: openmaptiles
+      source-layer: building
+      paint:
+        fill-extrusion-color: "#c8c2b8"
+        fill-extrusion-height: ["get", "render_height"]
+  - id: objects
+    type: fill-extrusion
+    source: objects
+    paint:
+      fill-extrusion-color: ["get", "color"]
+      fill-extrusion-base: ["get", "base"]
+      fill-extrusion-height: ["get", "top"]
+  - id: roads-outline
+    type: line
+    source: roads
+    paint:
+      line-color: "#0a0a0a"
+      line-width: 6
+  - id: roads-fill
+    type: line
+    source: roads
+    paint:
+      line-color: "#ffffff"
+      line-width: 4

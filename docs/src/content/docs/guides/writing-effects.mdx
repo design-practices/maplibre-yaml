@@ -395,8 +395,9 @@ when you emit with the package loaded.
 ## 3D Tiles meshes
 
 The same definition shades a `3d-tiles` layer: the mesh that
-`@maplibre-yaml/3d-tiles` draws from an OGC 3D Tiles tileset. Name the
-effect on the layer as on any other:
+`@maplibre-yaml/3d-tiles` draws from an OGC 3D Tiles tileset
+([3D Tiles](/guides/3d-tiles/)). Name the effect on the layer as on any
+other:
 
 ```yaml
 type: map
@@ -469,9 +470,11 @@ example; `host=none` leaves the 3D Tiles package out, and the same effect
 shades the towers' fallback extrusions. On the sphere:
 `/examples/verification/effects/index.html?doc=tiles-globe`
 ([source](https://github.com/design-practices/maplibre-yaml/blob/main/examples/verification/effects/tiles-globe.yaml)).
-On PLATEAU's Shinjuku buildings (network): `package.html` in
-`examples/verification/3d-tiles/`, with `effect=blueprint`,
-`effect=contract-shade` or `effect=feature-probe` in its query.
+On PLATEAU's Shinjuku buildings, live: the built-in `blueprint` in
+[3D Tiles › An effect on the mesh](/guides/3d-tiles/#an-effect-on-the-mesh);
+and with probe effects, `package.html` in `examples/verification/3d-tiles/`,
+with `effect=blueprint`, `effect=contract-shade` or `effect=feature-probe` in
+its query.
 
 ## Lighting and shadows
 
