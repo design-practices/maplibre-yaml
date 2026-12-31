@@ -26,6 +26,7 @@
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
     "lint": "pnpm -r lint",
+    "lint:boundaries": "node scripts/lint-boundaries.mjs",
     "typecheck": "pnpm -r typecheck",
     "clean": "pnpm -r clean && rm -rf node_modules",
     "docs:validate-snippets": "node scripts/validate-doc-snippets.mjs",
