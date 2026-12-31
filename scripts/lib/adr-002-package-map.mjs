@@ -99,6 +99,63 @@ export function resolveImport(fromFile, spec) {
   return null;
 }
 
+// ---- seam 5: the style side and the runtime-block side inside the document package ----
+// Companion §3 seam 5: the style block's schema, sugar lowering and emitter
+// must import nothing from the runtime-block code (chapters, popups, legends,
+// live, effects params, state). DRAFT classification (2026-12-31, ml-0vdf.5):
+// the style set is kept small and certain, the runtime-block set is exactly
+// the families the seam names, and every other document file is neutral
+// (shared by both sides: the document front door, the whole-document
+// schemas, the model, the checks, wording, utils). Only style → runtime-block
+// edges are reported; neutral files may import either side. The report
+// script prints this class; the lint rule does not warn on it yet.
+
+/** Style side: what lowers to `style.json` and nothing else. */
+export const STYLE_RULES = [
+  /^schemas\/(base|layer|source|basemap|geojson|classify)\.schema\.ts$/,
+  /^schemas\/css-colors\.ts$/,
+  /^schemas\/sources\//,
+  /^model\/sugar\.ts$/,
+  /^parser\/(expand-sugar|reserved-prefix)\.ts$/,
+  /^emitter\/(index|project|basemap|assets|lower-formats|lower-grid|lower-light|lower-3d-tiles)\.ts$/,
+  /^classify\//,
+  /^sun\//,
+  /^formats\/(protomaps-style|cog-spec)\.ts$/,
+  /^utils\/(tile-url|image-refs|attribution)\.ts$/,
+];
+
+/** Runtime-block side: chapters, popups, legends, live, effects params, state, on-page words. */
+export const RUNTIME_BLOCK_RULES = [
+  /^schemas\/(content|scrollytelling)\.schema\.ts$/,
+  /^scrollytelling\/keys\.ts$/,
+  /^emitter\/(lower-effects|modes)\.ts$/,
+  /^parser\/(effect-checks|time-checks)\.ts$/,
+  /^(effects-host|extension-slots|extensions-eager)\.ts$/,
+  /^components\/student-messages\.ts$/,
+  /^i18n\//,
+  /^interactions\/feature-ids\.ts$/,
+  /^formats\/columns\.ts$/,
+];
+
+/** Side names. */
+export const SIDE_NAMES = { S: "style", B: "runtime-block", N: "neutral" };
+
+/**
+ * The side of a document-package file: `"S"` style, `"B"` runtime block, or
+ * `"N"` neutral. Files outside the document package are `"N"` too.
+ */
+export function sideOf(rel) {
+  if (destOf(rel) !== "D") return "N";
+  for (const re of STYLE_RULES) if (re.test(rel)) return "S";
+  for (const re of RUNTIME_BLOCK_RULES) if (re.test(rel)) return "B";
+  return "N";
+}
+
+/** Whether a document-internal edge respects seam 5: only style → runtime-block is a knot. */
+export function allowedSeam5(fromSide, toSide) {
+  return !(fromSide === "S" && toSide === "B");
+}
+
 /** The ESTree node types that bring a module in; the two walkers visit exactly these. */
 export const IMPORT_NODE_TYPES = [
   "ImportDeclaration",
