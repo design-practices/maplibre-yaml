@@ -36,6 +36,7 @@ import type { ControlPosition } from "../schemas/map.schema";
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
 import { CHROME_BOX, CHROME_SHADOW } from "./chrome-style";
+import { consoleWarn } from "../brand";
 
 /** `controls.playback` as the schema reads it. */
 export interface PlaybackConfig {
@@ -154,8 +155,8 @@ export class PlaybackControl {
     this.strings = options.strings ?? defaultStrings;
     this.speeds = config.speeds?.length ? config.speeds : [0.5, 1, 2, 4];
     if (!this.values()) {
-      console.warn(
-        `[maplibre-yaml] controls.playback: "${config.parameter}" is not a type: time parameter; the control is not shown.`
+      consoleWarn(
+        `controls.playback: "${config.parameter}" is not a type: time parameter; the control is not shown.`
       );
       this.destroyed = true;
       return;
@@ -263,8 +264,8 @@ export class PlaybackControl {
       this.render();
       if (!config.autoplay) return;
       if (reducedMotion()) {
-        console.warn(
-          "[maplibre-yaml] controls.playback: autoplay is off because the reader asked for reduced motion " +
+        consoleWarn(
+          `controls.playback: autoplay is off because the reader asked for reduced motion ` +
             "(prefers-reduced-motion: reduce); the Play button still plays."
         );
       } else {
@@ -435,7 +436,7 @@ export class PlaybackControl {
     } catch (error) {
       this.pending = false;
       this.pause();
-      console.warn("[maplibre-yaml] controls.playback could not step:", error);
+      consoleWarn(`controls.playback could not step:`, error);
       return;
     }
     // A failed or refused frame settles too (and was reported): playback goes on.

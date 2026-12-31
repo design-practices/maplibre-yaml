@@ -42,6 +42,7 @@ import {
   type ExtensionSlots,
 } from "../extension-slots";
 import { sourcesOf } from "./sources-of";
+import { METADATA_KEY_CLASSIFY } from "../brand";
 
 type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -53,7 +54,7 @@ const PAYLOAD_KEYS = new Set(["data", "prefetchedData"]);
 const CLASSIFY_KEYS: ReadonlyArray<[string, string]> = [
   ["classify", "classify:"],
   ["colorRamp", "colorRamp:"],
-  ["maplibre-yaml:classify", "maplibre-yaml:classify metadata"],
+  [METADATA_KEY_CLASSIFY, `${METADATA_KEY_CLASSIFY} metadata`],
 ];
 
 /** Source keys the source checks read. */

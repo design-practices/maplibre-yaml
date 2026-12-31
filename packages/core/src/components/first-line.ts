@@ -297,7 +297,9 @@ export function appendMessage(doc: Document, parent: HTMLElement, text: string):
 /**
  * The docs links a message ends with ("More: https://docs.maplibre-yaml.org/…"),
  * as links that open in a new tab (ml-cnv.35). Only this site's pages: any
- * other URL in a message (a data file's) stays text.
+ * other URL in a message (a data file's) stays text. A literal, not built
+ * from `DOCS_BASE_URL` (brand.ts): composing it costs the CDN entry bytes it
+ * does not have, so the rename changes this matcher by hand (ml-0vdf.17).
  */
 const DOCS_LINK = /(https:\/\/docs\.maplibre-yaml\.org\/[A-Za-z0-9/_#.-]*[A-Za-z0-9/_#-])/;
 

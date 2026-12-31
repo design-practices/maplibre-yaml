@@ -65,7 +65,13 @@
     "vitest": "^1.4.0"
   },
   "peerDependencies": {
+    "@maplibre-yaml/core": ">=0.13.0",
     "maplibre-gl": "^5.0.0 || ^6.4.1"
+  },
+  "peerDependenciesMeta": {
+    "@maplibre-yaml/core": {
+      "optional": true
+    }
   },
   "keywords": [
     "maplibre",

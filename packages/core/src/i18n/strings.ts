@@ -29,8 +29,8 @@
  * Pure: no DOM, safe to import on a server (Astro frontmatter).
  */
 
-/** The prefix every maplibre-yaml key carries in a `locale:` table. */
-export const STRINGS_PREFIX = "maplibre-yaml.";
+/** The prefix every maplibre-yaml key carries in a `locale:` table: `I18N_PREFIX` in brand.ts, under its older name. */
+export { I18N_PREFIX as STRINGS_PREFIX } from "../brand";
 
 /**
  * maplibre-yaml's user-facing strings, in English. Keys are the names an

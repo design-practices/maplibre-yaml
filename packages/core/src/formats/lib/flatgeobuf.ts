@@ -73,6 +73,7 @@ import {
   type BBox,
 } from "./cloud-reader";
 import { decodeWorker, needsInline, serve, type DecodeClient, type JobContext, type PortLike } from "./decode-worker";
+import { consoleWarn } from "../../brand";
 
 export { deserialize };
 export { useHost, viewAround, VIEWPORT_DEBOUNCE_MS } from "./cloud-reader";
@@ -1117,8 +1118,8 @@ export async function loadFlatGeobufWhole(
           const byView = header.indexed
             ? `To read only the part in view, add \`load: viewport\` (it has a spatial index${ranges ? "" : "; it needs a host with HTTP range requests"})`
             : `To read only the part in view, give it a spatial index (${messages.indexedFlatGeobufCommand(url)}) and add \`load: viewport\``;
-          console.warn(
-            "[maplibre-yaml] " +
+          consoleWarn(
+            `` +
               host().consoleText(
               `${url} is ${mb(noteSize)}; loading it whole may take a few seconds. ${byView}; to draw it at ` +
                 `every zoom, convert it to PMTiles. ${messages.largeDataLinks("flatgeobuf")}`

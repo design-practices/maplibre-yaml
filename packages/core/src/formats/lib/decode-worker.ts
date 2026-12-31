@@ -68,6 +68,8 @@
  * parity runs).
  */
 
+import { consoleWarn } from "../../brand";
+
 /** Something messages go through: a `Worker`, the worker's own scope, or a `MessagePort`. */
 export interface PortLike {
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -557,8 +559,8 @@ function readersFor(chunkUrl: string, how: WorkerStart): { readers: string[]; ca
  * or a broken deployment never takes the worker away silently.
  */
 function readsOnThePage(format: string, why: string): void {
-  console.warn(
-    `[maplibre-yaml] ${format} files are decoded on the page, not in a background worker, ` +
+  consoleWarn(
+    `${format} files are decoded on the page, not in a background worker, ` +
       `so a large one can freeze the page while it loads: ${why}.`
   );
 }

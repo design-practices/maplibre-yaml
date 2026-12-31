@@ -10,11 +10,13 @@
  * chunk carries a copy of the other's code.
  */
 
+import { METADATA_KEY_TILES_SOURCES } from "./brand";
+
 /** What `mlym emit` writes in place of a Google Maps key unless asked to include it. */
 export const GOOGLE_MAPS_KEY_PLACEHOLDER = "YOUR_GOOGLE_MAPS_KEY";
 
 /** The root `metadata` key the emitted style keeps 3D Tiles source declarations under, by source id. */
-export const TILES_SOURCES_METADATA_KEY = "maplibre-yaml:3d-tiles-sources";
+export const TILES_SOURCES_METADATA_KEY = METADATA_KEY_TILES_SOURCES;
 
 /** A `provider: google` document with a basemap that draws something (ToS 3.2.3(e)). */
 export const GOOGLE_BASEMAP_MESSAGE =

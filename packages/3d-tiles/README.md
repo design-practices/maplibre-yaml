@@ -29,8 +29,10 @@ import "@maplibre-yaml/core/register";
 import "@maplibre-yaml/3d-tiles/register"; // draws every <ml-map>'s 3d-tiles layers
 ```
 
-three.js and 3d-tiles-renderer are peer dependencies. This package's code is
-about 4 KB gzip. three.js and 3d-tiles-renderer load the first time a map
+three.js and 3d-tiles-renderer are peer dependencies, and so is
+`@maplibre-yaml/core` 0.13 or later (optional): this package registers
+through core's plugin slot, which core 0.12 does not read, so update the two
+together. This package's code is about 4 KB gzip. three.js and 3d-tiles-renderer load the first time a map
 draws a tileset, not when the page loads.
 
 ### From a CDN (no bundler)
@@ -161,6 +163,24 @@ and your site, and set a quota. Google's terms set these rules:
   versions.
 - Works only with `@maplibre-yaml/core`, which owns the `3d-tiles` source and
   layer.
+
+### How it registers with core
+
+Since core 0.13 the register import goes through core's **plugin slot**: one
+realm-global registry (`globalThis[Symbol.for("@maplibre-yaml/plugins")]`)
+that every optional package registers in, with a list per kind and an
+integer protocol per kind that core checks. This package registers a
+plugin of kind `"tiles"` at **protocol 1** whose `impl` is the tiles host
+(`apiVersion: 1`), declaring that it understands document versions 1 and 2.
+A core that accepts a different protocol says so once on the console and
+draws each `3d-tiles` layer's `fallback:` as it does without the renderer.
+The package's imports from core are types only; it writes the slot's shape
+directly, in whichever order the page loads the two.
+
+Core 0.12 read a key of its own (`Symbol.for("@maplibre-yaml/3d-tiles-host")`)
+and does not see this registration: update core alongside this package.
+Core 0.13 still reads that key for one minor, so a renderer from 0.12
+draws on a new core; that fallback goes in 0.14.
 
 The camera sync follows maplibre-gl-three's `MapCameraSync` (MIT).
 

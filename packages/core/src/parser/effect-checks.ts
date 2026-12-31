@@ -39,9 +39,12 @@ export function checkEffectLayerType(
   ctx: EffectCheckContext
 ): void {
   if (path[path.length - 2] !== "layers" || typeof value.type !== "string") return;
-  const host = getEffectsHost();
+  // The document's `version:` (1 when it states none): a plugin that does not
+  // understand it is absent for this document (plugins.ts, RFC §8.3).
+  const version = (ctx.root as { version?: unknown } | null)?.version;
+  const host = getEffectsHost(typeof version === "number" ? version : 1);
   if (!host) return;
-  const v2 = (ctx.root as { version?: unknown } | null)?.version === 2;
+  const v2 = version === 2;
   const at = v2 ? ["runtime", "effect"] : ["effect"];
   const effect = v2 ? (value.runtime as { effect?: unknown } | undefined)?.effect : value.effect;
   if (effect === null || typeof effect !== "object" || typeof (effect as { type?: unknown }).type !== "string") return;

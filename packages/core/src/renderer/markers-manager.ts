@@ -32,6 +32,7 @@ import { safeUrl } from "../utils/html";
 import { DEFAULT_PIN_WIDTH } from "../emitter/assets";
 import { originRefusal, type CapabilityPolicy } from "../capabilities";
 import type { MarkerConfig } from "../schemas/map.schema";
+import { consoleWarn } from "../brand";
 
 /** Structured signals, wired into MapRenderer's event bus by the caller. */
 export interface MarkersManagerCallbacks {
@@ -96,8 +97,8 @@ export class MarkersManager {
     // the ungated exception.
     const gated = safeUrl(config.icon);
     if (gated === null) {
-      console.warn(
-        `[maplibre-yaml] Dropping marker icon with unsafe URL scheme: ${config.icon}; ` +
+      consoleWarn(
+        `Dropping marker icon with unsafe URL scheme: ${config.icon}; ` +
           "using the default pin."
       );
       this.callbacks.onMarkerIconError?.(index, config.icon);
@@ -106,7 +107,7 @@ export class MarkersManager {
     // An icon on an origin the page's allowedOrigins refuse (ml-k8l): never requested.
     const refused = originRefusal(this.policy, [gated]);
     if (refused) {
-      console.warn(`[maplibre-yaml] marker icon: ${refused.message} Using the default pin.`);
+      consoleWarn(`marker icon: ${refused.message} Using the default pin.`);
       this.callbacks.onMarkerIconError?.(index, config.icon);
       return undefined;
     }
@@ -126,8 +127,8 @@ export class MarkersManager {
     img.addEventListener("error", () => {
       if (!this.warnedIconFailure) {
         this.warnedIconFailure = true;
-        console.warn(
-          `[maplibre-yaml] marker icon "${icon}" failed to load; ` +
+        consoleWarn(
+          `marker icon "${icon}" failed to load; ` +
             "falling back to the default pin."
         );
       }

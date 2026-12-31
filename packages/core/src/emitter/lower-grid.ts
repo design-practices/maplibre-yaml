@@ -30,11 +30,12 @@
  */
 
 import type { EmitWarning } from "./project";
+import { METADATA_KEY_GRID_SOURCES } from "../brand";
 
 type Obj = Record<string, unknown>;
 
 /** The root `metadata` key the emitted style keeps grid declarations under, by source id. */
-export const GRID_SOURCES_METADATA_KEY = "maplibre-yaml:grid-sources";
+export const GRID_SOURCES_METADATA_KEY = METADATA_KEY_GRID_SOURCES;
 
 /** The registration's author-facing sentence (the docs table and the emit report). */
 export const GRID_ON_EMIT =
