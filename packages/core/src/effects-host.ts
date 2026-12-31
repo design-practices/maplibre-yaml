@@ -9,12 +9,13 @@
  * instead, so a document without effects pays zero bytes and core keeps no
  * WebGL code.
  *
- * The slot lives on `globalThis` under a `Symbol.for` key rather than in a
- * module variable. Core ships several bundles (`index.js`, the browser
- * `register.browser.js`, `index.browser.js`), and a page can easily load two
- * of them; a module-level slot would then exist twice and a host registered
- * through one copy would be invisible to the `<ml-map>` built from the other.
- * A registry-symbol slot is one slot per realm, whatever the bundling.
+ * Since 0.13 the host is the `impl` of an `"effects"` plugin in core's
+ * plugin slot (`plugins.ts`: one realm-global registry for every kind of
+ * plugin, protocol-checked). The functions here are that slot's
+ * effects-shaped face, kept for the call sites and the public API. The key
+ * the host had before the slot, `Symbol.for("@maplibre-yaml/effects-host")`,
+ * is read as a fallback for one minor: an effects package from 0.12 or
+ * earlier still attaches.
  *
  * Without a host, an `effect:` block validates as an open object, the layer
  * renders as its own static self (the effect's fallback, by construction),
@@ -22,6 +23,7 @@
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { onPlugin, plugin, registerPlugin, resetPluginsForTests } from "./plugins";
 
 /** An authored `effect:` block: `type` plus flat params (KTD6). */
 export interface EffectBlock {
@@ -149,47 +151,29 @@ export interface EffectsHost {
   attachScene?(map: MapLibreMap, scene: EffectScene): EffectsAttachment;
 }
 
-const SLOT = Symbol.for("@maplibre-yaml/effects-host");
-
-interface Slot {
-  host?: EffectsHost;
-  listeners: Set<(host: EffectsHost) => void>;
-}
-
-function slot(): Slot {
-  const g = globalThis as unknown as Record<symbol, Slot | undefined>;
-  let s = g[SLOT];
-  if (!s) {
-    s = { listeners: new Set() };
-    g[SLOT] = s;
-  }
-  return s;
+/**
+ * Register the effects host: a `registerPlugin` of kind `"effects"` at the
+ * host's `apiVersion`. Called by `@maplibre-yaml/effects/register`
+ * (which writes the slot directly, in the same shape); hosts never need to
+ * call it themselves. Idempotent for the same host; a second, different
+ * host is kept in the slot's list and reported once, and the first stays in
+ * use.
+ *
+ * @experimental
+ */
+export function registerEffectsHost(host: EffectsHost): void {
+  registerPlugin({ kind: "effects", protocol: host.apiVersion, name: "@maplibre-yaml/effects", version: "?", documentVersions: { min: 1 }, impl: host });
 }
 
 /**
- * Register the effects host. Called by `@maplibre-yaml/effects/register`;
- * hosts never need to call it themselves.
+ * The registered effects host, if any. With `documentVersion` (the
+ * document's `version:`, 1 when it states none), a host whose plugin does
+ * not understand that version is absent, said once.
  *
  * @experimental
- * @throws when a different host is already registered — two effect runtimes
- *   on one page would race for the same layers.
  */
-export function registerEffectsHost(host: EffectsHost): void {
-  const s = slot();
-  if (s.host && s.host !== host) {
-    throw new Error(
-      "[maplibre-yaml] an effects host is already registered — load " +
-        "@maplibre-yaml/effects once per page."
-    );
-  }
-  if (s.host === host) return;
-  s.host = host;
-  for (const listener of [...s.listeners]) listener(host);
-}
-
-/** The registered effects host, if any. @experimental */
-export function getEffectsHost(): EffectsHost | undefined {
-  return slot().host;
+export function getEffectsHost(documentVersion?: number): EffectsHost | undefined {
+  return plugin<EffectsHost>("effects", documentVersion)?.impl;
 }
 
 /**
@@ -199,18 +183,8 @@ export function getEffectsHost(): EffectsHost | undefined {
  * @experimental
  */
 export function onEffectsHost(listener: (host: EffectsHost) => void): () => void {
-  const s = slot();
-  if (s.host) {
-    listener(s.host);
-    return () => {};
-  }
-  s.listeners.add(listener);
-  return () => s.listeners.delete(listener);
+  return onPlugin<EffectsHost>("effects", (p) => listener(p.impl));
 }
 
-/** Test seam: forget the registered host and listeners. @internal */
-export function resetEffectsHostForTests(): void {
-  const s = slot();
-  s.host = undefined;
-  s.listeners.clear();
-}
+/** Test seam: forget every registered plugin and listener (every kind), and the pre-slot keys. @internal */
+export const resetEffectsHostForTests = resetPluginsForTests;

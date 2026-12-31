@@ -7,7 +7,7 @@
  * registered through the same hook `@maplibre-yaml/effects/register` uses.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { YAMLParser } from "../../src/parser";
 import { toModel } from "../../src/model";
 import { projectStyle, EmitError } from "../../src/emitter/project";
@@ -354,7 +354,7 @@ layers:
 });
 
 describe("effects host hook", () => {
-  it("is one slot per realm, refuses a second different host, and notifies late subscribers", () => {
+  it("is one slot per realm, keeps the first of two different hosts (said once), and notifies late subscribers", async () => {
     const seen: EffectsHost[] = [];
     const unsubscribe = onEffectsHost((h) => seen.push(h));
     const host = fakeHost();
@@ -362,7 +362,16 @@ describe("effects host hook", () => {
     expect(getEffectsHost()).toBe(host);
     expect(seen).toEqual([host]);
     registerEffectsHost(host); // idempotent for the same host
-    expect(() => registerEffectsHost(fakeHost())).toThrow(/already registered/);
+    // A second, different host (RFC 2026-12-28-003 §8.1): the list keeps it, the first stays in use, one warning.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    registerEffectsHost(fakeHost());
+    registerEffectsHost(fakeHost());
+    expect(getEffectsHost()).toBe(host);
+    expect(seen).toEqual([host]);
+    await new Promise((r) => setTimeout(r, 0)); // the slot's words come with the messages chunk
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/second effects plugin/);
+    warn.mockRestore();
     unsubscribe();
     // an already-registered host notifies synchronously
     const late: EffectsHost[] = [];

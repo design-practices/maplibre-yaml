@@ -48,6 +48,7 @@ import { fileUrlOf, HEADER_BYTES, type CogHintReporter, type CogRequest } from "
 import { dropFirstBlock, shareFirstBlock } from "./cog-first-block";
 import { lonLatBounds, renderWarped, tileBitmap, warpSource, warpTileJson, WarpTileCache, type WarpSource } from "./cog-warp";
 import type { Projection } from "./proj";
+import { BRAND_NAME, consoleWarn } from "../../brand";
 
 // ---------------------------------------------------------------------------
 // The host (renderer/cloud-host)
@@ -65,7 +66,7 @@ export function useHost(host: CogHost): void {
 }
 
 function host(): CogHost {
-  if (!bound) throw new Error("maplibre-yaml: the COG reader ran before core gave it its host (useHost)");
+  if (!bound) throw new Error(`${BRAND_NAME}: the COG reader ran before core gave it its host (useHost)`);
   return bound;
 }
 
@@ -295,7 +296,7 @@ async function readHeader(fileUrl: string, report: CogHintReporter | undefined):
   if (!isCloudOptimized(header)) {
     // The error's own message is the wording (describeFormatFailure), kept in the main bundle.
     const message = formatError({ ...base, code: "not-cloud-optimized" }).message;
-    console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+    consoleWarn(consoleText(message));
     report?.(fileUrl, message);
   }
   return header;

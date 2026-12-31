@@ -14,6 +14,7 @@
  */
 
 import { suggestColorName } from "../schemas/css-colors.js";
+import { DOCS_BASE_URL } from "../brand.js";
 import { SPEC_LAYOUT_KEYS, SPEC_PAINT_KEYS } from "../parser/spec-keys.generated.js";
 import { suggest } from "../utils/suggest.js";
 import { normalizeDocumentBase } from "../utils/document-base.js";
@@ -483,7 +484,7 @@ export function describeDataProblem(
   } else if (/^CSV data from /.test(error.message)) {
     reason =
       "CSV files aren't supported — convert it to GeoJSON (e.g. geojson.io or QGIS); " +
-      "see https://docs.maplibre-yaml.org/guides/data-sources/#csv-and-spreadsheets";
+      `see ${DOCS_BASE_URL}/guides/data-sources/#csv-and-spreadsheets`;
   } else if (/^Invalid JSON/i.test(error.message)) {
     reason = "it isn't JSON — a wrong path often returns a web page instead";
   } else if (/not valid GeoJSON/i.test(error.message)) {

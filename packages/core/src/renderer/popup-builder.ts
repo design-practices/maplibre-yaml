@@ -27,6 +27,7 @@ function formattableNumber(value: unknown): number | undefined {
   return n !== undefined && Number.isFinite(n) ? n : undefined;
 }
 import { elementLanguage } from "../i18n/strings";
+import { consoleWarn } from "../brand";
 
 /**
  * The page's language at a map (its container's nearest `lang`), read
@@ -100,8 +101,8 @@ export class PopupBuilder {
         // an element -- `script:` emitted a script block, and a key carrying
         // attributes (`img src=x onerror=...`) injected them wholesale.
         if (!POPUP_TAGS.has(tag)) {
-          console.warn(
-            `[maplibre-yaml] Ignoring popup element "${tag}": not a supported tag. ` +
+          consoleWarn(
+            `Ignoring popup element "${tag}": not a supported tag. ` +
               `Supported: ${[...POPUP_TAGS].join(", ")}.`
           );
           return "";
@@ -160,15 +161,15 @@ export class PopupBuilder {
       const alt = (item as any).alt || "";
       const src = safeUrl(item.src);
       if (src === null) {
-        console.warn(
-          `[maplibre-yaml] Dropping popup image with unsafe URL scheme: ${item.src}`
+        consoleWarn(
+          `Dropping popup image with unsafe URL scheme: ${item.src}`
         );
         return "";
       }
       // On an origin the page's allowedOrigins refuse (ml-k8l): never requested.
       const refused = originRefusal(this.policy, [src]);
       if (refused) {
-        console.warn(`[maplibre-yaml] Dropping popup image: ${refused.message}`);
+        consoleWarn(`Dropping popup image: ${refused.message}`);
         return "";
       }
       return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" />`;
@@ -187,8 +188,8 @@ export class PopupBuilder {
       // escaped and shown as text rather than dropped, so an author sees what
       // they wrote and a warning explains why it is not live markup.
       if (allowsHtml(this.policy)) return str.$html;
-      console.warn(
-        "[maplibre-yaml] An `!html` popup value was authored in a context " +
+      consoleWarn(
+        "An `!html` popup value was authored in a context " +
           "that does not permit raw markup; rendering it as escaped text."
       );
       return escapeHtml(str.$html);
@@ -207,8 +208,8 @@ export class PopupBuilder {
     // here rather than trusted from validation.
     const href = safeUrl(item.href ?? "");
     if (href === null) {
-      console.warn(
-        `[maplibre-yaml] Dropping popup link with unsafe URL scheme: ${item.href}`
+      consoleWarn(
+        `Dropping popup link with unsafe URL scheme: ${item.href}`
       );
       return textHtml;
     }

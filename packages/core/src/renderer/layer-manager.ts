@@ -67,6 +67,7 @@ import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
 import { LAYER_BLEND_RUNTIME_FLOOR, SPARSE_SOURCE_RUNTIME_FLOOR, floorText, meetsVersion, originRefusal, type CapabilityPolicy } from "../capabilities";
+import { consoleWarn } from "../brand";
 
 type Layer = z.infer<typeof LayerSchema>;
 type GeoJSONSourceConfig = z.infer<typeof GeoJSONSourceSchema>;
@@ -196,8 +197,8 @@ function applyHighlightPaint(layerSpec: any, layer: Layer): void {
   const layerType = layer.type;
   const property = HIGHLIGHT_PAINT_PROPERTY[layerType];
   if (!property) {
-    console.warn(
-      `[maplibre-yaml] hover.highlight is not supported on "${layerType}" ` +
+    consoleWarn(
+      `hover.highlight is not supported on "${layerType}" ` +
         "layers — they have no per-feature colour to drive."
     );
     return;
@@ -212,8 +213,8 @@ function applyHighlightPaint(layerSpec: any, layer: Layer): void {
       paint[property] = withHighlight(authored);
       return;
     }
-    console.warn(
-      `[maplibre-yaml] hover.highlight left "${property}" on layer ` +
+    consoleWarn(
+      `hover.highlight left "${property}" on layer ` +
         `"${layerSpec.id}" untouched because it is already an expression. ` +
         'Reference ["feature-state", "hover"] in that expression to style the ' +
         "highlight yourself."
@@ -2630,8 +2631,8 @@ export class LayerManager {
     // 0.9; a document that skipped validation must not poll a binary file
     // with the JSON fetcher.
     if (this.isFormatSource(config)) {
-      console.warn(
-        `[maplibre-yaml] live refresh isn't available for FlatGeobuf or GeoParquet sources yet; ` +
+      consoleWarn(
+        `live refresh isn't available for FlatGeobuf or GeoParquet sources yet; ` +
           `\`refresh:\`/\`stream:\` on "${sourceId}" is ignored.`
       );
       return;

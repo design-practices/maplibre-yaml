@@ -5,11 +5,14 @@
  * @description
  * A leaf of its own: the entry's MLT notice links the one section, and the
  * chunks that link the rest (formats/wording/docs.ts) read it from here, so
- * the entry carries no other docs link.
+ * the entry carries no other docs link. Its one import is the brand leaf
+ * (`DOCS_BASE_URL`), which every chunk carries a copy of too.
  */
 
+import { DOCS_BASE_URL } from "../../brand";
+
 /** The docs site's guides. */
-export const GUIDES = "https://docs.maplibre-yaml.org/guides/";
+export const GUIDES = `${DOCS_BASE_URL}/guides/`;
 /** The Large data guide: which format for how many features, one command per route (0.10 U5, KTD14). */
 export const LARGE_DATA = `${GUIDES}large-data/`;
 /** The guide's MLT section, which the entry's MLT notices link. */
