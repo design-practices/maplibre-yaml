@@ -41,7 +41,17 @@ export type LegendEntry = LegendItem & {
   heading?: true;
   /** Swatch diameter in px (graduated circles). */
   size?: number;
+  /**
+   * How the entry was made, rendered as `data-kind` on it (chrome anatomy,
+   * ml-djax): a class of a `classify:` with breaks (`steps`), with `radius`
+   * (`graduated`) or with `categories`; an author's `legend:` item or a
+   * block's `items:` entry (`authored`).
+   */
+  kind?: LegendKind;
 };
+
+/** A legend entry's provenance, as styling sees it (`data-kind`). */
+export type LegendKind = 'steps' | 'categories' | 'graduated' | 'authored';
 
 /** Per-layer classify records that supersede what the layers carry (a story's map reports them). */
 export type ClassifyOverrides = ReadonlyMap<string, ClassifyRecord>;
@@ -112,12 +122,16 @@ export class LegendBuilder {
     // The summary draws the story legend's chevron (ui-review L10) in place
     // of the browser's triangle: `display:flex` drops the marker, and the
     // chevron turns with the details' `toggle`.
-    let html = `<details class="maplibre-legend" style="${LEGEND_BOX_STYLE}"${config?.collapsed ? "" : " open"}>`;
-    html += `<summary class="legend-title" style="cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px;list-style:none;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}<span aria-hidden="true" style="${CHEVRON_STYLE}"></span></summary>`;
+    //
+    // `data-part` names each piece of the legend's anatomy and `data-state`
+    // / `data-kind` its state (chrome design system, ml-djax §4a): hooks for
+    // a stylesheet, beside the classes and inline styles, which stay.
+    let html = `<details class="maplibre-legend" data-part="root" data-state="${config?.collapsed ? "collapsed" : "open"}" style="${LEGEND_BOX_STYLE}"${config?.collapsed ? "" : " open"}>`;
+    html += `<summary class="legend-title" data-part="toggle" style="cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px;list-style:none;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}<span aria-hidden="true" style="${CHEVRON_STYLE}"></span></summary>`;
     if (heading) {
-      html += `<div class="legend-heading" style="font-weight:600;margin-top:4px;">${escapeHtml(heading)}</div>`;
+      html += `<div class="legend-heading" data-part="title" style="font-weight:600;margin-top:4px;">${escapeHtml(heading)}</div>`;
     }
-    html += '<div class="legend-items">';
+    html += '<div class="legend-items" data-part="group">';
     for (const item of items) {
       html += this.renderItem(item);
     }
@@ -128,6 +142,7 @@ export class LegendBuilder {
     const turn = () => {
       const chevron = details?.querySelector<HTMLElement>('summary > span');
       if (chevron) chevron.style.transform = `rotate(${details!.open ? 225 : 45}deg) translate(-1px,-1px)`;
+      if (details) details.dataset.state = details.open ? 'open' : 'collapsed';
     };
     details?.addEventListener('toggle', turn);
     turn();
@@ -149,7 +164,10 @@ export class LegendBuilder {
     overrides?: ClassifyOverrides
   ): LegendEntry[] {
     if (!config?.items) return this.extractItems(layers, overrides);
-    return [...config.items, ...this.extractItems(layers, overrides, { classifiedOnly: true })];
+    return [
+      ...config.items.map((item): LegendEntry => ({ ...item, kind: 'authored' })),
+      ...this.extractItems(layers, overrides, { classifiedOnly: true }),
+    ];
   }
 
   /**
@@ -157,17 +175,18 @@ export class LegendBuilder {
    * for a host that puts them in its own panel (a story's pinned legend).
    */
   itemsHTML(items: LegendEntry[]): string {
-    return `<div class="legend-items">${items.map((item) => this.renderItem(item)).join('')}</div>`;
+    return `<div class="legend-items" data-part="group">${items.map((item) => this.renderItem(item)).join('')}</div>`;
   }
 
   /**
    * Render a single legend item
    */
   private renderItem(item: LegendEntry): string {
+    const kindAttr = item.kind ? ` data-kind="${item.kind}"` : '';
     if (item.heading) {
       // A classified layer's group heading (its label) — distinct from the
       // panel's `.legend-heading` (the legend's own title).
-      return `<div class="legend-group-heading" style="font-weight:600;margin-top:6px;">${escapeHtml(item.label)}</div>`;
+      return `<div class="legend-group-heading" data-part="group-heading"${kindAttr} style="font-weight:600;margin-top:6px;">${escapeHtml(item.label)}</div>`;
     }
     const shape = item.shape || 'square';
     let symbol = '';
@@ -179,7 +198,7 @@ export class LegendBuilder {
         ? `${SYMBOL_STYLE[kind]}width:${item.size}px;height:${item.size}px;`
         : SYMBOL_STYLE[kind];
     const swatch = (kind: 'circle' | 'line' | 'square') => {
-      const span = `<span class="legend-symbol ${kind}" style="background:${escapeHtml(item.color)};${sized(kind)}"></span>`;
+      const span = `<span class="legend-symbol ${kind}" data-part="swatch" style="background:${escapeHtml(item.color)};${sized(kind)}"></span>`;
       return item.size !== undefined
         ? `<span class="legend-symbol-cell" style="display:inline-flex;flex:none;justify-content:center;align-items:center;width:${this.cellWidth}px;">${span}</span>`
         : span;
@@ -194,7 +213,7 @@ export class LegendBuilder {
         break;
       case 'icon':
         if (item.icon) {
-          symbol = `<span class="legend-symbol icon">${escapeHtml(item.icon)}</span>`;
+          symbol = `<span class="legend-symbol icon" data-part="swatch">${escapeHtml(item.icon)}</span>`;
         } else {
           symbol = swatch('square');
         }
@@ -203,7 +222,9 @@ export class LegendBuilder {
         symbol = swatch('square');
     }
 
-    return `<div class="legend-item" style="display:flex;align-items:center;gap:6px;margin-top:4px;">${symbol}<span class="legend-label">${escapeHtml(item.label)}</span></div>`;
+    // A numeric class's label is a range (tabular numerals stack); the rest are labels.
+    const labelPart = item.kind === 'steps' || item.kind === 'graduated' ? 'range' : 'label';
+    return `<div class="legend-item" data-part="item"${kindAttr} style="display:flex;align-items:center;gap:6px;margin-top:4px;">${symbol}<span class="legend-label" data-part="${labelPart}">${escapeHtml(item.label)}</span></div>`;
   }
 
   /** Width of the swatch cell when graduated circles are drawn (their largest). */
@@ -227,24 +248,27 @@ export class LegendBuilder {
       if (layer.legend && typeof layer.legend === 'object') {
         // Beside the block's own `items:`, a layer's hand-written entry is
         // the author's to list there; only generated classes are added.
-        if (!options.classifiedOnly) items.push(layer.legend as LegendItem);
+        if (!options.classifiedOnly) items.push({ ...(layer.legend as LegendItem), kind: 'authored' });
         continue;
       }
       const record = this.classifyRecord(layer, overrides);
       if (!record) continue;
+      const kind: LegendKind = record.kind === 'categorical' ? 'categories' : record.radius ? 'graduated' : 'steps';
       const own = (layer as { paint?: Record<string, unknown> }).paint;
       const literal = Object.entries(own ?? {}).find(
         ([key, value]) => key.endsWith('-color') && typeof value === 'string'
       );
       items.push(
         // The `classify` slot (ml-7qa.5 U2): a layer with a record was parsed with it.
-        ...(requireExtension('classify').classifyLegendEntries(record, {
-          title: (layer as { label?: string }).label,
-          layerType: layer.type,
-          strings: this.strings,
-          ...(this.locale ? { locale: this.locale } : {}),
-          ...(literal ? { color: literal[1] as string } : {}),
-        }) as LegendEntry[])
+        ...(
+          requireExtension('classify').classifyLegendEntries(record, {
+            title: (layer as { label?: string }).label,
+            layerType: layer.type,
+            strings: this.strings,
+            ...(this.locale ? { locale: this.locale } : {}),
+            ...(literal ? { color: literal[1] as string } : {}),
+          }) as LegendEntry[]
+        ).map((entry) => ({ ...entry, kind }))
       );
     }
     const sizes = items.map((i) => i.size ?? 0);

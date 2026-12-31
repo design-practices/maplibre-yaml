@@ -172,3 +172,108 @@ Every interactive target at least 24 by 24 CSS px or spaced to equivalent; focus
 1. Maintainer answers §9.
 2. A plan (`ce-plan`) with units: tokens file and generator; legend and params panel on the new anatomy in both modes as the first visible slice, on the chrome gallery page; then playback, notices, popups, story, markers; screenshot baselines and axe throughout.
 3. One spike before the plan: the legend in the light DOM on `@layer nolli` and `@scope` with data-attribute parts and the tokens, over the three basemap kinds and under a hostile page stylesheet (global `button`, `summary` and `*` rules), to show the leak problem solved both ways and measure the bundle cost; MapLibre's controls skinned on the grid in the same page.
+
+## 11. Spike findings (2026-12-31, ml-djax.1 and ml-djax.2)
+
+Two PRs: the tokens package (`mariogiampieri/chrome-tokens`, #337) and the
+legend spike on top of it (`mariogiampieri/chrome-legend-spike`). The spike
+page is `examples/verification/chrome-spike/index.html`; its browser check,
+`e2e/chrome-spike.spec.ts` (opt-in, `CHROME_SPIKE=1`), asserts everything
+below and writes the screenshots beside the page.
+
+### What was built
+
+- **Tokens.** 69 tokens in `packages/tokens/tokens.json` (primitive 38,
+  semantic 22, component 9), every value from a stated rule and recomputed
+  by the test. `dist/nolli.css` is 1,044 B gzipped.
+- **Core.** `renderer/legend-builder.ts` gains `data-part` (`root toggle
+  title group group-heading item swatch label|range`), `data-state`
+  (`open|collapsed`, kept current by the existing toggle handler) and
+  `data-kind` (`steps|categories|graduated|authored`, on each group heading
+  and item, from the classify record). Classes and inline styles untouched;
+  26 legend unit tests pass unchanged. `LegendEntry` gains an optional
+  `kind` to carry it.
+- **Prototype stylesheet** (`chrome-spike/nolli-prototype.css`, 2,622 B
+  gzipped with its comments; with the tokens 3,437 B): `@layer nolli.reset,
+  nolli.base, nolli.theme` inside `@scope (ml-map) to ([slot])`, `:where()`
+  selectors on `[data-part]`/`[data-state~=]`; a skin for MapLibre's controls
+  through `.maplibregl-ctrl-group`, `.maplibregl-ctrl button`,
+  `.maplibregl-ctrl-scale` and `.maplibregl-ctrl-attrib`, unlayered, inside
+  `@container not style(--ml-c-bg-1)`.
+
+### Measurements
+
+| What | Number |
+|---|---|
+| Attributes' cost, `chunks/extras.js` (gzip-9) | **+192 B** (8,279 → 8,471). The chunk's budget is 8,317 and `main` was already 38 B under it, so the gate fails by 154 B. Not raised here; the maintainer's call (ml-djax.4). |
+| Attributes' cost, CDN entry `register.browser.js` | **+0 B** (151,272, 1 B to spare on `main`): the legend lives in the extras chunk. |
+| Attributes' cost, npm `index.js` closure | +225 B (8,773 B to spare). |
+| Prototype stylesheet | 2,622 B gzip (10,490 B raw, comments included); tokens + prototype 3,437 B gzip. |
+| Hostile page, reset on | toggle, panel, type, swatches, MapLibre's buttons: **no change** in any computed value the spec reads. |
+| Hostile page, reset off | toggle 124×24 → 205×80 px; panel 148×360 → 253×890 px; Comic Sans in the legend. |
+| MapLibre's zoom button | 32×32, 8 px from the corner, on `--nolli-surface`, both modes; 29×29 at 10 px when the page defines `--ml-c-bg-1` (the skin defers). |
+| Focus rings | toggle: 2 px solid `--nolli-focus`, 5.96:1 (light) / 7.60:1 (dark) against the surface; MapLibre's button: 2 px inset ring, same colours. |
+| Targets under 24 px | none on the spike's surfaces; **the params panel's layer-toggle rows are 89×19** (today's chrome, outside the spike). |
+| Reduced motion | both durations 0 ms, every named transition `0s`. |
+
+### What leaked, and in which direction
+
+- **In, by design of layers, stopped by the reset.** A layered rule loses to
+  *any* unlayered page rule, so `@layer nolli` alone cannot survive a page's
+  `summary {}` or `* { font-family }` (the "reset off" row above). What
+  stops it is an **unlayered**, `@scope`d `[data-part], [data-part] * { all:
+  revert-layer }` at (0,1,0): it beats element and universal selectors and
+  rolls every property back to our highest layer; an author who writes one
+  more compound (`.page [data-part=toggle]`) still wins. This is the one
+  mechanism §4c did not name and the spike's main result: **layers for the
+  author's override path, the revert-layer reset for the hostile page, and
+  neither replaces the other.**
+- **In, through MapLibre's attribution.** The compact attribution is a
+  `<details>/<summary>`; the hostile `details`/`summary` rules reached it
+  until the skin covered its box and marker. The skin has to be exhaustive
+  for what it governs; it cannot use `revert-layer` because MapLibre's own
+  CSS is unlayered too.
+- **In, through inline styles, by construction.** Today's legend carries its
+  box as `style=""`, which outranks every stylesheet; the spike strips those
+  after render (a page-only step) and keeps a swatch's colour and size as
+  `--nolli-swatch-color` / `--nolli-swatch-size`. The real slice has to move
+  the box into the adopted stylesheet and leave only those two properties
+  inline (ml-djax.5).
+- **Out: none.** A page span wearing `data-part="toggle"` outside the map and
+  an author slot wearing `data-part="root"` inside it both kept the page's
+  styling in every run: `@scope (ml-map) to ([slot])` holds both bounds.
+- **Not reached.** `chrome-layout.ts` places corners with inline `gap:10px`
+  and `right:10px`, so the legend still sits 10 px from MapLibre's controls
+  while the skin puts the controls 8 px from the edge; the corner offsets
+  need to read `--nolli-corner-gap` (ml-djax.5). The params panel has no
+  parts yet and its rows are under the target size (ml-djax.6).
+
+### Recommendations on the open decisions
+
+- **[DECISION 4] basemap auto-detect.** Do the cheap half in the first cut:
+  the host resolves the theme to `data-theme="light|dark"` and sets
+  `color-scheme` from it, because `light-dark()` covers colours but not
+  images (MapLibre's icon SVGs need `filter: invert()` under a selector) and
+  because the spec can only assert against a resolved mode. Sampling the
+  style's background colour to *choose* the mode is one more `if` on that
+  path; land it after the first slice, behind `theme: auto` (ml-djax.7).
+- **[DECISION 5] `runtime.chrome`.** The spike needed exactly `theme`
+  (`light|dark|auto`), `controls` (`grid|native`, which the skin's
+  `data-no-skin` opt-out already models) and the maplibre-theme deferral,
+  which needs no key at all (`@container style(--ml-c-bg-1)` works in the
+  shipped Chromium; it is a style container query, so confirm Firefox before
+  relying on it, else fall back to a `data-theme-source` attribute set by the
+  host). `density` and `font` were not exercised; keep them in the shape but
+  do not block on them.
+- **[DECISION 7] legend hover.** Nothing in the spike bears on it; the
+  `hovered`/`muted` states are free to design now since `data-state` already
+  takes space-separated tokens (`[data-state~="open"]`).
+- **State attribute convention.** Boolean states live in `data-state` as
+  space-separated tokens; enumerated states get their own attribute
+  (`data-kind`, later `data-position`), as Base UI does with `data-side`.
+  One `data-state` with mixed tokens would make `~=` selectors ambiguous.
+- **`range` is a part today, not a wrapper.** A numeric class's label is
+  emitted as `data-part="range"` (tabular numerals by rule); there is no
+  separate range element, and no `group` wrapper per layer (one `group`
+  holds every heading and item). Both are fine for styling and should stay
+  until the design asks for a per-layer group.
