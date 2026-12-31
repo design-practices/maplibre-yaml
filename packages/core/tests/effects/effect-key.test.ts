@@ -369,7 +369,7 @@ describe("effects host hook", () => {
     expect(getEffectsHost()).toBe(host);
     expect(seen).toEqual([host]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/second "effects" plugin/);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/second effects plugin/);
     warn.mockRestore();
     unsubscribe();
     // an already-registered host notifies synchronously

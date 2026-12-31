@@ -30,26 +30,22 @@
  *
  * One plugin per kind is the behaviour, a list is the shape (RFC §8.1): the
  * first registration of a kind is the one core uses, a second is kept in the
- * list and reported once, so a later protocol can allow several without
- * changing the slot. A plugin also declares the document versions it
+ * list and reported once. A plugin also declares the document versions it
  * understands (RFC §8.3); for a document outside that range core warns once
  * and treats the plugin as absent.
  *
- * `effects-host.ts` and `tiles-host.ts` are the kind-specific wrappers over
- * this slot. Each also reads the key its kind used before the slot existed
- * (`"@maplibre-yaml/effects-host"`, `"@maplibre-yaml/3d-tiles-host"`) as a
- * fallback for one minor, so an older plugin package still attaches.
+ * `effects-host.ts` and `tiles-host.ts` are the kind-shaped wrappers. For
+ * one minor, {@link plugin} also reads the key each kind used before the
+ * slot (`"@maplibre-yaml/effects-host"`, `"@maplibre-yaml/3d-tiles-host"`,
+ * holding `{ host, listeners }`) and adopts a host found there when the
+ * slot has none of that kind; this module is the only place that knows
+ * those keys. The bridge goes in 0.14.
  */
 
 import type { ZodTypeAny } from "zod/v3";
 
 /** The slot's realm-global key. Becomes the new brand's key at the rename (RFC §8.5). */
 export const PLUGINS_KEY = "@maplibre-yaml/plugins";
-
-const SLOT = Symbol.for(PLUGINS_KEY);
-
-/** The package name core gives in slot messages. */
-const CORE_NAME = "@maplibre-yaml/core";
 
 /** The kinds of plugin core knows, open for the ones it does not yet. */
 export type PluginKind = "effects" | "tiles" | (string & {});
@@ -82,55 +78,51 @@ export interface Registered<I = unknown> {
   jsonSchema?: Record<string, Record<string, unknown>>;
 }
 
-/** The `effects` protocol this core speaks: `impl` is an {@link EffectsHost} with `apiVersion: 1`. */
+/** The `effects` protocol this core speaks: `impl` is an `EffectsHost` with `apiVersion: 1`. */
 export const EFFECTS_PROTOCOL = 1;
 
-/** The `tiles` protocol this core speaks: `impl` is a {@link TilesHost} with `apiVersion: 1`. */
+/** The `tiles` protocol this core speaks: `impl` is a `TilesHost` with `apiVersion: 1`. */
 export const TILES_PROTOCOL = 1;
 
-/** The protocol range core accepts per kind. A kind not listed is stored at any protocol: core has no contract for it. */
-const ACCEPTED: Record<string, { min: number; max: number }> = {
-  effects: { min: 1, max: EFFECTS_PROTOCOL },
-  tiles: { min: 1, max: TILES_PROTOCOL },
+/** The highest protocol core accepts per kind (from 1). A kind not listed is stored at any protocol: core has no contract for it. */
+const ACCEPTED: Record<string, number> = { effects: EFFECTS_PROTOCOL, tiles: TILES_PROTOCOL };
+
+/** The pre-slot key per kind (one-minor compatibility, 0.13) and the package that wrote it. */
+const LEGACY: Record<string, [key: string, name: string]> = {
+  effects: ["@maplibre-yaml/effects-host", "@maplibre-yaml/effects"],
+  tiles: ["@maplibre-yaml/3d-tiles-host", "@maplibre-yaml/3d-tiles"],
 };
 
 type Listener = (p: Registered) => void;
 
 /** The registry object on `globalThis`; every core bundle on the page shares it. */
 interface PluginSlot {
-  /** The slot's own protocol: a newer core finding an older slot object upgrades it in place. */
+  /** The slot's own protocol. */
   protocol: 1;
   kinds: Map<PluginKind, Registered[]>;
   listeners: Map<PluginKind, Set<Listener>>;
-  /** Messages already printed, so each is said once per realm however many bundles read the slot. */
-  warned: Set<string>;
 }
 
-function slot(): PluginSlot {
-  const g = globalThis as unknown as Record<symbol, Partial<PluginSlot> | undefined>;
-  let s = g[SLOT];
-  if (!s) {
-    s = { protocol: 1, kinds: new Map(), listeners: new Map(), warned: new Set() };
-    g[SLOT] = s;
-  } else {
-    // Another bundle, or a plugin, made the object: add the fields this version knows.
-    s.protocol ??= 1;
-    s.kinds ??= new Map();
-    s.listeners ??= new Map();
-    s.warned ??= new Set();
-  }
-  return s as PluginSlot;
+/** The shape of a pre-slot key's value. */
+interface LegacySlot {
+  host?: { readonly apiVersion: number };
+  listeners: Set<(host: never) => void>;
+  /** Set once this bundle's bridge is on the key. */
+  bridged?: boolean;
 }
 
-/** Say something once per realm. */
-function once(key: string, say: () => void): void {
-  const s = slot();
-  if (s.warned.has(key)) return;
-  s.warned.add(key);
-  say();
-}
+const g = globalThis as unknown as Record<symbol, PluginSlot & LegacySlot>;
+const SLOT = Symbol.for(PLUGINS_KEY);
 
-const describe = (p: Registered) => `${p.name}@${p.version}`;
+const slot = (): PluginSlot => (g[SLOT] ??= { protocol: 1, kinds: new Map(), listeners: new Map() } as never);
+
+/** Messages this bundle has printed, so each is said once. */
+const said = new Set<string>();
+function once(key: string, level: "warn" | "error", message: string): void {
+  if (said.has(key)) return;
+  said.add(key);
+  console[level](`[maplibre-yaml] ${message}`);
+}
 
 /**
  * Register a plugin. Called by the plugin package's `register` entry (or,
@@ -146,74 +138,48 @@ const describe = (p: Registered) => `${p.name}@${p.version}`;
  *
  * @experimental
  */
-export function registerPlugin(entry: Registered): boolean {
-  const s = slot();
-  const range = ACCEPTED[entry.kind];
-  if (range && (!Number.isInteger(entry.protocol) || entry.protocol < range.min || entry.protocol > range.max)) {
-    once(`protocol:${entry.kind}:${entry.name}:${entry.protocol}`, () =>
-      console.error(
-        `[maplibre-yaml] ${describe(entry)} registered a "${entry.kind}" plugin at protocol ${entry.protocol}, ` +
-          `but ${CORE_NAME} accepts ${range.min === range.max ? `protocol ${range.max}` : `protocols ${range.min} to ${range.max}`}. ` +
-          `The plugin is not used: documents render as if it were not loaded. ` +
-          `Update ${entry.protocol > range.max ? CORE_NAME : entry.name}.`
-      )
+export function registerPlugin(e: Registered): boolean {
+  const max = ACCEPTED[e.kind];
+  if (max !== undefined && !(Number.isInteger(e.protocol) && e.protocol >= 1 && e.protocol <= max)) {
+    once(
+      `p${e.kind}${e.name}${e.protocol}`,
+      "error",
+      `${e.name}@${e.version} speaks ${e.kind} protocol ${e.protocol}; @maplibre-yaml/core accepts 1 to ${max}. The plugin is not used: update ${e.protocol > max ? "@maplibre-yaml/core" : e.name}.`
     );
     return false;
   }
-  const list = s.kinds.get(entry.kind) ?? [];
-  const same = list.findIndex((r) => r.impl === entry.impl);
-  if (same >= 0) {
-    list[same] = entry;
-    s.kinds.set(entry.kind, list);
-    return true;
-  }
-  list.push(entry);
-  s.kinds.set(entry.kind, list);
-  if (list.length > 1) {
+  const s = slot();
+  const list = s.kinds.get(e.kind) ?? [];
+  s.kinds.set(e.kind, list);
+  const at = list.findIndex((r) => r.impl === e.impl);
+  if (at >= 0) list[at] = e;
+  else if (list.push(e) > 1) {
     const first = list[0]!;
-    once(`second:${entry.kind}`, () =>
-      console.warn(
-        `[maplibre-yaml] a second "${entry.kind}" plugin registered (${describe(entry)}); ` +
-          `${describe(first)} registered first and stays in use. Load one ${entry.kind} plugin per page.`
-      )
-    );
-    return true;
-  }
-  const listeners = s.listeners.get(entry.kind);
-  if (listeners) for (const listener of [...listeners]) listener(entry);
+    once(`s${e.kind}`, "warn", `a second ${e.kind} plugin (${e.name}@${e.version}) is not used: ${first.name}@${first.version} registered first.`);
+  } else s.listeners.get(e.kind)?.forEach((l) => l(e));
   return true;
 }
 
-/** The plugin core uses for `kind` (the first registered), if any. @experimental */
-export function plugin<I = unknown>(kind: PluginKind): Registered<I> | undefined {
-  return slot().kinds.get(kind)?.[0] as Registered<I> | undefined;
-}
-
-/** Every registration of `kind`, first registered first. @experimental */
-export function plugins<I = unknown>(kind: PluginKind): Registered<I>[] {
-  return [...(slot().kinds.get(kind) ?? [])] as Registered<I>[];
-}
-
 /**
- * The plugin core uses for `kind` when the document is `version:
- * documentVersion` (1 for a document that states none). A plugin whose
- * `documentVersions` exclude it is absent for that document, said once.
+ * The plugin core uses for `kind` (the first registered), if any. With
+ * `documentVersion` (the document's `version:`, 1 when it states none), a
+ * plugin whose `documentVersions` exclude it is absent, said once.
  *
  * @experimental
  */
-export function pluginForDocument<I = unknown>(kind: PluginKind, documentVersion: number): Registered<I> | undefined {
-  const p = plugin<I>(kind);
-  if (!p) return undefined;
-  const { min, max } = p.documentVersions;
-  if (documentVersion < min || (max !== undefined && documentVersion > max)) {
-    const range = max === undefined ? `${min} and later` : min === max ? `${min}` : `${min} to ${max}`;
-    once(`document:${kind}:${p.name}:${documentVersion}`, () =>
-      console.warn(
-        `[maplibre-yaml] ${describe(p)} understands document version ${range}; ` +
-          `this document is version ${documentVersion}, so the ${kind} plugin is not used for it.`
-      )
-    );
-    return undefined;
+export function plugin<I = unknown>(kind: PluginKind, documentVersion?: number): Registered<I> | undefined {
+  adopt(kind);
+  const p = slot().kinds.get(kind)?.[0] as Registered<I> | undefined;
+  if (p && documentVersion !== undefined) {
+    const { min, max } = p.documentVersions;
+    if (documentVersion < min || (max !== undefined && documentVersion > max)) {
+      once(
+        `d${kind}${p.name}${documentVersion}`,
+        "warn",
+        `${p.name}@${p.version} understands document version ${min}${max === undefined ? " and later" : max === min ? "" : ` to ${max}`}; this document is version ${documentVersion}, so the ${kind} plugin is not used for it.`
+      );
+      return undefined;
+    }
   }
   return p;
 }
@@ -226,82 +192,47 @@ export function pluginForDocument<I = unknown>(kind: PluginKind, documentVersion
  * @experimental
  */
 export function onPlugin<I = unknown>(kind: PluginKind, listener: (p: Registered<I>) => void): () => void {
-  const s = slot();
   const p = plugin<I>(kind);
   if (p) {
     listener(p);
     return () => {};
   }
+  const s = slot();
   let set = s.listeners.get(kind);
-  if (!set) {
-    set = new Set();
-    s.listeners.set(kind, set);
-  }
+  if (!set) s.listeners.set(kind, (set = new Set()));
   set.add(listener as Listener);
-  return () => {
-    set.delete(listener as Listener);
-  };
+  return () => void set.delete(listener as Listener);
 }
 
-/** Test seam: forget every registration, listener and printed message. @internal */
+/** The one-minor bridge: a host under `kind`'s pre-slot key, now or later, joins the slot when it has none of the kind. */
+function adopt(kind: PluginKind): void {
+  const legacy = LEGACY[kind];
+  if (!legacy) return;
+  const l = (g[Symbol.for(legacy[0])] ??= { listeners: new Set() } as never) as LegacySlot;
+  const take = (host: LegacySlot["host"] & {}) => {
+    if (!slot().kinds.get(kind)?.length) {
+      registerPlugin({ kind, protocol: host.apiVersion, name: legacy[1], version: "pre-0.13", documentVersions: { min: 1 }, impl: host });
+    }
+  };
+  if (!l.bridged) {
+    l.bridged = true;
+    l.listeners.add(take);
+  }
+  if (l.host) take(l.host);
+}
+
+/** Test seam: forget every registration, listener and printed message, and empty the pre-slot keys. @internal */
 export function resetPluginsForTests(): void {
   const s = slot();
   s.kinds.clear();
   s.listeners.clear();
-  s.warned.clear();
-}
-
-/*
- * The pre-slot keys (one-minor compatibility, 0.13). Before the slot, each
- * kind had a key of its own holding `{ host, listeners }`; a plugin package
- * from that time writes it and calls its listeners. The wrappers below
- * bridge such a key: a host found there, now or later, is adopted into the
- * slot when nothing of its kind is registered yet. The bridge goes in 0.14.
- */
-
-/** The shape of a pre-slot key's value. */
-interface LegacySlot<H> {
-  host?: H;
-  listeners: Set<(host: H) => void>;
-  /** Set by the bridge, so one realm installs it once however many core bundles read the key. */
-  bridged?: boolean;
-}
-
-function legacySlot<H>(key: string): LegacySlot<H> {
-  const g = globalThis as unknown as Record<symbol, LegacySlot<H> | undefined>;
-  const sym = Symbol.for(key);
-  let s = g[sym];
-  if (!s) {
-    s = { listeners: new Set() };
-    g[sym] = s;
+  said.clear();
+  for (const [key] of Object.values(LEGACY)) {
+    const l = g[Symbol.for(key)] as LegacySlot | undefined;
+    if (l) {
+      l.host = undefined;
+      l.listeners.clear();
+      l.bridged = false;
+    }
   }
-  return s;
-}
-
-/**
- * Read `legacyKey` as a fallback for `kind`: a host registered there (before
- * or after this call) becomes the kind's plugin when the slot has none.
- * Cheap and idempotent; the kind's wrappers call it on every read.
- *
- * @internal
- */
-export function bridgeLegacySlot<H extends { readonly apiVersion: number }>(kind: PluginKind, legacyKey: string, name: string): void {
-  const legacy = legacySlot<H>(legacyKey);
-  const adopt = (host: H) => {
-    if (plugin(kind)) return;
-    registerPlugin({ kind, protocol: host.apiVersion, name, version: "(pre-0.13 slot)", documentVersions: { min: 1 }, impl: host });
-  };
-  if (!legacy.bridged) {
-    legacy.bridged = true;
-    legacy.listeners.add(adopt);
-  }
-  if (legacy.host) adopt(legacy.host);
-}
-
-/** Test seam: empty a pre-slot key and drop its bridge. @internal */
-export function resetLegacySlotForTests(legacyKey: string): void {
-  const legacy = legacySlot(legacyKey);
-  legacy.host = undefined;
-  legacy.listeners.clear();
-  legacy.bridged = false;
 }

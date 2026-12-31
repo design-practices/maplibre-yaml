@@ -23,15 +23,7 @@
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
-import {
-  bridgeLegacySlot,
-  onPlugin,
-  plugin,
-  pluginForDocument,
-  registerPlugin,
-  resetLegacySlotForTests,
-  resetPluginsForTests,
-} from "./plugins";
+import { onPlugin, plugin, registerPlugin, resetPluginsForTests } from "./plugins";
 
 /** An authored `effect:` block: `type` plus flat params (KTD6). */
 export interface EffectBlock {
@@ -159,11 +151,6 @@ export interface EffectsHost {
   attachScene?(map: MapLibreMap, scene: EffectScene): EffectsAttachment;
 }
 
-/** The key this kind used before the plugin slot (0.7 to 0.12); read as a fallback for one minor. */
-const LEGACY_KEY = "@maplibre-yaml/effects-host";
-const KIND = "effects";
-const NAME = "@maplibre-yaml/effects";
-
 /**
  * Register the effects host: a `registerPlugin` of kind `"effects"` at the
  * host's `apiVersion`. Called by `@maplibre-yaml/effects/register`
@@ -175,8 +162,7 @@ const NAME = "@maplibre-yaml/effects";
  * @experimental
  */
 export function registerEffectsHost(host: EffectsHost): void {
-  bridgeLegacySlot<EffectsHost>(KIND, LEGACY_KEY, NAME);
-  registerPlugin({ kind: KIND, protocol: host.apiVersion, name: NAME, version: "unknown", documentVersions: { min: 1 }, impl: host });
+  registerPlugin({ kind: "effects", protocol: host.apiVersion, name: "@maplibre-yaml/effects", version: "?", documentVersions: { min: 1 }, impl: host });
 }
 
 /**
@@ -187,9 +173,7 @@ export function registerEffectsHost(host: EffectsHost): void {
  * @experimental
  */
 export function getEffectsHost(documentVersion?: number): EffectsHost | undefined {
-  bridgeLegacySlot<EffectsHost>(KIND, LEGACY_KEY, NAME);
-  const p = documentVersion === undefined ? plugin<EffectsHost>(KIND) : pluginForDocument<EffectsHost>(KIND, documentVersion);
-  return p?.impl;
+  return plugin<EffectsHost>("effects", documentVersion)?.impl;
 }
 
 /**
@@ -199,12 +183,8 @@ export function getEffectsHost(documentVersion?: number): EffectsHost | undefine
  * @experimental
  */
 export function onEffectsHost(listener: (host: EffectsHost) => void): () => void {
-  bridgeLegacySlot<EffectsHost>(KIND, LEGACY_KEY, NAME);
-  return onPlugin<EffectsHost>(KIND, (p) => listener(p.impl));
+  return onPlugin<EffectsHost>("effects", (p) => listener(p.impl));
 }
 
-/** Test seam: forget every registered plugin and listener, and the pre-slot key. @internal */
-export function resetEffectsHostForTests(): void {
-  resetLegacySlotForTests(LEGACY_KEY);
-  resetPluginsForTests();
-}
+/** Test seam: forget every registered plugin and listener (every kind), and the pre-slot keys. @internal */
+export const resetEffectsHostForTests = resetPluginsForTests;
