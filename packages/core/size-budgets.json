@@ -16,7 +16,7 @@
     "chunks/cog-zstd.js": 33116,
     "chunks/cog.js": 144547,
     "chunks/convert.js": 3493,
-    "chunks/extras.js": 7805,
+    "chunks/extras.js": 8471,
     "chunks/flatgeobuf.js": 24732,
     "chunks/flow.js": 14814,
     "chunks/geojson-tiler.js": 17441,
@@ -44,6 +44,7 @@
     "total": 1304371
   },
   "notes": {
+    "chunks/extras.js": "8471 = re-recorded 2026-12-31 under maintainer approval (ml-djax.4) for the chrome anatomy's data-part/data-state/data-kind attributes on the legend (ml-djax.2, #342): +192 B gzip over main's 8279 measured at the same commit. The CDN entry (register.browser.js) is unchanged. Like the entry baseline, this chunk is re-recorded exactly at each release commit.",
     "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0.",
     "chunks/sun.js": "4265 = the sun's time parameter (ml-3mwb U6) as measured on its branch: {key} templates in light.sun.date/time and their parse-time checks, over #260's 3379 (main at 4847eea3). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "npm: register.js + static imports": "238239 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2469 over 235770 (#278 on its branch), the same additions as the index.js closure. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
