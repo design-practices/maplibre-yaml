@@ -30,7 +30,6 @@ export const NAMES = { D: "document", R: "runtime", F: "formats" };
 export const FILE_RULES = [
   // document-side files inside otherwise runtime/formats directories
   [/^components\/student-messages\.ts$/, "D"],
-  [/^scrollytelling\/keys\.ts$/, "D"],
   [/^formats\/(cog-spec|columns|detect|errors|large-data|describe-failure|protomaps-style)\.ts$/, "D"],
   [/^formats\/wording\//, "D"],
   [/^formats\/build-flags\.d\.ts$/, "D"],
@@ -127,7 +126,7 @@ export const STYLE_RULES = [
 /** Runtime-block side: chapters, popups, legends, live, effects params, state, on-page words. */
 export const RUNTIME_BLOCK_RULES = [
   /^schemas\/(content|scrollytelling)\.schema\.ts$/,
-  /^scrollytelling\/keys\.ts$/,
+  /^schemas\/story-map-keys\.ts$/,
   /^emitter\/(lower-effects|modes)\.ts$/,
   /^parser\/(effect-checks|time-checks)\.ts$/,
   /^(effects-host|extension-slots|extensions-eager)\.ts$/,

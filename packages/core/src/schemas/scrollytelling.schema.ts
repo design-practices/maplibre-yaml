@@ -16,7 +16,7 @@ import { z } from "zod/v3";
 import { LngLatSchema, LngLatBoundsLikeSchema, ExpressionSchema } from "./base.schema";
 import { MapConfigSchema, MapBlockSchema, LegendConfigSchema, ControlPositionSchema } from "./map.schema";
 import { LayerOrReferenceSchema } from "./layer.schema";
-import { STORY_MAP_KEYS } from "../scrollytelling/keys";
+import { STORY_MAP_KEYS } from "./story-map-keys";
 
 export { STORY_MAP_KEYS };
 
