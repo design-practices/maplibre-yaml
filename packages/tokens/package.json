@@ -1,0 +1,43 @@
+{
+  "name": "@maplibre-yaml/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The nolli chrome's design tokens: one W3C DTCG token file, generated --nolli-* CSS and types, consumed by the runtime chrome, the docs site and the landing page through the workspace",
+  "type": "module",
+  "main": "./dist/tokens.js",
+  "types": "./dist/tokens.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/tokens.d.ts",
+      "import": "./dist/tokens.js"
+    },
+    "./nolli.css": "./dist/nolli.css",
+    "./tokens.json": "./tokens.json",
+    "./tokens.resolved.json": "./dist/tokens.resolved.json"
+  },
+  "files": [
+    "dist",
+    "tokens.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsx src/build.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.4.0",
+    "vitest": "^1.4.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/design-practices/maplibre-yaml.git",
+    "directory": "packages/tokens"
+  }
+}
