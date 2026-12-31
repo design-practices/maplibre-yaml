@@ -1,0 +1,145 @@
+/**
+ * The ADR-002 package map as data: which future package every file under
+ * `packages/core/src` belongs to (D document, R runtime, F formats plugin),
+ * and which import edges the ADR allows between them.
+ *
+ * One table, two readers, so they cannot drift:
+ *   - docs/plans/assets/adr-002-import-graph.mjs   (the read-only report, bead ml-0vdf.5)
+ *   - scripts/lib/eslint-plugin-adr-002.mjs        (the boundary lint rule, bead ml-0vdf.4)
+ *
+ * The rules transcribe docs/plans/2026-12-28-002-package-map-and-upstream.md
+ * §2, with the corrections recorded in 2026-12-28-004-import-graph-baseline.md.
+ * Paths are relative to `packages/core/src`, posix-separated. First match
+ * wins; a file no rule names falls back to its top-level directory.
+ *
+ * Allowed edges (ADR-002 "Dependency rules"): within one package; runtime →
+ * document; runtime → formats only through a dynamic `import()` (the
+ * on-demand rule). Everything else is a knot. Type-only imports count as
+ * knots too: they cross in the type graph, even though they erase at build.
+ */
+import { existsSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+/** Where the mapped tree lives, relative to the repository root. */
+export const CORE_SRC = "packages/core/src";
+
+/** Package codes to names. */
+export const NAMES = { D: "document", R: "runtime", F: "formats" };
+
+/** File-level rules: `[regex over the src-relative path, destination]`. First match wins. */
+export const FILE_RULES = [
+  // document-side files inside otherwise runtime/formats directories
+  [/^components\/student-messages\.ts$/, "D"],
+  [/^scrollytelling\/keys\.ts$/, "D"],
+  [/^formats\/(cog-spec|columns|detect|errors|large-data|describe-failure|protomaps-style)\.ts$/, "D"],
+  [/^formats\/wording\//, "D"],
+  [/^formats\/build-flags\.d\.ts$/, "D"],
+  // runtime-side files inside formats
+  [/^formats\/(cog-runtime|decoders|host-link)\.ts$/, "R"],
+  [/^formats\/lib\/flow\//, "R"],
+  [/^formats\/lib\/geojson-/, "R"],
+  [/^formats\/worker-source\.d\.ts$/, "R"],
+  // formats-plugin files outside formats
+  [/^data\/resolve-stac\.ts$/, "F"],
+  // pure helpers the emitter and classify compile need (found by the first run, 2026-12-28)
+  [/^interactions\/(geometry-bounds|feature-ids)\.ts$/, "D"],
+  [/^data\/(property-names|stac-sites)\.ts$/, "D"],
+  // the Protomaps basemap *applier* talks to a live map; the *style lowering* stays document-side
+  [/^formats\/protomaps-basemap\.ts$/, "R"],
+  // utils that are runtime
+  [/^utils\/event-emitter\.ts$/, "R"],
+  // top-level entries
+  [/^(effects-host|tiles-host|tiles-words|extension-slots|extensions-eager|capabilities)\.ts$/, "D"],
+  [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
+];
+
+/** Directory-level fallback: top-level directory under src → destination. */
+export const DIR_RULES = {
+  parser: "D", schemas: "D", model: "D", classify: "D", emitter: "D", convert: "D", export: "D",
+  extensions: "D", i18n: "D", sun: "D", types: "D", utils: "D",
+  components: "R", renderer: "R", data: "R", interactions: "R", scrollytelling: "R", ui: "R",
+  formats: "F",
+};
+
+/**
+ * The destination package of a src-relative, posix path: `"D"`, `"R"`, `"F"`,
+ * or `"?"` when no rule names it.
+ */
+export function destOf(rel) {
+  for (const [re, d] of FILE_RULES) if (re.test(rel)) return d;
+  const top = rel.split("/")[0];
+  return DIR_RULES[top] ?? "?";
+}
+
+/**
+ * Whether an edge from package `from` to package `to` is one the ADR allows.
+ * `kind` is `"static"`, `"type"` or `"dynamic"`. Unmapped files (`"?"`) are
+ * never reported here; the report lists them separately.
+ */
+export function allowedEdge(from, to, kind) {
+  if (from === "?" || to === "?") return true;
+  if (from === to) return true;
+  if (from === "R" && to === "D") return true;
+  if (from === "R" && to === "F" && kind === "dynamic") return true;
+  return false;
+}
+
+/**
+ * Resolve a relative import specifier from `fromFile` (absolute) to an
+ * existing source file, the way the TypeScript build does for this tree:
+ * `.ts`, `.d.ts`, a directory `index.ts`, or the literal path. External
+ * specifiers resolve to `null`.
+ */
+export function resolveImport(fromFile, spec) {
+  if (!spec.startsWith(".")) return null;
+  const base = resolve(dirname(fromFile), spec.replace(/\.js$/, ""));
+  for (const cand of [base + ".ts", base + ".d.ts", join(base, "index.ts"), base]) {
+    if (existsSync(cand) && statSync(cand).isFile()) return cand;
+  }
+  return null;
+}
+
+/** The ESTree node types that bring a module in; the two walkers visit exactly these. */
+export const IMPORT_NODE_TYPES = [
+  "ImportDeclaration",
+  "ExportNamedDeclaration",
+  "ExportAllDeclaration",
+  "ImportExpression",
+  "TSImportType",
+];
+
+/**
+ * Classify an import-bearing AST node (typescript-estree shape) as
+ * `{ spec, kind }`, where `kind` is `"static"` (a value import),
+ * `"type"` (erases at build: `import type`, all-`type` specifiers,
+ * `typeof import("x")`) or `"dynamic"` (`import("x")` at runtime). `null`
+ * for a node that imports nothing resolvable (an `export {}` without a
+ * source, a computed `import(expr)`).
+ */
+export function classifyImportNode(node) {
+  switch (node.type) {
+    case "ImportDeclaration":
+    case "ExportNamedDeclaration":
+    case "ExportAllDeclaration": {
+      if (!node.source || typeof node.source.value !== "string") return null;
+      if (node.importKind === "type" || node.exportKind === "type") return { spec: node.source.value, kind: "type" };
+      const specs = node.specifiers ?? [];
+      const allType = specs.length > 0 && specs.every((s) => s.importKind === "type" || s.exportKind === "type");
+      return { spec: node.source.value, kind: allType ? "type" : "static" };
+    }
+    case "ImportExpression": {
+      const arg = node.source;
+      if (!arg || arg.type !== "Literal" || typeof arg.value !== "string") return null;
+      return { spec: arg.value, kind: "dynamic" };
+    }
+    case "TSImportType": {
+      // `typeof import("./x")` or `import("./x").T`: a type position, erases at build.
+      const arg = node.argument;
+      const lit = arg?.type === "TSLiteralType" ? arg.literal : arg;
+      if (!lit || lit.type !== "Literal" || typeof lit.value !== "string") return null;
+      return { spec: lit.value, kind: "type" };
+    }
+    default:
+      return null;
+  }
+}
