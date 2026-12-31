@@ -1,5 +1,39 @@
 # @maplibre-yaml/example-astro-site
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [8015d80]
+- Updated dependencies [1b9715e]
+- Updated dependencies [69cc7ab]
+- Updated dependencies [b876b48]
+- Updated dependencies [5ecf767]
+- Updated dependencies [2ad1f10]
+- Updated dependencies [da95d96]
+- Updated dependencies [d2a7c18]
+- Updated dependencies [45d7380]
+- Updated dependencies [d077bec]
+- Updated dependencies [abfa202]
+- Updated dependencies [0387c17]
+- Updated dependencies [1c56166]
+- Updated dependencies [5673c9f]
+- Updated dependencies [88e2f64]
+- Updated dependencies [da95d96]
+- Updated dependencies [896e7b4]
+- Updated dependencies [bd4dab7]
+- Updated dependencies [e32a31c]
+- Updated dependencies [ec831ea]
+- Updated dependencies [a6930ba]
+- Updated dependencies [aebb8d9]
+- Updated dependencies [b9e5e5c]
+- Updated dependencies [b38c275]
+- Updated dependencies [95f609c]
+- Updated dependencies [8b26009]
+- Updated dependencies [f72752b]
+  - @maplibre-yaml/core@0.12.0
+  - @maplibre-yaml/astro@0.9.0
+
 ## 0.0.12
 
 ### Patch Changes

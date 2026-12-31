@@ -1,5 +1,65 @@
 # @maplibre-yaml/docs
 
+## 0.1.11
+
+### Patch Changes
+
+- Updated dependencies [8015d80]
+- Updated dependencies [1b9715e]
+- Updated dependencies [395a693]
+- Updated dependencies [b835a1a]
+- Updated dependencies [69cc7ab]
+- Updated dependencies [b876b48]
+- Updated dependencies [5ecf767]
+- Updated dependencies [a46b152]
+- Updated dependencies [4ad8702]
+- Updated dependencies [f9053d8]
+- Updated dependencies [cad8af7]
+- Updated dependencies [55c746a]
+- Updated dependencies [e52a705]
+- Updated dependencies [2f2c63b]
+- Updated dependencies [c9b11e3]
+- Updated dependencies [34f1ecd]
+- Updated dependencies [9f525a8]
+- Updated dependencies [7702eea]
+- Updated dependencies [4e1ec1f]
+- Updated dependencies [4f8bc89]
+- Updated dependencies [7088a92]
+- Updated dependencies [59705c2]
+- Updated dependencies [5b91853]
+- Updated dependencies [2ad1f10]
+- Updated dependencies [da95d96]
+- Updated dependencies [37e6af2]
+- Updated dependencies [c43a9bf]
+- Updated dependencies [d2a7c18]
+- Updated dependencies [45d7380]
+- Updated dependencies [d077bec]
+- Updated dependencies [95d0180]
+- Updated dependencies [52b5b44]
+- Updated dependencies [abfa202]
+- Updated dependencies [0387c17]
+- Updated dependencies [1c56166]
+- Updated dependencies [5673c9f]
+- Updated dependencies [88e2f64]
+- Updated dependencies [da95d96]
+- Updated dependencies [896e7b4]
+- Updated dependencies [bd4dab7]
+- Updated dependencies [e32a31c]
+- Updated dependencies [ec831ea]
+- Updated dependencies [a6930ba]
+- Updated dependencies [aebb8d9]
+- Updated dependencies [3a82788]
+- Updated dependencies [7c8f76c]
+- Updated dependencies [b9e5e5c]
+- Updated dependencies [b38c275]
+- Updated dependencies [95f609c]
+- Updated dependencies [8b26009]
+- Updated dependencies [f72752b]
+  - @maplibre-yaml/core@0.12.0
+  - @maplibre-yaml/astro@0.9.0
+  - @maplibre-yaml/3d-tiles@0.1.0
+  - @maplibre-yaml/effects@0.2.0
+
 ## 0.1.10
 
 ### Patch Changes

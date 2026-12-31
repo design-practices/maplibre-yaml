@@ -1,5 +1,44 @@
 # @maplibre-yaml/cli
 
+## 0.9.0
+
+### Minor Changes
+
+- 8015d80: Experimental OGC 3D Tiles in documents: a `type: 3d-tiles` source (a `url:` to a `tileset.json`, or `provider: google` for Google Photorealistic 3D Tiles, with an optional `key:` and `attribution:`) and a `type: 3d-tiles` layer (`ground: auto | <metres>`, `3d-tiles-opacity` and `3d-tiles-color` paint, `visible`, `before`, `minzoom`/`maxzoom`, `effect`, and a `fallback:` MapLibre layer), using Navara's names since MapLibre has none. The mesh is drawn by a 3D Tiles renderer the page registers (`registerTilesHost`; the `@maplibre-yaml/3d-tiles` package is coming). Without one, on maplibre-gl older than 5.24, or for a Google source with no key, the layer's `fallback:` is drawn under the same id and the map says why, once; a renderer registered after the map loads takes the fallback's place. Validation refuses a `provider: google` document whose basemap draws anything (Google's terms forbid its tiles with or near a non-Google map), warns on `terrain:` under a 3D Tiles layer (not built yet), and checks the fallback as a layer. The Google key follows the Protomaps key's model: `google-maps-key` on `<ml-map>` and `<ml-scrollytelling>`, the `googleMapsKey` property and Astro prop, and `mlym preview --google-maps-key` (or `GOOGLE_MAPS_KEY`) win over the document's `key:`, and the key is never printed. With Google's mesh on the map, a "Google Maps" block with the tiles' copyright line sits at the bottom-left corner's edge, below any legend or panel there. `mlym emit` exports a 3D Tiles layer as its fallback (lossy, so `--strict` refuses), keeps the source under the style's `metadata["maplibre-yaml:3d-tiles-sources"]` with a `YOUR_GOOGLE_MAPS_KEY` placeholder, and `--include-key` now writes every provider key the document has, Protomaps and Google alike. The code that handles these layers downloads on demand (`chunks/3d-tiles.js`), so documents without them don't load it. The renderer, `@maplibre-yaml/3d-tiles`, isn't on npm yet: it will be published under its final name when the packages move to their new namespace. Until it is on the page, a `3d-tiles` layer draws its `fallback:` and the map's notice says why.
+- a6930ba: The Protomaps basemap shorthand takes `key:` as the alternative to `pmtiles:`: `mapStyle: { key, flavor?, lang?, glyphs?, sprite? }` builds the same generated style on Protomaps' hosted tiles (`https://api.protomaps.com/tiles/v4.json?key=…`, the v4 tile schema), with flavors, labels in the page's language, the right-to-left plugin, the missing-icon placeholder and the basemap notices — in v1 and v2 documents, stories and `defaultMapStyle`. Exactly one of `key:` and `pmtiles:`: both is an error. The key can stay out of shared YAML: `<ml-map protomaps-key="…">` (each map's own, never an ancestor's) and `<ml-scrollytelling protomaps-key="…">` (passed on to the story's map, live), the `protomapsKey` property, the Astro components' `protomapsKey` prop and `mlym preview --protomaps-key` (or the `PROTOMAPS_KEY` environment variable) supply it and win over the document's; a document with neither then validates with a note (an empty `mapStyle: {}` stays an error), and on a page with no key the map draws on a plain background with a notice saying what to add. The hosted URL goes through `allowedOrigins` like any fetched URL, a refused key gets a notice saying what to check, and the key is never printed in a notice, error or warning. `mlym emit` writes `key=YOUR_PROTOMAPS_KEY` in place of the key, with a warning, unless `--include-key`.
+
+### Patch Changes
+
+- 0513163: The pages `mlym init --template basic` and `--template story` write now start maplibre-gl and the map's document downloading with the page: two optional lines under the import map, `<link rel="modulepreload">` for the import map's `maplibre-gl.mjs` and `<link rel="preload" as="fetch" crossorigin>` for `map.yaml` (or `story.yaml`). Without them the browser finds each file only after the one before it has arrived; with them a scaffolded page shows its map about two seconds sooner on a slow (Fast 3G) connection. Each line names exactly the address the page asks for later, so nothing downloads twice; delete both and the page works as before.
+- Updated dependencies [8015d80]
+- Updated dependencies [1b9715e]
+- Updated dependencies [69cc7ab]
+- Updated dependencies [b876b48]
+- Updated dependencies [5ecf767]
+- Updated dependencies [2ad1f10]
+- Updated dependencies [da95d96]
+- Updated dependencies [d2a7c18]
+- Updated dependencies [45d7380]
+- Updated dependencies [d077bec]
+- Updated dependencies [abfa202]
+- Updated dependencies [0387c17]
+- Updated dependencies [1c56166]
+- Updated dependencies [5673c9f]
+- Updated dependencies [88e2f64]
+- Updated dependencies [da95d96]
+- Updated dependencies [896e7b4]
+- Updated dependencies [bd4dab7]
+- Updated dependencies [e32a31c]
+- Updated dependencies [ec831ea]
+- Updated dependencies [a6930ba]
+- Updated dependencies [aebb8d9]
+- Updated dependencies [b9e5e5c]
+- Updated dependencies [b38c275]
+- Updated dependencies [95f609c]
+- Updated dependencies [8b26009]
+- Updated dependencies [f72752b]
+  - @maplibre-yaml/core@0.12.0
+
 ## 0.8.0
 
 ### Minor Changes

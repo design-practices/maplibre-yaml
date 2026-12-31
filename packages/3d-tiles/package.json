@@ -1,6 +1,6 @@
 {
   "name": "@maplibre-yaml/3d-tiles",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "EXPERIMENTAL OGC 3D Tiles for maplibre-yaml documents: draws `3d-tiles` layers (any tileset.json, or Google Photorealistic 3D Tiles) in a MapLibre custom layer with three.js and 3DTilesRendererJS, on Mercator and the globe",
   "type": "module",
