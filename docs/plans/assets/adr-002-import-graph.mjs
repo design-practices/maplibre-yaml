@@ -45,7 +45,7 @@ const FILE_RULES = [
   // utils that are runtime
   [/^utils\/event-emitter\.ts$/, "R"],
   // top-level entries
-  [/^(effects-host|extension-slots|extensions-eager|capabilities)\.ts$/, "D"],
+  [/^(effects-host|tiles-host|tiles-words|extension-slots|extensions-eager|capabilities)\.ts$/, "D"],
   [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
 ];
 const DIR_RULES = {
