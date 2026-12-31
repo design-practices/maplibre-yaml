@@ -25,7 +25,7 @@ import type { WholeFileCost } from "../wording/large-data";
 import type { FormatError } from "../errors";
 import type { LoadMode } from "../detect";
 import type { CloudHost, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "../cloud-host";
-import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
+import type { WholeFileTooLarge } from "../whole-file";
 import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
 import { BRAND_NAME, CONSOLE_PREFIX, consoleWarn } from "../../brand";
 

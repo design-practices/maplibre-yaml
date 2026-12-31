@@ -53,7 +53,7 @@ import type { FormatError } from "../errors";
 import type { LoadMode } from "../detect";
 import type { OpenedFile } from "../flatgeobuf";
 import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../cloud-host";
-import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
+import type { WholeFileTooLarge } from "../whole-file";
 import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";
 // The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
