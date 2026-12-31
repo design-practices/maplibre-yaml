@@ -18,6 +18,12 @@ node docs/plans/assets/adr-002-import-graph.mjs --json   # for tooling
 
 Allowed edges: within a package; runtime → document; runtime → formats only through a dynamic `import()` (the on-demand rule). Type-only imports are counted separately: they still cross in the type graph but erase at build time and are cheap to move.
 
+## The lint rule (ml-0vdf.4, 2026-12-31)
+
+The same rules run in `pnpm lint` as the warning-mode rule `adr-002/boundaries` (a local plugin, `scripts/lib/eslint-plugin-adr-002.mjs`, in `eslint.config.mjs`). The destination table and the import classifier live in one module, `scripts/lib/adr-002-package-map.mjs`, which both the rule and this script import, so the two cannot drift. `pnpm lint:boundaries` prints the count per crossing (`--list` for every warning, `--json` for tooling); it exits 0 until the rule goes to error mode (companion §7 step 7).
+
+**Count on `main` at `0857a8f0` (core 0.12.0): 106 warnings.** The script reports the same 106. The first baseline below said 92 because the script then matched imports with a regular expression; it now uses the repo's TypeScript parser, which finds 14 edges the regex missed: ten `typeof import("…")` type references inside `formats/decoders.ts` (the runtime-side loader table naming formats chunks; one of the five Split files), three multi-line import clauses (`components/student-messages.ts` → `components/first-line.ts` twice, `renderer/cloud-sources.ts` → `formats/http.ts`, `formats/lib/grid.ts` → `renderer/grid-host.ts`), and the two `extension-slots.ts` edges to `renderer/extras.ts` and `components/messages.ts`, which are `typeof import()` type references, now counted as type-only rather than dynamic. None of the 14 is new code; the knot list was undercounted. The report below is still the 2026-12-28 run; the next run (ml-0vdf.5) replaces it.
+
 ## What the first run taught us
 
 The ADR's hand-made knot list named four knots. The script finds the same four and about twenty more, in three families:
