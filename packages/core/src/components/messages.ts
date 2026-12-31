@@ -16,3 +16,5 @@
 export * from "./student-messages.js";
 export { createErrorCard } from "./error-card.js";
 export { MapNotice } from "./map-notice.js";
+// The plugin slot's wording (plugins.ts; RFC 2026-12-28-003 §3): refused protocol, second plugin, document version.
+export { pluginMessage } from "../plugin-messages.js";

@@ -135,6 +135,12 @@ import {
   applyDocumentBaseToLayer,
   normalizeDocumentBase,
 } from "../utils/document-base.js";
+import { setPluginWording } from "../plugins.js";
+
+// The plugin slot's words (a refused protocol, a second plugin, a document
+// version) come with the message catalogue, downloaded on first use as a
+// document problem's are. plugins.ts is document-side and holds no loader.
+setPluginWording(loadMessages);
 
 /**
  * Named slots v1 (KTD9): the four chrome corners plus `legend`, which
@@ -725,6 +731,8 @@ export class MLMap extends BaseElement {
   private effectsWait: (() => void) | null = null;
   /** The model the effects were last set up from: what an update's re-attach rebuilds (set per update). */
   private effectsModel: MapModel | null = null;
+  /** The document's `version:` the effects were set up for (1 when it states none): the effects plugin declares which it understands. */
+  private effectsDocumentVersion = 1;
 
   /** A fallback rebuild in flight (KTD8), or `null`. At most one: a second waits for it. */
   private swap: PendingSwap | null = null;
@@ -2375,7 +2383,7 @@ export class MLMap extends BaseElement {
     this.setupEventForwarding(renderer, swapping);
 
     // Experimental effects (`effect:` layers) attach once the map loads.
-    this.setupEffects(model, renderer);
+    this.setupEffects(model, renderer, isV2 ? 2 : 1);
 
     return { renderer, model };
   }
@@ -3185,8 +3193,12 @@ export class MLMap extends BaseElement {
    * host lookup, no listener. When the host registers after the map loads
    * (a dynamic import), the effects attach then; without a host at all the
    * layers stay static, the frame unprocessed, and the element says so once.
+   * `documentVersion` is the document's `version:` (1 when it states none):
+   * the effects plugin declares the versions it understands, and for one
+   * outside them it is absent (said once by the slot), the layers static.
    */
-  private setupEffects(model: MapModel, renderer: MapRenderer): void {
+  private setupEffects(model: MapModel, renderer: MapRenderer, documentVersion: number): void {
+    this.effectsDocumentVersion = documentVersion;
     const refs: EffectLayerRef[] = [];
     for (const layer of model.style.layers) {
       const effect = layer.runtime["effect"];
@@ -3205,7 +3217,7 @@ export class MLMap extends BaseElement {
     const attach = () => {
       if (this.renderer !== renderer || this.effectsAttachment) return;
       const map = renderer.getMap();
-      const host = getEffectsHost();
+      const host = getEffectsHost(documentVersion);
       if (!map || !host) return;
       const parts: EffectsAttachment[] = [];
       this.effectsAttachment = { detach: () => parts.forEach((p) => p.detach()) };
@@ -3230,10 +3242,13 @@ export class MLMap extends BaseElement {
     };
 
     const whenLoaded = () => {
-      if (getEffectsHost()) {
+      if (getEffectsHost(documentVersion)) {
         attach();
         return;
       }
+      // A plugin is loaded but does not understand this document's version:
+      // the slot said so once, and no later registration changes the answer.
+      if (getEffectsHost()) return;
       const types = [
         ...new Set([...refs.map((r) => r.effect.type), ...screen.map((p) => p.type), ...(lighting ? ["lighting"] : [])]),
       ];
@@ -3272,7 +3287,7 @@ export class MLMap extends BaseElement {
   /** Detach the effects and attach them again from the last document (an update moved or rebuilt an effect layer). */
   private reattachEffects(): void {
     this.teardownEffects();
-    if (this.effectsModel && this.renderer) this.setupEffects(this.effectsModel, this.renderer);
+    if (this.effectsModel && this.renderer) this.setupEffects(this.effectsModel, this.renderer, this.effectsDocumentVersion);
   }
 
   /** Detach effects and drop any pending host subscription. */
