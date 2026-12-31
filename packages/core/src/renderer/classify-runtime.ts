@@ -53,6 +53,7 @@ import { classifyFieldProblems, isFeatureData, type ClassifyFieldProblem } from 
 import { DataFetcher } from "../data/data-fetcher";
 import { breaksCommand, LARGE_DATA_DOCS } from "../formats/wording/large-data";
 import { classifiedHighlightProperty, withHighlight } from "./highlight-paint";
+import { consoleWarn } from "../brand";
 
 /** A renderer layer (loosely: the v1 layer shape, after `toModel`). */
 interface RuntimeLayer {
@@ -397,8 +398,8 @@ export class ClassifyRuntime {
             this.apply(layer, withData(template, result.data));
           })
           .catch((error: unknown) => {
-            console.warn(
-              `[maplibre-yaml] classify on layer "${layerId}" could not load ${url} to compute ` +
+            consoleWarn(
+              `classify on layer "${layerId}" could not load ${url} to compute ` +
                 "its breaks:",
               error
             );

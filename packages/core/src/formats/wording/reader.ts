@@ -15,6 +15,7 @@
  */
 
 import type { FormatFailure } from "../errors";
+import { BRAND_NAME } from "../../brand";
 import { FORMAT_LABELS } from "./labels";
 import { RANGE_REFUSED_HINT, STATUS_TEXT } from "./http";
 
@@ -89,8 +90,8 @@ export function describeCrs(failure: FormatFailure, setSrs: string, reproject: s
   return (
     `${file} is in ${failure.crs ?? "a CRS"}, ` +
     (failure.method
-      ? `which uses a projection method maplibre-yaml doesn't include (${failure.method}). `
-      : "and maplibre-yaml has no definition for it. ") +
+      ? `which uses a projection method ${BRAND_NAME} doesn't include (${failure.method}). `
+      : `and ${BRAND_NAME} has no definition for it. `) +
     `Reproject it: ${reproject}`
   );
 }

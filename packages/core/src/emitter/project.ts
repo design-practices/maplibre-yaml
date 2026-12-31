@@ -47,6 +47,7 @@ import { lowerTilesLayer, lowerTilesSource, TILES_SOURCES_METADATA_KEY } from ".
 import { isTilesSource } from "../schemas/source.schema";
 import { isProtomapsBasemap, PROTOMAPS_KEY_PLACEHOLDER, PROTOMAPS_TILEJSON } from "../schemas/basemap.schema";
 import { needsFeatureIds, withGeneratedIds } from "../interactions/feature-ids";
+import { METADATA_KEY_DESCRIPTION } from "../brand";
 
 /**
  * Sanitize every `sources.*.attribution` in an emitted style, in place on the
@@ -977,7 +978,7 @@ export function projectStyle(
   if (model.style.description !== undefined) {
     const metadata = isPlainObject(style["metadata"]) ? style["metadata"] : {};
     style["metadata"] = {
-      "maplibre-yaml:description": model.style.description,
+      [METADATA_KEY_DESCRIPTION]: model.style.description,
       ...metadata,
     };
   }

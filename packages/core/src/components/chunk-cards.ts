@@ -11,6 +11,7 @@
 
 import type { ErrorCardContent } from "./first-line.js";
 import { FOREIGN_CHUNK_DETAIL } from "../formats/host-link.js";
+import { BRAND_NAME } from "../brand.js";
 
 /**
  * The TOML reader couldn't be downloaded (R19). Unlike a data-format
@@ -50,7 +51,7 @@ export function documentChunkCard(error: unknown, options: { element?: "map" | "
         {
           path: "",
           message:
-            `maplibre-yaml loaded its code for this document (${files}) but couldn't use it. The chunks/ folder may ` +
+            `${BRAND_NAME} loaded its code for this document (${files}) but couldn't use it. The chunks/ folder may ` +
             "not match the script: copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL.",
         },
       ],
@@ -69,7 +70,7 @@ export function documentChunkCard(error: unknown, options: { element?: "map" | "
       ? neededBy
       : format === "classify"
         ? "classify: (or a colorRamp: or categories:)"
-        : "a source maplibre-yaml checks";
+        : `a source ${BRAND_NAME} checks`;
   const file = chunkFile(error, format);
   return {
     title: "Couldn't read the document",
@@ -78,9 +79,9 @@ export function documentChunkCard(error: unknown, options: { element?: "map" | "
         path: "",
         message:
           failure?.detail === FOREIGN_CHUNK_DETAIL
-            ? `This document has ${what}, and maplibre-yaml's code for that (${file}) is from another maplibre-yaml version than the page's script: ` +
+            ? `This document has ${what}, and ${BRAND_NAME}'s code for that (${file}) is from another ${BRAND_NAME} version than the page's script: ` +
               "copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL (all three numbers, not a range like @1.2)."
-            : `This document has ${what}, and maplibre-yaml's code for that (${file}) ${CHUNK_HELP}`,
+            : `This document has ${what}, and ${BRAND_NAME}'s code for that (${file}) ${CHUNK_HELP}`,
       },
     ],
     hint: again,
@@ -102,7 +103,7 @@ export function storyChunkCard(error: unknown): ErrorCardContent {
       {
         path: "",
         message: foreign
-          ? `The story element's code (${chunkFile(error, "story")}) is from another maplibre-yaml version than the page's script: ` +
+          ? `The story element's code (${chunkFile(error, "story")}) is from another ${BRAND_NAME} version than the page's script: ` +
             "copy the whole dist/ folder (not just register.js), or, loading from a CDN, pin an exact version in the script URL (all three numbers, not a range like @1.2)."
           : `The story element's code (${chunkFile(error, "story")}) ${CHUNK_HELP}`,
       },
@@ -119,6 +120,6 @@ function chunkFile(error: unknown, name: string): string {
 
 /** What a chunk card says after naming the file. */
 const CHUNK_HELP =
-  "couldn't be downloaded. maplibre-yaml loads it on demand from the folder its script came from: " +
-  "if you copied maplibre-yaml to your own site, copy the whole dist/ folder (not just register.js), " +
+  `couldn't be downloaded. ${BRAND_NAME} loads it on demand from the folder its script came from: ` +
+  `if you copied ${BRAND_NAME} to your own site, copy the whole dist/ folder (not just register.js), ` +
   "or load it from the CDN. Offline or a content blocker can also stop it.";
