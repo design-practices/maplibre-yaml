@@ -1,9 +1,9 @@
 /**
  * The host resolves the chrome theme (ml-djax.7): `<ml-map>` and
  * `<ml-scrollytelling>` carry `data-theme="light|dark"` from the page's
- * `prefers-color-scheme`, follow it when it changes, and set `color-scheme`
- * only on a host that opted into the token stylesheet (`data-nolli`), so a
- * page that did not opt in sees no change. Pages: chrome-look.html (a map)
+ * `prefers-color-scheme` and follow it when it changes; `color-scheme`
+ * follows only on a host that opted into the token stylesheet (`data-nolli`
+ * plus nolli.css), so a page that did not opt in sees no change. Pages: chrome-look.html (a map)
  * and light-sun-story.html (a story).
  */
 import { test, expect, type Page } from "@playwright/test";
@@ -37,19 +37,27 @@ for (const [name, path, selector] of [
   });
 }
 
-test("<ml-map> with data-nolli: color-scheme follows the resolved theme too; an explicit chromeTheme wins", async ({ page }) => {
+test("a data-nolli host with the token stylesheet: computed color-scheme follows data-theme; the internal chromeTheme wins", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page, "/examples/verification/chrome-look.html", "ml-map");
-  await page.locator("ml-map").evaluate((el: HTMLElement & { chromeTheme: string }) => {
-    el.setAttribute("data-nolli", "");
-    el.chromeTheme = "auto"; // re-apply now that the host opted in
-  });
-  expect(await host(page, "ml-map")).toEqual({ theme: "dark", scheme: "dark" });
+  await page.addStyleTag({ url: "/packages/tokens/dist/nolli.css" });
+  const computed = () => page.locator("ml-map").evaluate((el: HTMLElement) => ({ theme: el.dataset.theme, scheme: getComputedStyle(el).colorScheme }));
+
+  // Without the opt-in the stylesheet does nothing to the map.
+  expect((await computed()).scheme).toBe("normal");
+  await page.locator("ml-map").evaluate((el) => el.setAttribute("data-nolli", ""));
+  expect(await computed()).toEqual({ theme: "dark", scheme: "dark" });
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("ml-map")).toHaveAttribute("data-theme", "light");
-  expect((await host(page, "ml-map")).scheme).toBe("light");
-  await page.locator("ml-map").evaluate((el: HTMLElement & { chromeTheme: string }) => {
+  expect(await computed()).toEqual({ theme: "light", scheme: "light" });
+
+  // The hook a future runtime.chrome.theme sets: read whenever the theme is applied (here, the next scheme change).
+  await page.locator("ml-map").evaluate((el: HTMLElement & { chromeTheme?: string }) => {
     el.chromeTheme = "dark";
   });
-  expect(await host(page, "ml-map")).toEqual({ theme: "dark", scheme: "dark" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await computed()).toEqual({ theme: "dark", scheme: "dark" });
+  // Never inline: the stylesheet is the only writer of color-scheme.
+  expect((await host(page, "ml-map")).scheme).toBe("");
 });

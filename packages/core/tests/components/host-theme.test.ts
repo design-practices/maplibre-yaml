@@ -1,11 +1,16 @@
 /**
- * The host resolves the chrome theme (ml-djax.7): `data-theme` always,
- * `color-scheme` only on a host that opted into the token stylesheet.
+ * The host resolves the chrome theme (ml-djax.7): `data-theme="light|dark"`
+ * from `prefers-color-scheme` (or the internal `chromeTheme` hook), kept
+ * current by one shared listener. `color-scheme` is the token stylesheet's
+ * job (packages/tokens), never set inline, so pages that did not opt in see
+ * no change.
+ *
+ * Each test re-imports the module: the media query is module state, queried
+ * once for every host.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { HostTheme, resolveChromeTheme, type ChromeTheme } from "../../src/components/base-element";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** A controllable `prefers-color-scheme: dark` media query. */
+/** A controllable `prefers-color-scheme: dark` media query on the window. */
 function stubColorScheme(dark: boolean) {
   const listeners = new Set<() => void>();
   const query = {
@@ -14,123 +19,105 @@ function stubColorScheme(dark: boolean) {
     addEventListener: (_: string, fn: () => void) => listeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
   };
-  vi.stubGlobal("matchMedia", vi.fn(() => query));
+  const matchMedia = vi.fn(() => query);
+  vi.stubGlobal("matchMedia", matchMedia);
   return {
+    matchMedia,
+    listeners,
     set(next: boolean) {
       query.matches = next;
       for (const fn of [...listeners]) fn();
     },
-    listeners,
   };
 }
 
+const theme = () => import("../../src/components/base-element");
+
+beforeEach(() => {
+  vi.resetModules();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
-describe("resolveChromeTheme", () => {
-  it("auto follows the preference; light and dark are themselves", () => {
-    expect(resolveChromeTheme("auto", false)).toBe("light");
-    expect(resolveChromeTheme("auto", true)).toBe("dark");
-    for (const prefersDark of [false, true]) {
-      expect(resolveChromeTheme("light", prefersDark)).toBe("light");
-      expect(resolveChromeTheme("dark", prefersDark)).toBe("dark");
-    }
-  });
-});
-
-describe("HostTheme", () => {
-  const host = (attrs = "") => {
-    document.body.innerHTML = `<div id="h" ${attrs}></div>`;
-    return document.getElementById("h") as HTMLElement;
-  };
-
-  it("sets data-theme from prefers-color-scheme and follows its changes until disconnected", () => {
+describe("applyTheme / watchTheme", () => {
+  it("data-theme follows prefers-color-scheme through one shared listener, for every map and story", async () => {
     const scheme = stubColorScheme(false);
-    const el = host();
-    const theme = new HostTheme(el, () => "auto");
-    theme.connect();
-    expect(el.dataset.theme).toBe("light");
+    const { watchTheme } = await theme();
+    document.body.innerHTML = "<ml-map></ml-map><ml-map></ml-map><ml-scrollytelling></ml-scrollytelling><div data-theme='page'></div>";
+    const hosts = [...document.querySelectorAll<HTMLElement>("ml-map, ml-scrollytelling")];
+    for (const host of hosts) watchTheme(host);
+    expect(hosts.map((h) => h.dataset.theme)).toEqual(["light", "light", "light"]);
+    expect(scheme.matchMedia).toHaveBeenCalledTimes(1);
+    expect(scheme.listeners.size).toBe(1);
     scheme.set(true);
-    expect(el.dataset.theme).toBe("dark");
-    theme.disconnect();
-    expect(scheme.listeners.size).toBe(0);
-    scheme.set(false);
-    expect(el.dataset.theme).toBe("dark");
+    expect(hosts.map((h) => h.dataset.theme)).toEqual(["dark", "dark", "dark"]);
+    // A page element with its own data-theme is not ours to touch.
+    expect(document.querySelector<HTMLElement>("div")!.dataset.theme).toBe("page");
   });
 
-  it("an explicit theme wins over the preference", () => {
-    stubColorScheme(true);
-    const el = host();
-    let choice: ChromeTheme = "light";
-    const theme = new HostTheme(el, () => choice);
-    theme.connect();
-    expect(el.dataset.theme).toBe("light");
-    choice = "dark";
-    expect(theme.apply()).toBe("dark");
-    expect(el.dataset.theme).toBe("dark");
+  it("an element removed from the page is simply not found by the listener (nothing to unregister)", async () => {
+    const scheme = stubColorScheme(false);
+    const { watchTheme } = await theme();
+    document.body.innerHTML = "<ml-map></ml-map>";
+    const host = document.querySelector<HTMLElement>("ml-map")!;
+    watchTheme(host);
+    host.remove();
+    scheme.set(true);
+    expect(host.dataset.theme).toBe("light");
   });
 
-  it("leaves color-scheme alone on a host that did not opt into the tokens (behaviour-neutral)", () => {
-    stubColorScheme(true);
-    const el = host();
-    new HostTheme(el, () => "auto").connect();
-    expect(el.style.colorScheme).toBe("");
-  });
-
-  it("sets color-scheme on a token host (data-nolli or .nolli) and removes it if the host opts out", () => {
+  it("the internal chromeTheme hook wins over the preference; applyTheme re-applies after it is set", async () => {
     const scheme = stubColorScheme(true);
-    for (const attrs of ["data-nolli", 'class="nolli"']) {
-      scheme.set(true);
-      const el = host(attrs);
-      const theme = new HostTheme(el, () => "auto");
-      theme.connect();
-      expect(el.style.colorScheme, attrs).toBe("dark");
-      scheme.set(false);
-      expect(el.style.colorScheme, attrs).toBe("light");
-      el.removeAttribute("data-nolli");
-      el.classList.remove("nolli");
-      theme.apply();
-      expect(el.style.colorScheme, attrs).toBe("");
-      theme.disconnect();
+    const { watchTheme, applyTheme } = await theme();
+    document.body.innerHTML = "<ml-map></ml-map>";
+    const host = document.querySelector<HTMLElement & { chromeTheme?: "light" | "dark" }>("ml-map")!;
+    host.chromeTheme = "light";
+    watchTheme(host);
+    expect(host.dataset.theme).toBe("light");
+    scheme.set(false);
+    host.chromeTheme = "dark";
+    applyTheme(host);
+    expect(host.dataset.theme).toBe("dark");
+    host.chromeTheme = undefined;
+    applyTheme(host);
+    expect(host.dataset.theme).toBe("light");
+  });
+
+  it("never sets color-scheme inline, on a token host or not (the token stylesheet keys off data-theme)", async () => {
+    stubColorScheme(true);
+    const { watchTheme } = await theme();
+    document.body.innerHTML = "<ml-map></ml-map><ml-map data-nolli></ml-map>";
+    for (const host of document.querySelectorAll<HTMLElement>("ml-map")) {
+      watchTheme(host);
+      expect(host.dataset.theme).toBe("dark");
+      expect(host.style.colorScheme).toBe("");
     }
   });
 
-  it("never overwrites an inline color-scheme the author set", () => {
-    stubColorScheme(true);
-    const el = host('data-nolli style="color-scheme: light"');
-    new HostTheme(el, () => "auto").connect();
-    expect(el.style.colorScheme).toBe("light");
-    expect(el.dataset.theme).toBe("dark");
-  });
-
-  it("without matchMedia (a server-ish window) resolves auto to light", () => {
-    vi.stubGlobal("matchMedia", undefined);
-    const el = host();
-    new HostTheme(el, () => "auto").connect();
-    expect(el.dataset.theme).toBe("light");
+  it("without matchMedia (jsdom, a server-ish window) resolves to light and installs nothing", async () => {
+    const { watchTheme } = await theme();
+    expect(typeof (self as { matchMedia?: unknown }).matchMedia).not.toBe("function");
+    document.body.innerHTML = "<ml-map></ml-map>";
+    const host = document.querySelector<HTMLElement>("ml-map")!;
+    watchTheme(host);
+    expect(host.dataset.theme).toBe("light");
   });
 });
 
-describe("the elements carry it", () => {
-  it("<ml-map> and <ml-scrollytelling> set data-theme on connect, and chromeTheme re-applies", async () => {
-    stubColorScheme(false);
-    await import("../../src/components/ml-map");
-    await import("../../src/components/ml-scrollytelling");
+describe("the elements call it on connect", () => {
+  it("<ml-map> and <ml-scrollytelling> carry data-theme once connected", async () => {
+    stubColorScheme(true);
     const { MLMap } = await import("../../src/components/ml-map");
+    const { MLScrollytelling } = await import("../../src/components/ml-scrollytelling");
     if (!customElements.get("ml-map")) customElements.define("ml-map", MLMap);
+    if (!customElements.get("ml-scrollytelling")) customElements.define("ml-scrollytelling", MLScrollytelling);
     document.body.innerHTML = "<ml-map></ml-map><ml-scrollytelling></ml-scrollytelling>";
-    const map = document.querySelector("ml-map") as HTMLElement & { chromeTheme: ChromeTheme };
-    expect(map.dataset.theme).toBe("light");
-    map.chromeTheme = "dark";
-    expect(map.dataset.theme).toBe("dark");
-    expect(map.style.colorScheme).toBe("");
-    const story = document.querySelector("ml-scrollytelling") as HTMLElement & { chromeTheme: ChromeTheme };
-    if (customElements.get("ml-scrollytelling")) {
-      expect(story.dataset.theme).toBe("light");
-      story.chromeTheme = "dark";
-      expect(story.dataset.theme).toBe("dark");
+    // customElements keeps the first definition across resetModules, so the
+    // elements may be bound to an earlier module instance: assert the attribute, not the mode.
+    for (const host of document.querySelectorAll<HTMLElement>("ml-map, ml-scrollytelling")) {
+      expect(host.dataset.theme, host.localName).toMatch(/^(light|dark)$/);
     }
   });
 });

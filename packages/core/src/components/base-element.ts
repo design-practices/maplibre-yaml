@@ -20,72 +20,42 @@ export const BaseElement: typeof HTMLElement =
   (class {} as unknown as typeof HTMLElement);
 
 /**
- * The chrome's theme as an author may ask for it (chrome design system,
- * ml-djax.7): `auto` follows the page's `prefers-color-scheme`. Internal
- * until `runtime.chrome.theme` exists in the schema (brainstorm DECISION 5).
+ * The chrome's theme as an author may force it (chrome design system,
+ * ml-djax.7); unset follows the page's `prefers-color-scheme`. Internal
+ * until `runtime.chrome.theme` exists in the schema (DECISION 5).
  */
-export type ChromeTheme = "auto" | "light" | "dark";
+export type ChromeTheme = "light" | "dark";
 
-/** The mode the chrome actually draws in. */
-export type ResolvedChromeTheme = "light" | "dark";
+/** A host element that may carry the internal theme hook. */
+type ThemeHost = HTMLElement & { chromeTheme?: ChromeTheme };
 
-/** `auto` → the page's preference; `light`/`dark` → themselves. */
-export const resolveChromeTheme = (theme: ChromeTheme, prefersDark: boolean): ResolvedChromeTheme =>
-  theme === "auto" ? (prefersDark ? "dark" : "light") : theme;
-
-/** A host that opted into the token stylesheet (packages/tokens' host selector). */
-const TOKEN_HOST = ".nolli, [data-nolli]";
+/** `prefers-color-scheme: dark`, queried once for every host. */
+let darkQuery: MediaQueryList | undefined;
 
 /**
- * Keeps a host element's `data-theme` (always) and inline `color-scheme`
- * (only on a token host) on the resolved chrome theme, following the page's
- * `prefers-color-scheme` while connected.
- *
- * @remarks
- * `light-dark()` covers colours but not images (MapLibre's icon SVGs need a
+ * Resolve a host's chrome theme to `data-theme="light|dark"`.
+ * `light-dark()` covers colours but not images (MapLibre's icons need a
  * selector to invert), and a test can only assert against a resolved mode,
- * hence the attribute. `color-scheme` is left alone unless the page loads
- * the tokens and marks the host: forcing it would darken today's native
- * form controls and scrollbars in the chrome, which pages did not opt into.
- * An inline `color-scheme` the author set themselves is never overwritten.
+ * hence the attribute. `color-scheme` follows from it in the token
+ * stylesheet (`@maplibre-yaml/tokens`: `[data-theme]` on a `.nolli` /
+ * `[data-nolli]` host), so only pages that load the tokens see it: setting
+ * it here would darken today's native form controls and scrollbars in the
+ * chrome for pages that did not opt in.
  */
-export class HostTheme {
-  private query: MediaQueryList | undefined;
-  private wroteScheme = false;
-  private readonly onChange = (): void => {
-    this.apply();
-  };
+export function applyTheme(host: ThemeHost): void {
+  host.dataset.theme = host.chromeTheme || (darkQuery?.matches ? "dark" : "light");
+}
 
-  constructor(
-    private readonly host: HTMLElement,
-    private readonly theme: () => ChromeTheme
-  ) {}
-
-  connect(): void {
-    const view = this.host.ownerDocument?.defaultView;
-    this.query = typeof view?.matchMedia === "function" ? view.matchMedia("(prefers-color-scheme: dark)") : undefined;
-    this.query?.addEventListener?.("change", this.onChange);
-    this.apply();
+/**
+ * On connect: apply the theme, and on the first call install the one
+ * listener that re-applies it to every map and story when the page's
+ * colour scheme changes (no per-element listener, nothing to remove).
+ */
+export function watchTheme(host: ThemeHost): void {
+  if (!darkQuery) {
+    // Optional call: jsdom (and some test setups) have no usable matchMedia.
+    darkQuery = self.matchMedia?.("(prefers-color-scheme: dark)");
+    darkQuery?.addEventListener("change", () => document.querySelectorAll<ThemeHost>("ml-map,ml-scrollytelling").forEach(applyTheme));
   }
-
-  disconnect(): void {
-    this.query?.removeEventListener?.("change", this.onChange);
-    this.query = undefined;
-  }
-
-  /** Resolve the theme now and apply it to the host. */
-  apply(): ResolvedChromeTheme {
-    const resolved = resolveChromeTheme(this.theme(), this.query?.matches ?? false);
-    if (this.host.dataset.theme !== resolved) this.host.dataset.theme = resolved;
-    const style = this.host.style;
-    const tokenHost = this.host.matches(TOKEN_HOST);
-    if (tokenHost && (this.wroteScheme || !style.colorScheme)) {
-      style.colorScheme = resolved;
-      this.wroteScheme = true;
-    } else if (!tokenHost && this.wroteScheme) {
-      style.removeProperty("color-scheme");
-      this.wroteScheme = false;
-    }
-    return resolved;
-  }
+  applyTheme(host);
 }

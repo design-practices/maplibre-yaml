@@ -293,6 +293,10 @@ export function toCss(root: Group, tokens: FlatToken[]): string {
     "  color-scheme: light dark;",
     ...decls.map(([v, value]) => `  ${v}: ${value};`),
     "}",
+    "",
+    "/* A resolved mode on the host (data-theme, which <ml-map> and <ml-scrollytelling> set from prefers-color-scheme) pins color-scheme, so every light-dark() pair follows it. */",
+    `${HOST_SELECTOR}[data-theme="light"] { color-scheme: light; }`,
+    `${HOST_SELECTOR}[data-theme="dark"] { color-scheme: dark; }`,
   ];
   if (durations.length) {
     lines.push(
