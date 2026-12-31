@@ -115,8 +115,13 @@ function sliderText(raw: string, language: string | undefined): string {
   );
 }
 
-/** A checkbox row: a layer's toggle, and a boolean parameter's. */
-const LAYER_ROW = "display:flex;gap:6px;align-items:center;margin:4px 0;";
+/**
+ * A checkbox row: a layer's toggle, and a boolean parameter's. The whole
+ * <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6):
+ * it was 19 px at a 23 px pitch, under the minimum even with its spacing.
+ * The margin goes so the pitch stays 24 rather than 32.
+ */
+const LAYER_ROW = "display:flex;gap:6px;align-items:center;min-height:24px;margin:0;";
 
 export class ParamsBuilder {
   private readonly strings: Strings;
