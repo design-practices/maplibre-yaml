@@ -42,6 +42,8 @@ const boundaries = {
     },
     schema: [],
     messages: {
+      unmapped:
+        "ADR-002: `{{file}}` has no destination in scripts/lib/adr-002-package-map.mjs (document, runtime or formats), so its imports are not checked. Add a file or directory rule.",
       knot:
         "ADR-002: a {{from}} file imports the {{to}} file `{{target}}`{{kind}}. See docs/plans/2026-12-28-002-package-map-and-upstream.md §2 and the baseline in 2026-12-28-004-import-graph-baseline.md.",
     },
@@ -74,7 +76,14 @@ const boundaries = {
       });
     }
 
-    return Object.fromEntries(IMPORT_NODE_TYPES.map((type) => [type, check]));
+    const visitors = Object.fromEntries(IMPORT_NODE_TYPES.map((type) => [type, check]));
+    // A file no rule maps is reported once, so a new top-level file cannot slip past the
+    // check (brand.ts, plugins.ts and plugin-messages.ts did, 2026-12-31; ml-0vdf.19).
+    if (from === "?") {
+      visitors.Program = (node) =>
+        context.report({ node, loc: { line: 1, column: 0 }, messageId: "unmapped", data: { file: rel } });
+    }
+    return visitors;
   },
 };
 
