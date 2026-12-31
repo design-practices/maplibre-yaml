@@ -52,7 +52,7 @@ import type { MapBlockV2 } from "../schemas/map-v2.schema.js";
 import { loadExtensions, prefetchExtensions, withExtensions } from "../parser/extension-needs.js";
 import { extrasNeededBy } from "../renderer/extras-needs.js";
 import { requireExtension } from "../extension-slots.js";
-import { BaseElement } from "./base-element.js";
+import { BaseElement, HostTheme, type ChromeTheme } from "./base-element.js";
 import { MapRenderer } from "../renderer/map-renderer.js";
 import type {
   AppliedDocument,
@@ -804,6 +804,22 @@ export class MLMap extends BaseElement {
    */
   private strings: Strings = defaultStrings;
 
+  /** `data-theme` (and, on a token host, `color-scheme`) from the page's colour scheme (ml-djax.7). */
+  private readonly hostTheme = new HostTheme(this, () => this.#chromeTheme);
+  #chromeTheme: ChromeTheme = "auto";
+
+  /**
+   * The chrome's theme: `auto` (default) follows `prefers-color-scheme`.
+   * @internal The hook a future `runtime.chrome.theme` sets; not a public API yet.
+   */
+  get chromeTheme(): ChromeTheme {
+    return this.#chromeTheme;
+  }
+  set chromeTheme(theme: ChromeTheme) {
+    this.#chromeTheme = theme;
+    if (this.isConnected) this.hostTheme.apply();
+  }
+
   /** `aria-busy` and a delayed "Loading map…" until the basemap draws (ml-aot.121). */
   private readonly loading = new LoadingIndicator(
     this,
@@ -1233,6 +1249,7 @@ export class MLMap extends BaseElement {
     for (const name of ["base", "camera", "trust", "allowHtml", "allowedOrigins", "protomapsKey", "googleMapsKey", "config"] as const) this.upgradeProperty(name);
 
     hideUnmountedSlots(this.ownerDocument);
+    this.hostTheme.connect();
 
     // Create internal map container
     this.mapContainer = this.createMapContainer();
@@ -1267,6 +1284,7 @@ export class MLMap extends BaseElement {
    * Called when the element is removed from the DOM
    */
   disconnectedCallback(): void {
+    this.hostTheme.disconnect();
     this.destroy();
   }
 

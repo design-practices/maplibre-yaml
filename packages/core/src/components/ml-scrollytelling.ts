@@ -69,7 +69,7 @@
  * @fires ml-scrollytelling:error - The story could not be loaded or validated
  */
 
-import { BaseElement } from "./base-element.js";
+import { BaseElement, HostTheme, type ChromeTheme } from "./base-element.js";
 import { fetchDocument } from "./document-ingest.js";
 import { findDocumentScript } from "./document-script.js";
 import { storyChunkCard } from "./chunk-cards.js";
@@ -157,6 +157,21 @@ export class MLScrollytelling extends BaseElement {
   // properties (a framework that copies an element's own props sees none).
   /** The implementation, once its module has loaded and this element has connected. */
   #impl: StoryElement | null = null;
+  /** `data-theme` (and, on a token host, `color-scheme`) from the page's colour scheme (ml-djax.7). */
+  #chromeTheme: ChromeTheme = "auto";
+  #hostTheme = new HostTheme(this, () => this.#chromeTheme);
+
+  /**
+   * The chrome's theme: `auto` (default) follows `prefers-color-scheme`.
+   * @internal The hook a future `runtime.chrome.theme` sets; not a public API yet.
+   */
+  get chromeTheme(): ChromeTheme {
+    return this.#chromeTheme;
+  }
+  set chromeTheme(theme: ChromeTheme) {
+    this.#chromeTheme = theme;
+    if (this.isConnected) this.#hostTheme.apply();
+  }
   /** What arrived before it: replayed when it starts. */
   #handoff: StoryHandoff = { value: undefined, chapter: null, fetched: null };
   /** Waiting for the module (one wait per element at a time). */
@@ -295,6 +310,7 @@ export class MLScrollytelling extends BaseElement {
     // The container class the Astro component always carried: page CSS and
     // scripts written against `.scrollytelling-container` keep working.
     this.classList.add("scrollytelling-container");
+    this.#hostTheme.connect();
     if (!this.#impl && implementation) this.start(implementation);
     if (this.#impl) {
       this.#impl.connected();
@@ -329,6 +345,7 @@ export class MLScrollytelling extends BaseElement {
   }
 
   disconnectedCallback(): void {
+    this.#hostTheme.disconnect();
     this.#impl?.disconnected();
   }
 
