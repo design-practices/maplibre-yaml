@@ -18,6 +18,7 @@ import { configuredAttributionControl } from "./attribution-control";
 import type { TerrainConfig } from "../schemas/map.schema";
 import { PlaybackControl, type PlaybackHost, type PlaybackOptions } from "./playback-control";
 import { mapLanguage } from "./popup-builder";
+import { consoleWarn } from "../brand";
 
 type ControlsConfig = z.infer<typeof ControlsConfigSchema>;
 
@@ -117,8 +118,8 @@ export class ControlsManager {
         this.map.addControl(control, position as any);
         this.addedControls.push(control);
       } else {
-        console.warn(
-          "[maplibre-yaml] `controls.globe` needs maplibre-gl 5.0 or later (`GlobeControl`); " +
+        consoleWarn(
+          "`controls.globe` needs maplibre-gl 5.0 or later (`GlobeControl`); " +
             "the control isn't shown."
         );
       }
@@ -128,13 +129,13 @@ export class ControlsManager {
       const options = typeof config.terrain === "object" ? config.terrain : {};
       const position = (options as any).position || "top-right";
       if (!this.terrain) {
-        console.warn(
-          "[maplibre-yaml] `controls.terrain` toggles the document's `terrain:`, " +
+        consoleWarn(
+          "`controls.terrain` toggles the document's `terrain:`, " +
             "which this document does not declare; the control is not shown."
         );
       } else if (!TerrainControl) {
-        console.warn(
-          "[maplibre-yaml] `controls.terrain` needs a maplibre-gl with TerrainControl; " +
+        consoleWarn(
+          "`controls.terrain` needs a maplibre-gl with TerrainControl; " +
             "the control is not shown."
         );
       } else {
@@ -154,7 +155,7 @@ export class ControlsManager {
     if (config.playback) {
       const setup = this.playbackSetup;
       if (!setup) {
-        console.warn("[maplibre-yaml] `controls.playback` needs a map renderer; the control is not shown.");
+        consoleWarn("`controls.playback` needs a map renderer; the control is not shown.");
       } else {
         this.playback?.destroy();
         this.playback = new PlaybackControl(setup.host, config.playback, { ...setup, language: mapLanguage(this.map) });

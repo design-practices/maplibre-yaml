@@ -27,6 +27,14 @@ import { YAML_STRINGIFY_STUB_ERROR } from "../scripts/yaml-stringify-stub";
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(PKG_ROOT, "dist");
 const read = (f: string) => readFileSync(join(DIST, f), "utf8");
+
+/**
+ * The brand leaf (src/brand.ts, ml-0vdf.8): the framework's name wherever a
+ * consumer can observe it — constants only, no imports. Every chunk may carry
+ * a copy, and a leaf may import it and stay a leaf.
+ */
+const BRAND_LEAF = "brand.ts";
+const isBrandImport = (spec: string) => /(?:^|\/)brand(?:\.js)?$/.test(spec);
 const built = existsSync(join(DIST, "register.browser.js")) && existsSync(join(DIST, "index.js"));
 
 if (process.env.CI && !built) {
@@ -407,6 +415,7 @@ describe("the seam", () => {
     ];
     // Leaf modules each CDN chunk carries a copy of (checked below: they import nothing).
     const leaves = [
+      BRAND_LEAF,
       "formats/crs.ts",
       "formats/detect.ts",
       "formats/geoparquet.ts",
@@ -433,7 +442,7 @@ describe("the seam", () => {
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
       expect(reached.filter((f) => !chunkFiles.includes(f) && !leaves.includes(f)), file).toEqual([]);
     }
-    for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // The main bundle reaches formats/lib/ only through the seam (types otherwise).
     const importers = (dir: string): string[] =>
       readdirSync(join(PKG_ROOT, "src", dir), { withFileTypes: true }).flatMap((d) => {
@@ -464,7 +473,7 @@ describe("the seam", () => {
       "formats/wording/reader.ts",
     ];
     // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
-    const leaves = ["formats/cog.ts", "formats/crs.ts", "formats/wording/labels.ts", "formats/wording/http.ts"];
+    const leaves = [BRAND_LEAF, "formats/cog.ts", "formats/crs.ts", "formats/wording/labels.ts", "formats/wording/http.ts"];
     // geotiff: the plugin's own reader, which the grid source's band reader
     // (lib/geotiff-bands, grid source U2) shares — one copy in the chunk.
     const libraries = ["@geomatico/maplibre-cog-protocol", "geotiff", "pmtiles"];
@@ -478,7 +487,7 @@ describe("the seam", () => {
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
       expect(reached.filter((f) => !chunkFiles.includes(f) && !leaves.includes(f)), file).toEqual([]);
     }
-    for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // Projected COGs (reprojection U7) reach the projection chunk only through
     // the host (`getDecoder("proj")`): ./proj as types only, no import() of it.
     for (const file of ["formats/lib/cog-reader.ts", "formats/lib/cog-warp.ts"]) {
@@ -509,7 +518,7 @@ describe("the seam", () => {
       const reached = valueImports(file)
         .filter((spec) => !libraries.includes(spec))
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
-      expect(reached.filter((f) => !chunkFiles.includes(f)), file).toEqual([]);
+      expect(reached.filter((f) => !chunkFiles.includes(f) && f !== BRAND_LEAF), file).toEqual([]);
     }
     // No `import()` of its own: the GeoTIFF band reader comes through host.getDecoder("cog").
     for (const file of chunkFiles) expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", file), "utf8")), file).toEqual([]);
@@ -568,7 +577,7 @@ describe("the seam", () => {
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
       expect(reached.filter((f) => !chunkFiles.includes(f) && !leaves.includes(f)), file).toEqual([]);
     }
-    for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // The host's module (what reader chunks reach `getDecoder("proj")` through) is types only.
     expect(valueImports("renderer/cloud-host.ts")).toEqual([]);
   });
@@ -578,6 +587,7 @@ describe("the seam", () => {
     const chunkFiles = ["formats/lib/stac.ts", "formats/wording/stac.ts", "formats/wording/large-data.ts", "formats/wording/reader.ts", "formats/wording/docs.ts"];
     // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
     const leaves = [
+      BRAND_LEAF,
       "formats/detect.ts",
       "utils/suggest.ts",
       "formats/wording/labels.ts",
@@ -595,7 +605,7 @@ describe("the seam", () => {
       // No `import()` of its own: everything runtime comes through the host.
       expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", file), "utf8")), file).toEqual([]);
     }
-    for (const leaf of leaves) expect(valueImports(leaf), `${leaf} is no longer a leaf`).toEqual([]);
+    for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // The host's module is types only.
     expect(valueImports("renderer/stac-host.ts")).toEqual([]);
   });

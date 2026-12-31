@@ -82,6 +82,7 @@ import {
   resetEffectsHostForTests,
   type EffectsHost,
 } from "../../src/effects-host";
+import { registerPlugin } from "../../src/plugins";
 
 const DOC = (effect: boolean) =>
   JSON.stringify({
@@ -241,6 +242,55 @@ describe("<ml-map> effects auto-attach", () => {
     expect(calls.attach).toHaveLength(1);
     el.remove();
     expect(calls.detach).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a host registered through the plugin slot by another bundle after load still attaches (RFC 2026-12-28-003 §3)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const el = await mount(true);
+    fireLoad(0);
+    const { host, calls } = spyHost();
+    // The effects package writes the slot's shape directly; it imports nothing from core.
+    type RawSlot = { kinds: Map<string, unknown[]>; listeners: Map<string, Set<(p: unknown) => void>> };
+    const slot = (globalThis as unknown as Record<symbol, RawSlot>)[Symbol.for("@maplibre-yaml/plugins")]!;
+    const entry = { kind: "effects", protocol: 1, name: "@maplibre-yaml/effects", version: "0.3.0", documentVersions: { min: 1, max: 2 }, impl: host };
+    slot.kinds.set("effects", [entry]);
+    for (const l of [...(slot.listeners.get("effects") ?? [])]) l(entry);
+    expect(calls.attach).toHaveLength(1);
+    el.remove();
+    expect(calls.detach).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a host registered under the pre-slot key (an effects package from 0.12) after load still attaches, for one minor", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const el = await mount(true);
+    fireLoad(0);
+    const { host, calls } = spyHost();
+    type Legacy = { host?: unknown; listeners: Set<(h: unknown) => void> };
+    const g = globalThis as unknown as Record<symbol, Legacy | undefined>;
+    const legacy = (g[Symbol.for("@maplibre-yaml/effects-host")] ??= { listeners: new Set() });
+    legacy.host = host;
+    for (const l of [...legacy.listeners]) l(host);
+    expect(calls.attach).toHaveLength(1);
+    el.remove();
+    expect(calls.detach).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a plugin that does not understand the document's version is absent for it: nothing attaches, the slot says why once, and the 'not loaded' hint is not given", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host, calls } = spyHost();
+    registerPlugin({ kind: "effects", protocol: 1, name: "@maplibre-yaml/effects", version: "9.0.0", documentVersions: { min: 2 }, impl: host });
+    const el = await mount(true); // a v1 document
+    fireLoad(0);
+    expect(calls.attach).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 0)); // the slot's words come with the messages chunk
+    const said = warn.mock.calls.map((c) => String(c[0]));
+    expect(said.filter((m) => /understands document version 2 and later/.test(m))).toHaveLength(1);
+    expect(said.some((m) => /@maplibre-yaml\/effects is not loaded/.test(m))).toBe(false);
+    el.remove();
+    expect(calls.detach).toBe(0);
     warn.mockRestore();
   });
 

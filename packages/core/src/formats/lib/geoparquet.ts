@@ -88,6 +88,7 @@ import {
   ViewLoader,
   type BBox,
 } from "./cloud-reader";
+import { CONSOLE_PREFIX, consoleWarn } from "../../brand";
 
 export { parquetMetadataAsync, parquetReadObjects, TAIL_BYTES };
 export { shareInView, useHost, type BBox } from "./cloud-reader";
@@ -1612,8 +1613,8 @@ export async function loadGeoParquetWhole(
         : blocker
           ? `To read only the part in view, sort it (${messages.sortedParquetCommand(url)}) and add \`load: viewport\`; or `
           : "To read only the part in view, add `load: viewport` (it has a `bbox` column and sorted row groups); or ";
-    console.warn(
-      "[maplibre-yaml] " +
+    consoleWarn(
+      `` +
         host().consoleText(
         `${url}: the columns this map reads are ${mb(size)}; loading them whole may take a few seconds. ` +
           `${byView}list fewer \`columns:\`; or, to draw it at every zoom, convert it to PMTiles. ` +
@@ -1871,7 +1872,7 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
       console.warn(
         blocker === "no-range"
           ? noRangeNote(this.url, "`load: viewport` reads the whole file instead")
-          : "[maplibre-yaml] " +
+          : `${CONSOLE_PREFIX} ` +
               host().consoleText(
                 `${this.url} isn't spatially sorted (each row group spans most of the file), so reading by view ` +
                   `would read almost all of it: reading it whole instead. Sort it to make \`load: viewport\` pay ` +

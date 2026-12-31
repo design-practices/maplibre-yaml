@@ -56,6 +56,7 @@ import {
   PROTOMAPS_SOURCE_ID,
   type ProtomapsStyleOptions,
 } from "./protomaps-style";
+import { consoleWarn } from "../brand";
 
 /** Protomaps' hosted TileJSON for a key (the key URL-encoded; ml-wvt). */
 export function protomapsTileJsonUrl(key: string): string {
@@ -271,7 +272,7 @@ function hideBasemapLabels(map: MapLibreMap): boolean {
     map.setStyle({ ...style, layers: kept } as never, { diff: false });
     return true;
   } catch (error) {
-    console.warn("[maplibre-yaml] the basemap labels could not be left out:", error);
+    consoleWarn(`the basemap labels could not be left out:`, error);
     return false;
   }
 }
@@ -334,12 +335,12 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
       void archiveMetadata(url).then((metadata) => {
         const older = olderProtomapsSchema(metadata, url);
         if (!older || host.destroyed()) return;
-        console.warn(`[maplibre-yaml] ${consoleText(older)}`);
+        consoleWarn(consoleText(older));
         host.report(new Error(older), { kind: "basemap" });
       });
       return;
     }
-    console.warn(`[maplibre-yaml] ${consoleText(problem)}`);
+    consoleWarn(consoleText(problem));
     host.report(new Error(problem), { kind: "basemap" });
   });
   // A basemap icon its sprite lacks (the generator names "townhall", which
@@ -359,7 +360,7 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
       `The basemap's ${language} labels need MapLibre's right-to-left text plugin, which couldn't ` +
       `be downloaded from ${new URL(pluginUrl).host}, so they may draw unjoined or reversed. ` +
       "maplibre-gl 6.9 or later draws them without it.";
-    console.warn(`[maplibre-yaml] ${problem}`);
+    consoleWarn(problem);
     host.report(new Error(problem), { kind: "basemap" });
   });
   let style: Record<string, unknown>;
@@ -396,7 +397,7 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
       const major = Number(runtimeVersion()?.split(".")[0]);
       const labelsHidden = failed.includes("glyphs") && major > 0 && major < 5 && hideBasemapLabels(map);
       const problem = basemapAssetMessage(failed, assets, { labelsHidden });
-      console.warn(`[maplibre-yaml] ${consoleText(problem)}`);
+      consoleWarn(consoleText(problem));
       host.report(new Error(problem), { kind: "basemap" });
     });
   };
@@ -410,7 +411,7 @@ export function showProtomapsBasemap(host: ProtomapsBasemapHost): void {
   // maplibre-gl 3 cannot read pmtiles:// (cloud-protocols).
   const problem = hosted ? undefined : pmtilesUnavailable();
   if (problem) {
-    console.warn(`[maplibre-yaml] the basemap uses PMTiles: ${problem.message}`);
+    consoleWarn(`the basemap uses PMTiles: ${problem.message}`);
     host.report(problem, { kind: "source", sourceId: PROTOMAPS_SOURCE_ID, basemap: true });
   }
 }

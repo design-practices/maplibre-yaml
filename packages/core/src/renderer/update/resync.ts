@@ -25,7 +25,7 @@ import type { AppliedDocument, CameraValues, OptionKey, OptionSetOp, UpdateHost,
 import { asObject, same, type Obj } from "./compare";
 import { guard } from "./guard";
 
-/** `CLASSIFY_METADATA_KEY` in classify/compile.ts — a literal here, since the chunk imports no values. */
+/** `METADATA_KEY_CLASSIFY` in brand.ts (`CLASSIFY_METADATA_KEY`) — a literal here, since the chunk imports no values; flips with it at the rename. */
 const CLASSIFY_KEY = "maplibre-yaml:classify";
 
 /** The camera animation for a changed camera key: short enough to read as the edit landing, not a tour. */

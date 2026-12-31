@@ -412,6 +412,8 @@ export class MLScrollytelling extends BaseElement {
     this.#waiters = [];
     for (const w of waiters) w.reject(failure);
     this.dispatchEvent(
+      // Literal on purpose (ml-0vdf.17 moves every dispatch onto the dispatcher): the
+      // constant alone would cost the CDN entry 20 bytes it does not have.
       new CustomEvent("ml-scrollytelling:error", {
         bubbles: true,
         detail: { errors: content.errors, warnings: [], source: this.getAttribute("src") },

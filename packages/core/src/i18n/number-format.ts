@@ -15,6 +15,7 @@
  */
 
 import { normalizeLocale } from "./strings";
+import { consoleWarn } from "../brand";
 
 /**
  * MapLibre `number-format` options.
@@ -141,8 +142,8 @@ export function formatNumber(value: number, format: NumberFormat = {}, defaultLo
     const key = `${locale}|${JSON.stringify(intl)}`;
     if (!warned.has(key)) {
       warned.add(key);
-      console.warn(
-        `[maplibre-yaml] number format ${JSON.stringify(format)} isn't usable here (${message}); ` +
+      consoleWarn(
+        `number format ${JSON.stringify(format)} isn't usable here (${message}); ` +
           "showing the number with what can be kept of it."
       );
     }

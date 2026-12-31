@@ -121,6 +121,7 @@ import {
   denormalizeOptions,
   type MapModel,
 } from "../model/index.js";
+import { CONSOLE_PREFIX, consoleWarn } from "../brand.js";
 
 type MapConfig = z.infer<typeof MapConfigSchema>;
 type Layer = z.infer<typeof LayerSchema>;
@@ -948,8 +949,8 @@ export class MapRenderer {
     // the configured control wins, with a warning.
     const attributionControlConfigured = isAttributionControlEnabled(options.controls);
     if (attributionControlConfigured && config.attributionControl === true) {
-      console.warn(
-        '[maplibre-yaml] `controls.attribution` overrides `attributionControl: true`; ' +
+      consoleWarn(
+        '`controls.attribution` overrides `attributionControl: true`; ' +
           "MapLibre's built-in attribution is disabled to avoid a duplicate control.",
       );
     }
@@ -990,8 +991,8 @@ export class MapRenderer {
     const policy = options.capabilities;
     const schemeless = (policy?.allowedOrigins ?? []).filter((entry) => !isOriginEntry(entry));
     if (schemeless.length > 0) {
-      console.warn(
-        `[maplibre-yaml] allowedOrigins entries without a scheme, or with a wildcard, are ignored: ` +
+      consoleWarn(
+        `allowedOrigins entries without a scheme, or with a wildcard, are ignored: ` +
           `${schemeless.map((entry) => JSON.stringify(entry)).join(', ')}. An entry is an origin, such as "https://tiles.example.com".`
       );
     }
@@ -1050,7 +1051,7 @@ export class MapRenderer {
             },
           }
         : {};
-    if (fit && fit.kind === 'unsupported') console.warn(`[maplibre-yaml] ${fit.reason}`);
+    if (fit && fit.kind === 'unsupported') consoleWarn(fit.reason);
 
     // Cloud-native formats (ml-cnv): register the protocols this document's
     // sources need (PMTiles, COG) on the module the map is built from, and
@@ -1087,7 +1088,7 @@ export class MapRenderer {
               const problem = pmtilesUnavailable();
               if (!problem || pmtilesReported) return;
               pmtilesReported = true;
-              console.warn(`[maplibre-yaml] the basemap style uses PMTiles: ${problem.message}`);
+              consoleWarn(`the basemap style uses PMTiles: ${problem.message}`);
               options.onError?.(problem, false, { kind: 'source', sourceId: 'basemap' });
             }
           )
@@ -1161,7 +1162,7 @@ export class MapRenderer {
       this.map.on('load', () => {
         if (reported || this.destroyed) return;
         reported = true;
-        console.warn(`[maplibre-yaml] ${basemapRefused.message}`);
+        consoleWarn(basemapRefused.message);
         // The basemap kind, as a Protomaps basemap that can't be built: the message is the whole notice.
         options.onError?.(basemapRefused, false, { kind: 'basemap' });
       });
@@ -1232,8 +1233,8 @@ export class MapRenderer {
       if (!swapped) return;
       centerChecked = true;
       const center = config.center as [number, number];
-      console.warn(
-        `[maplibre-yaml] config.center [${center[0]}, ${center[1]}] is far from this map's data, ` +
+      consoleWarn(
+        `config.center [${center[0]}, ${center[1]}] is far from this map's data, ` +
           `but [${swapped[0]}, ${swapped[1]}] is on it. Coordinates are [longitude, latitude].`
       );
       options.onError?.(new Error('config.center looks like [latitude, longitude]'), false, {
@@ -1259,7 +1260,7 @@ export class MapRenderer {
         try {
           this.classify?.dataLoaded(layerId);
         } catch (error) {
-          console.warn(`[maplibre-yaml] classify on layer "${layerId}" failed:`, error);
+          consoleWarn(`classify on layer "${layerId}" failed:`, error);
         }
         // A fetched `fitTo` source frames the camera on its FIRST load only:
         // after that the user owns the camera, and a refresh must not yank it.
@@ -1287,7 +1288,7 @@ export class MapRenderer {
       // A source in a format this version can't read (ml-cnv): reported
       // once, against the source, like any non-fatal source failure.
       onSourceError: (sourceId, error) => {
-        console.warn(`[maplibre-yaml] ${consoleText(error.message)}`);
+        consoleWarn(consoleText(error.message));
         options.onError?.(error, false, { kind: 'source', sourceId });
       },
       // A grid's field is in (grid source, U3); one that had failed takes its notice with it.
@@ -1297,13 +1298,13 @@ export class MapRenderer {
       },
       // A `before:` naming no layer: the layer was added on top (ml-aot.119).
       onLayerHint: (layerId, message) => {
-        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+        consoleWarn(consoleText(message));
         options.onError?.(new Error(message), false, { kind: 'layer-hint', layerId });
       },
       // A live `merge` whose features have no key (ml-aot.141): they are
       // kept, not matched; the console always, the page while developing.
       onSourceHint: (sourceId, message) => {
-        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+        consoleWarn(consoleText(message));
         options.onError?.(new Error(message), false, { kind: 'source-hint', sourceId });
       },
       onViewTooDense: (sourceId, dense) => this.showZoomIn(sourceId, dense),
@@ -1311,7 +1312,7 @@ export class MapRenderer {
       // link) says so in its own words (U5): the console, and the map's notice
       // against the layer.
       onLayerWarning: (layerId, message) => {
-        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+        consoleWarn(consoleText(message));
         options.onError?.(new Error(message), false, { kind: 'layer', layerId });
       },
     };
@@ -1446,7 +1447,7 @@ export class MapRenderer {
         try {
           this.applyLight(options.light, config.center);
         } catch (error) {
-          console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+          consoleWarn('`light:` could not be applied:', error);
         }
       }
 
@@ -1487,7 +1488,7 @@ export class MapRenderer {
         try {
           this.buildParamsPanel(layers, options, setState);
         } catch (error) {
-          console.warn('[maplibre-yaml] params panel failed to build:', error);
+          consoleWarn(`params panel failed to build:`, error);
         }
 
         // Host chrome (U9 slots) mounts last: built-in pieces keep the corner
@@ -1601,8 +1602,8 @@ export class MapRenderer {
                 this.layerManager.setVisibility(layerId, visible);
                 this.emit('layer:visibility', { layerId, visible });
               } else {
-                console.warn(
-                  `[maplibre-yaml] cannot toggle layer "${layerId}" — it is not on the map.`
+                consoleWarn(
+                  `cannot toggle layer "${layerId}" — it is not on the map.`
                 );
               }
             }
@@ -1639,8 +1640,8 @@ export class MapRenderer {
       if (missingWarned.has(id) || missingWarned.size > MISSING_WARN_CAP) return;
       missingWarned.add(id);
       if (missingWarned.size > MISSING_WARN_CAP) {
-        console.warn(
-          `[maplibre-yaml] over ${MISSING_WARN_CAP} distinct missing image names; ` +
+        consoleWarn(
+          `over ${MISSING_WARN_CAP} distinct missing image names; ` +
             'suppressing further missing-image warnings.'
         );
         return;
@@ -1652,13 +1653,13 @@ export class MapRenderer {
       // didn't download): the map's notice says so already.
       if (this.extrasReported && this.applied.options.images?.[id] !== undefined) return;
       if (this.imageRefs.names.has(id)) {
-        console.warn(
-          `[maplibre-yaml] layer references image "${id}" but no images: entry, ` +
+        consoleWarn(
+          `layer references image "${id}" but no images: entry, ` +
             'sprite, or addImage call supplies it.'
         );
       } else if (this.imageRefs.dynamic) {
-        console.warn(
-          `[maplibre-yaml] image "${id}" is missing. If one of your layers builds ` +
+        consoleWarn(
+          `image "${id}" is missing. If one of your layers builds ` +
             'its icon name from feature data, add this image under images:; if it ' +
             "is a basemap icon, the basemap's sprite lacks it and you can ignore this."
         );
@@ -1710,7 +1711,7 @@ export class MapRenderer {
         try {
           this.applyLight(this.lit[0], this.lit[1]);
         } catch (error) {
-          console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+          consoleWarn('`light:` could not be applied:', error);
         }
       }
       // The style a restored WebGL context rebuilt has loaded: its flow and field layers go back on.
@@ -1785,7 +1786,7 @@ export class MapRenderer {
         void archiveTileType(archive).then(async (tileType) => {
           const hint = tileType === 6 ? await mltNotice(archive, runtime) : undefined;
           if (!hint || this.destroyed) return;
-          console.warn(`[maplibre-yaml] ${consoleText(hint)}`);
+          consoleWarn(consoleText(hint));
           options.onError?.(new Error(hint), false, { kind: 'source-hint', sourceId });
         });
       });
@@ -1907,7 +1908,7 @@ export class MapRenderer {
       this.map.removeSource(sourceId);
       this.map.triggerRepaint?.();
     } catch (error) {
-      console.warn(`[maplibre-yaml] the basemap source "${sourceId}" could not be removed:`, error);
+      consoleWarn(`the basemap source "${sourceId}" could not be removed:`, error);
     }
   }
 
@@ -1924,7 +1925,7 @@ export class MapRenderer {
       const refused = originRefusal(this.options.capabilities, [safeUrl(url) ?? url]);
       if (!refused) allowed[name] = config;
       else {
-        console.warn(`[maplibre-yaml] image "${name}": ${refused.message}`);
+        consoleWarn(`image "${name}": ${refused.message}`);
         this.emit('image:error', { name, url });
       }
     }
@@ -1953,7 +1954,7 @@ export class MapRenderer {
       if (this.destroyed) return;
       const cause = error instanceof Error ? error : new Error(String(error));
       map.setStyle(fallbackBasemapStyle(spec, pageUrl) as never);
-      console.warn(`[maplibre-yaml] the basemap could not be built: ${consoleText(cause.message)}`);
+      consoleWarn(`the basemap could not be built: ${consoleText(cause.message)}`);
       options.onError?.(cause, false, { kind: 'basemap' });
     };
     getDecoder('protomaps-basemap').then((chunk) => {
@@ -2026,7 +2027,7 @@ export class MapRenderer {
       if (!this.warnedFloor.has(layer.id)) {
         this.warnedFloor.add(layer.id);
         const message = `Layer \`${layer.id}\` isn't drawn: ${reason}.`;
-        console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+        consoleWarn(consoleText(message));
         this.options.onError?.(new Error(message), false, { kind: 'layer', layerId: layer.id });
       }
       return undefined;
@@ -2034,8 +2035,8 @@ export class MapRenderer {
     if (!this.supportsLayerType(layer.type)) {
       if (!this.warnedUnsupportedTypes.has(layer.type)) {
         this.warnedUnsupportedTypes.add(layer.type);
-        console.warn(
-          `[maplibre-yaml] Layer "${layer.id}" and any other ${layer.type} layers aren't drawn: ` +
+        consoleWarn(
+          `Layer "${layer.id}" and any other ${layer.type} layers aren't drawn: ` +
             `${layer.type} layers need ${floorText(COLOR_RELIEF_RUNTIME_FLOOR, this.mapVersion())}.`
         );
       }
@@ -2067,7 +2068,7 @@ export class MapRenderer {
       // Worded by the messages chunk (off the CDN entry); its first clause without it.
       const id = layer.id;
       void loadMessages().then((m) =>
-        console.warn(`[maplibre-yaml] ${consoleText(m?.describeNoTextFont(id) ?? `Layer \`${id}\` shows text but has no \`text-font\`.`)}`)
+        consoleWarn(`${consoleText(m?.describeNoTextFont(id) ?? `Layer \`${id}\` shows text but has no \`text-font\`.`)}`)
       );
     }
     return layer;
@@ -2366,7 +2367,7 @@ export class MapRenderer {
     if (this.extrasReported) return;
     this.extrasReported = true;
     const message = extrasFailureMessage(error, neededBy);
-    console.warn(`[maplibre-yaml] ${message}`);
+    consoleWarn(message);
     this.options.onError?.(Object.assign(new Error(message), { cause: error }), false, { kind: 'extras' });
   }
 
@@ -2498,8 +2499,8 @@ export class MapRenderer {
         // dropped; one made against a layer that never landed warns.
         if (!this.map.getLayer(layerId)) {
           if (this.layersAdded) {
-            console.warn(
-              `[maplibre-yaml] cannot toggle layer "${layerId}" — it is not on the map.`
+            consoleWarn(
+              `cannot toggle layer "${layerId}" — it is not on the map.`
             );
             return;
           }
@@ -2543,7 +2544,7 @@ export class MapRenderer {
     if (!state || Object.keys(state).length === 0) return;
     // Below 5.6 a time parameter's key is still recorded (it fills source URLs, ml-nb1.4 U6); the rest warn.
     if (typeof this.stateSetter() !== 'function' && this.notTime(state)) {
-      console.warn(`[maplibre-yaml] this document declares \`state:\`, but ${noStateSetter(this.mapVersion())}; layers that read it aren't drawn.`);
+      consoleWarn(`this document declares \`state:\`, but ${noStateSetter(this.mapVersion())}; layers that read it aren't drawn.`);
     }
     this.syncState(state, Object.keys(state));
   }
@@ -2599,7 +2600,7 @@ export class MapRenderer {
             try {
               if (!this.destroyed) this.applyLight(this.lit![0], this.lit![1], true);
             } catch (error) {
-              console.warn('[maplibre-yaml] `light:` could not be applied:', error);
+              consoleWarn('`light:` could not be applied:', error);
             }
           });
         }
@@ -2610,7 +2611,7 @@ export class MapRenderer {
         } catch (error) {
           // A host setStyle() in flight makes MapLibre throw "Style is not
           // done loading": the value is current and lands on `style.load`.
-          console.warn('[maplibre-yaml] state write deferred to the next style load:', error);
+          consoleWarn(`state write deferred to the next style load:`, error);
         }
       }
     }
@@ -2675,18 +2676,18 @@ export class MapRenderer {
     const declared = this.applied.options.state ?? {};
     const undeclared = Object.keys(values).filter((key) => !(key in declared));
     if (undeclared.length) {
-      throw new Error(`[maplibre-yaml] setState: the document's \`state:\` block declares no ${undeclared.map((key) => `"${key}"`).join(', ')}`);
+      throw new Error(`${CONSOLE_PREFIX} setState: the document's \`state:\` block declares no ${undeclared.map((key) => `"${key}"`).join(', ')}`);
     }
     // A time key takes one of its declared values only (ml-nb1.4): its value goes into source URLs.
     const undeclaredValue = Object.keys(values).find((key) => this.timeParams.get(key)?.includes(values[key]) === false);
-    if (undeclaredValue) throw new Error(`[maplibre-yaml] setState: "${undeclaredValue}" is not one of its values`);
+    if (undeclaredValue) throw new Error(`${CONSOLE_PREFIX} setState: "${undeclaredValue}" is not one of its values`);
     if (!this.isLoaded) {
       this.pendingState = { ...this.pendingState, ...values };
       return;
     }
     // Below 5.6 a call with any key but a time parameter's writes nothing (ml-nb1.4 U6).
     if (!this.stateSetter() && this.notTime(values)) {
-      throw new Error(`[maplibre-yaml] setState: ${noStateSetter(this.mapVersion())}`);
+      throw new Error(`${CONSOLE_PREFIX} setState: ${noStateSetter(this.mapVersion())}`);
     }
     this.emitStateChange(this.writeState(values, 'user'));
     // The panel's controls show the values in place (a playback step keeps focus and an open menu); rebuilt when one can't.
@@ -2720,12 +2721,12 @@ export class MapRenderer {
         // A `data:` URL the page's allowedOrigins refuse is never fetched for breaks (ml-k8l).
         allowsUrl: (url) => !originRefusal(this.options.capabilities, [url]),
         onRefused: (layerId, sourceId, error) => {
-          console.warn(`[maplibre-yaml] ${consoleText(error.message)}`);
+          consoleWarn(consoleText(error.message));
           this.options.onError?.(error, false, { kind: 'classify', layerId, sourceId });
         },
         // An author hint: the console always, the page while developing.
         onFieldProblem: (layerId, message) => {
-          console.warn(`[maplibre-yaml] ${consoleText(message)}`);
+          consoleWarn(consoleText(message));
           this.options.onError?.(new Error(message), false, { kind: 'classify-field', layerId });
         },
       }
@@ -2831,7 +2832,7 @@ export class MapRenderer {
     for (const [key, shape] of [['dragRotate', dragRotateForRuntime], ['maxBounds', maxBoundsForRuntime]] as const) {
       if (config[key] === undefined) continue;
       const { value, notice } = shape(config[key], version);
-      if (notice) console.warn(`[maplibre-yaml] ${notice}`);
+      if (notice) consoleWarn(notice);
       shaped[key] = value;
     }
     // `config` is the constructor's own copy (a rest of the document's
@@ -2871,12 +2872,12 @@ export class MapRenderer {
         return;
       }
       const shaped = dragRotateForRuntime(value ?? true, version);
-      if (shaped.notice) console.warn(`[maplibre-yaml] ${shaped.notice}`);
+      if (shaped.notice) consoleWarn(shaped.notice);
       handler.enable?.(shaped.value);
       return;
     }
     const shaped = maxBoundsForRuntime(value, version);
-    if (shaped.notice) console.warn(`[maplibre-yaml] ${shaped.notice}`);
+    if (shaped.notice) consoleWarn(shaped.notice);
     (this.map as unknown as { setMaxBounds: (b: unknown) => void }).setMaxBounds(shaped.value ?? null);
   }
 
@@ -2896,7 +2897,7 @@ export class MapRenderer {
     if (typeof map.setVerticalFieldOfView !== 'function' || typeof map.getVerticalFieldOfView !== 'function') {
       if (value === undefined || this.fieldOfViewWarned) return;
       this.fieldOfViewWarned = true;
-      console.warn(`[maplibre-yaml] ${verticalFieldOfViewNotice(value, this.mapVersion())}`);
+      consoleWarn(verticalFieldOfViewNotice(value, this.mapVersion()));
       return;
     }
     this.defaultFieldOfView ??= map.getVerticalFieldOfView();
@@ -2947,7 +2948,7 @@ export class MapRenderer {
     if (sun === undefined) {
       loadExtensions(['sun'])
         .then(() => this.destroyed || this.applyLight(light, center))
-        .catch((error: unknown) => console.warn('[maplibre-yaml] `light:` could not be applied:', error));
+        .catch((error: unknown) => consoleWarn('`light:` could not be applied:', error));
       return;
     }
     const next = sun ? sun.resolveLight(light, center as number[], (key) => this.timeValue(key)) : light;
@@ -3109,7 +3110,7 @@ export class MapRenderer {
       try {
         this.layerManager.moveLayer(layerId, beforeId);
       } catch (error) {
-        console.warn(`[maplibre-yaml] could not order layer "${layerId}":`, error);
+        consoleWarn(`could not order layer "${layerId}":`, error);
       }
     }
   }

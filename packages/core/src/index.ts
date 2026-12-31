@@ -153,6 +153,13 @@ export type {
   ProjectStyleOptions,
 } from "./emitter";
 
+// The plugin slot (experimental, 0.13; RFC 2026-12-28-003 §3) — one realm-global
+// registry every optional package registers in, a list per kind, an integer
+// protocol per kind that core checks. The effects and tiles hooks below are
+// its kind-shaped faces.
+export { registerPlugin, plugin, onPlugin, EFFECTS_PROTOCOL, TILES_PROTOCOL, PLUGINS_KEY } from "./plugins";
+export type { Registered, PluginKind, DocumentVersions } from "./plugins";
+
 // Effects host hook (experimental, 0.7) — how @maplibre-yaml/effects plugs in
 // without core importing it. Also the `effect:` lowering the emitter uses.
 export {

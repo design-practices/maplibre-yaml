@@ -27,6 +27,7 @@ import type { LoadMode } from "../detect";
 import type { CloudHost, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "../../renderer/cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
 import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
+import { BRAND_NAME, CONSOLE_PREFIX, consoleWarn } from "../../brand";
 
 // ---------------------------------------------------------------------------
 // The host (renderer/cloud-host)
@@ -45,7 +46,7 @@ export function useHost(host: CloudHost): void {
 
 /** What this chunk uses from core (see {@link useHost}). */
 export function host(): CloudHost {
-  if (!bound) throw new Error("maplibre-yaml: a cloud reader ran before the renderer gave it its host (useHost)");
+  if (!bound) throw new Error(`${BRAND_NAME}: a cloud reader ran before the renderer gave it its host (useHost)`);
   return bound;
 }
 
@@ -145,7 +146,7 @@ export function costLimits(limits: Required<SizeLimits>): WholeFileCost["limits"
 /** The console note for a whole file a server sent because it ignores `Range:`. */
 export function noRangeNote(url: string, what: string): string {
   return (
-    "[maplibre-yaml] " +
+    `${CONSOLE_PREFIX} ` +
     host().consoleText(
       `${url}: this server doesn't support range requests, so ${what}. ` +
         "Hosts like GitHub Pages, Netlify, S3 and R2 support them (`python -m http.server` " +
@@ -165,7 +166,7 @@ export function reprojectNote(url: string, crs: string): void {
   if (reprojected.has(url)) return;
   reprojected.add(url);
   console.info(
-    "[maplibre-yaml] " +
+    `${CONSOLE_PREFIX} ` +
       host().consoleText(
         `\`${url}\` is in ${crs}; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster.`
       )
@@ -184,8 +185,8 @@ const dropped = new Set<string>();
 export function droppedNote(url: string, crs: string, count: number): void {
   if (count === 0 || dropped.has(url)) return;
   dropped.add(url);
-  console.warn(
-    "[maplibre-yaml] " +
+  consoleWarn(
+    `` +
       host().consoleText(
         `\`${url}\`: ${count} ${count === 1 ? "feature has" : "features have"} coordinates outside where ${crs} ` +
           `is defined, so ${count === 1 ? "it was" : "they were"} left out.`
@@ -418,7 +419,7 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
    */
   protected hint(message: string, once?: string): void {
     if (this.callbacks.onHint) this.callbacks.onHint(message, once);
-    else console.warn(`[maplibre-yaml] ${host().consoleText(message)}`);
+    else consoleWarn(host().consoleText(message));
   }
 
   /**
@@ -479,7 +480,7 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
         const lower = Math.floor(zoom);
         const helps = estimate <= this.load.maxFeatures && this.decodeTooCostly(view, estimate, zoom) === undefined;
         console.info(
-          "[maplibre-yaml] " +
+          `${CONSOLE_PREFIX} ` +
             host().consoleText(
             `${this.url} is read by view from zoom ${this.minzoom}, so nothing of it is drawn further ` +
               "out and the reader is asked to zoom in. " +

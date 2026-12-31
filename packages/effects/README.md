@@ -38,6 +38,10 @@ three.js — it hands the assembled effect to the mesh's renderer.
 npm install @maplibre-yaml/core @maplibre-yaml/effects maplibre-gl@^6
 ```
 
+Needs `@maplibre-yaml/core` 0.13 or later (declared as an optional peer
+dependency): this package registers through core's plugin slot, which an
+older core does not read. Update the two together.
+
 In your entry file (Vite shown):
 
 ```js
@@ -106,6 +110,25 @@ registerEffect({
   by Vite and webpack 5).
 - Hooks into `<ml-map>` from `@maplibre-yaml/core`; `attachEffects(map, …)`
   applies effects to a plain maplibre-gl map rendering an exported style.
+
+### How it registers with core
+
+Since core 0.13 the register import goes through core's **plugin slot**: one
+realm-global registry (`globalThis[Symbol.for("@maplibre-yaml/plugins")]`)
+that every optional package registers in, with a list per kind and an
+integer protocol per kind that core checks. This package registers a
+plugin of kind `"effects"` at **protocol 1** whose `impl` is the effects
+host (`apiVersion: 1`), declaring that it understands document versions 1
+and 2. A core that accepts a different protocol says so once on the
+console and renders the document as if effects were not loaded (static
+layers, one warning), never a broken map. The package imports nothing from
+core at runtime; it writes the slot's shape directly, and a test diffs that
+copy against core's declaration.
+
+A core before 0.13 read a key of its own (`Symbol.for("@maplibre-yaml/effects-host")`)
+and does not see this registration: update core alongside this package.
+Core 0.13 still reads that key for one minor, so an effects package from
+before the slot attaches on a new core; that fallback goes in 0.14.
 
 The full guide covers the `EffectInput` struct, GLSL helpers, export, loading
 from a CDN and the backend's limits:
