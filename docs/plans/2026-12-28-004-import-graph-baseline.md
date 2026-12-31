@@ -64,7 +64,13 @@ One family per PR, behaviour-neutral, each lowering the count above:
 3. **Type-only strays** (`utils/swapped-center.ts` → `Bounds`; `schemas/scrollytelling.schema.ts` → `STORY_MAP_KEYS`). Neither appears above today because the package map already places `scrollytelling/keys.ts` and the bounds helper on the document side; the move makes the files match the map.
 4. **Words → codes** (35 formats → document edges across 12 files) and the five Split files: after the three above are reviewed; the RFC §4b defines the codes.
 
-## The report
+## Knot PRs and their counts
+
+| PR | Family | Before | After | What moved |
+|---|---|---|---|---|
+| `split-knot-host-interfaces` | host interfaces inverted | 106 | 103 | `CloudHost`, `CogHost`, `PmtilesHost`, `GridHost`, `GridLoadHost`, `StacHost` and their option, callback and field types to `formats/{cloud,grid,stac}-host.ts`; `renderer/*-host.ts` are type-only re-exports. formats → runtime type edges 14 → 6 (the six left are `Decoders` from `formats/decoders.ts` and `WholeFileTooLarge` from `renderer/cloud-sources.ts`); formats → document type edges +4 (the hosts' `FormatError`, `FormatFailure`, `LoadMode`: the words → codes family); runtime → formats type +1 (the shims) |
+
+## The report (main at 0857a8f0, before the knot PRs)
 
 Files by destination: document 145, runtime 119, formats 30; edges 1203; knots 106
 

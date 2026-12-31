@@ -16,7 +16,7 @@
  */
 
 import type { Protocol } from "pmtiles";
-import type { PmtilesHost } from "../../renderer/cloud-host";
+import type { PmtilesHost } from "../cloud-host";
 
 export { PMTiles, Protocol } from "pmtiles";
 // This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.

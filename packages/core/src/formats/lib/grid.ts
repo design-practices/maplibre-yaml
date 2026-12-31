@@ -44,7 +44,7 @@ import type {
   ScalarGridField,
   VectorGridField,
   VectorSample,
-} from "../../renderer/grid-host";
+} from "../grid-host";
 import { decodePng, PngError, readPngHeader } from "./png";
 
 export type { GridField, GridGeometry, GridHost, GridLoadHost, GridPosition, ScalarGridField, VectorGridField, VectorSample };

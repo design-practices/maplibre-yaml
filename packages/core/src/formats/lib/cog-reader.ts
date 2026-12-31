@@ -42,7 +42,7 @@
 
 import { cogProtocol } from "@geomatico/maplibre-cog-protocol";
 import { fromUrl } from "geotiff";
-import type { CogHost } from "../../renderer/cloud-host";
+import type { CogHost } from "../cloud-host";
 import { isCloudOptimized, readCogHeaderParts, type CogHeader, type FilePart } from "../cog-header";
 import { fileUrlOf, HEADER_BYTES, type CogHintReporter, type CogRequest } from "../cog";
 import { dropFirstBlock, shareFirstBlock } from "./cog-first-block";
