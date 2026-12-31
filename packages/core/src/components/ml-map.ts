@@ -135,6 +135,12 @@ import {
   applyDocumentBaseToLayer,
   normalizeDocumentBase,
 } from "../utils/document-base.js";
+import { setPluginWording } from "../plugins.js";
+
+// The plugin slot's words (a refused protocol, a second plugin, a document
+// version) come with the message catalogue, downloaded on first use as a
+// document problem's are. plugins.ts is document-side and holds no loader.
+setPluginWording(loadMessages);
 
 /**
  * Named slots v1 (KTD9): the four chrome corners plus `legend`, which

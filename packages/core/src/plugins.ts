@@ -43,7 +43,7 @@
  */
 
 import type { ZodTypeAny } from "zod/v3";
-import { loadMessages } from "./components/messages-slot";
+import { extensionSlot, type MessagesExtension } from "./extension-slots";
 import type { PluginMessageCode } from "./plugin-messages";
 
 /** The slot's realm-global key. Becomes the new brand's key at the rename (RFC §8.5). */
@@ -118,12 +118,26 @@ const SLOT = Symbol.for(PLUGINS_KEY);
 
 const slot = (): PluginSlot => (g[SLOT] ??= { protocol: 1, kinds: new Map(), listeners: new Map() } as never);
 
-/** Messages this bundle has said, by key, so each is said once. The words live in the `messages` chunk (plugin-messages.ts). */
+/**
+ * How the words are reached: the `messages` chunk (plugin-messages.ts) when
+ * it is registered, else what {@link setPluginWording} wired. This module is
+ * document-side and imports no loader; the runtime entries (`<ml-map>`, the
+ * npm root) wire `loadMessages`, so a CDN page downloads the catalogue on
+ * its first plugin problem as it does on its first document problem.
+ */
+let catalogue: () => Promise<MessagesExtension | undefined> = () => Promise.resolve(extensionSlot("messages"));
+
+/** Wire the lazy message catalogue (components/messages-slot.ts `loadMessages`). @internal */
+export function setPluginWording(load: typeof catalogue): void {
+  catalogue = load;
+}
+
+/** Messages this bundle has said, by key, so each is said once. */
 const said = new Set<string>();
 function once(key: string, level: "warn" | "error", code: PluginMessageCode, p: (string | number | undefined)[]): void {
   if (said.has(key)) return;
   said.add(key);
-  void loadMessages().then((m) => m && console[level](`[maplibre-yaml] ${m.pluginMessage(code, p)}`));
+  void catalogue().then((m) => m && console[level](`[maplibre-yaml] ${m.pluginMessage(code, p)}`));
 }
 
 /**
