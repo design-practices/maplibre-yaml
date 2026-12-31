@@ -1,6 +1,6 @@
 # Brainstorm: the nolli chrome design system
 
-**Status:** brainstorm, requirements only · **Date:** 2026-12-30 · **Bead:** ml-djax (epic)
+**Status:** brainstorm, requirements only; decisions 1, 2, 3, 6 and the grid rule taken 2026-12-31 · **Date:** 2026-12-30, revised 2026-12-31 · **Bead:** ml-djax (epic)
 **Related:** ADR-002 (`docs/plans/2026-12-28-001-adr-002-package-split-and-naming.md`), ADR-001's erasability test (`docs/brainstorms/2026-07-15-tangram-style-replication.md`), the 0.7 chrome tier (`docs/plans/2026-09-27-001-feat-maplibre-yaml-0.7-eject-doctrine-plan.md`), the pre-0.12 visual pass and its test (`e2e/chrome-look.spec.ts`, `examples/verification/chrome-look.html`), the landing page in review (ml-0vdf.7).
 
 "Chrome" here means everything the runtime renders **over** the map: legend, parameter panel, playback, popups and hover popups, markers, the notice and error cards, chunk cards, author hints, the loading indicator, the story rail and chapter cards, attribution. It is the visible half of the runtime offering. Today it is consistent in one box and inconsistent in everything else, and it has no design system.
@@ -8,7 +8,7 @@
 Two boundaries are fixed before anything else:
 
 - **The map style is not in scope.** Nothing here touches the MapLibre style spec, the `style:` block, or `emit`. Chrome is runtime-only by ADR-001's test, and the maintainer has ruled out overriding MapLibre's style syntax. The chrome *reads* the basemap (to choose a surface that stays legible over it); it never writes to it.
-- **MapLibre's own controls are not redesigned.** Zoom, compass, scale, fullscreen, geolocate and terrain keep MapLibre's look or whichever MapLibre theme the page loads. Our chrome sits *with* them.
+- **MapLibre's own controls keep their behaviour, positions and class names; their look joins the grid.** Decided 2026-12-31: the chrome ships a skin for MapLibre's controls through MapLibre's public CSS classes (32 px buttons, 8 px gaps, our radius, ring, surface and dark-mode tokens), the way `maplibre-theme` does, because MapLibre's stock CSS has no dark mode and would be the one thing on a dark basemap that cannot adapt. `controls: native` opts out; the skin defers automatically when a page already loads `maplibre-theme`. The skin touches no style spec, no data model and no vocabulary.
 
 Decisions for the maintainer are marked **[DECISION n]** and gathered in §9.
 
@@ -43,7 +43,8 @@ Popups are MapLibre's `Popup` with HTML from `popup-builder.ts` and no styling s
 ## 3. Principles
 
 - **P0. Rational defaults, derived not chosen.** Every default value comes from a stated rule, written next to the token: type sizes from one ratio, spacing from a 4-point grid, colours from a neutral ramp with contrast targets, radii and the ring from MapLibre's existing values, durations from two steps. Nothing is hand-tuned without a rationale, nothing is idiosyncratic, and a new surface gets its values by applying the same rules rather than by taste. The reference points are the quiet defaults of Base UI, Radix and `maplibre-theme`'s modern theme, not a signature style.
-- **P1. With MapLibre, not against it.** Same corner spacing (10 px), same radius and ring by default, and a bridge to MapLibre's theme variables. A reader should not be able to tell where MapLibre's controls end and ours begin.
+- **P0a. The grid is the mechanism.** A 4 px base unit; spacing between pieces in multiples of 8; sizes on the grid (hit areas 24, swatches 12/16/20, graduated circles to 40, panel padding 8 and 12, buttons 32); a baseline grid for type with line heights in multiples of 4 (12/16, 14/20, 16/24; the 13 px size goes); tabular numerals wherever numbers stack. Decided 2026-12-31. The corner gap is 8 on the grid; MapLibre's 10 px is no longer a boundary constant because its controls take the skin.
+- **P1. With MapLibre, not against it.** Alignment with MapLibre's conventions: positions, class names, behaviour, the `IControl` contract, and a bridge to its theme variables. Not its default pixel values: the controls join the grid (see the boundary above). A reader should not be able to tell where MapLibre's controls end and ours begin.
 - **P2. Legible over any basemap.** Light, dark, imagery, or one of the effects looks. Surfaces and text adapt; the chrome never assumes a white map.
 - **P3. One token set everywhere, extensible by tiers.** Runtime chrome, docs site, playground, landing page: one DTCG file, generated CSS, no second palette anywhere. Extension happens by adding a semantic or component token that derives from the primitives, never by adding a new primitive for one surface.
 - **P4. Semantics first, skin second.** Every component has a named anatomy, state as data attributes, dynamic numbers as variables. The default theme is one consumer of those hooks; an author's CSS is another.
@@ -76,12 +77,20 @@ Dynamic numbers are variables: `--nolli-available-height`, `--nolli-corner-offse
 ### 4b. Style hooks, three doors
 
 1. **Tokens**: `--nolli-*` custom properties on the element, inherited into every part. The constrained, safe set.
-2. **Parts**: `<map-doc>::part(legend-title)` for anything the tokens do not cover. Unrestricted, but namespaced and documented.
+2. **Parts and state as attributes**: `[data-part="legend-title"]` and `[data-state~="open"]` on light-DOM elements, selectable by anyone, visible in devtools, for anything the tokens do not cover. Unrestricted, namespaced and documented.
 3. **Slots**: `slot="legend"` and friends for full replacement, as today.
 
-### 4c. Encapsulation **[DECISION 1]**
+### 4c. Encapsulation: light DOM, decided 2026-12-31
 
-Panels (legend, params, playback, notices, loading, story cards) move into **shadow DOM** with exported parts, so page CSS stops leaking in and ours stops leaking out. Popups and markers stay in the **light DOM** because MapLibre owns their containers; they take the same tokens through inheritance and get the same `part` and `data-*` names on their inner elements. Tradeoff to decide: shadow DOM breaks every student stylesheet that targets today's classes; the parts and tokens are the replacement, and the alias period covers the old classes by keeping them on the host element only.
+The chrome renders in the **light DOM**, as MapLibre's popups, markers and controls do, and as Base UI, Radix and React Aria do. Shadow DOM was weighed and set aside: it would invert the Base UI model by making every stylable thing an exported part, it blocks `aria-labelledby`, `aria-describedby` and `aria-controls` from crossing between the canvas, the legend and the notices, it splits the chrome into two worlds with MapLibre's light-DOM pieces, and it makes devtools, Playwright and axe harder for the people a teaching tool serves.
+
+Three CSS features do the encapsulation work instead:
+
+- **Cascade layers.** All chrome CSS ships in `@layer nolli` (`nolli.reset`, `nolli.base`, `nolli.theme`). Any unlayered page rule outranks it by definition, so an author's override always wins without specificity games.
+- **`@scope`.** Rules are scoped to the element's subtree with author slots as lower bounds (`@scope (map-doc) to ([slot])`), so nothing we ship styles the page or an author-filled slot. Every engine since 2023 to 2024; on older browsers the rules still apply, only the leak-out guard is lost.
+- **Zero-specificity defaults and a scoped reset.** Selectors wrapped in `:where()`, plus a reset inside the scope for `button`, `summary`, `input` and `a`, so a page's global element rules cannot deform the chrome unless the author means them to.
+
+The residual leak is a page's aggressive global reset reaching in; layers and the scoped reset cover most of it and the first-line error card stays inline-styled because its job is to appear when everything else is broken. One stylesheet is adopted per document (`document.adoptedStyleSheets`, falling back to a `<style>`), not one per element. If one surface ever needs hard isolation, that component can opt into a shadow root alone.
 
 ### 4d. Tokens, three tiers, DTCG source **[DECISION 2, 3]**
 
@@ -89,7 +98,7 @@ One file, `tokens.json` in the W3C Design Tokens format, generates `--nolli-*` C
 
 - **Primitives.** Colour scales (a neutral ramp plus one accent, both with dark counterparts), a type scale (12, 13, 14, 16), a 4-point spacing scale (4, 8, 12, 16, 24), radii (4 to match MapLibre, 8 for cards), two shadows (MapLibre's 2 px ring, one soft elevation), motion durations (120, 200 ms) with a reduced-motion override.
 - **Semantic.** `surface`, `surface-muted`, `text`, `text-muted`, `border`, `accent`, `focus`, and the notice roles `info`, `warning`, `error`. Each defined once with `light-dark()`.
-- **Component.** `legend-swatch-size`, `panel-padding`, `control-hit-area` (24 px minimum), `popup-max-width`, `corner-gap` (10 px, MapLibre's).
+- **Component.** `legend-swatch-size`, `panel-padding`, `control-hit-area` (24 px minimum), `control-size` (32), `popup-max-width`, `corner-gap` (8, on the grid).
 
 Typography: the landing page chose Geist. The runtime cannot ship a webfont, so the chrome defaults to a system stack and exposes `--nolli-font`; pages that load Geist set it in one line, and the docs and landing do.
 
@@ -98,6 +107,7 @@ Colour: the default is a neutral ramp (one hue-less scale of about ten steps, ea
 ### 4e. Modes and the MapLibre bridge
 
 - `color-scheme: light dark` on the host; every colour via `light-dark()`. The host also reads the basemap's background colour when the style loads and sets `data-basemap="light|dark|imagery"`, so a dark basemap gets light-on-dark panels without the author doing anything **[DECISION 4]**.
+- MapLibre's controls take the skin (boundary above) unless `controls: native` or `maplibre-theme` is present. The skin lives outside `@layer nolli` because MapLibre's CSS is unlayered and would otherwise win.
 - When a page defines `maplibre-theme`'s variables, the semantic tokens fall back to them (`--nolli-surface: var(--ml-c-bg-1, light-dark(...))`), so one theme covers MapLibre's controls and ours.
 - Density: `compact` below a container width of 480 px, where the legend collapses to a chip and the playback menu becomes a sheet.
 
@@ -109,6 +119,7 @@ runtime:
     theme: auto | light | dark      # auto follows the page and the basemap
     density: auto | comfortable | compact
     font: inherit | system          # inherit takes the page's font
+    controls: grid | native         # MapLibre's controls: on the grid with our tokens (default) or stock
 ```
 
 Nothing here reaches `style:` or `emit`. Per-component keys that already exist (legend position, controls positions) stay where they are.
@@ -147,16 +158,17 @@ Every interactive target at least 24 by 24 CSS px or spaced to equivalent; focus
 
 ## 9. Decisions for the maintainer
 
-- **[DECISION 1]** Shadow DOM with exported parts for panels, light DOM for popups and markers, as in §4c; or stay in the light DOM with namespaced classes and accept the leaks.
-- **[DECISION 2]** Default font: system stack with `--nolli-font` override (recommended; the runtime ships no webfont), or load Geist from the runtime.
-- **[DECISION 3]** Where the token file lives and whether it is published on its own (`@nolli/tokens`) for the docs, landing and map-party to consume, or stays inside the runtime package and is copied at build time.
+- ~~[DECISION 1]~~ Decided 2026-12-31: **light DOM** with cascade layers, `@scope`, zero-specificity defaults and data attributes (§4c).
+- ~~[DECISION 2]~~ Decided 2026-12-31: **system stack** with `--nolli-font`; docs and landing set Geist; tabular numerals by rule.
+- ~~[DECISION 3]~~ Decided 2026-12-31: a **private workspace package** for the tokens, consumed by runtime, docs and landing through the workspace; published only when a consumer outside the repo asks.
 - **[DECISION 4]** Automatic basemap detection for the theme (sample the style's background and first fill colours on load) in scope for the first cut, or `theme:` only.
 - **[DECISION 5]** The `runtime.chrome` key shape in §4f.
-- **[DECISION 6]** Start in parallel with the split prep, or after the lint and knot PRs.
-- **[DECISION 7]** Legend hover-to-highlight in the first cut, or later.
+- ~~[DECISION 6]~~ Decided 2026-12-31: **in parallel** with the split prep, under two rules written into both epics: chrome PRs move no files; split PRs touch no style strings. The token package and the legend spike start when the 0.12 version PR merges.
+- **[DECISION 7]** Legend hover-to-highlight in the first cut, or later. Recommendation: design the `hovered` and `muted` states now, implement after the first slice.
+- Added 2026-12-31, decided: **MapLibre's controls join the grid** by default (boundary above), `controls: native` opts out.
 
 ## 10. Next steps
 
 1. Maintainer answers §9.
 2. A plan (`ce-plan`) with units: tokens file and generator; legend and params panel on the new anatomy in both modes as the first visible slice, on the chrome gallery page; then playback, notices, popups, story, markers; screenshot baselines and axe throughout.
-3. One spike before the plan if DECISION 1 is open: the legend in shadow DOM with parts and tokens, over the three basemap kinds, to see the leak problem solved and measure the bundle cost.
+3. One spike before the plan: the legend in the light DOM on `@layer nolli` and `@scope` with data-attribute parts and the tokens, over the three basemap kinds and under a hostile page stylesheet (global `button`, `summary` and `*` rules), to show the leak problem solved both ways and measure the bundle cost; MapLibre's controls skinned on the grid in the same page.
