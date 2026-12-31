@@ -10,9 +10,12 @@
  * name provisional) registers a *host* here instead, so a document without
  * 3D Tiles pays nothing and core keeps no three.js code.
  *
- * The slot mirrors the effects host's (`effects-host.ts`): one slot per
- * realm on `globalThis` under a `Symbol.for` key, so a host registered
- * through one core bundle is seen by an `<ml-map>` built from another.
+ * Since 0.13 the host is the `impl` of a `"tiles"` plugin in core's plugin
+ * slot (`plugins.ts`: one realm-global registry for every kind of plugin,
+ * protocol-checked), as the effects host is. The functions here are that
+ * slot's tiles-shaped face. The key the host had in 0.12,
+ * `Symbol.for("@maplibre-yaml/3d-tiles-host")`, is read as a fallback for
+ * one minor: a renderer package from 0.12 still attaches.
  *
  * Without a host — or below maplibre-gl 5.24, or for a Google source with no
  * key — a `3d-tiles` layer renders its `fallback:` under its own id and the
@@ -20,6 +23,15 @@
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
+import {
+  bridgeLegacySlot,
+  onPlugin,
+  plugin,
+  pluginForDocument,
+  registerPlugin,
+  resetLegacySlotForTests,
+  resetPluginsForTests,
+} from "./plugins";
 
 /** A `3d-tiles` source as core hands it to the host: the page's key already applied. */
 export interface TilesSourceSpec {
@@ -90,46 +102,37 @@ export interface TilesHost {
   addLayer(map: MapLibreMap, layer: TilesLayerSpec, context: TilesLayerContext): TilesLayerHandle;
 }
 
-const SLOT = Symbol.for("@maplibre-yaml/3d-tiles-host");
+/** The key this kind used before the plugin slot (0.12); read as a fallback for one minor. */
+const LEGACY_KEY = "@maplibre-yaml/3d-tiles-host";
+const KIND = "tiles";
+const NAME = "@maplibre-yaml/3d-tiles";
 
-interface Slot {
-  host?: TilesHost;
-  listeners: Set<(host: TilesHost) => void>;
-}
-
-function slot(): Slot {
-  const g = globalThis as unknown as Record<symbol, Slot | undefined>;
-  let s = g[SLOT];
-  if (!s) {
-    s = { listeners: new Set() };
-    g[SLOT] = s;
-  }
-  return s;
+/**
+ * Register the 3D Tiles host: a `registerPlugin` of kind `"tiles"` at the
+ * host's `apiVersion`. Called by the renderer package's `register` entry
+ * (which writes the slot directly, in the same shape); pages never need to
+ * call it themselves. Idempotent for the same host; a second, different
+ * host is kept in the slot's list and reported once, and the first stays in
+ * use.
+ *
+ * @experimental
+ */
+export function registerTilesHost(host: TilesHost): void {
+  bridgeLegacySlot<TilesHost>(KIND, LEGACY_KEY, NAME);
+  registerPlugin({ kind: KIND, protocol: host.apiVersion, name: NAME, version: "unknown", documentVersions: { min: 1 }, impl: host });
 }
 
 /**
- * Register the 3D Tiles host. Called by the renderer package's `register`
- * entry; pages never need to call it themselves.
+ * The registered 3D Tiles host, if any. With `documentVersion` (the
+ * document's `version:`, 1 when it states none), a host whose plugin does
+ * not understand that version is absent, said once.
  *
  * @experimental
- * @throws when a different host is already registered: two 3D Tiles
- *   renderers on one page would race for the same layers.
  */
-export function registerTilesHost(host: TilesHost): void {
-  const s = slot();
-  if (s.host && s.host !== host) {
-    throw new Error(
-      "[maplibre-yaml] a 3D Tiles host is already registered: load the 3D Tiles renderer once per page."
-    );
-  }
-  if (s.host === host) return;
-  s.host = host;
-  for (const listener of [...s.listeners]) listener(host);
-}
-
-/** The registered 3D Tiles host, if any. @experimental */
-export function getTilesHost(): TilesHost | undefined {
-  return slot().host;
+export function getTilesHost(documentVersion?: number): TilesHost | undefined {
+  bridgeLegacySlot<TilesHost>(KIND, LEGACY_KEY, NAME);
+  const p = documentVersion === undefined ? plugin<TilesHost>(KIND) : pluginForDocument<TilesHost>(KIND, documentVersion);
+  return p?.impl;
 }
 
 /**
@@ -139,18 +142,12 @@ export function getTilesHost(): TilesHost | undefined {
  * @experimental
  */
 export function onTilesHost(listener: (host: TilesHost) => void): () => void {
-  const s = slot();
-  if (s.host) {
-    listener(s.host);
-    return () => {};
-  }
-  s.listeners.add(listener);
-  return () => s.listeners.delete(listener);
+  bridgeLegacySlot<TilesHost>(KIND, LEGACY_KEY, NAME);
+  return onPlugin<TilesHost>(KIND, (p) => listener(p.impl));
 }
 
-/** Test seam: forget the registered host and listeners. @internal */
+/** Test seam: forget every registered plugin and listener, and the pre-slot key. @internal */
 export function resetTilesHostForTests(): void {
-  const s = slot();
-  s.host = undefined;
-  s.listeners.clear();
+  resetLegacySlotForTests(LEGACY_KEY);
+  resetPluginsForTests();
 }

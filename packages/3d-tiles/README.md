@@ -162,6 +162,24 @@ and your site, and set a quota. Google's terms set these rules:
 - Works only with `@maplibre-yaml/core`, which owns the `3d-tiles` source and
   layer.
 
+### How it registers with core
+
+Since core 0.13 the register import goes through core's **plugin slot**: one
+realm-global registry (`globalThis[Symbol.for("@maplibre-yaml/plugins")]`)
+that every optional package registers in, with a list per kind and an
+integer protocol per kind that core checks. This package registers a
+plugin of kind `"tiles"` at **protocol 1** whose `impl` is the tiles host
+(`apiVersion: 1`), declaring that it understands document versions 1 and 2.
+A core that accepts a different protocol says so once on the console and
+draws each `3d-tiles` layer's `fallback:` as it does without the renderer.
+The package's imports from core are types only; it writes the slot's shape
+directly, in whichever order the page loads the two.
+
+For one minor (0.13) the host is also written under the key core 0.12
+read, `Symbol.for("@maplibre-yaml/3d-tiles-host")`, so a page on core 0.12
+still draws; core 0.13 reads that key as a fallback for a renderer from
+0.12. Both go in 0.14.
+
 The camera sync follows maplibre-gl-three's `MapCameraSync` (MIT).
 
 ## License

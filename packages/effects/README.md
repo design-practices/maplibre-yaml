@@ -107,6 +107,25 @@ registerEffect({
 - Hooks into `<ml-map>` from `@maplibre-yaml/core`; `attachEffects(map, …)`
   applies effects to a plain maplibre-gl map rendering an exported style.
 
+### How it registers with core
+
+Since core 0.13 the register import goes through core's **plugin slot**: one
+realm-global registry (`globalThis[Symbol.for("@maplibre-yaml/plugins")]`)
+that every optional package registers in, with a list per kind and an
+integer protocol per kind that core checks. This package registers a
+plugin of kind `"effects"` at **protocol 1** whose `impl` is the effects
+host (`apiVersion: 1`), declaring that it understands document versions 1
+and 2. A core that accepts a different protocol says so once on the
+console and renders the document as if effects were not loaded (static
+layers, one warning), never a broken map. The package imports nothing from
+core at runtime; it writes the slot's shape directly, and a test diffs that
+copy against core's declaration.
+
+For one minor (0.13) the host is also written under the key core read
+before the slot, `Symbol.for("@maplibre-yaml/effects-host")`, so a page on
+core 0.12 or earlier still attaches; core 0.13 reads that key as a
+fallback for an effects package from before the slot. Both go in 0.14.
+
 The full guide covers the `EffectInput` struct, GLSL helpers, export, loading
 from a CDN and the backend's limits:
 [Effects (experimental)](https://docs.maplibre-yaml.org/guides/effects/).

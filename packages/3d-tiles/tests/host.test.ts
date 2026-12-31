@@ -8,9 +8,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTilesHost, installTilesHost, meetsFloor, tilesetUrl, attributionId, GOOGLE_TILES_ROOT, TilesCustomLayer } from "../src/host";
 import { registerHost, registeredHost } from "../src/slot";
-import type { TilesLayerContext, TilesLayerSpec, TilesHost } from "@maplibre-yaml/core";
+import type { Registered, TilesLayerContext, TilesLayerSpec, TilesHost } from "@maplibre-yaml/core";
 
 const SLOT = Symbol.for("@maplibre-yaml/3d-tiles-host");
+const PLUGINS = Symbol.for("@maplibre-yaml/plugins");
 
 function fakeMap(version = "6.12.0") {
   const layers = new Map<string, any>();
@@ -75,6 +76,7 @@ const CITY: TilesLayerSpec = {
 // The scene (three.js) never loads in these tests: onAdd's build waits on it, and a fake gl is no WebGL2.
 beforeEach(() => {
   delete (globalThis as Record<symbol, unknown>)[SLOT];
+  delete (globalThis as Record<symbol, unknown>)[PLUGINS];
 });
 
 describe("the floor and the tileset URL", () => {
@@ -178,8 +180,38 @@ describe("core's slot", () => {
     expect(installTilesHost()).toBe(host);
   });
 
-  it("refuses a second, different host (two renderers would race for the same layers)", () => {
+  it("keeps the first of two different hosts and says so once (two renderers would race for the same layers)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = createTilesHost();
+    registerHost(first);
+    registerHost(first); // idempotent
     registerHost(createTilesHost());
-    expect(() => registerHost(createTilesHost())).toThrow(/already registered/);
+    expect(registeredHost()).toBe(first);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/already registered/);
+    warn.mockRestore();
+  });
+
+  it("registers in core's plugin slot (RFC 2026-12-28-003 §3): kind tiles, protocol 1, document versions 1 to 2, and wakes the kind's listeners", () => {
+    const listener = vi.fn();
+    (globalThis as Record<symbol, unknown>)[PLUGINS] = { protocol: 1, kinds: new Map(), listeners: new Map([["tiles", new Set([listener])]]) };
+    const host = installTilesHost();
+    const slot = (globalThis as Record<symbol, { kinds: Map<string, Registered[]> }>)[PLUGINS]!;
+    const [entry, ...rest] = slot.kinds.get("tiles")!;
+    expect(rest).toEqual([]);
+    expect(entry).toMatchObject({ kind: "tiles", protocol: 1, name: "@maplibre-yaml/3d-tiles", documentVersions: { min: 1, max: 2 }, impl: host });
+    expect(listener).toHaveBeenCalledWith(entry);
+    expect(registeredHost()).toBe(host);
+  });
+
+  it("a slot object another bundle made first (without the fields this version knows) is joined, not replaced", () => {
+    const made = { kinds: new Map(), listeners: new Map() };
+    (globalThis as Record<symbol, unknown>)[PLUGINS] = made;
+    const host = createTilesHost();
+    registerHost(host);
+    expect((globalThis as Record<symbol, unknown>)[PLUGINS]).toBe(made);
+    expect(registeredHost()).toBe(host);
+    // and the pre-slot key is written too, for a core 0.12
+    expect(((globalThis as Record<symbol, unknown>)[SLOT] as { host: TilesHost }).host).toBe(host);
   });
 });
