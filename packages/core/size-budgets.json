@@ -37,7 +37,7 @@
   },
   "tooling": {
     "npm: index.js + static imports": 327460,
-    "npm: register.js + static imports": 238239,
+    "npm: register.js + static imports": 245940,
     "index.browser.js": 724601
   },
   "dts": {
@@ -46,7 +46,7 @@
   "notes": {
     "chunks/protomaps-basemap.js": "10621 = #253 (Protomaps key:, ml-wvt) as measured on its branch; part of the maintainer-approved 0.12 interim raise (2026-12-23). main itself measured 10179 at 75e30fc0.",
     "chunks/sun.js": "4265 = the sun's time parameter (ml-3mwb U6) as measured on its branch: {key} templates in light.sun.date/time and their parse-time checks, over #260's 3379 (main at 4847eea3). Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
-    "npm: register.js + static imports": "238239 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2469 over 235770 (#278 on its branch), the same additions as the index.js closure. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
+    "npm: register.js + static imports": "245940 = re-recorded 2026-12-31 under maintainer approval (ml-9i1b): main at 855c06bf after #338 (brand constants and the consoleWarn helper) and #339 (the plugin slot, a new public API) measured 245,940, 553 over the 238239 + 3% budget although each PR passed on its own. A global triage of size and console behaviour is planned (the console helper costs more in this unminified npm build than in the CDN entry); this record does not pre-empt it. Re-recorded at each release commit like the CDN entry baseline. Previous: 238239 = at the top of the 0.12 effects stack rebased onto main after #278/#258/#259 (ml-3mwb U6-U11, ml-vhbt, ml-5ya9): +2469 over 235770 (#278 on its branch), the same additions as the index.js closure. Maintainer-approved 'raise to measured' for 0.12; re-recorded exactly at the release commit.",
     "npm: index.js + static imports": "327460 = +10434 over 317026: the 0.12 stack since that record (3D Tiles core, effects host changes, #302) plus the pre-0.12 UI review fixes, which tipped it 923 over. Maintainer-approved 'raise to measured' for 0.12 (2026-12-30); re-recorded exactly at the release commit.",
     "chunks/flatgeobuf.js": "24732 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 21416.",
     "chunks/geoparquet.js": "39295 = #277 (FlatGeobuf/GeoParquet decode worker, ml-37r.18) as measured on its branch: the reader chunk is now also the module worker that decodes off the page. Maintainer-approved raise to measured; main measured 36744.",
