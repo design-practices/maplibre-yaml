@@ -38,6 +38,10 @@ three.js — it hands the assembled effect to the mesh's renderer.
 npm install @maplibre-yaml/core @maplibre-yaml/effects maplibre-gl@^6
 ```
 
+Needs `@maplibre-yaml/core` 0.13 or later (declared as an optional peer
+dependency): this package registers through core's plugin slot, which an
+older core does not read. Update the two together.
+
 In your entry file (Vite shown):
 
 ```js

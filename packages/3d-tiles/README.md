@@ -29,8 +29,10 @@ import "@maplibre-yaml/core/register";
 import "@maplibre-yaml/3d-tiles/register"; // draws every <ml-map>'s 3d-tiles layers
 ```
 
-three.js and 3d-tiles-renderer are peer dependencies. This package's code is
-about 4 KB gzip. three.js and 3d-tiles-renderer load the first time a map
+three.js and 3d-tiles-renderer are peer dependencies, and so is
+`@maplibre-yaml/core` 0.13 or later (optional): this package registers
+through core's plugin slot, which core 0.12 does not read, so update the two
+together. This package's code is about 4 KB gzip. three.js and 3d-tiles-renderer load the first time a map
 draws a tileset, not when the page loads.
 
 ### From a CDN (no bundler)

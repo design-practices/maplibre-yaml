@@ -285,6 +285,7 @@ describe("<ml-map> effects auto-attach", () => {
     const el = await mount(true); // a v1 document
     fireLoad(0);
     expect(calls.attach).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 0)); // the slot's words come with the messages chunk
     const said = warn.mock.calls.map((c) => String(c[0]));
     expect(said.filter((m) => /understands document version 2 and later/.test(m))).toHaveLength(1);
     expect(said.some((m) => /@maplibre-yaml\/effects is not loaded/.test(m))).toBe(false);

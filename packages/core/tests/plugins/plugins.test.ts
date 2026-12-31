@@ -6,7 +6,10 @@
  * a list per kind, an integer protocol per kind that core checks, a
  * document-version range per registration, and the pre-slot keys read as a
  * fallback for one minor. The effects and tiles hooks are its kind-shaped
- * faces; the tests here drive both the slot and the faces.
+ * faces; the tests here drive both the slot and the faces. The slot's
+ * words live in the `messages` chunk (plugin-messages.ts), so a message
+ * lands a task after its condition: the tests wait one tick before reading
+ * the console.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { registerPlugin, plugin, onPlugin, resetPluginsForTests, EFFECTS_PROTOCOL, TILES_PROTOCOL, PLUGINS_KEY, type Registered } from "../../src/plugins";
@@ -26,6 +29,9 @@ type RawSlot = {
 };
 const raw = () => (globalThis as unknown as Record<symbol, RawSlot>)[SLOT]!;
 const list = (kind: string) => raw().kinds.get(kind) ?? [];
+
+/** The slot's wording arrives with the messages chunk, a task later. */
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function fakeEffectsHost(types: string[] = ["tonal-hatch"]): EffectsHost {
   return {
@@ -152,7 +158,7 @@ describe("the slot", () => {
     expect(raw().listeners.get("effects")!.size).toBe(1);
   });
 
-  it("the same impl registered again refreshes its entry; a second, different plugin of a kind is kept, reported once, and the first stays in use", () => {
+  it("the same impl registered again refreshes its entry; a second, different plugin of a kind is kept, reported once, and the first stays in use", async () => {
     const host = fakeEffectsHost();
     const listener = vi.fn();
     onPlugin("effects", listener);
@@ -167,18 +173,21 @@ describe("the slot", () => {
     expect(plugin("effects")!.impl).toBe(host);
     expect(listener).toHaveBeenCalledTimes(1); // the plugin in use did not change
     registerPlugin(entry({ name: "third" }));
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/a second effects plugin \(other-effects@0\.2\.0\) is not used: @maplibre-yaml\/effects@0\.2\.1 registered first/);
   });
 
-  it("resetPluginsForTests forgets registrations, listeners and the once-messages", () => {
+  it("resetPluginsForTests forgets registrations, listeners and the once-messages", async () => {
     registerPlugin(entry());
     registerPlugin(entry({ name: "b" }));
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     resetPluginsForTests();
     expect(plugin("effects")).toBeUndefined();
     registerPlugin(entry());
     registerPlugin(entry({ name: "b" }));
+    await tick();
     expect(warn).toHaveBeenCalledTimes(2);
   });
 });
@@ -189,9 +198,10 @@ describe("protocol (RFC §3b)", () => {
     expect(TILES_PROTOCOL).toBe(1);
   });
 
-  it("a protocol outside the accepted range is refused with one error naming both packages and both numbers, and validation proceeds as without a plugin", () => {
+  it("a protocol outside the accepted range is refused with one error naming both packages and both numbers, and validation proceeds as without a plugin", async () => {
     expect(registerPlugin(entry({ protocol: 2, version: "9.0.0" }))).toBe(false);
     expect(plugin("effects")).toBeUndefined();
+    await tick();
     expect(error).toHaveBeenCalledTimes(1);
     const said = String(error.mock.calls[0]![0]);
     expect(said).toMatch(/@maplibre-yaml\/effects@9\.0\.0 speaks effects protocol 2/);
@@ -199,6 +209,7 @@ describe("protocol (RFC §3b)", () => {
     expect(said).toMatch(/update @maplibre-yaml\/core/);
     // Said once, however often the plugin retries.
     registerPlugin(entry({ protocol: 2, version: "9.0.0" }));
+    await tick();
     expect(error).toHaveBeenCalledTimes(1);
     // Today's fallback: the effect block is an open object and the document
     // carries the one "not loaded" warning.
@@ -207,25 +218,28 @@ describe("protocol (RFC §3b)", () => {
     expect(result.warnings.filter((w) => /not loaded/.test(w.message))).toHaveLength(1);
     // An older plugin (below the range) names the plugin as the one to update.
     registerPlugin(entry({ protocol: 0, name: "old-effects", version: "0.0.1" }));
+    await tick();
     expect(String(error.mock.calls[1]![0])).toMatch(/update old-effects/);
     expect(registerPlugin(entry({ protocol: 1.5 }))).toBe(false);
   });
 
-  it("a kind core has no contract for is stored at any protocol", () => {
+  it("a kind core has no contract for is stored at any protocol", async () => {
     const e: Registered = { kind: "models", protocol: 7, name: "m", version: "1", documentVersions: { min: 1 }, impl: {} };
     expect(registerPlugin(e)).toBe(true);
     expect(plugin("models")).toBe(e);
+    await tick();
     expect(error).not.toHaveBeenCalled();
   });
 });
 
 describe("document versions (RFC §8.3)", () => {
-  it("a document outside the plugin's range sees no plugin, said once per version", () => {
+  it("a document outside the plugin's range sees no plugin, said once per version", async () => {
     const e = entry({ documentVersions: { min: 2 } });
     registerPlugin(e);
     expect(plugin("effects", 2)).toBe(e);
     expect(plugin("effects", 1)).toBeUndefined();
     expect(plugin("effects", 1)).toBeUndefined();
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/@maplibre-yaml\/effects@0\.2\.0 understands document version 2 and later; this document is version 1: effects plugin not used/);
     expect(getEffectsHost(1)).toBeUndefined();
@@ -233,24 +247,27 @@ describe("document versions (RFC §8.3)", () => {
     expect(getEffectsHost()).toBe(e.impl);
   });
 
-  it("max bounds it too, and the range reads as one number when min equals max", () => {
+  it("max bounds it too, and the range reads as one number when min equals max", async () => {
     registerPlugin(entry({ documentVersions: { min: 1, max: 1 } }));
     expect(plugin("effects", 2)).toBeUndefined();
+    await tick();
     expect(String(warn.mock.calls[0]![0])).toMatch(/understands document version 1;/);
     expect(plugin("effects", 1)).toBeDefined();
     resetPluginsForTests();
     registerPlugin(entry({ documentVersions: { min: 1, max: 2 } }));
     expect(plugin("effects", 3)).toBeUndefined();
+    await tick();
     expect(String(warn.mock.calls[1]![0])).toMatch(/understands document version 1 to 2;/);
   });
 
-  it("the parser's effect checks read the host for the document's version: a plugin for v2 only does not check a v1 layer's effect", () => {
+  it("the parser's effect checks read the host for the document's version: a plugin for v2 only does not check a v1 layer's effect", async () => {
     const validate = vi.fn(() => [{ path: ["type"], message: "pinned backend does not draw fill-extrusion", severity: "warning" as const }]);
     registerPlugin(entry({ documentVersions: { min: 2 }, impl: { ...fakeEffectsHost(), validate } }));
     const result = YAMLParser.safeParseMapBlock(V1());
     expect(result.success, JSON.stringify(result.errors)).toBe(true);
     // The warning walker found no host for version 1; the schema refine (which has no version) still ran.
     expect(result.warnings.some((w) => /pinned backend/.test(w.message))).toBe(false);
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/document version 2 and later/);
   });
@@ -271,7 +288,7 @@ describe("the effects and tiles faces", () => {
     expect(p.name).toBe("@maplibre-yaml/effects");
   });
 
-  it("registerTilesHost / getTilesHost / onTilesHost are the slot's tiles kind, apart from effects", () => {
+  it("registerTilesHost / getTilesHost / onTilesHost are the slot's tiles kind, apart from effects", async () => {
     const seen: TilesHost[] = [];
     onTilesHost((h) => seen.push(h));
     const host = fakeTilesHost();
@@ -283,6 +300,7 @@ describe("the effects and tiles faces", () => {
     const second = fakeTilesHost();
     registerTilesHost(second);
     expect(getTilesHost()).toBe(host);
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/second tiles plugin/);
   });
@@ -329,12 +347,13 @@ describe("the pre-slot keys (one-minor fallback)", () => {
     expect(getEffectsHost()).toBe(host);
   });
 
-  it("the slot wins over the old key, and the same host under both keys is one registration", () => {
+  it("the slot wins over the old key, and the same host under both keys is one registration", async () => {
     const inSlot = fakeEffectsHost();
     registerEffectsHost(inSlot);
     oldEffectsInstall(fakeEffectsHost());
     expect(getEffectsHost()).toBe(inSlot);
     expect(list("effects")).toHaveLength(1);
+    await tick();
     expect(warn).not.toHaveBeenCalled();
     oldEffectsInstall(inSlot);
     expect(list("effects")).toHaveLength(1);

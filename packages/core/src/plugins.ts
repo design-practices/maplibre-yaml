@@ -43,6 +43,8 @@
  */
 
 import type { ZodTypeAny } from "zod/v3";
+import { loadMessages } from "./components/messages-slot";
+import type { PluginMessageCode } from "./plugin-messages";
 
 /** The slot's realm-global key. Becomes the new brand's key at the rename (RFC §8.5). */
 export const PLUGINS_KEY = "@maplibre-yaml/plugins";
@@ -116,12 +118,12 @@ const SLOT = Symbol.for(PLUGINS_KEY);
 
 const slot = (): PluginSlot => (g[SLOT] ??= { protocol: 1, kinds: new Map(), listeners: new Map() } as never);
 
-/** Messages this bundle has printed, so each is said once. */
+/** Messages this bundle has said, by key, so each is said once. The words live in the `messages` chunk (plugin-messages.ts). */
 const said = new Set<string>();
-function once(key: string, level: "warn" | "error", message: string): void {
+function once(key: string, level: "warn" | "error", code: PluginMessageCode, p: (string | number | undefined)[]): void {
   if (said.has(key)) return;
   said.add(key);
-  console[level](`[maplibre-yaml] ${message}`);
+  void loadMessages().then((m) => m && console[level](`[maplibre-yaml] ${m.pluginMessage(code, p)}`));
 }
 
 /**
@@ -142,7 +144,7 @@ export function registerPlugin(e: Registered): boolean {
   const max = ACCEPTED[e.kind];
   const p = e.protocol;
   if (max !== undefined && !(p >= 1 && p <= max && p % 1 === 0)) {
-    once(`p${e.kind}${e.name}${p}`, "error", `${e.name}@${e.version} speaks ${e.kind} protocol ${p}; @maplibre-yaml/core accepts 1 to ${max}. Not used: update ${p > max ? "@maplibre-yaml/core" : e.name}.`);
+    once(`p${e.kind}${e.name}${p}`, "error", "protocol", [e.name, e.version, e.kind, p, max]);
     return false;
   }
   const s = slot();
@@ -152,7 +154,7 @@ export function registerPlugin(e: Registered): boolean {
   if (at >= 0) list[at] = e;
   else if (list.push(e) > 1) {
     const f = list[0]!;
-    once(`s${e.kind}`, "warn", `a second ${e.kind} plugin (${e.name}@${e.version}) is not used: ${f.name}@${f.version} registered first.`);
+    once(`s${e.kind}`, "warn", "second", [e.name, e.version, e.kind, f.name, f.version]);
   } else s.listeners.get(e.kind)?.forEach((l) => l(e));
   return true;
 }
@@ -170,11 +172,7 @@ export function plugin<I = unknown>(kind: PluginKind, documentVersion?: number):
   if (p && documentVersion !== undefined) {
     const { min, max } = p.documentVersions;
     if (documentVersion < min || (max !== undefined && documentVersion > max)) {
-      once(
-        `d${kind}${p.name}${documentVersion}`,
-        "warn",
-        `${p.name}@${p.version} understands document version ${min}${max === undefined ? " and later" : max === min ? "" : ` to ${max}`}; this document is version ${documentVersion}: ${kind} plugin not used.`
-      );
+      once(`d${kind}${p.name}${documentVersion}`, "warn", "version", [p.name, p.version, kind, documentVersion, min, max]);
       return undefined;
     }
   }

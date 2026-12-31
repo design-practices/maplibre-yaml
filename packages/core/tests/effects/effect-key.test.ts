@@ -354,7 +354,7 @@ layers:
 });
 
 describe("effects host hook", () => {
-  it("is one slot per realm, keeps the first of two different hosts (said once), and notifies late subscribers", () => {
+  it("is one slot per realm, keeps the first of two different hosts (said once), and notifies late subscribers", async () => {
     const seen: EffectsHost[] = [];
     const unsubscribe = onEffectsHost((h) => seen.push(h));
     const host = fakeHost();
@@ -368,6 +368,7 @@ describe("effects host hook", () => {
     registerEffectsHost(fakeHost());
     expect(getEffectsHost()).toBe(host);
     expect(seen).toEqual([host]);
+    await new Promise((r) => setTimeout(r, 0)); // the slot's words come with the messages chunk
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/second effects plugin/);
     warn.mockRestore();
