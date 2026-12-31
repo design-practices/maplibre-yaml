@@ -175,10 +175,10 @@ draws each `3d-tiles` layer's `fallback:` as it does without the renderer.
 The package's imports from core are types only; it writes the slot's shape
 directly, in whichever order the page loads the two.
 
-For one minor (0.13) the host is also written under the key core 0.12
-read, `Symbol.for("@maplibre-yaml/3d-tiles-host")`, so a page on core 0.12
-still draws; core 0.13 reads that key as a fallback for a renderer from
-0.12. Both go in 0.14.
+Core 0.12 read a key of its own (`Symbol.for("@maplibre-yaml/3d-tiles-host")`)
+and does not see this registration: update core alongside this package.
+Core 0.13 still reads that key for one minor, so a renderer from 0.12
+draws on a new core; that fallback goes in 0.14.
 
 The camera sync follows maplibre-gl-three's `MapCameraSync` (MIT).
 

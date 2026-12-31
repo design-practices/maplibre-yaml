@@ -121,10 +121,10 @@ layers, one warning), never a broken map. The package imports nothing from
 core at runtime; it writes the slot's shape directly, and a test diffs that
 copy against core's declaration.
 
-For one minor (0.13) the host is also written under the key core read
-before the slot, `Symbol.for("@maplibre-yaml/effects-host")`, so a page on
-core 0.12 or earlier still attaches; core 0.13 reads that key as a
-fallback for an effects package from before the slot. Both go in 0.14.
+A core before 0.13 read a key of its own (`Symbol.for("@maplibre-yaml/effects-host")`)
+and does not see this registration: update core alongside this package.
+Core 0.13 still reads that key for one minor, so an effects package from
+before the slot attaches on a new core; that fallback goes in 0.14.
 
 The full guide covers the `EffectInput` struct, GLSL helpers, export, loading
 from a CDN and the backend's limits:

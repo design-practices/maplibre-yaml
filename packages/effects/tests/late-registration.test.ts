@@ -16,7 +16,8 @@ import { registerEffect, attachEffects, getAttachedEffects, EffectRegistry, atta
 import type { Backend, BackendHandle, EffectDefinition } from "../src/contract";
 import { resetWarnings } from "../src/log";
 
-const SLOT = Symbol.for("@maplibre-yaml/effects-host");
+/** Core's plugin slot (core's plugins.ts): where an <ml-map> waits for an effects plugin. */
+const SLOT = Symbol.for("@maplibre-yaml/plugins");
 
 /** A backend that attaches anything, and records what it attached. */
 function fakeBackend() {
@@ -57,14 +58,22 @@ describe("an effect registered after its map attached (ml-wyxo)", () => {
     const map = {} as MapLibreMap;
     const g = globalThis as unknown as Record<symbol, unknown>;
     let handle: ReturnType<typeof attachEffects> | undefined;
+    type Entry = { impl: { attach: (m: MapLibreMap, l: unknown[]) => ReturnType<typeof attachEffects> } };
     g[SLOT] = {
-      listeners: new Set([
-        (host: { attach: (m: MapLibreMap, l: unknown[]) => ReturnType<typeof attachEffects> }) => {
-          handle = host.attach(map, [
-            { layerId: "roads-glow", effect: { type: "wyxo-stream" } },
-            { layerId: "buildings", effect: { type: "wyxo-look", gain: 2 } },
-          ]);
-        },
+      protocol: 1,
+      kinds: new Map(),
+      listeners: new Map([
+        [
+          "effects",
+          new Set([
+            (p: Entry) => {
+              handle = p.impl.attach(map, [
+                { layerId: "roads-glow", effect: { type: "wyxo-stream" } },
+                { layerId: "buildings", effect: { type: "wyxo-look", gain: 2 } },
+              ]);
+            },
+          ]),
+        ],
       ]),
     };
     const { backend, attached } = fakeBackend();

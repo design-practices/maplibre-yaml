@@ -140,12 +140,9 @@ function once(key: string, level: "warn" | "error", message: string): void {
  */
 export function registerPlugin(e: Registered): boolean {
   const max = ACCEPTED[e.kind];
-  if (max !== undefined && !(Number.isInteger(e.protocol) && e.protocol >= 1 && e.protocol <= max)) {
-    once(
-      `p${e.kind}${e.name}${e.protocol}`,
-      "error",
-      `${e.name}@${e.version} speaks ${e.kind} protocol ${e.protocol}; @maplibre-yaml/core accepts 1 to ${max}. The plugin is not used: update ${e.protocol > max ? "@maplibre-yaml/core" : e.name}.`
-    );
+  const p = e.protocol;
+  if (max !== undefined && !(p >= 1 && p <= max && p % 1 === 0)) {
+    once(`p${e.kind}${e.name}${p}`, "error", `${e.name}@${e.version} speaks ${e.kind} protocol ${p}; @maplibre-yaml/core accepts 1 to ${max}. Not used: update ${p > max ? "@maplibre-yaml/core" : e.name}.`);
     return false;
   }
   const s = slot();
@@ -154,8 +151,8 @@ export function registerPlugin(e: Registered): boolean {
   const at = list.findIndex((r) => r.impl === e.impl);
   if (at >= 0) list[at] = e;
   else if (list.push(e) > 1) {
-    const first = list[0]!;
-    once(`s${e.kind}`, "warn", `a second ${e.kind} plugin (${e.name}@${e.version}) is not used: ${first.name}@${first.version} registered first.`);
+    const f = list[0]!;
+    once(`s${e.kind}`, "warn", `a second ${e.kind} plugin (${e.name}@${e.version}) is not used: ${f.name}@${f.version} registered first.`);
   } else s.listeners.get(e.kind)?.forEach((l) => l(e));
   return true;
 }
@@ -176,7 +173,7 @@ export function plugin<I = unknown>(kind: PluginKind, documentVersion?: number):
       once(
         `d${kind}${p.name}${documentVersion}`,
         "warn",
-        `${p.name}@${p.version} understands document version ${min}${max === undefined ? " and later" : max === min ? "" : ` to ${max}`}; this document is version ${documentVersion}, so the ${kind} plugin is not used for it.`
+        `${p.name}@${p.version} understands document version ${min}${max === undefined ? " and later" : max === min ? "" : ` to ${max}`}; this document is version ${documentVersion}: ${kind} plugin not used.`
       );
       return undefined;
     }

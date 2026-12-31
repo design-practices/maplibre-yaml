@@ -14,9 +14,10 @@
  * loads); `tests/plugin-slot.test.ts` diffs the mirror against core's
  * declaration.
  *
- * For one minor the host is also written under the key core read before
- * the slot (`Symbol.for("@maplibre-yaml/effects-host")`, core 0.7 to 0.12),
- * so a page on an older core still attaches.
+ * A core before 0.13 read another key (`Symbol.for("@maplibre-yaml/effects-host")`)
+ * and does not see this registration: update core alongside this package.
+ * Core 0.13 still reads that key for one minor, so an older copy of this
+ * package on a new core attaches.
  *
  * @experimental
  */
@@ -104,20 +105,15 @@ interface DocumentVersions {
   max?: number;
 }
 
-/** Mirrors core's `Registered` (plugins.ts); tests/plugin-slot.test.ts diffs the two. @experimental */
+/** Mirrors core's `Registered` (plugins.ts, documented there); tests/plugin-slot.test.ts diffs the two. @experimental */
 export interface RegisteredV1<I = unknown> {
   kind: PluginKind;
-  /** The kind's protocol this registration speaks (an integer). */
   protocol: number;
-  /** The plugin's package name, for messages. */
   name: string;
-  /** The plugin's package version, for messages. */
   version: string;
   documentVersions: DocumentVersions;
   impl: I;
-  /** Param schemas by type name, for parse-time validation (optional, read by a later protocol). */
   paramSchemas?: Record<string, ZodTypeAny>;
-  /** JSON Schema fragments by type name, for editors (optional, read by a later protocol). */
   jsonSchema?: Record<string, Record<string, unknown>>;
 }
 
@@ -128,52 +124,39 @@ interface PluginSlotV1 {
   listeners: Map<PluginKind, Set<(p: RegisteredV1) => void>>;
 }
 
-/** The pre-slot key's value (core 0.7 to 0.12). */
-interface LegacySlot {
-  host?: EffectsHostV1;
-  listeners: Set<(host: EffectsHostV1) => void>;
-}
-
 let installed: EffectsHostV1 | null = null;
 
 /**
- * Register the default-registry host where core looks for it: an
- * `"effects"` plugin at protocol {@link EFFECTS_PLUGIN_PROTOCOL} in core's
- * plugin slot, and (for one minor) the same host under the pre-slot key.
- * Idempotent; returns the installed host. A *different* host already
- * registered (a second copy of this package) is left in place — two
- * runtimes must not race for the same layers — and reported once.
+ * Register the default-registry host in core's plugin slot (kind
+ * `effects`, protocol 1). Idempotent; returns the installed host. A
+ * *different* host already registered (a second copy of this package) is
+ * left in place — two runtimes must not race for the same layers — and
+ * reported once. Needs core 0.13+ (see the module notes).
  *
  * @experimental
  */
 export function installEffectsHost(): EffectsHostV1 {
   if (installed) return installed;
-  const g = globalThis as unknown as Record<symbol, PluginSlotV1 & LegacySlot>;
-  const slot: PluginSlotV1 = (g[Symbol.for("@maplibre-yaml/plugins")] ??= { protocol: 1, kinds: new Map(), listeners: new Map() } as never);
-  const first = slot.kinds.get("effects")?.[0];
-  if (first) {
+  const g = globalThis as unknown as Record<symbol, PluginSlotV1>;
+  const slot = (g[Symbol.for("@maplibre-yaml/plugins")] ??= { protocol: 1, kinds: new Map(), listeners: new Map() });
+  installed = slot.kinds.get("effects")?.[0]?.impl as EffectsHostV1 | undefined ?? null;
+  if (installed) {
     console.warn(
       "[effects] another copy of @maplibre-yaml/effects already registered with core; " +
         "this copy's registry is not used. Load the package once per page."
     );
-    return (installed = first.impl as EffectsHostV1);
+    return installed;
   }
-  const host = (installed = createEffectsHost());
+  installed = createEffectsHost();
   const entry: RegisteredV1<EffectsHostV1> = {
     kind: "effects",
     protocol: EFFECTS_PLUGIN_PROTOCOL,
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
     documentVersions: { min: 1, max: 2 },
-    impl: host,
+    impl: installed,
   };
   slot.kinds.set("effects", [entry]);
   slot.listeners.get("effects")?.forEach((l) => l(entry));
-  // One minor (core ≤ 0.12 reads only this key): the same host, once.
-  const old: LegacySlot = (g[Symbol.for("@maplibre-yaml/effects-host")] ??= { listeners: new Set() } as never);
-  if (!old.host) {
-    old.host = host;
-    old.listeners.forEach((l) => l(host));
-  }
-  return host;
+  return installed;
 }

@@ -227,7 +227,7 @@ describe("document versions (RFC §8.3)", () => {
     expect(plugin("effects", 1)).toBeUndefined();
     expect(plugin("effects", 1)).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/@maplibre-yaml\/effects@0\.2\.0 understands document version 2 and later; this document is version 1, so the effects plugin is not used/);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/@maplibre-yaml\/effects@0\.2\.0 understands document version 2 and later; this document is version 1: effects plugin not used/);
     expect(getEffectsHost(1)).toBeUndefined();
     expect(getEffectsHost(2)).toBe(e.impl);
     expect(getEffectsHost()).toBe(e.impl);

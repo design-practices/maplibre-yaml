@@ -75,7 +75,7 @@ describe("installEffectsHost registers through the slot", () => {
     delete g[LEGACY];
   });
 
-  it("one 'effects' entry at protocol 1 with the document versions it understands, the kind's listeners woken, and the pre-slot key written too", async () => {
+  it("one 'effects' entry at protocol 1 with the document versions it understands, the kind's listeners woken; the pre-slot key is core's business, not written here", async () => {
     const installEffectsHost = await fresh();
     const fromCore = vi.fn();
     const fromOldCore = vi.fn();
@@ -94,8 +94,8 @@ describe("installEffectsHost registers through the slot", () => {
     });
     expect(typeof entries[0]!.version).toBe("string");
     expect(fromCore).toHaveBeenCalledWith(entries[0]);
-    expect((g[LEGACY] as Legacy).host).toBe(host);
-    expect(fromOldCore).toHaveBeenCalledWith(host);
+    expect((g[LEGACY] as Legacy).host).toBeUndefined();
+    expect(fromOldCore).not.toHaveBeenCalled();
     expect(host.apiVersion).toBe(1);
     expect(warn).not.toHaveBeenCalled();
     // Installing again is a no-op (the module keeps the host it made).

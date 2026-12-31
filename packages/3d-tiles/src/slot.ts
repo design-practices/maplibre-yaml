@@ -12,9 +12,10 @@
  * import of core (its imports from core are types only) and works with
  * whichever core bundle the page loaded (npm or CDN), in either order.
  *
- * For one minor the same host is also put under the key core 0.12 read
- * (`Symbol.for("@maplibre-yaml/3d-tiles-host")`), so a page on that core
- * still draws.
+ * Core 0.12 read another key (`Symbol.for("@maplibre-yaml/3d-tiles-host")`)
+ * and does not see this registration: update core alongside this package.
+ * Core 0.13 still reads that key for one minor, so a renderer from 0.12 on
+ * a new core draws.
  */
 
 import type { Registered, TilesHost } from "@maplibre-yaml/core";
@@ -29,22 +30,14 @@ interface PluginSlot {
   listeners: Map<string, Set<(p: Registered) => void>>;
 }
 
-/** The pre-slot key's value (core 0.12). */
-interface LegacySlot {
-  host?: TilesHost;
-  listeners: Set<(host: TilesHost) => void>;
-}
-
-const g = globalThis as unknown as Record<symbol, PluginSlot & LegacySlot>;
-const slot = (): PluginSlot => (g[Symbol.for("@maplibre-yaml/plugins")] ??= { protocol: 1, kinds: new Map(), listeners: new Map() } as never);
-const old = (): LegacySlot => (g[Symbol.for("@maplibre-yaml/3d-tiles-host")] ??= { listeners: new Set() } as never);
+const g = globalThis as unknown as Record<symbol, PluginSlot>;
+const slot = (): PluginSlot => (g[Symbol.for("@maplibre-yaml/plugins")] ??= { protocol: 1, kinds: new Map(), listeners: new Map() });
 
 /**
  * Register `host` as the page's `"tiles"` plugin and wake every map waiting
- * for one; also put it under the pre-slot key for a core 0.12. Idempotent
- * for the same host. A *different* host already registered (two renderers
- * on one page would race for the same layers) is left in place and
- * reported once, as core's `registerTilesHost` does.
+ * for one. Idempotent for the same host. A *different* host already
+ * registered (two renderers on one page would race for the same layers) is
+ * left in place and reported once, as core's `registerTilesHost` does.
  */
 export function registerHost(host: TilesHost): void {
   const s = slot();
@@ -63,14 +56,9 @@ export function registerHost(host: TilesHost): void {
   };
   s.kinds.set("tiles", [entry]);
   s.listeners.get("tiles")?.forEach((l) => l(entry));
-  const o = old();
-  if (!o.host) {
-    o.host = host;
-    o.listeners.forEach((l) => l(host));
-  }
 }
 
-/** The host in core's slot (or, from an older renderer, the pre-slot key), if any. */
+/** The host in core's slot, if any. */
 export function registeredHost(): TilesHost | undefined {
-  return (slot().kinds.get("tiles")?.[0]?.impl as TilesHost | undefined) ?? old().host;
+  return slot().kinds.get("tiles")?.[0]?.impl as TilesHost | undefined;
 }

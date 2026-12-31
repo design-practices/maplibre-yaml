@@ -169,14 +169,17 @@ describe("addLayer", () => {
 });
 
 describe("core's slot", () => {
-  it("installTilesHost registers once in the slot core reads, and wakes the maps waiting there", () => {
+  it("installTilesHost registers once in the slot core reads, and wakes the maps waiting there; the pre-slot key is core's business, not written here", () => {
     const listener = vi.fn();
-    (globalThis as Record<symbol, unknown>)[SLOT] = { listeners: new Set([listener]) };
+    const oldListener = vi.fn();
+    (globalThis as Record<symbol, unknown>)[PLUGINS] = { protocol: 1, kinds: new Map(), listeners: new Map([["tiles", new Set([listener])]]) };
+    (globalThis as Record<symbol, unknown>)[SLOT] = { listeners: new Set([oldListener]) };
     const host = installTilesHost();
     expect(registeredHost()).toBe(host);
-    expect(((globalThis as Record<symbol, unknown>)[SLOT] as { host: TilesHost }).host).toBe(host);
+    expect(((globalThis as Record<symbol, unknown>)[SLOT] as { host?: TilesHost }).host).toBeUndefined();
+    expect(oldListener).not.toHaveBeenCalled();
     expect(host.apiVersion).toBe(1);
-    expect(listener).toHaveBeenCalledWith(host);
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ kind: "tiles", impl: host }));
     expect(installTilesHost()).toBe(host);
   });
 
@@ -211,7 +214,5 @@ describe("core's slot", () => {
     registerHost(host);
     expect((globalThis as Record<symbol, unknown>)[PLUGINS]).toBe(made);
     expect(registeredHost()).toBe(host);
-    // and the pre-slot key is written too, for a core 0.12
-    expect(((globalThis as Record<symbol, unknown>)[SLOT] as { host: TilesHost }).host).toBe(host);
   });
 });
