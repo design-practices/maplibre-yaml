@@ -2,14 +2,14 @@
 title: "ADR-002: Split core into a document package and a browser runtime, with formats and effects as standalone plugins, and rename the framework"
 type: adr
 date: 2026-12-06
-revised: 2026-12-28
+revised: 2026-12-31
 status: proposed
 ---
 
 # ADR-002: Split `core` into a document package and a browser runtime, with formats and effects as standalone plugins, and rename the framework
 
 - **Status:** Proposed. Nothing in this record is decided until the maintainer marks it accepted; the open questions at the end are real.
-- **Dates:** drafted 2026-12-06; revised 2026-12-23 (effects as a standalone plugin); revised 2026-12-28 (facts re-measured on `main` at `fce47ca6`, structural decisions sharpened, naming reopened, Python deferred).
+- **Dates:** drafted 2026-12-06; revised 2026-12-23 (effects as a standalone plugin); revised 2026-12-28 (facts re-measured on `main` at `fce47ca6`, structural decisions sharpened, naming reopened, Python deferred); revised 2026-12-31 (section 4 rewritten against `@maplibre-yaml/effects` 0.2.0 and core 0.12.0 as shipped).
 - **Deciders:** Mario.
 - **Applies after:** 0.12. Only the upstream offers start before then. The 0.12 effects work (`docs/plans/2026-12-24-001-feat-effects-gallery-sun-shadows-plan.md`, `docs/plans/2026-12-27-001-feat-unified-effects-contract-plan.md`) ships first and is not reshaped by this record.
 - **Companions:** `docs/plans/2026-12-28-002-package-map-and-upstream.md` (package map and upstream list). ADR-001 (`docs/brainstorms/2026-07-15-tangram-style-replication.md`) remains the governing rule for *what goes where*: the erasability test (sugar compiles away; deviations ship runtime JavaScript; products need a server). This record decides *how the packages are cut and named* along that line.
@@ -143,18 +143,27 @@ Parse YAML, JSON and TOML. Validate against the schemas with plain-language diag
 
 ### 4. Effects, as a standalone rendering plugin
 
-Named, parameterized shaders that enhance an ordinary static layer or the whole frame. `effect: { type: blueprint, grid: 4 }` on a `fill-extrusion` layer; `runtime.screen: [{ type: grain }]` for the frame.
+Named, parameterized shaders that enhance an ordinary static layer or the whole frame. `effect: { type: blueprint, grid: 4 }` on a `fill-extrusion`, `fill`, `line` or `3d-tiles` layer; `runtime.screen: [{ type: grain }]` for the frame; `runtime.lighting: { shadows: {} }` for ground shadows under the document's light.
 
-**As it stands (0.1.3, 2026-12-28):** the contract (`registerEffect({ type, backend, params, uniforms, fragment, fallback })`, params as zod, the shader as one `effect_color(EffectInput)` fragment plus GLSL helpers); backends for extrusions, fills, lines and screen passes; built-ins `tonal-hatch` and `blueprint` plus six screen passes; zoom expressions on any number param; `attachEffects(map, …)` for plain maplibre-gl maps; the host slot for `<ml-map>`. Needs maplibre-gl 5+ and WebGL2; Mercator only; dropped on export.
+**As shipped (`@maplibre-yaml/effects` 0.2.0 with core 0.12.0, 2026-12-31):**
 
-**In flight for 0.12, not reshaped here:** five gallery looks, `light.sun` time parameters, ground shadows under `runtime.lighting`, and a unified contract across geometry kinds and projections with a documented portable GLSL subset so a second shader target stays possible. The effects section of this record is rewritten after that work lands.
+- *The contract.* `registerEffect({ type, params, uniforms, fragment, fallback, backend? })`: params as zod, the shader as one `effect_color(EffectInput)` fragment in GLSL ES 3.0, plus the shared helpers (`hash`, `noise`, `tonal`, `edge_px`, `outline`, `frame`, `luma`, `bayer`, `glow`, `tonal_cell`). One effect is written once and applied anywhere: `backend:` is optional and the layer type picks the backend; an input a geometry kind lacks reads a neutral value. The `i.*` inputs are `uv`, `faceSize`, `normal`, `diffuse`, `height`, `isRoof`, `screen`, `time`, `world`, `sun`, `lit`, `feature`, `camera`, `edge`, `along`, `across`, `width`, `block`, `color`, `frameUv`, `frameSize`, `attr`, `has`. Registration warns on anything outside the portable subset (`#extension`, `#version`, precision qualifiers, `gl_*`, fields or helpers the contract does not name), so a second shader target stays possible. Any number param can be a zoom expression, re-read every frame.
+- *Backends.* Five: extrusions (`fill-extrusion`), fills (`fill`), lines (`line`), screen (the frame), tiles (`3d-tiles`, which hands the assembled GLSL to the `@maplibre-yaml/3d-tiles` mesh and carries no three.js). Each is a lazy chunk.
+- *Built-ins.* `tonal-hatch` and `blueprint` for the layer kinds; `bloom`, `grain`, `vignette`, `palette`, `edges`, `pixelate` as screen passes. No gallery "look" is a built-in; the looks are documents.
+- *Requirements and the matrix.* Peer `maplibre-gl ^5.0.0 || ^6.4.1` and WebGL2; below maplibre-gl 5 or without WebGL2 every kind refuses with one reason. Mercator is built for every kind from 5.0; the globe is built for every kind from 5.24 (ground shadows on the globe draw only where MapLibre renders flat); terrain is pending for every kind, with a 6.23 floor. The committed matrix (`contract-matrix.json`) is read by one shared guard, which also suspends an effect while terrain is on. Where a kind is not drawn, the static layer renders with one warning naming the reason.
+- *Document keys.* `effect:` on a layer (v2: `runtime.effect`), `screen:` as an array of at most 8 passes with at most 3 distinct `before:` layers (v2: `runtime.screen`), `lighting.shadows: { color, opacity, layers }` (v2: `runtime.lighting`), all validated through the host slot when a host is present and left open with one `unimplemented` warning when it is not. `light.sun: { date, time, timezone, at, azimuth, altitude }` belongs to the document package: NOAA's solar position, resolved by the live map and by `emit` alike to `light: { anchor: map, position: [1.15, azimuth, 90 − altitude] }`, exact under `--strict`. The effects package derives `i.sun` and `i.lit` from the map's light; the 3D Tiles mesh is lit by the same sun.
+- *On export.* An `effect:` layer emits through `fallback()` (or as authored when no host is loaded, which is always the case under `mlym emit`), as one `exports-with-fallback` loss; `runtime.screen` and `runtime.lighting` have no `style.json` form and are dropped as `no-export` losses. `--strict` refuses both.
+- *The slot today.* `globalThis[Symbol.for("@maplibre-yaml/effects-host")]`, `apiVersion: 1`, with `types()`, `validate(effect, layerType)`, `attach(map, layers, { refuseUrl })`, `lower(effect, layer)` and the additive `validateScene(scene)` and `attachScene(map, scene)`. The 3D Tiles host is a line-for-line copy under its own key. The version is a literal nobody checks and the interface is declared twice; the RFC (`2026-12-28-003`) replaces both slots with the generic plugin slot.
 
 **Rules**
 - Imports neither the document package nor the runtime. The plugin slot protocol is the contract: defined and versioned in the document package, mirrored in the plugin, checked at registration.
 - Publishes JSON Schema fragments for its params so editors can complete them (decision 1).
-- A layer with an effect is always a complete static layer. Without the plugin, under globe or terrain, with WebGL1, or on export, the static layer renders as authored and `emit` uses `fallback()`.
+- A layer with an effect is always a complete static layer. Without the plugin, below the matrix's floors, with WebGL1, or on export, the static layer renders as authored and `emit` uses `fallback()`.
 - Light is split by ADR-001's test: `light` and `light.sun` compile away and belong to the document package; shadows and screen passes ship runtime code and belong here.
+- The contract matrix is data the plugin commits to; a kind moves from pending to built in the plugin's own release, never by a change in the framework.
 - Carries a descriptive "maplibre-" name for the same reason as formats, and belongs under awesome-maplibre's rendering plugins.
+
+**Known drift to fix in the plugin's own docs, not here:** the effects README and four backend docstrings still say "mercator only" and frame effects as `fill-extrusion` only; both predate 0.2.0.
 
 ### Unchanged
 
@@ -199,7 +208,7 @@ Decided 2026-12-29, after looking at how Vega, vis.gl, Astro, MapLibre, D3 and P
 
 ## Prerequisite: cut the current import knots
 
-Measured 2026-12-28:
+Measured 2026-12-28 by hand; re-measured 2026-12-31 by the boundary lint rule (`pnpm lint:boundaries`, 106 warnings on `main` at `0857a8f0`). The live list, the order the families are cut in, and the draft style/runtime-block seam inside the document package are in `docs/plans/2026-12-28-004-import-graph-baseline.md`.
 
 - **Host interfaces.** Twelve files in `formats/` and `data/` import types from `renderer/cloud-host`, `renderer/grid-host`, `renderer/stac-host`. Invert: the plugin defines its options and callback types; the runtime implements them.
 - **Parser → formats.** `parser/source-refs.ts`, `cog-checks.ts`, `format-messages.ts`, `format-checks.ts`, `extension-needs.ts`, `document-text.ts` import detection, column selection, the Protomaps constants, `FormatError` and `getDecoder`. Detection, columns, Protomaps shorthand and the error catalogue move into the document package; `getDecoder` becomes the reader seam.
@@ -218,7 +227,7 @@ The file-level package map, where the in-flight work lands, and the upstream lis
 2. Keep the name reserved (`@nolli` on npm) and verify the remaining handles while logged in. No renaming in code, docs or beads yet.
 
 **After 0.12 ships**
-3. Rewrite the effects section of this record against what landed.
+3. Rewrite the effects section of this record against what landed. Done 2026-12-31.
 4. Add the boundary lint rule in warn mode with the package map as its rule set. Cut the knots until it passes in error mode.
 5. Define the generic plugin slot and the reader interface inside `core`; move effects and the lazy format chunks onto them.
 6. Subpath entries inside `core` that match the future packages, so the split is tested before any rename.

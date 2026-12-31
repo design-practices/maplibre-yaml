@@ -14,53 +14,41 @@
  * (the "on demand" rule). Everything else is a knot. Type-only imports are
  * reported separately: they still cross the boundary in the type graph, but
  * they erase at build time and are cheap to move.
+ *
+ * A second class, reported separately and not linted yet: seam 5 of the
+ * companion §3, the style side of the document package (the style block's
+ * schema, sugar lowering and emitter) importing its runtime-block side
+ * (chapters, popups, legends, live, effects params, state). The file sets
+ * are a draft classification.
+ *
+ * The destination rules, the seam 5 sides and the edge classifier live in
+ * scripts/lib/adr-002-package-map.mjs, shared with the boundary lint rule
+ * (`pnpm lint:boundaries`, bead ml-0vdf.4). Run from a checkout with
+ * node_modules installed: parsing uses the repo's typescript-eslint.
  */
-import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
-import { join, relative, dirname, resolve, posix } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, posix } from "node:path";
+import tseslint from "typescript-eslint";
+import {
+  CORE_SRC,
+  IMPORT_NODE_TYPES,
+  NAMES,
+  SIDE_NAMES,
+  destOf,
+  sideOf,
+  allowedEdge,
+  allowedSeam5,
+  classifyImportNode,
+  resolveImport,
+} from "../../../scripts/lib/adr-002-package-map.mjs";
 
 const root = resolve(process.argv[1], "../../../../");
-const src = join(root, "packages/core/src");
+const src = join(root, CORE_SRC);
 const json = process.argv.includes("--json");
 
-// ---- destination rules (first match wins; paths relative to core/src, posix) ----
-const FILE_RULES = [
-  // document-side files inside otherwise runtime/formats directories
-  [/^components\/student-messages\.ts$/, "D"],
-  [/^scrollytelling\/keys\.ts$/, "D"],
-  [/^formats\/(cog-spec|columns|detect|errors|large-data|describe-failure|protomaps-style)\.ts$/, "D"],
-  [/^formats\/wording\//, "D"],
-  [/^formats\/build-flags\.d\.ts$/, "D"],
-  // runtime-side files inside formats
-  [/^formats\/(cog-runtime|decoders|host-link)\.ts$/, "R"],
-  [/^formats\/lib\/flow\//, "R"],
-  [/^formats\/lib\/geojson-/, "R"],
-  [/^formats\/worker-source\.d\.ts$/, "R"],
-  // formats-plugin files outside formats
-  [/^data\/resolve-stac\.ts$/, "F"],
-  // pure helpers the emitter and classify compile need (found by the first run, 2026-12-28)
-  [/^interactions\/(geometry-bounds|feature-ids)\.ts$/, "D"],
-  [/^data\/(property-names|stac-sites)\.ts$/, "D"],
-  // the Protomaps basemap *applier* talks to a live map; the *style lowering* stays document-side
-  [/^formats\/protomaps-basemap\.ts$/, "R"],
-  // utils that are runtime
-  [/^utils\/event-emitter\.ts$/, "R"],
-  // top-level entries
-  [/^(effects-host|tiles-host|tiles-words|extension-slots|extensions-eager|capabilities)\.ts$/, "D"],
-  [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
-];
-const DIR_RULES = {
-  parser: "D", schemas: "D", model: "D", classify: "D", emitter: "D", convert: "D", export: "D",
-  extensions: "D", i18n: "D", sun: "D", types: "D", utils: "D",
-  components: "R", renderer: "R", data: "R", interactions: "R", scrollytelling: "R", ui: "R",
-  formats: "F",
-};
-const NAMES = { D: "document", R: "runtime", F: "formats" };
-
-function destOf(rel) {
-  for (const [re, d] of FILE_RULES) if (re.test(rel)) return d;
-  const top = rel.split("/")[0];
-  return DIR_RULES[top] ?? "?";
-}
+// ---- destination rules: the shared table (scripts/lib/adr-002-package-map.mjs) ----
+// The boundary lint rule (scripts/lib/eslint-plugin-adr-002.mjs) reads the same
+// table, so `pnpm lint:boundaries` and this report agree by construction.
 
 // ---- walk ----
 const files = [];
@@ -77,56 +65,54 @@ const files = [];
   }
 })(src);
 
-function resolveImport(fromFile, spec) {
-  if (!spec.startsWith(".")) return null; // external
-  const base = resolve(dirname(fromFile), spec.replace(/\.js$/, ""));
-  for (const cand of [base + ".ts", base + ".d.ts", join(base, "index.ts"), base]) {
-    if (existsSync(cand) && statSync(cand).isFile()) return cand;
+// ---- imports, from the real parser (the repo's typescript-eslint), not a regex ----
+// The lint rule sees ESLint's AST of the same shape and classifies each node
+// with the same `classifyImportNode`, so the two counts match.
+const IMPORT_TYPES = new Set(IMPORT_NODE_TYPES);
+function* importNodes(node, visitorKeys) {
+  if (!node || typeof node.type !== "string") return;
+  if (IMPORT_TYPES.has(node.type)) yield node;
+  for (const key of visitorKeys[node.type] ?? []) {
+    const child = node[key];
+    if (Array.isArray(child)) for (const c of child) yield* importNodes(c, visitorKeys);
+    else if (child && typeof child.type === "string") yield* importNodes(child, visitorKeys);
   }
-  return null;
 }
-
-const IMPORT_RE =
-  /(?:^|\n)\s*(import|export)\s+(type\s+)?([^'"\n;]*?)\s*from\s*['"]([^'"]+)['"]|import\s*\(\s*(?:\/\*[^*]*\*\/\s*)*['"]([^'"]+)['"]\s*\)/g;
 
 const edges = [];
 for (const file of files) {
-  const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  const text = readFileSync(file, "utf8");
   const rel = posix.normalize(relative(src, file).split("\\").join("/"));
   const from = destOf(rel);
-  let m;
-  while ((m = IMPORT_RE.exec(text))) {
-    const dynamic = m[5] !== undefined;
-    const spec = dynamic ? m[5] : m[4];
-    const target = resolveImport(file, spec);
+  const { ast, visitorKeys } = tseslint.parser.parseForESLint(text, { sourceType: "module", loc: true, range: true, filePath: file });
+  for (const node of importNodes(ast, visitorKeys)) {
+    const classified = classifyImportNode(node);
+    if (!classified) continue;
+    const target = resolveImport(file, classified.spec);
     if (!target) continue;
     const trel = posix.normalize(relative(src, target).split("\\").join("/"));
     const to = destOf(trel);
-    let kind = dynamic ? "dynamic" : "static";
-    if (!dynamic) {
-      const clause = (m[3] || "").trim();
-      const typeOnly = Boolean(m[2]) || (clause.startsWith("{") && clause.slice(1, -1).split(",").every((s) => /^\s*type\s/.test(s) || s.trim() === ""));
-      if (typeOnly) kind = "type";
-    }
-    const line = text.slice(0, m.index).split("\n").length + (m[0].startsWith("\n") ? 1 : 0);
-    edges.push({ from: rel, fromPkg: from, to: trel, toPkg: to, kind, line });
+    edges.push({
+      from: rel, fromPkg: from, fromSide: sideOf(rel),
+      to: trel, toPkg: to, toSide: sideOf(trel),
+      kind: classified.kind, line: node.loc.start.line,
+    });
   }
 }
 
-function allowed(e) {
-  if (e.fromPkg === e.toPkg) return true;
-  if (e.fromPkg === "R" && e.toPkg === "D") return true;
-  if (e.fromPkg === "R" && e.toPkg === "F" && e.kind === "dynamic") return true;
-  return false;
-}
+const allowed = (e) => allowedEdge(e.fromPkg, e.toPkg, e.kind);
 
 const knots = edges.filter((e) => !allowed(e));
+// Seam 5 (companion §3): style → runtime-block edges inside the document package. Draft classification.
+const seam5 = edges.filter((e) => e.fromPkg === "D" && e.toPkg === "D" && !allowedSeam5(e.fromSide, e.toSide));
 const unmapped = files.map((f) => posix.normalize(relative(src, f))).filter((r) => destOf(r) === "?");
 const byFile = {};
 for (const r of files.map((f) => posix.normalize(relative(src, f)))) (byFile[destOf(r)] ??= 0), byFile[destOf(r)]++;
+const bySide = {};
+for (const r of files.map((f) => posix.normalize(relative(src, f)))) if (destOf(r) === "D") (bySide[sideOf(r)] ??= 0), bySide[sideOf(r)]++;
 
 if (json) {
-  console.log(JSON.stringify({ files: byFile, knots, unmapped }, null, 2));
+  console.log(JSON.stringify({ files: byFile, documentSides: bySide, knots, seam5, unmapped }, null, 2));
   process.exit(0);
 }
 
@@ -153,3 +139,17 @@ for (const [key, g] of Object.entries(groups).sort((a, b) => b[1].items.length -
   }
 }
 if (unmapped.length) console.log(`\n### Unmapped files\n\n${unmapped.map((u) => `- \`${u}\``).join("\n")}`);
+
+// ---- seam 5 ----
+const seamCounts = { static: 0, type: 0, dynamic: 0 };
+for (const e of seam5) seamCounts[e.kind]++;
+console.log(`\n## Seam 5: style → runtime-block inside the document package (draft classification)\n`);
+console.log(`Document files by side: ${Object.entries(bySide).map(([k, v]) => `${SIDE_NAMES[k] ?? k} ${v}`).join(", ")}; style → runtime-block edges ${seam5.length} (static ${seamCounts.static}, type-only ${seamCounts.type}, dynamic ${seamCounts.dynamic}; files involved ${new Set(seam5.map((e) => e.from)).size})\n`);
+{
+  const byFrom = {};
+  for (const e of seam5) (byFrom[e.from] ??= []).push(e);
+  for (const [from, items] of Object.entries(byFrom).sort()) {
+    const targets = items.map((i) => `${i.to}${i.kind === "static" ? "" : ` (${i.kind})`}`);
+    console.log(`- \`${from}\` → ${[...new Set(targets)].map((t) => `\`${t}\``).join(", ")}`);
+  }
+}
