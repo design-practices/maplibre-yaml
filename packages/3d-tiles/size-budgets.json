@@ -11,11 +11,15 @@
     "cdn: index.browser.js + static imports": 4096,
     "cdn: register.browser.js + static imports": 4156,
     "cdn: scene.browser.js (lazy: three.js and 3d-tiles-renderer glue)": 6461,
-    "npm: index.js + static imports": 5676,
-    "npm: register.js + static imports": 5745,
+    "npm: index.js + static imports": 5992,
+    "npm: register.js + static imports": 6061,
     "npm: scene.js (lazy)": 8152
   },
   "dts": {
     "total": 18350
+  },
+  "notes": {
+    "npm: index.js + static imports": "5992 = the plugin slot (ml-0vdf.6, RFC 2026-12-28-003 §3) as measured on its branch: +316 over 5676 for src/slot.ts writing core's plugin slot (kind tiles, protocol 1, document versions) and, for one minor, the pre-slot key too. The CDN entries grew the same and stayed within their allowance. Flagged for the maintainer's review in the PR; the legacy write goes in 0.14 (ml-0vdf.11).",
+    "npm: register.js + static imports": "6061 = the plugin slot as measured on its branch: +316 over 5745, the same addition as the index.js closure (see above)."
   }
 }
