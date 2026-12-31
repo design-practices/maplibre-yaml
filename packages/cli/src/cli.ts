@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { nodeVersionProblem } from './lib/node-version.js';
+import { CLI_NAME } from './lib/brand.js';
 
 // Before anything else: on a Node.js the CLI can't run on, say so plainly
 // instead of failing later inside a dependency (sharp needs 20.9+).
@@ -23,7 +24,7 @@ const packageJsonPath = join(__dirname, '../package.json');
 
 const main = defineCommand({
   meta: {
-    name: 'maplibre-yaml',
+    name: CLI_NAME,
     // Lazy load version to avoid parsing package.json on every run
     get version() {
       return JSON.parse(readFileSync(packageJsonPath, 'utf-8')).version;

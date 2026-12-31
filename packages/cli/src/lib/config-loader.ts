@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYAML } from 'yaml';
+import { CONFIG_FILES } from './brand.js';
 
 export interface ProjectConfig {
   validate?: {
@@ -20,14 +21,6 @@ export interface ProjectConfig {
   };
   configs?: string[];
 }
-
-const CONFIG_FILES = [
-  'maplibre-yaml.config.js',
-  'maplibre-yaml.config.mjs',
-  'maplibre-yaml.config.json',
-  'maplibre-yaml.config.yaml',
-  'maplibre-yaml.config.yml',
-];
 
 /**
  * Load project configuration from file

@@ -12,6 +12,7 @@ import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/re
 import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
 import { CHEVRON_STYLE, CHROME_BOX } from './chrome-style';
+import { consoleWarn } from '../brand';
 
 /**
  * Inline base styles: the chrome's shared box (chrome-style.ts). Core ships
@@ -92,8 +93,8 @@ export class LegendBuilder {
       // A classify layer still computing its breaks fills the legend when its
       // data lands (the renderer redraws it) — nothing is missing yet.
       if (this.hasPendingClassify(layers)) return;
-      console.warn(
-        "[maplibre-yaml] legend: has no entries — add `legend:` to the layers that " +
+      consoleWarn(
+        "legend: has no entries — add `legend:` to the layers that " +
           "should appear, or list `items:` on the legend block. No legend is shown."
       );
       return;

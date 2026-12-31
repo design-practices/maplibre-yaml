@@ -4,6 +4,7 @@
  */
 
 import type { ValidationResult } from '../types.js';
+import { CLI_NAME, REPOSITORY_URL } from './brand.js';
 
 interface SarifLog {
   version: '2.1.0';
@@ -143,9 +144,9 @@ export function formatSARIF(results: ValidationResult[], version: string): strin
       {
         tool: {
           driver: {
-            name: 'maplibre-yaml',
+            name: CLI_NAME,
             version,
-            informationUri: 'https://github.com/design-practices/maplibre-yaml',
+            informationUri: REPOSITORY_URL,
             rules: Array.from(rulesMap.values()),
           },
         },

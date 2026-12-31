@@ -17,6 +17,7 @@
 
 import type { Protocol } from "pmtiles";
 import type { PmtilesHost } from "../../renderer/cloud-host";
+import { BRAND_NAME } from "../../brand";
 
 export { PMTiles, Protocol } from "pmtiles";
 // This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
@@ -30,7 +31,7 @@ export function useHost(host: PmtilesHost): void {
 }
 
 function host(): PmtilesHost {
-  if (!bound) throw new Error("maplibre-yaml: the PMTiles reader ran before core gave it its host (useHost)");
+  if (!bound) throw new Error(`${BRAND_NAME}: the PMTiles reader ran before core gave it its host (useHost)`);
   return bound;
 }
 

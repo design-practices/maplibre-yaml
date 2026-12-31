@@ -34,6 +34,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { safeUrl } from "../utils/html";
 import type { ImageConfig } from "../schemas/map.schema";
+import { consoleWarn } from "../brand";
 
 /**
  * How long one image may take before the document stops waiting for it.
@@ -184,8 +185,8 @@ export function loadDocumentImages(
     const url = typeof config === "string" ? config : config.url;
     const gated = safeUrl(url);
     if (gated === null) {
-      console.warn(
-        `[maplibre-yaml] Dropping image "${name}" with unsafe URL scheme: ${url}`
+      consoleWarn(
+        `Dropping image "${name}" with unsafe URL scheme: ${url}`
       );
       onImageError?.(name, url);
       return Promise.resolve();
@@ -200,8 +201,8 @@ export function loadDocumentImages(
       };
       const timer = setTimeout(() => {
         if (settle()) return;
-        console.warn(
-          `[maplibre-yaml] image "${name}" did not load within ${timeoutMs}ms; ` +
+        consoleWarn(
+          `image "${name}" did not load within ${timeoutMs}ms; ` +
             "the document stops waiting for it."
         );
         onImageError?.(name, url);
@@ -218,8 +219,8 @@ export function loadDocumentImages(
             // this name — live, the existing image wins the shared
             // namespace, while the exported style's mlym:-rewritten
             // references select the document's. Never silent.
-            console.warn(
-              `[maplibre-yaml] image "${name}" is already registered on the map ` +
+            consoleWarn(
+              `image "${name}" is already registered on the map ` +
                 "(basemap sprite?); the document's declaration is shadowed live."
             );
           } else {
@@ -229,15 +230,15 @@ export function loadDocumentImages(
             map.addImage(name, image as never, options as never);
           }
         } catch (error) {
-          console.warn(`[maplibre-yaml] Could not register image "${name}":`, error);
+          consoleWarn(`Could not register image "${name}":`, error);
           onImageError?.(name, url);
         }
         resolve();
       });
       img.addEventListener("error", () => {
         if (settle()) return;
-        console.warn(
-          `[maplibre-yaml] image "${name}" failed to load from ${url}; ` +
+        consoleWarn(
+          `image "${name}" failed to load from ${url}; ` +
             "layers referencing it render without it. (Images load with " +
             "crossOrigin=anonymous — the host must allow cross-origin access, " +
             "including on every redirect hop.)"

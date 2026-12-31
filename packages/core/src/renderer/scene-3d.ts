@@ -29,6 +29,7 @@ import {
   GLOBE_RUNTIME_FLOOR,
   floorText,
 } from "../capabilities";
+import { consoleWarn } from "../brand";
 
 /** The slice of a maplibre-gl `Map` these helpers touch — all optional. */
 export interface Scene3DMap {
@@ -39,7 +40,6 @@ export interface Scene3DMap {
 }
 
 
-const PREFIX = "[maplibre-yaml]";
 
 /**
  * Apply `projection:`.
@@ -53,13 +53,13 @@ export function applyProjection(map: Scene3DMap, projection: ProjectionConfig): 
       map.setProjection.call(map, { type: projection.type });
       return true;
     } catch (error) {
-      console.warn(`${PREFIX} projection could not be applied:`, error);
+      consoleWarn(`projection could not be applied:`, error);
       return false;
     }
   }
   if (projection.type === "mercator") return true;
-  console.warn(
-    `${PREFIX} this document declares \`projection: { type: ${projection.type} }\`, ` +
+  consoleWarn(
+    `this document declares \`projection: { type: ${projection.type} }\`, ` +
       `but the running maplibre-gl has no \`setProjection\` (it needs ${floorText(GLOBE_RUNTIME_FLOOR)}); ` +
       "the map renders in mercator."
   );
@@ -69,8 +69,8 @@ export function applyProjection(map: Scene3DMap, projection: ProjectionConfig): 
 /** Apply `sky:`. Returns whether the runtime accepted it. */
 export function applySky(map: Scene3DMap, sky: SkyConfig): boolean {
   if (typeof map.setSky !== "function") {
-    console.warn(
-      `${PREFIX} this document declares \`sky:\`, but the running maplibre-gl has ` +
+    consoleWarn(
+      `this document declares \`sky:\`, but the running maplibre-gl has ` +
         `no \`setSky\` (it needs ${floorText(SKY_RUNTIME_FLOOR)}); the map renders without sky or fog.`
     );
     return false;
@@ -79,7 +79,7 @@ export function applySky(map: Scene3DMap, sky: SkyConfig): boolean {
     map.setSky.call(map, { ...sky });
     return true;
   } catch (error) {
-    console.warn(`${PREFIX} sky could not be applied:`, error);
+    consoleWarn(`sky could not be applied:`, error);
     return false;
   }
 }
@@ -101,8 +101,8 @@ export function applyTerrain(
   final: boolean
 ): TerrainOutcome {
   if (typeof map.setTerrain !== "function") {
-    console.warn(
-      `${PREFIX} this document declares \`terrain:\`, but the running maplibre-gl has ` +
+    consoleWarn(
+      `this document declares \`terrain:\`, but the running maplibre-gl has ` +
         `no \`setTerrain\` (it needs ${floorText(TERRAIN_RUNTIME_FLOOR)}); the map renders flat.`
     );
     return "failed";
@@ -110,15 +110,15 @@ export function applyTerrain(
   const source = map.getSource?.call(map, terrain.source);
   if (!source) {
     if (!final) return "pending";
-    console.warn(
-      `${PREFIX} \`terrain.source\` names "${terrain.source}", which no source in the ` +
+    consoleWarn(
+      `\`terrain.source\` names "${terrain.source}", which no source in the ` +
         "document or basemap declares; the map renders flat."
     );
     return "failed";
   }
   if (source.type !== undefined && source.type !== "raster-dem") {
-    console.warn(
-      `${PREFIX} \`terrain.source\` names "${terrain.source}", a ${source.type} source; ` +
+    consoleWarn(
+      `\`terrain.source\` names "${terrain.source}", a ${source.type} source; ` +
         "terrain needs a raster-dem source, so the map renders flat."
     );
     return "failed";
@@ -130,7 +130,7 @@ export function applyTerrain(
     });
     return "applied";
   } catch (error) {
-    console.warn(`${PREFIX} terrain could not be applied:`, error);
+    consoleWarn(`terrain could not be applied:`, error);
     return "failed";
   }
 }

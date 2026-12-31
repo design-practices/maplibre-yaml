@@ -13,9 +13,10 @@
 
 import type { ClassifyMethod } from "./breaks";
 import type { NumberFormatOptions } from "../i18n/number-format";
+import { METADATA_KEY_CLASSIFY } from "../brand";
 
-/** The layer `metadata` key the compiled classify block is recorded under. */
-export const CLASSIFY_METADATA_KEY = "maplibre-yaml:classify";
+/** The layer `metadata` key the compiled classify block is recorded under (`brand.ts`). */
+export const CLASSIFY_METADATA_KEY = METADATA_KEY_CLASSIFY;
 
 /** One category of a categorical record. */
 export interface ClassifyCategory {

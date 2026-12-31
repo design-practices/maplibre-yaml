@@ -22,6 +22,7 @@ import { findDocumentScript, noDocumentMessage } from "./document-script.js";
 import { after, fetchDocument, readDocument, type DocumentText } from "./document-ingest.js";
 import { documentChunkCard } from "./chunk-cards.js";
 import { withExtensions } from "../parser/extension-needs.js";
+import { EVENT_PREFIX_STORY } from "../brand.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { GridField } from "../renderer/grid-host.js";
 import {
@@ -1163,7 +1164,7 @@ export class StoryElement {
     for (const w of waiters) w.reject(this.lastError);
 
     this.el.dispatchEvent(
-      new CustomEvent("ml-scrollytelling:error", {
+      new CustomEvent(`${EVENT_PREFIX_STORY}:error`, {
         bubbles: true,
         detail: { errors, warnings, source },
       })

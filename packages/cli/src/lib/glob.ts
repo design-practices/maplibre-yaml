@@ -9,6 +9,7 @@ import { statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { resolve as resolvePath, relative as relativePath, basename, extname } from 'pathe';
 import { looksLikeDocumentText, stripBom } from '@maplibre-yaml/core';
+import { PROJECT_CONFIG_FILE } from './brand.js';
 
 export interface GlobOptions {
   cwd?: string;
@@ -62,9 +63,6 @@ const FOLDER_PATTERN = '**/*.{yaml,yml}';
 
 /** The JSON and TOML files under a folder argument, which join only if they read as a document. */
 const FOLDER_CANDIDATE_PATTERN = '**/*.{json,toml}';
-
-/** The CLI's own project config, never a document (see config-loader.ts). */
-const PROJECT_CONFIG_FILE = 'maplibre-yaml.config.json';
 
 /** How much of a JSON or TOML file the folder sniff reads, from its start (and, for JSON, its end). */
 const SNIFF_BYTES = 64 * 1024;

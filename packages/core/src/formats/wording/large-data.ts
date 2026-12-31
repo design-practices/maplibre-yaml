@@ -11,6 +11,7 @@
  */
 
 import type { FormatFailure } from "../errors";
+import { BRAND_NAME } from "../../brand";
 import { memoryEstimateGB, roundedRaise, SAFE_WHOLE_FILE_FEATURES } from "../large-data";
 import { describeCrs, describeReaderFailure, fileNameOf, megabytes, vectorCrsCommands } from "./reader";
 import { FORMAT_LABELS } from "./labels";
@@ -289,13 +290,13 @@ export function describeCloudFailure(failure: FormatFailure): string | undefined
     case "encoding":
       return (
         `${file} stores its geometry as GeoArrow${failure.encoding ? ` (\`${failure.encoding}\`)` : ""}, ` +
-        "which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite " +
+        `which ${BRAND_NAME} doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite ` +
         `it with WKB: \`ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet ` +
         `${fileNameOf(failure.url)}\`, or GeoPandas \`to_parquet(..., geometry_encoding="WKB")\`.`
       );
     case "compressed":
       return (
-        `${file} is compressed (Zstandard), and this version of maplibre-yaml reads only ` +
+        `${file} is compressed (Zstandard), and this version of ${BRAND_NAME} reads only ` +
         `uncompressed ${label} files. Decompress it (\`zstd -d ${fileNameOf(failure.url)}\`) or ` +
         "write it without compression (`ogr2ogr -f FlatGeobuf` writes an uncompressed file)."
       );
