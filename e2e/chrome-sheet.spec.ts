@@ -1,5 +1,5 @@
 /**
- * The chrome sheet (ml-djax.5; the params panel .9, playback .10): the legend's box and swatch geometry moved
+ * The chrome sheet (ml-djax.5; the params panel .9 and .11, playback .10): the legend's box and swatch geometry moved
  * from inline styles into one stylesheet per document (the corners keep inline styles reading --nolli-corner-gap),
  * in `@layer nolli` plus an unlayered `revert-layer` of the same properties.
  *
@@ -21,16 +21,18 @@ import { test, expect, type Page } from "@playwright/test";
 const PAGE = "/examples/verification/chrome-look.html";
 const STORY = "/examples/verification/story-layout/index.html?doc=classify";
 
-async function open(page: Page, path = PAGE): Promise<void> {
+/** `routes` go in after the local-only catch-all, so they win (Playwright tries the latest route first). */
+async function open(page: Page, path = PAGE, routes?: (page: Page) => Promise<void>): Promise<void> {
   await page.route("**/*", (route) =>
     /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(route.request().url()) ? route.continue() : route.abort()
   );
+  await routes?.(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(path, { waitUntil: "domcontentloaded" });
 }
 
-async function openMap(page: Page): Promise<void> {
-  await open(page);
+async function openMap(page: Page, routes?: (page: Page) => Promise<void>): Promise<void> {
+  await open(page, PAGE, routes);
   await expect(page.locator(".maplibre-legend")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(".ml-map-params:not(.ml-map-playback)")).toBeVisible();
   await page.waitForTimeout(300);
@@ -188,7 +190,7 @@ const readParams = (page: Page) =>
     // A layer's row: on every maplibre-gl leg (the page's time parameter is
     // playback's, and its boolean one needs 5.6). Range and select rows are
     // the unit tests' and the computed-style comparison in the PR.
-    const layer = panel.querySelector(".ml-map-params-layer")!;
+    const layer = panel.querySelector('[data-part="field"][data-kind="layer"]')!;
     const caption = getComputedStyle(layer.querySelector('[data-part="label"]')!);
     return {
       panel: box(panel),
@@ -203,7 +205,9 @@ test("the params panel: its anatomy and rules in the one sheet (ml-djax.9)", asy
   const panel = page.locator(".ml-map-params:not(.ml-map-playback)");
   await expect(panel).toHaveAttribute("data-part", "root");
   expect(await panel.getAttribute("style")).toBeNull();
-  expect(await panel.locator('.ml-map-params-layer[data-part="field"][data-kind="toggle"]').count()).toBeGreaterThan(0);
+  // A layer's visibility row is its own kind (ml-djax.11), and keeps its class.
+  expect(await panel.locator('.ml-map-params-layer[data-part="field"][data-kind="layer"]').count()).toBeGreaterThan(0);
+  expect(await panel.locator('.ml-map-params-layer:not([data-kind="layer"])').count()).toBe(0);
   const sheets = await page.evaluate(() =>
     document.adoptedStyleSheets
       .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
@@ -229,7 +233,7 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
   // Positive control: the hostile `span { margin }` reaches a layer row's caption, a property never inline.
   expect(
     await page
-      .locator('.ml-map-params-layer [data-part="label"]')
+      .locator('[data-kind="layer"] [data-part="label"]')
       .first()
       .evaluate((el) => getComputedStyle(el).marginTop)
   ).toBe("10px");
@@ -240,6 +244,52 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
   expect(hostile.layerLabel).toEqual(clean.layerLabel);
   // Playback's box is shielded as the panel's is; its min-width was never its own, so `div { min-width }` reaches it, as on main.
   expect({ ...hostile.playback, minWidth: "" }).toEqual({ ...clean.playback, minWidth: "" });
+});
+
+/**
+ * The declared-absence notice (ml-djax.11): what the panel shows in place of
+ * controls the runtime cannot drive. It draws only below maplibre-gl 5.6, so
+ * on every leg the page gets maplibre-gl without `setGlobalStateProperty`
+ * (a wrapper module re-exporting the real one), and the panel takes that path.
+ */
+async function openWithoutState(page: Page): Promise<void> {
+  await openMap(page, (p) =>
+    p.route("**/vendor/maplibre-gl.esm.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body:
+          'import m from "/vendor/maplibre-gl.esm.js?with-state"; delete m.Map.prototype.setGlobalStateProperty;' +
+          ' export * from "/vendor/maplibre-gl.esm.js?with-state"; export default m;',
+      })
+    )
+  );
+  await expect(page.locator('.ml-map-params [data-part="notice"]')).toBeVisible();
+}
+
+/** What was inline on the notice before ml-djax.9 moved it to the sheet. */
+const readNotice = (page: Page) =>
+  page.locator('.ml-map-params [data-part="notice"]').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { maxWidth: s.maxWidth, color: s.color };
+  });
+
+test("the declared-absence notice: a part of its own, shielded from a hostile page (ml-djax.11)", async ({ page }) => {
+  await openWithoutState(page);
+  const notice = page.locator('.ml-map-params [data-part="notice"]');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveClass("ml-map-params-notice");
+  expect(await notice.getAttribute("style")).toBeNull();
+  const clean = await readNotice(page);
+  expect(clean).toEqual({ maxWidth: "200px", color: "rgb(102, 102, 102)" });
+  await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
+  await page.addStyleTag({ content: "div { max-width: 10px; color: red; letter-spacing: 3px; }" });
+  await page.waitForTimeout(200);
+  // Positive control: a property that was never inline still reaches it.
+  expect(await notice.evaluate((el) => getComputedStyle(el).letterSpacing)).toBe("3px");
+  expect(await readNotice(page)).toEqual(clean);
+  // The override path: a rule one compound stronger restyles it.
+  await page.addStyleTag({ content: "body [data-part=notice] { color: rgb(1, 2, 3); }" });
+  expect((await readNotice(page)).color).toBe("rgb(1, 2, 3)");
 });
 
 test("the override path reaches the params panel: a rule one compound stronger restyles its box and rows", async ({ page }) => {
