@@ -1,0 +1,10 @@
+{
+  "version": 8,
+  "name": "chrome-spike-light",
+  "_comment": "A light vector-style basemap stand-in for the chrome spike: source-less (hermetic), a warm paper background with the grid's region hinted by a faint graticule-coloured fill. The chrome must read over it in light mode.",
+  "glyphs": "/glyphs/{fontstack}/{range}.pbf",
+  "sources": {},
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#f3f1ec" } }
+  ]
+}

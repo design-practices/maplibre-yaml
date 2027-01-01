@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chrome spike: the legend in the light DOM on tokens, layers and @scope</title>
+  <!--
+    Chrome design system spike (ml-djax.2; brainstorm §10 step 3). Proves the
+    light-DOM approach on the real legend without redesigning it:
+
+    - tokens from packages/tokens/dist/nolli.css (--nolli-*, light-dark() pairs)
+      on the <ml-map> host (data-nolli);
+    - chrome rules in @layer nolli.reset, nolli.base, nolli.theme, scoped with
+      @scope (ml-map) to ([slot]), targeting the legend's data-part and
+      data-state attributes (core adds them; classes and inline styles stay);
+    - an unlayered, scoped `[data-part] { all: revert-layer }` reset that hands
+      the cascade back to our layers when a page's global element rules reach
+      in (a layered rule loses to ANY unlayered one by definition; the reset
+      is what makes the chrome survive a hostile page);
+    - a skin for MapLibre's controls through their public classes, outside the
+      layer (MapLibre's CSS is unlayered), skipped when maplibre-theme's
+      --ml-c-bg-1 is defined (@container style()).
+
+    The page strips the legend's inline styles after render (a spike-only
+    step standing in for the future legend that ships none) and turns a
+    swatch's colour and size into --nolli-swatch-color / --nolli-swatch-size,
+    the two inline values that would remain.
+
+    Query string:  theme=auto|light|dark   basemap=light|dark|imagery
+                   hostile=1 (a hostile page stylesheet)   reset=off (drop
+                   the revert-layer reset to see the leak)   skin=off
+    Serve from the repo root:  pnpm verify:serve
+    Then open: http://localhost:4174/examples/verification/chrome-spike/index.html
+    Browser check: CHROME_SPIKE=1 pnpm verify:browser e2e/chrome-spike.spec.ts
+  -->
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <link rel="stylesheet" href="/packages/tokens/dist/nolli.css" />
+  <link rel="stylesheet" href="./nolli-prototype.css" id="prototype" />
+  <style>
+    /* The page's own frame, not part of the spike. */
+    html, body { margin: 0; height: 100%; }
+    body { display: grid; grid-template-rows: auto 1fr; font: 13px/1.4 system-ui, sans-serif; background: #ddd; color: #222; }
+    .bar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 10px; background: #eee; border-bottom: 1px solid #bbb; }
+    .bar b { margin-right: 2px; }
+    .bar a { color: #0068a5; }
+    .bar a[aria-current="true"] { font-weight: 700; text-decoration: none; color: #222; }
+    ml-map { display: block; height: 100%; min-height: 0; }
+    .page-slot { font: 11px/1.3 Georgia, serif; background: #fff8dc; border: 1px solid #c9a; padding: 4px 6px; max-width: 160px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "maplibre-gl": "/vendor/maplibre-gl.esm.js" } }
+  </script>
+</head>
+<body>
+  <nav class="bar" id="bar" aria-label="Spike controls"></nav>
+  <ml-map id="map" data-nolli>
+    <!-- An author slot: the @scope lower bound. Our rules must not reach it. -->
+    <div slot="bottom-right" class="page-slot" data-part="root">Author slot: page-styled, <code>data-part="root"</code> on purpose; the chrome's rules must not touch it.</div>
+  </ml-map>
+
+  <script type="module">
+    const q = new URLSearchParams(location.search);
+    const theme = ["light", "dark"].includes(q.get("theme")) ? q.get("theme") : "auto";
+    const basemap = ["dark", "imagery"].includes(q.get("basemap")) ? q.get("basemap") : "light";
+    const hostile = q.get("hostile") === "1";
+    const reset = q.get("reset") !== "off";
+    const skin = q.get("skin") !== "off";
+
+    // The toolbar: every option a link, so a state is a URL (and a screenshot).
+    const bar = document.getElementById("bar");
+    const link = (label, patch, current) => {
+      const p = new URLSearchParams(location.search);
+      for (const [k, v] of Object.entries(patch)) v === null ? p.delete(k) : p.set(k, v);
+      const a = document.createElement("a");
+      a.href = `?${p}`;
+      a.textContent = label;
+      if (current) a.setAttribute("aria-current", "true");
+      return a;
+    };
+    const group = (title, links) => {
+      const b = document.createElement("b");
+      b.textContent = title;
+      bar.append(b, ...links);
+    };
+    group("theme", [link("auto", { theme: null }, theme === "auto"), link("light", { theme: "light" }, theme === "light"), link("dark", { theme: "dark" }, theme === "dark")]);
+    group("basemap", [link("light", { basemap: null }, basemap === "light"), link("dark", { basemap: "dark" }, basemap === "dark"), link("imagery", { basemap: "imagery" }, basemap === "imagery")]);
+    group("hostile page CSS", [link("off", { hostile: null }, !hostile), link("on", { hostile: "1" }, hostile)]);
+    group("revert-layer reset", [link("on", { reset: null }, reset), link("off", { reset: "off" }, !reset)]);
+    group("MapLibre skin", [link("on", { skin: null }, skin), link("off", { skin: "off" }, !skin)]);
+    const mltheme = q.get("mltheme") === "1";
+    group("maplibre-theme on the page", [link("no", { mltheme: null }, !mltheme), link("yes", { mltheme: "1" }, mltheme)]);
+    // A page element outside <ml-map> wearing our part name: the @scope must not reach it.
+    const outside = document.createElement("span");
+    outside.id = "outside";
+    outside.dataset.part = "toggle";
+    outside.textContent = "(a page span with data-part=toggle, outside the map)";
+    bar.append(outside);
+    if (mltheme) {
+      // Stand-in for a page that loads maplibre-theme: its variables on :root.
+      // The skin must defer (MapLibre's stock 29 px buttons come back).
+      const s = document.createElement("style");
+      s.id = "mltheme";
+      s.textContent = ":root { --ml-c-bg-1: #fdf6e3; --ml-c-bg-2: #eee8d5; --ml-c-bg-3: #93a1a1; --ml-ctrl-border-radius: 12px; }";
+      document.head.appendChild(s);
+    }
+
+    const map = document.getElementById("map");
+    // Theme: color-scheme drives every light-dark() pair; data-theme is the
+    // resolved mode for the one thing light-dark() cannot express (inverting
+    // MapLibre's black icon SVGs), set here the way the runtime host would.
+    if (theme !== "auto") {
+      map.style.colorScheme = theme;
+      map.dataset.theme = theme;
+    } else {
+      const mq = matchMedia("(prefers-color-scheme: dark)");
+      const follow = () => (map.dataset.theme = mq.matches ? "dark" : "light");
+      follow();
+      mq.addEventListener("change", follow);
+    }
+    if (!reset) map.dataset.noReset = "";
+    if (!skin) map.dataset.noSkin = "";
+    if (hostile) {
+      const l = document.createElement("link");
+      l.rel = "stylesheet";
+      l.href = "./hostile.css";
+      l.id = "hostile";
+      document.head.appendChild(l);
+    }
+
+    // The document: a classified map (steps, graduated, categories) plus one
+    // authored item, MapLibre's zoom/compass and scale, the legend top-right.
+    const yaml = `
+type: map
+id: chrome-spike
+config:
+  center: [2, -0.4]
+  zoom: 6
+  mapStyle: "/examples/verification/chrome-spike/style-${basemap}.json"
+controls:
+  navigation: { enabled: true, position: top-right }
+  scale: { enabled: true, position: bottom-left }
+legend:
+  title: Spike
+  position: top-right
+sources:
+  cells:
+    type: geojson
+    url: "/examples/verification/data/classify-grid.geojson"
+layers:
+  - id: grid
+    type: fill
+    source: cells
+    label: Value
+    classify:
+      field: value
+      method: quantile
+      classes: 3
+      palette: Reds
+  - id: towns
+    type: circle
+    label: Population
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - { type: Feature, properties: { pop: 500 }, geometry: { type: Point, coordinates: [0.5, -1] } }
+          - { type: Feature, properties: { pop: 5000 }, geometry: { type: Point, coordinates: [1.5, -1] } }
+          - { type: Feature, properties: { pop: "20000" }, geometry: { type: Point, coordinates: [2.5, -1] } }
+    classify:
+      field: pop
+      breaks: [1000, 10000]
+      palette: Blues
+      radius: [5, 9, 13]
+  - id: kinds
+    type: circle
+    label: Kind
+    source:
+      type: geojson
+      data:
+        type: FeatureCollection
+        features:
+          - { type: Feature, properties: { kind: a }, geometry: { type: Point, coordinates: [0.5, -2] } }
+          - { type: Feature, properties: { kind: b }, geometry: { type: Point, coordinates: [1.5, -2] } }
+          - { type: Feature, properties: { kind: zz }, geometry: { type: Point, coordinates: [2.5, -2] } }
+    classify:
+      field: kind
+      categories: { a: "#1b9e77", b: "#d95f02" }
+      other: "#7570b3"
+    paint:
+      circle-radius: 9
+  - id: route
+    type: line
+    label: Route
+    legend: { color: "#7570b3", label: Authored item, shape: line }
+    source:
+      type: geojson
+      data:
+        type: Feature
+        properties: {}
+        geometry: { type: LineString, coordinates: [[0, -3], [3.5, -3]] }
+    paint:
+      line-color: "#7570b3"
+      line-width: 3
+`;
+    const script = document.createElement("script");
+    script.type = "text/yaml";
+    script.textContent = yaml;
+    map.prepend(script);
+
+    // Spike-only: the legend ships inline styles today. Strip them from the
+    // parts so the stylesheet is what draws, keeping a swatch's colour and
+    // size as the custom properties the design will use. Re-applied whenever
+    // the legend is rebuilt (the classify breaks arrive after the first draw).
+    // A graduated swatch's inline style states the base width, then its own: the last one counts.
+    const SIZE = /(?:^|;)\s*width:\s*(\d+(?:\.\d+)?)px(?![\s\S]*width:)/;
+    const COLOR = /(?:^|;)\s*background:\s*([^;]+)/;
+    const stripped = new WeakSet();
+    const strip = (root) => {
+      for (const el of root.querySelectorAll("[data-part][style]")) {
+        if (stripped.has(el) || el.closest("[slot]")) continue; // once each; never an author's slot
+        stripped.add(el);
+        const css = el.getAttribute("style") ?? "";
+        el.removeAttribute("style");
+        if (el.dataset.part === "swatch") {
+          const color = COLOR.exec(css)?.[1];
+          const size = SIZE.exec(css)?.[1];
+          if (color) el.style.setProperty("--nolli-swatch-color", color.trim());
+          if (size && el.closest("[data-kind=graduated]")) el.style.setProperty("--nolli-swatch-size", `${size}px`);
+        }
+      }
+    };
+    strip(map);
+    new MutationObserver(() => strip(map)).observe(map, { childList: true, subtree: true, attributeFilter: ["style"] });
+  </script>
+  <script type="module" src="../../../packages/core/register.js"></script>
+</body>
+</html>

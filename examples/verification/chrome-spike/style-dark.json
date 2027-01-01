@@ -1,0 +1,10 @@
+{
+  "version": 8,
+  "name": "chrome-spike-dark",
+  "_comment": "A dark vector-style basemap stand-in for the chrome spike: source-less (hermetic), a near-black blue-grey ground. MapLibre's stock control CSS has no dark mode, so this is the case where the skin matters most.",
+  "glyphs": "/glyphs/{fontstack}/{range}.pbf",
+  "sources": {},
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#1a1d24" } }
+  ]
+}
