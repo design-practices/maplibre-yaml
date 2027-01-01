@@ -185,8 +185,17 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
     classified(() => transport.fetchWhole(url, { maxBytes, ...(signal ? { signal } : {}) }), format, url, { bytes: maxBytes });
 
   return {
-    async probe(url, hint) {
-      const format = formatOf(url, hint);
+    async probe(href, hint) {
+      const format = formatOf(href, hint);
+      // A relative URL against the transport's base, as the grid host resolves one (reader U4).
+      const url = (() => {
+        try {
+          return transport.absoluteUrl(href);
+        } catch {
+          return href;
+        }
+      })();
+      const signal = hint?.signal;
       /**
        * The header from one whole read under the read cap, when ranges can't
        * serve it (`why`): a host that ignores them, or one that answers them
@@ -196,7 +205,7 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
       const fromWhole = async (why: "no-range" | "encoded-range") => {
         let bytes: ArrayBuffer;
         try {
-          bytes = await whole(url, format, readLimits().max);
+          bytes = await whole(url, format, readLimits().max, signal);
         } catch (error) {
           const failure = failureOf(error);
           if (failure?.code !== "too-large") throw error;
@@ -206,7 +215,7 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
       };
       let buffer: AsyncBuffer;
       try {
-        buffer = classifiedBuffer(await classified(() => transport.open(url), format, url), format, url);
+        buffer = classifiedBuffer(await classified(() => transport.open(url, signal ? { signal } : {}), format, url), format, url);
       } catch (error) {
         if (failureOf(error)?.code === "no-range") return fromWhole("no-range");
         throw error;

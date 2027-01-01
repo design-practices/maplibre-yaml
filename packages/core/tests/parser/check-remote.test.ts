@@ -9,7 +9,7 @@
  * Node's `fetch` refuses jsdom's `AbortSignal`.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -169,16 +169,31 @@ describe("checkRemote with core's reader", () => {
     ]);
   });
 
-  it("cog: what the header says that the map refuses (no coordinates, a mislabelled CRS, a rotated grid)", async () => {
+  it("cog: what the header says the map's preflight refuses, by its rule", async () => {
     const withHeader = (header: object): Reader => ({ ...reader(), probe: async () => ({ format: "cog", header, cloudOptimized: true }) });
     const one = async (header: object) => (await checkRemote(map({ a: { type: "raster", url: "https://x.org/a.tif" } }), withHeader(header))).errors;
+    // No GeoKeys at all: a plain TIFF.
     expect(await one({ webMercator: false })).toEqual([
       { check: "cog", path: "sources.a.url", message: expect.stringContaining("`https://x.org/a.tif` has no map coordinates (a plain TIFF image, not a GeoTIFF)") },
     ]);
+    // Longitude/latitude past ±180/±90: the CRS is wrong.
     expect((await one({ crs: "EPSG:4326", webMercator: false, mislabelled: true }))[0]!.message).toMatch(/EPSG:4326/);
-    expect(await one({ crs: "EPSG:3857", webMercator: true, rotated: true })).toHaveLength(1);
-    expect(await one({ crs: "EPSG:32632", webMercator: false, definitions: ["EPSG:32632"] })).toEqual([]);
+    // A rotated grid can't be projected, whatever its definitions.
+    expect(await one({ crs: "EPSG:32632", webMercator: false, definitions: ["EPSG:32632"], rotated: true })).toHaveLength(1);
+    // Geographic without an extent, and a user-defined CRS nothing resolves: refused.
+    expect(await one({ crs: "EPSG:4326", webMercator: false, geographic: true })).toHaveLength(1);
+    expect((await one({ crs: "user-defined", webMercator: false, datum: "WGS 84" }))[0]!.message).toContain("a user-defined projection on WGS 84");
+    // What the map draws: Web Mercator, geographic with bounds, a projected file with definitions (the projection chunk's call).
     expect(await one({ crs: "EPSG:3857", webMercator: true })).toEqual([]);
+    expect(await one({ crs: "EPSG:3857", webMercator: true, rotated: true })).toEqual([]);
+    expect(await one({ crs: "EPSG:4326", webMercator: false, geographic: true, bounds: [0, 0, 1, 1] })).toEqual([]);
+    expect(await one({ crs: "EPSG:32632", webMercator: false, definitions: ["EPSG:32632"] })).toEqual([]);
+  });
+
+  it("cog: the probe reports a COG's layout as the preflight judges it", async () => {
+    expect((await reader().probe(at("cloud-native/imagery.cog.tif"))).cloudOptimized).toBe(true);
+    expect((await reader().probe(at("cloud-native/imagery-plain.tif"))).cloudOptimized).toBe(false);
+    expect((await reader().probe(at("cloud-native/districts.parquet"))).cloudOptimized).toBeUndefined();
   });
 
   it("pmtiles: MLT tiles against the map's maplibre-gl version", async () => {
@@ -245,12 +260,71 @@ describe("checkRemote with core's reader", () => {
     expect(requests).toContain("/cloud-native/not-really.tif");
   });
 
-  it("rejects with the reason when the signal aborts", async () => {
+  it("a relative url goes to the reader's transport without a baseUrl", async () => {
+    const { errors } = await checkRemote(map({ x: { type: "raster", url: "cloud-native/not-really.tif" } }), reader());
+    expect(errors[0]!.message).toContain("isn't a Cloud Optimized GeoTIFF");
+    expect(requests).toContain("/cloud-native/not-really.tif");
+  });
+
+  it("stac: a relative href resolves against baseUrl, not the transport's own base", async () => {
+    const elsewhere = formatsReader.createReader(createRuntimeTransport({ baseUrl: "https://elsewhere.invalid/" }));
+    const doc = map({ d: { type: "geojson", stac: { href: "stac/boundaries/districts/collection.json?base=1", asset: "nope" } } });
+    const { errors } = await checkRemote(doc, elsewhere, { baseUrl: `${origin}/`, checks: ["stac"] });
+    expect(errors).toEqual([{ check: "stac", path: "sources.d.stac", message: expect.stringContaining("has no asset `nope`") }]);
+    expect(requests).toContain("/stac/boundaries/districts/collection.json");
+  });
+
+  it("passes its signal to the probe, and the probe to the transport", async () => {
+    const transport = createRuntimeTransport({ baseUrl: `${origin}/` });
+    const open = vi.spyOn(transport, "open");
     const controller = new AbortController();
-    const slow: Reader = { ...reader(), probe: () => new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(new Error("aborted")))) };
-    const pending = checkRemote(map({ a: { type: "raster", url: "https://x.org/a.cog.tif" } }), slow, { signal: controller.signal });
+    await checkRemote(map({ a: { type: "raster", url: at("cloud-native/imagery.cog.tif") } }), formatsReader.createReader(transport), { signal: controller.signal });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("rejects with the reason when the signal aborts, and starts no other read", async () => {
+    const controller = new AbortController();
+    const started: string[] = [];
+    const slow: Reader = {
+      ...reader(),
+      probe: (url, hint) => {
+        started.push(url);
+        return new Promise((_, reject) => hint?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      },
+    };
+    const sources = Object.fromEntries(["a", "b", "c"].map((id) => [id, { type: "raster", url: `https://x.org/${id}.cog.tif` }]));
+    const pending = checkRemote(map(sources), slow, { signal: controller.signal, concurrency: 1 });
+    await vi.waitFor(() => expect(started).toHaveLength(1));
     controller.abort(new Error("stop"));
     await expect(pending).rejects.toThrow("stop");
+    expect(started).toEqual(["https://x.org/a.cog.tif"]);
+  });
+
+  it("a file that doesn't answer in time is a warning that it wasn't checked; the rest still are", async () => {
+    const hung: Reader = {
+      ...reader(),
+      probe: (url, hint) =>
+        url.includes("hung")
+          ? new Promise((_, reject) => hint?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+          : Promise.reject(new Error("not a COG")),
+    };
+    const result = await checkRemote(
+      map({ h: { type: "raster", url: "https://x.org/hung.cog.tif" }, n: { type: "raster", url: "https://x.org/no.cog.tif" } }),
+      hung,
+      { timeoutMs: 100 }
+    );
+    expect(result).toEqual({
+      errors: [{ check: "cog", path: "sources.n.url", message: "not a COG" }],
+      warnings: [{ check: "cog", path: "sources.h.url", message: "`https://x.org/hung.cog.tif` didn't answer within 0.1 s, so it wasn't checked." }],
+    });
+  });
+
+  it("a concurrency that isn't a positive number runs with the default, not with none", async () => {
+    const odd: Reader = { ...reader(), probe: () => Promise.reject(new Error("read")) };
+    for (const concurrency of [Number.NaN, 0, -2]) {
+      expect((await checkRemote(map({ a: { type: "raster", url: "https://x.org/a.cog.tif" } }), odd, { concurrency })).errors).toHaveLength(1);
+    }
   });
 
   it("a reader that throws something other than an Error is still one error", async () => {

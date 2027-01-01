@@ -18,7 +18,7 @@
  * | --- | --- | --- |
  * | `stac` | each `stac:` source's catalog, walked to its asset | error at the `stac` key, in the resolver's words (what `mlym validate --resolve` has said since 0.10) |
  * | `pmtiles` | each PMTiles archive's header | error when the header can't be read; with `maplibreVersion`, MLT tiles below maplibre-gl 6 (warning, the map's notice, loaded from the reader chunk) or below the int64 floor (note) |
- * | `cog` | each COG's TIFF header | error when it can't be read, has no map coordinates, is mislabelled or rotated; warning when it isn't cloud-optimized (the map's words) |
+ * | `cog` | each COG's TIFF header | error when it can't be read or can't be placed as the map's preflight refuses it (no coordinates, a mislabelled CRS, a rotated grid, a CRS nothing can resolve); warning when it isn't cloud-optimized (the map's words) |
  * | `columns` | each GeoParquet file's footer | warning for a `columns:` entry the file doesn't have |
  * | `grid` | each `type: grid` file, decoded | error when it doesn't decode as the document describes it (geometry, bands, encoding), in the grid reader's words |
  *
@@ -27,7 +27,8 @@
  * Without a reader, each selected check that the document gives something
  * to check reports one note, "not checked: no reader", at the first place
  * it would have looked, so an integration that cannot fetch is honest
- * rather than silent; a reader check never fails the document.
+ * rather than silent. A file that doesn't answer in `timeoutMs` is a
+ * warning that it wasn't checked (the STAC walk keeps its own limit and words).
  *
  * Document side (scripts/lib/adr-002-package-map.mjs): it knows the
  * document and the words; the reader knows the formats and the network.
@@ -37,7 +38,7 @@ import { sitesOf, isV2, isObj } from "../data/stac-sites";
 import { MLT_INT64_RUNTIME_FLOOR, meetsVersion } from "../capabilities";
 import { formatOfSource, stripScheme, type CloudFormat } from "../formats/detect";
 import type { FormatFailure } from "../formats/errors";
-import type { Probe, Reader, StacLimits } from "../formats/reader";
+import type { GridLimits, Probe, Reader, StacLimits } from "../formats/reader";
 import { describeCogFailure } from "../formats/wording/cog";
 import { MLT_TILES_DOCS } from "../formats/wording/mlt-docs";
 // The map's MLT notice, worded in the reader chunk (formats/lib/pmtiles) and loaded from it, as the
@@ -75,10 +76,18 @@ export interface CheckRemoteOptions {
    * says when its tiles are MLT that version can't draw; absent, it doesn't.
    */
   maplibreVersion?: string | undefined;
-  /** Aborts every read still running; the call then rejects with the reason. */
+  /** Aborts every read still running and starts no other; the call then rejects with the reason. */
   signal?: AbortSignal | undefined;
+  /**
+   * Milliseconds a file read (header or grid) may take before it is given
+   * up as not checked (default 20 000). The STAC walk has its own, in
+   * {@link CheckRemoteOptions.stacLimits}.
+   */
+  timeoutMs?: number | undefined;
   /** The STAC walk's caps (default: the reader's, with a 20 s timeout per source, as `resolveStacSources`). */
   stacLimits?: Partial<StacLimits> | undefined;
+  /** The grid decode's caps (default: the reader's). */
+  gridLimits?: Partial<GridLimits> | undefined;
   /** Reads at a time (default 4). */
   concurrency?: number | undefined;
 }
@@ -101,7 +110,11 @@ export interface RemoteCheckResult {
   warnings: RemoteCheckWarning[];
 }
 
-/** The words for a check the caller could not run. */
+/**
+ * The words for a check the caller could not run.
+ *
+ * @experimental
+ */
 export const NOT_CHECKED_NO_READER = "not checked: no reader";
 
 /** One thing to read: where it is reported, and the read. */
@@ -109,7 +122,9 @@ interface Target {
   check: RemoteCheck;
   /** Where a failure to read it is reported (and the no-reader note). */
   path: string;
-  run(reader: Reader): Promise<Finding[]>;
+  /** The file it reads, for the timeout's words (absent for the STAC walk, which times itself). */
+  file?: string;
+  run(reader: Reader, signal: AbortSignal | undefined): Promise<Finding[]>;
 }
 
 type Finding = { error: string; path?: string } | { warning: string; path?: string; note?: true };
@@ -119,10 +134,13 @@ const pathOf = (path: Path) => path.join(".");
 /** What a reader threw, as one line. */
 const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The abort's reason, as `resolveStacSources` rethrows it. */
+const reasonOf = (signal: AbortSignal, fallback?: unknown) => (signal as { reason?: unknown }).reason ?? fallback ?? new Error("aborted");
+
 /**
  * Where a `stac:` sits, as `mlym validate --resolve` has always reported it
- * (the CLI's `stacSourcePath`): `sources.<id>.stac`, or the inline source's
- * `layers.<i>.source.stac`; under `style.` and `runtime.stac` in format v2.
+ * (the CLI's path rule until U4): `sources.<id>.stac`, or the inline
+ * source's `layers.<i>.source.stac`; under `style.` and `runtime.stac` in format v2.
  */
 function stacPath(doc: Obj, sourceId: string, layerId: string | undefined): string {
   const v2 = isV2(doc);
@@ -148,25 +166,62 @@ function mltInt64Note(archive: string, runtime: string): string {
   );
 }
 
-/** What a COG's header says that the map would refuse or warn about (the map's preflight, formats/lib/cog-reader). */
+/**
+ * The fields of a COG header (`CogHeader`, formats/cog-header) the map's
+ * preflight reads to refuse a file. `Probe.header` is `unknown` on this side
+ * by design (the document side names no format library's types), so they
+ * are read structurally: keep them in step with `readHeader` in
+ * formats/lib/cog-reader.
+ */
+interface CogHeaderFacts {
+  crs?: string;
+  webMercator?: boolean;
+  geographic?: true;
+  bounds?: unknown;
+  mislabelled?: true;
+  rotated?: boolean;
+  definitions?: string[];
+  datum?: string;
+  method?: string;
+}
+
+/**
+ * What a COG's header says the map would refuse or warn about, by the rule
+ * of the map's preflight (formats/lib/cog-reader `readHeader`). A file with
+ * CRS definitions and an upright grid is left to the projection chunk,
+ * which only the map loads: it is not judged here.
+ */
 function cogFindings(url: string, probe: Probe): Finding[] {
-  const header = (isObj(probe.header) ? probe.header : {}) as {
-    crs?: string;
-    webMercator?: boolean;
-    mislabelled?: true;
-    rotated?: boolean;
-    datum?: string;
-  };
-  const failure = (extra: Partial<FormatFailure>) =>
-    describeCogFailure({ code: "crs", format: "cog", url, ...extra } as FormatFailure) ?? "";
-  // Projected files are drawn through the projection chunk, which only the map loads: not judged here.
-  if (header.crs === undefined && !header.webMercator) return [{ error: failure({}) }];
-  if (header.mislabelled) return [{ error: failure({ crs: header.crs, mislabelled: true }) }];
-  if (header.rotated) return [{ error: failure({ ...(header.crs ? { crs: header.crs } : {}), method: "a rotated pixel grid" }) }];
+  const header: CogHeaderFacts = isObj(probe.header) ? probe.header : {};
+  const projectable = header.definitions !== undefined && header.definitions.length > 0 && !header.rotated;
+  if (!projectable && !header.webMercator && !(header.geographic && header.bounds)) {
+    const crs = header.crs === "user-defined" ? `a user-defined projection${header.datum ? ` on ${header.datum}` : ""}` : header.crs;
+    const method = header.rotated ? "a rotated pixel grid" : header.method;
+    const failure: FormatFailure = {
+      code: "crs",
+      format: "cog",
+      url,
+      ...(crs ? { crs } : {}),
+      ...(header.mislabelled ? { mislabelled: true } : {}),
+      ...(method ? { method } : {}),
+    } as FormatFailure;
+    return [{ error: describeCogFailure(failure) ?? `\`${url}\` can't be placed on the map.` }];
+  }
   if (probe.cloudOptimized === false) {
-    return [{ warning: describeCogFailure({ code: "not-cloud-optimized", format: "cog", url }) ?? "" }];
+    const words = describeCogFailure({ code: "not-cloud-optimized", format: "cog", url } as FormatFailure);
+    if (words) return [{ warning: words }];
   }
   return [];
+}
+
+/** `url` made absolute against `baseUrl` when one is given and it parses; else as written. */
+function absoluteTo(url: string, baseUrl: string | undefined): string {
+  if (baseUrl === undefined) return url;
+  try {
+    return new URL(url, baseUrl).href;
+  } catch {
+    return url;
+  }
 }
 
 /** What to read for each selected check, in the document's order. */
@@ -174,30 +229,17 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
   if (!isObj(document)) return [];
   const checks = new Set<RemoteCheck>(options.checks ?? REMOTE_CHECKS);
   const targets: Target[] = [];
-  const absolute = (url: string) => {
-    const bare = stripScheme(url);
-    if (options.baseUrl === undefined) return bare;
-    try {
-      return new URL(bare, options.baseUrl).href;
-    } catch {
-      return bare;
-    }
-  };
-  const signal = options.signal ? { signal: options.signal } : {};
 
   if (checks.has("stac")) {
     const limits = { timeoutMs: 20_000, ...options.stacLimits };
     for (const { sourceId, layerId, spec, type } of sitesOf(document)) {
+      // The walk resolves the href through the transport; a given base applies to it here.
+      const ref = options.baseUrl === undefined ? spec : { ...spec, href: absoluteTo(spec.href, options.baseUrl) };
       targets.push({
         check: "stac",
         path: stacPath(document, sourceId, layerId),
-        run: async (reader) => {
-          await reader.resolveStac(spec, {
-            sourceType: type,
-            limits,
-            ...(options.baseUrl !== undefined ? { base: options.baseUrl } : {}),
-            ...signal,
-          });
+        run: async (reader, signal) => {
+          await reader.resolveStac(ref, { sourceType: type, limits, ...(signal ? { signal } : {}) });
           return [];
         },
       });
@@ -211,15 +253,17 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
     if (typeof url !== "string" || url === "") continue;
     const format: CloudFormat | undefined = formatOfSource(source);
     const urlPath = pathOf([...path, "url"]);
-    const file = absolute(url);
-    const probe = (reader: Reader, as: CloudFormat) => reader.probe(file, { format: as, ...(typeof type === "string" ? { type } : {}) });
+    const file = absoluteTo(stripScheme(url), options.baseUrl);
+    const probe = (reader: Reader, as: CloudFormat, signal: AbortSignal | undefined) =>
+      reader.probe(file, { format: as, ...(typeof type === "string" ? { type } : {}), ...(signal ? { signal } : {}) });
 
     if (format === "pmtiles" && checks.has("pmtiles")) {
       targets.push({
         check: "pmtiles",
         path: urlPath,
-        run: async (reader) => {
-          const { encoding } = await probe(reader, "pmtiles");
+        file,
+        run: async (reader, signal) => {
+          const { encoding } = await probe(reader, "pmtiles", signal);
           const runtime = options.maplibreVersion;
           if (encoding !== "mlt" || runtime === undefined) return [];
           if (!meetsVersion(runtime, "6.0.0")) {
@@ -233,7 +277,7 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
     }
 
     if (format === "cog" && (type === "raster" || type === "raster-dem") && checks.has("cog")) {
-      targets.push({ check: "cog", path: urlPath, run: async (reader) => cogFindings(file, await probe(reader, "cog")) });
+      targets.push({ check: "cog", path: urlPath, file, run: async (reader, signal) => cogFindings(file, await probe(reader, "cog", signal)) });
     }
 
     if (format === "geoparquet" && checks.has("columns")) {
@@ -244,8 +288,9 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
         targets.push({
           check: "columns",
           path: pathOf(key),
-          run: async (reader) => {
-            const { columns } = await probe(reader, "geoparquet");
+          file,
+          run: async (reader, signal) => {
+            const { columns } = await probe(reader, "geoparquet", signal);
             if (!columns) return [];
             const has = new Set(columns);
             const out: Finding[] = [];
@@ -266,15 +311,45 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
       targets.push({
         check: "grid",
         path: urlPath,
-        run: async (reader) => {
+        file,
+        run: async (reader, signal) => {
           // The runtime passes the whole source as the spec; the reader reads the decode keys from it.
-          await reader.decodeGrid(file, { spec: source as never, ...signal });
+          await reader.decodeGrid(file, {
+            spec: source as never,
+            ...(options.gridLimits ? { limits: options.gridLimits } : {}),
+            ...(signal ? { signal } : {}),
+          });
           return [];
         },
       });
     }
   }
   return targets;
+}
+
+/**
+ * Run a file read under the timeout: its own signal aborts with the
+ * caller's, or when the time is up, and a read that ignores the signal is
+ * given up all the same.
+ */
+async function timed(target: Target, reader: Reader, signal: AbortSignal | undefined, timeoutMs: number): Promise<Finding[]> {
+  const controller = new AbortController();
+  const follow = () => controller.abort(reasonOf(signal!));
+  signal?.addEventListener("abort", follow, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeUp = new Promise<Finding[]>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort(new Error("timed out"));
+      const seconds = Math.round(timeoutMs / 100) / 10;
+      resolve([{ warning: `\`${target.file}\` didn't answer within ${seconds} s, so it wasn't checked.` }]);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([target.run(reader, controller.signal), timeUp]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", follow);
+  }
 }
 
 /**
@@ -289,7 +364,7 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
  *
  * @param document - The parsed map or story document (v1 or v2).
  * @param reader - A reader on the caller's transport (`plugin("reader")?.impl.createReader(transport)`), or `undefined`.
- * @param options - Which checks, the base URL, the map's maplibre-gl version, the signal.
+ * @param options - Which checks, the base URL, the map's maplibre-gl version, the signal, the limits.
  * @returns Errors and warnings in the parser's shapes, in the document's order.
  * @throws The abort reason when `options.signal` aborts; every other failure is a diagnostic.
  *
@@ -312,20 +387,27 @@ export async function checkRemote(
     return result;
   }
   const { signal } = options;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const requested = options.concurrency ?? 4;
+  const concurrency = Number.isFinite(requested) && requested >= 1 ? Math.floor(requested) : 4;
   const found: Finding[][] = new Array(targets.length);
   let next = 0;
   const worker = async () => {
     for (let i: number; (i = next++) < targets.length; ) {
+      if (signal?.aborted) throw reasonOf(signal);
       const target = targets[i]!;
       try {
-        found[i] = (await target.run(reader)).map((f) => ({ ...f, path: f.path ?? target.path }));
+        // The STAC walk times itself (its `stac-unreachable` words); a file read is timed here.
+        const findings = target.file === undefined ? await target.run(reader, signal) : await timed(target, reader, signal, timeoutMs);
+        found[i] = findings.map((f) => ({ ...f, path: f.path ?? target.path }));
       } catch (error) {
-        if (signal?.aborted) throw (signal as { reason?: unknown }).reason ?? error;
+        if (signal?.aborted) throw reasonOf(signal, error);
         found[i] = [{ error: wordsOf(error), path: target.path }];
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(Math.max(1, options.concurrency ?? 4), targets.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+  if (signal?.aborted) throw reasonOf(signal);
   found.forEach((findings, i) => {
     const { check } = targets[i]!;
     for (const f of findings) {

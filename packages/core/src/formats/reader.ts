@@ -193,9 +193,10 @@ export interface Transport {
  *
  * @experimental
  */
-export interface ProbeHint {
+export interface ProbeHint extends TransportOptions {
   format?: CloudFormat | undefined;
   type?: string | undefined;
+  // `signal` (TransportOptions, added in reader U4): the caller's cancel, passed to every read.
 }
 
 /**
