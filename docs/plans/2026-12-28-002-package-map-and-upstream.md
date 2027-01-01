@@ -197,6 +197,8 @@ No unit of work in any ADR-002 stream is complete when its gate passes. Each one
 
 Agents never merge and never apply the `ready-for-agent` label. Stacks of PRs stay at most two deep. The maintainer merges green PRs in one batch per visit.
 
+**Size budgets during the refactor (maintainer, 2027-01-01).** Get the code right first; size is audited once the split settles. No unit changes its design, drops a part, or reshapes an API to fit a budget in `size-baseline.json`. When a correct unit exceeds a budget, it raises that baseline to the measured value in the same PR and records, in the PR body and the bead, which budget, the old and new numbers, and what the bytes are. Tidying that makes the code better is welcome; contortion is not. One bead (ml-0vdf.21) holds the size audit that follows the split: re-baseline, find what the slot, the seams and the reader cost, and claw back with the lazy-loading plan's tools rather than by bending the design.
+
 Two mechanics learned on 2027-01-01, binding from now on:
 - **A retargeted PR gets no CI until a new push.** The CI workflow runs on pull-request events against `main`; changing a stacked PR's base to `main` after its parent merges does not fire one. After every retarget, merge `main` into the branch and push, then wait for the matrix.
 - **A green matrix on a stale base is not green.** If `main` moved under a PR after its matrix ran (#359 broke against #352 this way, by 2 px), merge `main` in and let the matrix run again before marking it ready.
