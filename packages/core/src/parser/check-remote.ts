@@ -42,7 +42,8 @@ import type { GridLimits, Probe, Reader, StacLimits } from "../formats/reader";
 import { describeCogFailure } from "../formats/wording/cog";
 import { MLT_TILES_DOCS } from "../formats/wording/mlt-docs";
 // The map's MLT notice, worded in the reader chunk (formats/lib/pmtiles) and loaded from it, as the
-// map loads it: the one formats import here, until the reader wording moves to this side (reader U5).
+// map loads it: the one formats import here (a tracked boundary warning), until reader U5 (ml-0vdf.9)
+// moves the reader wording to the document side.
 import { mltNotice } from "../formats/pmtiles";
 import { sourcesOf } from "./sources-of";
 import type { ValidationWarning } from "./validation-utils";
@@ -264,13 +265,14 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
         file,
         run: async (reader, signal) => {
           const { encoding } = await probe(reader, "pmtiles", signal);
-          const runtime = options.maplibreVersion;
-          if (encoding !== "mlt" || runtime === undefined) return [];
-          if (!meetsVersion(runtime, "6.0.0")) {
+          const { maplibreVersion } = options;
+          if (encoding !== "mlt" || maplibreVersion === undefined) return [];
+          if (!meetsVersion(maplibreVersion, "6.0.0")) {
             // The chunk loaded for the probe; its notice is the map's, word for word.
-            return [{ warning: (await mltNotice(file, runtime)) ?? `\`${file}\` holds MLT tiles, which maplibre-gl ${runtime} can't draw.` }];
+            const notice = await mltNotice(file, maplibreVersion);
+            return [{ warning: notice ?? `\`${file}\` holds MLT tiles, which maplibre-gl ${maplibreVersion} can't draw.` }];
           }
-          if (!meetsVersion(runtime, MLT_INT64_RUNTIME_FLOOR)) return [{ warning: mltInt64Note(file, runtime), note: true }];
+          if (!meetsVersion(maplibreVersion, MLT_INT64_RUNTIME_FLOOR)) return [{ warning: mltInt64Note(file, maplibreVersion), note: true }];
           return [];
         },
       });
@@ -282,8 +284,9 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
 
     if (format === "geoparquet" && checks.has("columns")) {
       // `columns:` flat (v1) or under `runtime:` (v2); only a list names columns the file must have.
-      const key = source["columns"] !== undefined ? [...path, "columns"] : [...path, "runtime", "columns"];
-      const listed = source["columns"] ?? runtime["columns"];
+      const flat = source["columns"] !== undefined;
+      const key = flat ? [...path, "columns"] : [...path, "runtime", "columns"];
+      const listed = flat ? source["columns"] : runtime["columns"];
       if (Array.isArray(listed) && listed.some((c) => typeof c === "string")) {
         targets.push({
           check: "columns",

@@ -188,13 +188,14 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
     async probe(href, hint) {
       const format = formatOf(href, hint);
       // A relative URL against the transport's base, as the grid host resolves one (reader U4).
-      const url = (() => {
+      const absolute = (given: string) => {
         try {
-          return transport.absoluteUrl(href);
+          return transport.absoluteUrl(given);
         } catch {
-          return href;
+          return given;
         }
-      })();
+      };
+      const url = absolute(href);
       const signal = hint?.signal;
       /**
        * The header from one whole read under the read cap, when ranges can't
