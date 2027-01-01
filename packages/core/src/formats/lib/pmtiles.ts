@@ -16,7 +16,7 @@
  */
 
 import type { Protocol } from "pmtiles";
-import type { PmtilesHost } from "../../renderer/cloud-host";
+import type { PmtilesHost } from "../cloud-host";
 import { BRAND_NAME } from "../../brand";
 
 export { PMTiles, Protocol } from "pmtiles";

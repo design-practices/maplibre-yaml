@@ -52,7 +52,7 @@ import { deserialize } from "flatgeobuf/geojson";
 import type { FormatError } from "../errors";
 import type { LoadMode } from "../detect";
 import type { OpenedFile } from "../flatgeobuf";
-import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../../renderer/cloud-host";
+import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
 import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";

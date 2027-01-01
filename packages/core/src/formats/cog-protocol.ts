@@ -24,7 +24,7 @@
  * Never imports maplibre-gl: the module is injected ({@link install}).
  */
 
-import type { CogHost } from "../renderer/cloud-host";
+import type { CogHost } from "./cloud-host";
 import { consoleText } from "../utils/console-text";
 import { fileUrlOf, HEADER_BYTES, type CogRequest } from "./cog";
 import type { CogHeader } from "./cog-header";

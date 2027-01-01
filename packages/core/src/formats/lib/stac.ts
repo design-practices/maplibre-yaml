@@ -45,7 +45,7 @@
 
 import type { CloudFormat } from "../detect";
 import type { FormatFailure, StacAssetFact } from "../errors";
-import type { StacHost, StacLimits } from "../../renderer/stac-host";
+import type { StacHost, StacLimits } from "../stac-host";
 import { formatFromUrl, schemeFormat, stripScheme } from "../detect";
 import { suggest } from "../../utils/suggest";
 

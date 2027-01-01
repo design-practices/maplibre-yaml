@@ -32,7 +32,7 @@
  */
 
 import type { Protocol } from "pmtiles";
-import type { PmtilesHost } from "../renderer/cloud-host";
+import type { PmtilesHost } from "./cloud-host";
 import { getDecoder, type Decoders } from "./decoders";
 import { FormatError, formatError, isAbortError, isFormatError } from "./errors";
 import { rangeRepliesUnreadable } from "./http";
