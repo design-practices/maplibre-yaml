@@ -216,8 +216,9 @@ describe("LegendBuilder", () => {
       expect(container.querySelector("details.maplibre-legend")!.hasAttribute("style")).toBe(false);
       // jsdom has no constructable sheets, so the chrome sheet is a <style> in the head.
       const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+      // In nolli.base, not bare nolli: a layer's own rules beat its sub-layers, and themes go in nolli.theme.
       expect(css).toContain(
-        "@layer nolli{.maplibre-legend{display:block;background:rgba(255,255,255,0.95);border-radius:4px;box-shadow:0 0 0 2px rgba(0,0,0,0.1);padding:8px 12px;font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;min-width:min(140px, 100%)}"
+        "@layer nolli.base{.maplibre-legend{display:block;background:rgba(255,255,255,0.95);border-radius:4px;box-shadow:0 0 0 2px rgba(0,0,0,0.1);padding:8px 12px;font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;min-width:min(140px, 100%)}"
       );
       expect(css).toContain(".legend-symbol{display:inline-block;flex:none;width:var(--nolli-swatch-size,12px);height:var(--nolli-swatch-size,12px);border-radius:2px;background:var(--nolli-swatch-color)}");
       // The unlayered half reverts exactly those properties, no others.
@@ -232,6 +233,33 @@ describe("LegendBuilder", () => {
       expect(html).toContain('style="--nolli-swatch-color:#123456;--nolli-swatch-size:20px"');
       const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
       expect(css).toContain(".legend-symbol.circle{border-radius:50%}");
+    });
+
+    it("the sheet is added once however many legends draw, names no host element, and comes back if the head is emptied", () => {
+      builder.build(container, [], { items: [{ shape: "square" as const, color: "#0f0", label: "A" }] });
+      builder.itemsHTML([{ shape: "line", color: "#00f", label: "B" } as any]);
+      new LegendBuilder().build(document.body.appendChild(document.createElement("div")), [], {
+        items: [{ shape: "circle" as const, color: "#f00", label: "C" }],
+      });
+      const css = () => [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+      expect(css().split("@layer nolli.base{").length - 1).toBe(1);
+      // Rules key off the legend's own classes: the same markup draws in a story's
+      // pinned legend and in MapRenderer's plain container, neither under <ml-map>.
+      expect(css()).not.toMatch(/ml-map|ml-scrollytelling/);
+      // A page that empties <head> after the first draw gets the sheet back with the next legend.
+      document.head.innerHTML = "";
+      expect(css()).toBe("");
+      builder.build(container, [], { items: [{ shape: "square" as const, color: "#0f0", label: "A" }] });
+      expect(css()).toContain("@layer nolli.base{");
+    });
+
+    it("an icon swatch is the browser's own inline span: no size, no swatch colour", () => {
+      builder.build(container, [], { items: [{ shape: "icon" as const, icon: "★", label: "Star" } as any] });
+      const icon = container.querySelector<HTMLElement>(".legend-symbol.icon")!;
+      expect(icon.textContent).toBe("★");
+      expect(icon.hasAttribute("style")).toBe(false);
+      const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+      expect(css).toContain(".legend-symbol.icon{display:inline;flex:0 1 auto;width:auto;height:auto;border-radius:0}");
     });
 
     it("renders line symbols", () => {

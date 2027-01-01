@@ -137,7 +137,9 @@ export class LegendBuilder {
     //
     // `data-part` names each piece of the legend's anatomy and `data-state`
     // / `data-kind` its state (chrome design system, ml-djax §4a): hooks for
-    // a stylesheet, beside the classes and inline styles, which stay.
+    // a stylesheet, beside the classes. The box and swatch geometry are in
+    // the chrome sheet (LEGEND_RULES); the toggle, heading and per-item
+    // layout still write their styles inline.
     let html = `<details class="maplibre-legend" data-part="root" data-state="${config?.collapsed ? "collapsed" : "open"}"${config?.collapsed ? "" : " open"}>`;
     html += `<summary class="legend-title" data-part="toggle" style="cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px;list-style:none;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}<span aria-hidden="true" style="${CHEVRON_STYLE}"></span></summary>`;
     if (heading) {

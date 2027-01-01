@@ -72,10 +72,16 @@ test("one chrome sheet per document, adopted, holding the legend's rules; the co
       .filter((text) => text.includes(".maplibre-legend"))
   );
   expect(sheets).toHaveLength(1);
-  expect(sheets[0]).toContain("@layer nolli");
+  // The sub-layer, so a theme in nolli.theme can outrank these (a layer's own rules beat its sub-layers).
+  expect(sheets[0]).toContain("@layer nolli.base");
   expect(sheets[0]).toContain(".legend-symbol");
-  // Constructable sheets in a real browser: no <style> fallback.
-  expect(await page.locator("style", { hasText: ".maplibre-legend" }).count()).toBe(0);
+  // Constructable sheets in a real browser: no <style> fallback. (Read the
+  // DOM directly: Playwright's text matcher skips <style>, so a locator with
+  // hasText would count 0 whether or not the fallback fired.)
+  const fallbacks = await page.evaluate(
+    () => [...document.querySelectorAll("style")].filter((s) => s.textContent?.includes(".maplibre-legend")).length
+  );
+  expect(fallbacks).toBe(0);
   // The corners keep inline styles (entry headroom), reading --nolli-corner-gap.
   const corner = await page.locator(".ml-map-chrome-top-right").getAttribute("style");
   expect(corner).toContain("gap: var(--nolli-corner-gap,10px)");
@@ -87,6 +93,9 @@ test("a hostile page stylesheet changes nothing the legend or the corners comput
   await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
   await page.waitForTimeout(200);
   const hostile = await read(page);
+  // Positive control: the hostile sheet did load and does reach the legend
+  // on a property that was never inline (`details { margin: 30px }`).
+  expect(await page.locator(".maplibre-legend").evaluate((el) => getComputedStyle(el).marginTop)).toBe("30px");
   // The formerly-inline properties are shielded, as inline styles shielded them.
   expect(hostile.legend.background).toBe(clean.legend.background);
   expect(hostile.legend.padding).toBe(clean.legend.padding);
