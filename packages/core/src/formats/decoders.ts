@@ -1,16 +1,18 @@
 /**
- * @file The one seam every on-demand library is reached through
+ * @file The runtime's seam: the on-demand libraries and core-code chunks a running map reaches
  * @module @maplibre-yaml/core/formats/decoders
  *
  * @description
  * The third-party readers behind the cloud-native formats (pmtiles,
  * flatgeobuf, and those still to come) and the library's own on-demand code
- * (the update engine for live documents, the TOML reader, the converter, and
- * the live-data polling and streaming) are **not** part of the main bundle.
- * Each is one literal `import()` in {@link LOADERS}, and the build turns each
- * into a file of its own that a page downloads only when a document uses
- * that format — or, for the engine, when a running map is first given a
- * changed document:
+ * (the update engine for live documents, and the live-data polling and
+ * streaming) are **not** part of the main bundle. Each is one literal
+ * `import()` in {@link LOADERS}, and the build turns each into a file of its
+ * own that a page downloads only when a document uses that format — or, for
+ * the engine, when a running map is first given a changed document. (The
+ * TOML reader and the converter are the document side's own seam,
+ * formats/document-loaders.ts, in the same form; ADR-002 decoders split,
+ * step 3.)
  *
  * - **CDN / plain HTML** (`register.js` → `dist/register.browser.js`): the
  *   library becomes `dist/chunks/<name>.js`, fetched relative to the bundle's
@@ -54,10 +56,11 @@
  *    non-type import of core code from inside a self-contained chunk is a
  *    second copy of that code, and in the npm build esbuild moves the
  *    shared code into a third file every page then downloads;
- *    `tests/lazy-chunks.test.ts` fails on that.) The update, TOML, convert
- *    and live chunks follow the same rule: core code, reached through
- *    `getDecoder`, importing core modules as types only — the renderer
- *    hands the update engine everything it touches (`UpdateHost`).
+ *    `tests/lazy-chunks.test.ts` fails on that.) The update and live chunks
+ *    (and the document seam's TOML and convert chunks) follow the same
+ *    rule: core code, reached through `getDecoder`, importing core modules
+ *    as types only — the renderer hands the update engine everything it
+ *    touches (`UpdateHost`).
  *
  * ## Core-code chunks (the host link, ml-7qa.5 U0)
  *
@@ -82,9 +85,13 @@
  */
 
 import type { CloudFormat } from "./detect";
+import type { FormatError } from "./errors";
 // The loading machinery (cache, retry, the chunk and foreign-chunk notices) is the
 // document side's (formats/seam.ts, ADR-002 decoders split step 2); this file keeps the tables.
-import { createSeam, reimport } from "./seam";
+import { createSeam, reimport, type Seam, type SeamLoaders, type SeamModules } from "./seam";
+// The document side's own table (step 3): `toml` and `convert` live there, and
+// this file's exports still answer for them (see `seamFor` below).
+import { documentSeam, isDocumentDecoder, type DocumentDecoders } from "./document-loaders";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -174,14 +181,6 @@ const LOADERS = {
   // the apply step and the runtime re-sync, awaited by `MapRenderer.update`
   // on a running map's first changed document.
   update: () => import("../renderer/update/index"),
-  // The TOML reader (parser/toml, 0.10): toml-eslint-parser plus the walk
-  // that builds the value, its positions and the TOML hints, awaited by
-  // `parseDocumentText` for the first TOML document a page reads.
-  toml: () => import("../parser/toml/index"),
-  // The converter's printers and loss rules (convert/, 0.10), awaited by
-  // `convertDocument` (`mlym convert`, the playground's language toggle).
-  // No element imports `convertDocument`, so a page never asks for it.
-  convert: () => import("../convert/chunk"),
   // Live data (data/live, bundle headroom): polling, streaming and the merge
   // strategies, awaited by `LayerManager` once a source with `refresh:` has
   // its first data on the map. A static document never asks for it.
@@ -210,8 +209,11 @@ const LOADERS = {
   ...CORE_LOADERS,
 } satisfies Record<string, () => Promise<unknown>>;
 
-/** The library module behind each on-demand name. */
-export type Decoders = { [K in keyof typeof LOADERS]: Awaited<ReturnType<(typeof LOADERS)[K]>> };
+/**
+ * The library module behind each on-demand name: this table's, and the
+ * document side's (`toml`, `convert`) that {@link getDecoder} still answers for.
+ */
+export type Decoders = SeamModules<typeof LOADERS> & DocumentDecoders;
 
 /** The names {@link getDecoder} can load. */
 export type DecodedFormat = keyof Decoders;
@@ -219,20 +221,48 @@ export type DecodedFormat = keyof Decoders;
 /** The reader chunks that word their own failures (`describeFailure`, ml-7qa.5 U4): one without it is another version's. */
 const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]);
 
+/** This table's loader (formats/seam.ts, where each function is documented). */
+const seam = createSeam(LOADERS, WORDED_READERS);
+
 /**
- * This table's loader (formats/seam.ts, where each is documented):
- *
- * - `getDecoder(name)`: the on-demand library for `name`, downloaded on first
- *   use and shared by every map on the page; rejects with a `chunk`
- *   `FormatError` when its file can't be downloaded, and the next call
- *   downloads it again (under a `?retry=` URL where the browser named it).
- * - `chunkFailure(name, error, file?)` (internal): that rejection, or the
- *   foreign-chunk one for a chunk that found no entry of its own version.
- * - `foreignChunk(name)`: the `chunk` error for a file from another
- *   maplibre-yaml version.
- * - `prefetchDecoder(name)`: start downloading without waiting; never rejects.
+ * The seam that answers for `name`: the document side's own
+ * (formats/document-loaders.ts) for `toml` and `convert`, this table's for
+ * every other name. For one release this file's exports serve both tables,
+ * so runtime callers of the two need no change (ADR-002 decoders split,
+ * step 3); when the delegation goes, this is the one line to remove.
  */
-export const { getDecoder, chunkFailure, foreignChunk, prefetchDecoder } = createSeam(LOADERS, WORDED_READERS);
+const seamFor = (name: DecodedFormat): Seam<SeamLoaders> => (isDocumentDecoder(name) ? documentSeam : seam);
+
+/**
+ * The on-demand library for `name`, downloaded on first use and shared by
+ * every map on the page; rejects with a `chunk` `FormatError` when its file
+ * can't be downloaded, and the next call downloads it again (under a
+ * `?retry=` URL where the browser named it).
+ */
+export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F]> {
+  return seamFor(name).getDecoder(name) as Promise<Decoders[F]>;
+}
+
+/**
+ * What {@link getDecoder} rejects with when `name`'s file failed to load:
+ * the `chunk` `FormatError` naming `file`, or the foreign-chunk one for a
+ * chunk that found no entry of its own version.
+ *
+ * @internal
+ */
+export function chunkFailure(name: DecodedFormat, error: unknown, file?: string): FormatError {
+  return seamFor(name).chunkFailure(name, error, file);
+}
+
+/** The `chunk` `FormatError` for `name`'s file when it is from another maplibre-yaml version. */
+export function foreignChunk(name: DecodedFormat): FormatError {
+  return seamFor(name).foreignChunk(name);
+}
+
+/** Start downloading `name`'s module without waiting; never rejects. */
+export function prefetchDecoder(name: DecodedFormat): void {
+  getDecoder(name).catch(() => undefined);
+}
 
 /**
  * Ask again for a reader file that failed: the seam's retry hook

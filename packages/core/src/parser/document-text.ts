@@ -39,7 +39,7 @@ import {
 import type { MapBlockV2 } from "../schemas/map-v2.schema";
 import { LayerSchema } from "../schemas/layer.schema";
 import { MapConfigSchema } from "../schemas/map.schema";
-import { getDecoder } from "../formats/decoders";
+import { getDecoder } from "../formats/document-loaders";
 import { isExtensionPending, type ExtensionName, type ExtensionPending } from "../extension-slots";
 import { loadExtensions, prefetchExtensions } from "./extension-needs";
 import { bigIntegerMessage, schemaKeys } from "./validation-utils";
