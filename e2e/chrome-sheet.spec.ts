@@ -316,6 +316,17 @@ test("playback: its anatomy, and no inline style but the live region's (ml-djax.
   expect(s.buttons.map((b) => b["border-radius"])).toEqual(["4px 0px 0px 4px", "0px", "0px 4px 4px 0px"]);
   expect(s.buttons.map((b) => b["border-left"].startsWith("1px solid"))).toEqual([false, true, true]);
   expect(s.menu["flex"]).toBe("1 1 auto");
+  // A disabled button is dimmed by the sheet now, not an inline style: jump to the first value, where step-back is off.
+  await root.locator('[data-part="menu"]').selectOption({ index: 0 });
+  await expect(root.locator('[data-part="step-back"]')).toHaveAttribute("aria-disabled", "true");
+  await expect(root.locator('[data-part="play"]')).toHaveAttribute("aria-disabled", "false");
+  const looks = await root
+    .locator('[data-part="step-back"], [data-part="play"]')
+    .evaluateAll((els) => els.map((el) => [getComputedStyle(el).opacity, getComputedStyle(el).cursor]));
+  expect(looks).toEqual([
+    ["0.45", "default"],
+    ["1", "pointer"],
+  ]);
 });
 
 test("bare page rules change none of playback's formerly-inline properties", async ({ page }) => {
@@ -343,7 +354,13 @@ test("bare page rules change none of playback's formerly-inline properties", asy
   expect(
     await page.locator(".ml-map-playback-group").evaluate((el) => getComputedStyle(el).marginTop)
   ).toBe("10px");
-  expect(hostile).toEqual(clean);
+  // The middle button never had a radius of its own (only the ends did), so the page's reaches it, as on main.
+  expect(hostile.buttons[1]!["border-radius"]).toBe("9px");
+  const middleRadius = (s: typeof clean) => ({
+    ...s,
+    buttons: s.buttons.map((b, i) => (i === 1 ? { ...b, "border-radius": "" } : b)),
+  });
+  expect(middleRadius(hostile)).toEqual(middleRadius(clean));
 });
 
 test("the override path reaches playback: a rule one compound stronger restyles its parts", async ({ page }) => {

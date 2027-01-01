@@ -151,8 +151,9 @@ const PLAYBACK_RULES: ChromeRule[] = [
   [`${PLAYBACK}-row>:where(select)`, "margin:0"],
   // The first button rounds the group's left end, the last its right end. The
   // middle one had no radius of its own and still has none (a page's
-  // `button {}` reaches it, as it always did). The order below BUTTON is for
-  // gzip, and safe: no two of these rules set one property on one element.
+  // `button {}` reaches it, as it always did). The four button rules below
+  // follow BUTTON, whose cursor and border they override; among themselves
+  // no two set one property on one element, so their order is gzip's.
   [`${BUTTON}:where(:first-child)`, "border-radius:4px 0 0 4px"],
   [`${BUTTON}:where(:last-child)`, "border-radius:0 4px 4px 0"],
   [`${BUTTON}:where([aria-disabled=true])`, "opacity:.45;cursor:default"],

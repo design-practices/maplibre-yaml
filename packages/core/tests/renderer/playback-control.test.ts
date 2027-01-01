@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlaybackControl, type PlaybackConfig } from "../../src/renderer/playback-control";
 import { createStrings } from "../../src/i18n/strings";
+import { ParamsBuilder } from "../../src/renderer/params-builder";
 
 type Listener = (data: { values: Record<string, unknown>; changed: string[] }) => void;
 
@@ -470,6 +471,20 @@ describe("PlaybackControl anatomy and the chrome sheet (ml-djax.10)", () => {
     expect(text).toContain(".ml-map-playback-row{display:revert-layer;flex-wrap:revert-layer;");
     // Every selector is one class in specificity: qualifiers sit in :where().
     expect(text).not.toMatch(/\.ml-map-playback[\w-]*(>\*)?(\+\*)?:(?!where)/);
+  });
+
+  it("the box it shares with the params panel is in the sheet once, whichever draws first", () => {
+    create(fakeHost().host);
+    new ParamsBuilder().build(document.createElement("div"), {
+      stateSupported: true,
+      toggleableLayers: [{ id: "a", label: "A", visible: true }],
+    });
+    create(fakeHost().host);
+    const count = (needle: string) => css().split(needle).length - 1;
+    expect(count(".ml-map-params-row{display:block;margin:4px 0}")).toBe(1); // the panel drew
+    expect(count(".ml-map-params{background:rgba(255,255,255,0.95);")).toBe(1);
+    expect(count(".ml-map-params{background:revert-layer;")).toBe(1);
+    expect(count(":where(.nolli,[data-nolli]) .ml-map-params{font:12px")).toBe(1);
   });
 
   it("dims a disabled button through its aria-disabled, not an inline style", async () => {
