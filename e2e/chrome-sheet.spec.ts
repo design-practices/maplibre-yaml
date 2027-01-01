@@ -178,6 +178,7 @@ const readParams = (page: Page) =>
         shadow: s.boxShadow,
         font: `${s.fontSize}/${s.lineHeight} ${s.fontWeight} ${s.fontFamily}`,
         minWidth: s.minWidth,
+        boxSizing: s.boxSizing,
       };
     };
     const row = (el: Element) => {
@@ -217,6 +218,12 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
   await openMap(page);
   const clean = await readParams(page);
   await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
+  // Bare element rules aimed at what was inline on the panel and its rows
+  // (hostile.css has none for <label>, and none on these <div> properties).
+  await page.addStyleTag({
+    content:
+      "label { display: inline; margin: 9px; min-height: 0; gap: 0; } div { padding: 0; background: red; min-width: 0; border-radius: 0; }",
+  });
   await page.waitForTimeout(200);
   const hostile = await readParams(page);
   // Positive control: the hostile `span { margin }` reaches a layer row's caption, a property never inline.
@@ -226,10 +233,13 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
       .first()
       .evaluate((el) => getComputedStyle(el).marginTop)
   ).toBe("10px");
+  // A checkbox caption had no style of its own (it was plain text), and still has none.
+  expect(clean.layerLabel.weight).toBe("400");
   expect(hostile.panel).toEqual(clean.panel);
   expect(hostile.layerRow).toEqual(clean.layerRow);
   expect(hostile.layerLabel).toEqual(clean.layerLabel);
-  expect(hostile.playback).toEqual(clean.playback);
+  // Playback's inline box is unchanged; its min-width was never inline, so `div { min-width }` reaches it, as on main.
+  expect({ ...hostile.playback, minWidth: "" }).toEqual({ ...clean.playback, minWidth: "" });
 });
 
 test("the override path reaches the params panel: a rule one compound stronger restyles its box and rows", async ({ page }) => {
@@ -259,6 +269,6 @@ test("a token host: the params panel takes the token surface, text and type; pla
   expect(after.panel.padding).toBe(before.panel.padding);
   expect(after.panel.radius).toBe(before.panel.radius);
   expect(after.panel.shadow).toBe(before.panel.shadow);
-  expect(after.layerRow.minHeight).toBe("24px"); // WCAG 2.2 2.5.8 (ml-djax.6)
+  expect(after.layerRow).toEqual(before.layerRow); // no token rule touches the rows
   expect(after.playback).toEqual(before.playback);
 });

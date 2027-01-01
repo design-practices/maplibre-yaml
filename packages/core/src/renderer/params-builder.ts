@@ -30,7 +30,7 @@
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
 import { stateDefault } from "./map-options";
-import { CHROME_BOX } from "./chrome-style";
+import { CHROME_BOX, CHROME_TOKENS } from "./chrome-style";
 import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 
 /** One `parameters:` entry's presentation metadata (schema-validated). */
@@ -138,16 +138,15 @@ const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle])";
 const PARAMS_RULES: ChromeRule[] = [
   [PANEL, `${CHROME_BOX}min-width:min(160px,100%)`],
   // On a token host: the surface, text and type tokens (the rest equal the box).
-  [`:where(.nolli,[data-nolli]) ${PANEL}`, "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))"],
+  [`:where(.nolli,[data-nolli]) ${PANEL}`, CHROME_TOKENS],
   [".ml-map-params-row", "display:block;margin:4px 0"],
   // A checkbox row (a layer's toggle, a boolean parameter's): the whole
   // <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6),
   // with no margin so the pitch stays 24 rather than 32.
   [CHECKBOX_ROW, "display:flex;gap:6px;align-items:center;min-height:24px;margin:0"],
-  [".ml-map-params-label", "display:block;font-weight:600"],
-  // Beside its checkbox the caption is plain text, as it was unstyled (a flex
-  // item, so its display computes to block either way).
-  [`:where(${CHECKBOX_ROW})>.ml-map-params-label`, "font-weight:400"],
+  // A caption over its control. Beside a checkbox it stays unstyled, as it
+  // was: plain text the page's own rules reach.
+  [".ml-map-params-row:where(:not([data-kind=toggle]))>.ml-map-params-label", "display:block;font-weight:600"],
   [".ml-map-params-row>:where(select,[type=range])", "width:100%;display:block"],
   [".ml-map-params-notice", "max-width:200px;color:#666"],
 ];
