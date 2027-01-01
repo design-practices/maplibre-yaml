@@ -160,3 +160,105 @@ test("a story's pinned legend, outside any <ml-map>, still draws sized swatches 
     expect(s.bg).not.toBe("rgba(0, 0, 0, 0)");
   }
 });
+
+/**
+ * What the params panel and playback compute (ml-djax.9): the properties that
+ * were inline, which the sheet now carries and its revert-layer half shields.
+ */
+const readParams = (page: Page) =>
+  page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>(".ml-map-params:not(.ml-map-playback)")!;
+    const box = (el: Element) => {
+      const s = getComputedStyle(el);
+      return {
+        background: s.backgroundColor,
+        color: s.color,
+        padding: s.padding,
+        radius: s.borderTopLeftRadius,
+        shadow: s.boxShadow,
+        font: `${s.fontSize}/${s.lineHeight} ${s.fontWeight} ${s.fontFamily}`,
+        minWidth: s.minWidth,
+      };
+    };
+    const row = (el: Element) => {
+      const s = getComputedStyle(el);
+      return { display: s.display, margin: s.margin, minHeight: s.minHeight, gap: s.gap, alignItems: s.alignItems };
+    };
+    // A layer's row: on every maplibre-gl leg (the page's time parameter is
+    // playback's, and its boolean one needs 5.6). Range and select rows are
+    // the unit tests' and the computed-style comparison in the PR.
+    const layer = panel.querySelector(".ml-map-params-layer")!;
+    const caption = getComputedStyle(layer.querySelector('[data-part="label"]')!);
+    return {
+      panel: box(panel),
+      layerRow: row(layer),
+      layerLabel: { display: caption.display, weight: caption.fontWeight },
+      playback: box(document.querySelector(".ml-map-playback")!),
+    };
+  });
+
+test("the params panel: its anatomy and rules in the one sheet; playback's box still inline (ml-djax.9)", async ({ page }) => {
+  await openMap(page);
+  const panel = page.locator(".ml-map-params:not(.ml-map-playback)");
+  await expect(panel).toHaveAttribute("data-part", "root");
+  expect(await panel.getAttribute("style")).toBeNull();
+  expect(await panel.locator('.ml-map-params-layer[data-part="field"][data-kind="toggle"]').count()).toBeGreaterThan(0);
+  const sheets = await page.evaluate(() =>
+    document.adoptedStyleSheets
+      .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
+      .filter((text) => text.includes(".ml-map-params-row"))
+  );
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0]).toContain(".maplibre-legend"); // the legend's sheet, not a second one
+  expect(await page.locator(".ml-map-playback").getAttribute("style")).toContain("padding: 8px 12px");
+});
+
+test("a hostile page stylesheet changes none of the params panel's formerly-inline properties", async ({ page }) => {
+  await openMap(page);
+  const clean = await readParams(page);
+  await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
+  await page.waitForTimeout(200);
+  const hostile = await readParams(page);
+  // Positive control: the hostile `span { margin }` reaches a layer row's caption, a property never inline.
+  expect(
+    await page
+      .locator('.ml-map-params-layer [data-part="label"]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).marginTop)
+  ).toBe("10px");
+  expect(hostile.panel).toEqual(clean.panel);
+  expect(hostile.layerRow).toEqual(clean.layerRow);
+  expect(hostile.layerLabel).toEqual(clean.layerLabel);
+  expect(hostile.playback).toEqual(clean.playback);
+});
+
+test("the override path reaches the params panel: a rule one compound stronger restyles its box and rows", async ({ page }) => {
+  await openMap(page);
+  await page.addStyleTag({
+    content:
+      "body .ml-map-params { background: rgb(1, 2, 3); } body .ml-map-params-row { margin: 7px 0; } body .ml-map-params-label { font-weight: 300; }",
+  });
+  const s = await readParams(page);
+  expect(s.panel.background).toBe("rgb(1, 2, 3)");
+  expect(s.layerRow.margin).toBe("7px 0px");
+  expect(s.layerLabel.weight).toBe("300");
+  // Playback's box is still inline, so the same rule does not reach it.
+  expect(s.playback.background).not.toBe("rgb(1, 2, 3)");
+});
+
+test("a token host: the params panel takes the token surface, text and type; playback keeps its inline box", async ({ page }) => {
+  await openMap(page);
+  const before = await readParams(page);
+  await page.addStyleTag({ url: "/packages/tokens/dist/nolli.css" });
+  await page.locator("ml-map").evaluate((el) => el.setAttribute("data-nolli", ""));
+  await page.waitForTimeout(100);
+  const after = await readParams(page);
+  expect(after.panel.background).toBe("rgb(255, 255, 255)"); // --nolli-surface (light), opaque
+  expect(after.panel.color).toBe("rgb(30, 30, 30)"); // --nolli-text (light)
+  expect(after.panel.font).toMatch(/^12px\/16px 400 system-ui/); // --nolli-type-leading-s, --nolli-font
+  expect(after.panel.padding).toBe(before.panel.padding);
+  expect(after.panel.radius).toBe(before.panel.radius);
+  expect(after.panel.shadow).toBe(before.panel.shadow);
+  expect(after.layerRow.minHeight).toBe("24px"); // WCAG 2.2 2.5.8 (ml-djax.6)
+  expect(after.playback).toEqual(before.playback);
+});

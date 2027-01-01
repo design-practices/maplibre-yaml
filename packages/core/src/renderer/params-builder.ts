@@ -31,6 +31,7 @@ import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
 import { stateDefault } from "./map-options";
 import { CHROME_BOX } from "./chrome-style";
+import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 
 /** One `parameters:` entry's presentation metadata (schema-validated). */
 export interface ParameterMeta {
@@ -116,12 +117,40 @@ function sliderText(raw: string, language: string | undefined): string {
 }
 
 /**
- * A checkbox row: a layer's toggle, and a boolean parameter's. The whole
- * <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6):
- * it was 19 px at a 23 px pitch, under the minimum even with its spacing.
- * The margin goes so the pitch stays 24 rather than 32.
+ * The panel's root: playback also wears `.ml-map-params` and keeps its box
+ * inline, so the panel's rules leave it out. Every rule is one class in
+ * specificity (the qualifiers in `:where()`), as the legend's are, so a page
+ * rule one compound stronger (`body .ml-map-params`) overrides it; a later
+ * rule of the same weight wins by order.
  */
-const LAYER_ROW = "display:flex;gap:6px;align-items:center;min-height:24px;margin:0;";
+const PANEL = ".ml-map-params:where(:not(.ml-map-playback))";
+const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle])";
+
+/**
+ * The panel's box and its rows' geometry (ml-djax.9), in the chrome sheet
+ * (chrome-sheet.ts) rather than inline, as the legend's are (ml-djax.5): the
+ * declarations the inline styles carried, so a page without the token
+ * stylesheet computes what it did. The anatomy (brainstorm §4a) is on the
+ * elements: `data-part` root, field, label, control and value, and
+ * `data-kind` on each field (range, select, toggle, readonly; a layer's row
+ * is a toggle with the `ml-map-params-layer` class).
+ */
+const PARAMS_RULES: ChromeRule[] = [
+  [PANEL, `${CHROME_BOX}min-width:min(160px,100%)`],
+  // On a token host: the surface, text and type tokens (the rest equal the box).
+  [`:where(.nolli,[data-nolli]) ${PANEL}`, "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))"],
+  [".ml-map-params-row", "display:block;margin:4px 0"],
+  // A checkbox row (a layer's toggle, a boolean parameter's): the whole
+  // <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6),
+  // with no margin so the pitch stays 24 rather than 32.
+  [CHECKBOX_ROW, "display:flex;gap:6px;align-items:center;min-height:24px;margin:0"],
+  [".ml-map-params-label", "display:block;font-weight:600"],
+  // Beside its checkbox the caption is plain text, as it was unstyled (a flex
+  // item, so its display computes to block either way).
+  [`:where(${CHECKBOX_ROW})>.ml-map-params-label`, "font-weight:400"],
+  [".ml-map-params-row>:where(select,[type=range])", "width:100%;display:block"],
+  [".ml-map-params-notice", "max-width:200px;color:#666"],
+];
 
 export class ParamsBuilder {
   private readonly strings: Strings;
@@ -158,10 +187,10 @@ export class ParamsBuilder {
     this.keys = new Set(Object.keys(config.parameters ?? {}));
     if (!hasPanelContent(config)) return;
 
+    addChromeRules(PARAMS_RULES);
     const panel = document.createElement("div");
     panel.className = "ml-map-params";
-    // The chrome's shared box (chrome-style.ts, ui-review L6).
-    panel.style.cssText = `${CHROME_BOX}min-width:min(160px, 100%);`;
+    panel.dataset.part = "root";
 
     let noticed = false;
     for (const [key, meta] of Object.entries(config.parameters ?? {})) {
@@ -176,7 +205,6 @@ export class ParamsBuilder {
         const notice = document.createElement("div");
         notice.className = "ml-map-params-notice";
         notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported", { version: config.runtime ?? "an older one" });
-        notice.style.cssText = "max-width:200px;color:#666;";
         panel.appendChild(notice);
       }
     }
@@ -199,16 +227,20 @@ export class ParamsBuilder {
     return stateDefault(config.state?.[key]);
   }
 
-  /** Resolve the control kind: explicit type wins, then shape inference. */
+  /**
+   * Resolve the control kind (the field's `data-kind`): explicit type wins,
+   * then shape inference. A range without both bounds is read-only rather
+   * than a guess at them.
+   */
   private controlKind(meta: ParameterMeta, current: unknown): string {
     const declared = meta.type?.toLowerCase();
     if (declared === "enum" || declared === "select" || declared === "time") return "select";
-    if (declared === "range") return "range";
+    if (declared === "range") return meta.min === undefined || meta.max === undefined ? "readonly" : "range";
     if (declared === "toggle") return "toggle";
-    if (declared !== undefined) return "unknown";
+    if (declared !== undefined) return "readonly";
     if (Array.isArray(meta.values)) return "select";
     if (typeof current === "boolean") return "toggle";
-    return "unknown";
+    return "readonly";
   }
 
   private controlRow(
@@ -218,32 +250,20 @@ export class ParamsBuilder {
     callbacks: ParamsPanelCallbacks
   ): HTMLElement {
     const current = this.stateDefault(config, key);
-    const row = document.createElement("label");
-    row.className = "ml-map-params-row";
-    row.style.cssText = "display:block;margin:4px 0;";
+    const row = this.field(meta.label ?? key);
 
-    const caption = document.createElement("span");
-    caption.className = "ml-map-params-label";
-    caption.textContent = meta.label ?? key;
-    caption.style.cssText = "display:block;font-weight:600;";
-    row.appendChild(caption);
-
-    switch (this.controlKind(meta, current)) {
+    const kind = this.controlKind(meta, current);
+    row.dataset.kind = kind;
+    switch (kind) {
       case "range": {
-        if (meta.min === undefined || meta.max === undefined) {
-          row.appendChild(this.readOnlyValue(current));
-          break;
-        }
         const input = document.createElement("input");
+        input.dataset.part = "control";
         input.type = "range";
         input.min = String(meta.min);
         input.max = String(meta.max);
         if (meta.step !== undefined) input.step = String(meta.step);
         if (typeof current === "number") input.value = String(current);
-        input.style.cssText = "width:100%;display:block;";
-        const value = document.createElement("span");
-        value.className = "ml-map-params-value";
-        value.textContent = sliderText(input.value, this.language());
+        const value = this.value(sliderText(input.value, this.language()));
         input.addEventListener("input", () => {
           value.textContent = sliderText(input.value, this.language());
           callbacks.onStateChange?.(key, Number(input.value));
@@ -265,7 +285,7 @@ export class ParamsBuilder {
       case "select": {
         const values = meta.values ?? [];
         const select = document.createElement("select");
-        select.style.cssText = "width:100%;display:block;";
+        select.dataset.part = "control";
         let matched = false;
         values.forEach((v, i) => {
           const option = document.createElement("option");
@@ -307,11 +327,7 @@ export class ParamsBuilder {
       }
       case "toggle": {
         // A checkbox and its label on one line, as a layer's toggle row (ui-review L10).
-        row.style.cssText = LAYER_ROW;
-        caption.style.cssText = "";
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.checked = current === true;
+        const input = this.checkbox(current === true);
         input.addEventListener("change", () => {
           callbacks.onStateChange?.(key, input.checked);
         });
@@ -326,15 +342,38 @@ export class ParamsBuilder {
       }
       default:
         // Unrecognized type: a labeled read-only row, never a dead control.
-        row.appendChild(this.readOnlyValue(current));
+        row.appendChild(this.value(current === undefined ? "—" : String(current)));
     }
     return row;
   }
 
-  private readOnlyValue(current: unknown): HTMLElement {
+  /** A field: a <label> holding its caption; the caller sets its `data-kind` and adds the control. */
+  private field(label: string): HTMLLabelElement {
+    const row = document.createElement("label");
+    row.className = "ml-map-params-row";
+    row.dataset.part = "field";
+    const caption = document.createElement("span");
+    caption.className = "ml-map-params-label";
+    caption.dataset.part = "label";
+    caption.textContent = label;
+    row.appendChild(caption);
+    return row;
+  }
+
+  private checkbox(checked: boolean): HTMLInputElement {
+    const input = document.createElement("input");
+    input.dataset.part = "control";
+    input.type = "checkbox";
+    input.checked = checked;
+    return input;
+  }
+
+  /** A value as text: a slider's readout, or a read-only row's value. */
+  private value(text: string): HTMLElement {
     const value = document.createElement("span");
     value.className = "ml-map-params-value";
-    value.textContent = current === undefined ? "—" : String(current);
+    value.dataset.part = "value";
+    value.textContent = text;
     return value;
   }
 
@@ -342,21 +381,14 @@ export class ParamsBuilder {
     layer: ToggleableLayer,
     callbacks: ParamsPanelCallbacks
   ): HTMLElement {
-    const row = document.createElement("label");
-    row.className = "ml-map-params-row ml-map-params-layer";
-    row.style.cssText = LAYER_ROW;
-
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = layer.visible;
+    const row = this.field(layer.label);
+    row.classList.add("ml-map-params-layer");
+    row.dataset.kind = "toggle";
+    const input = this.checkbox(layer.visible);
     input.addEventListener("change", () => {
       callbacks.onToggleLayer?.(layer.id, input.checked);
     });
-    const caption = document.createElement("span");
-    caption.textContent = layer.label;
-
-    row.appendChild(input);
-    row.appendChild(caption);
+    row.prepend(input);
     return row;
   }
 }
