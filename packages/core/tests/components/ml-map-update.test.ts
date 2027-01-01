@@ -174,6 +174,7 @@ import { MLMap } from "../../src/components/ml-map";
 import { MapRenderer } from "../../src/renderer/map-renderer";
 import { getDecoder } from "../../src/formats/decoders";
 import { getDecoder as getDocumentDecoder } from "../../src/formats/document-loaders";
+import { tomlReaderGate } from "../helpers/toml-reader-gate";
 import { FormatError } from "../../src/formats/errors";
 import type { MLMapProps } from "../../src/react";
 
@@ -1093,38 +1094,15 @@ layers: []
 
 describe("documents in any format: one ingest path, the newest wins (JSON and TOML, U4)", () => {
   // The TOML reader is asked for through two seams (ADR-002 decoders split, step 3):
-  // the parser through the document one (formats/document-loaders), the ingest's
-  // prefetch for a `.toml` URL through the runtime one (formats/decoders, which
-  // delegates). A spy on one seam cannot see a call entering through the other (the
-  // module a mock factory's importOriginal loads binds to unmocked dependencies), so
-  // the hold and the block go through both, and each assertion reads the seam its
-  // call enters through.
-  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
-  const realGetDocumentDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
-  const restoreTomlReader = () => {
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
-    vi.mocked(getDocumentDecoder).mockImplementation(realGetDocumentDecoder);
-  };
+  // the ingest's prefetch for a `.toml` URL through formats/decoders, the parser's
+  // read through formats/document-loaders. Held or failed through both
+  // (tests/helpers/toml-reader-gate.ts says why one spy can't stand in for the other);
+  // each assertion reads the seam its call enters through.
+  const { hold: holdTomlReader, block: blockTomlReader, restore: restoreTomlReader } = tomlReaderGate([
+    vi.mocked(getDecoder),
+    vi.mocked(getDocumentDecoder),
+  ]);
   afterEach(restoreTomlReader);
-  /** `toml` through either seam is answered by `answer(real)`; every other name as before. */
-  function gateTomlReader(answer: (real: () => Promise<unknown>) => Promise<unknown>): void {
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
-      name === "toml" ? answer(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
-    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
-      name === "toml" ? answer(() => realGetDocumentDecoder(name as never)) : realGetDocumentDecoder(name as never)) as never);
-  }
-
-  /** Hold the TOML reader's download until `release()`. */
-  function holdTomlReader(): () => void {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    gateTomlReader((real) => gate.then(real));
-    return release;
-  }
-  /** The TOML reader can't be downloaded. */
-  function blockTomlReader(): void {
-    gateTomlReader(() => Promise.reject(new FormatError({ code: "chunk", format: "toml" as never, url: "chunks/toml.js", detail: "offline" })));
-  }
 
   const TOML = (id: string, zoom = 9) => `type = "map"
 id = "${id}"

@@ -8,9 +8,8 @@
  * longer import the runtime's table (formats/decoders.ts). Same form as that
  * table — one `key: () => import("…")` per line, read by tsup.config.ts,
  * tests/lazy-chunks.test.ts and tests/build/strip-describe.test.ts — built
- * with the shared machinery (formats/seam.ts), so a chunk that can't be
- * downloaded rejects with the same `chunk` `FormatError`, under the same
- * file name, with the same retry. The chunk names and files are unchanged:
+ * with the shared machinery (formats/seam.ts), which gives it the same
+ * chunk-failure and retry behaviour. The chunk names and files are unchanged:
  * `chunks/toml.js` and `chunks/convert.js` on the CDN, `formats/toml.js` and
  * `formats/convert.js` for bundlers.
  *
