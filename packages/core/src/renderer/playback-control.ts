@@ -35,7 +35,8 @@
 import type { ControlPosition } from "../schemas/map.schema";
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
-import { CHROME_BOX, CHROME_SHADOW } from "./chrome-style";
+import { CHROME_PARAMS_BOX, CHROME_SHADOW } from "./chrome-style";
+import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 import { consoleWarn } from "../brand";
 
 /** `controls.playback` as the schema reads it. */
@@ -85,7 +86,8 @@ const ICONS = {
  * The control's icons, drawn: U+23EE/U+23ED (⏮ ⏭), and ▶/❚❚ in some fonts,
  * are missing or turn into emoji on many systems (a stock Linux desktop,
  * headless Chromium), where the buttons showed empty boxes. Bars and
- * triangles in the button's text colour.
+ * triangles in the button's text colour, centred by the button's grid (a grid
+ * item takes no vertical-align, so the icon carries none).
  */
 function icon(kind: keyof typeof ICONS): SVGSVGElement {
   const NS = "http://www.w3.org/2000/svg";
@@ -95,7 +97,6 @@ function icon(kind: keyof typeof ICONS): SVGSVGElement {
   svg.setAttribute("height", "12");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("fill", "currentColor");
-  svg.style.verticalAlign = "-1px";
   const shape: { r?: number[]; p?: string } = ICONS[kind];
   const r = shape.r ?? [];
   for (let i = 0; i < r.length; i += 4) {
@@ -111,12 +112,57 @@ function icon(kind: keyof typeof ICONS): SVGSVGElement {
   return svg;
 }
 
-/** Disable a button and keep it focusable: a click on it is ignored (see the constructor). */
+/** Disable a button and keep it focusable: a click on it is ignored (see the constructor); the sheet dims it. */
 function off(button: HTMLButtonElement, disabled: boolean): void {
   button.setAttribute("aria-disabled", String(disabled));
-  button.style.opacity = disabled ? "0.45" : "";
-  button.style.cursor = disabled ? "default" : "pointer";
 }
+
+/** Name a control, and show the name as its tooltip. */
+function setName(el: HTMLElement, text: string): void {
+  el.setAttribute("aria-label", text);
+  el.title = text;
+}
+
+const PLAYBACK = ".ml-map-playback";
+const BUTTON = `${PLAYBACK}-group>*`;
+
+/**
+ * The control's rows and buttons (ml-djax.10), in the chrome sheet
+ * (chrome-sheet.ts) rather than inline, as the legend's and the params
+ * panel's are: the declarations the inline styles carried, so a page without
+ * the token stylesheet computes what it did. Its box is the params panel's
+ * (`CHROME_PARAMS_BOX`, on the class both wear). Every rule is one class in
+ * specificity (qualifiers in `:where()`). The anatomy (brainstorm §4a) is on
+ * the elements: `data-part` root, label, step-back, play, step-forward, speed
+ * and menu (the value menu). The live region's visually-hidden box stays
+ * inline: it must hold on an engine without cascade layers, which drops the
+ * sheet (the text would show).
+ */
+const PLAYBACK_RULES: ChromeRule[] = [
+  [`${PLAYBACK}-label`, "font-weight:600;margin:0 0 4px"],
+  // The controls' row: it wraps on a narrow map, the menu then on a row of its own.
+  [`${PLAYBACK}-row`, "display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0"],
+  // The step and play buttons as one MapLibre control group (ui-review L8):
+  // white, 29 px, a shared ring and hairlines between them. It stays white on
+  // a token host, as MapLibre's own controls do; the box takes the tokens.
+  [`${PLAYBACK}-group`, `display:inline-flex;flex:none;background:#fff;border-radius:4px;box-shadow:${CHROME_SHADOW}`],
+  // margin:0 — a host page's flow spacing (Starlight's `* + *` margin-top) would stagger the row.
+  [BUTTON, "margin:0;padding:0;width:29px;height:29px;display:grid;place-items:center;border:0;background:none;color:#333;cursor:pointer"],
+  [`${PLAYBACK}-row>:where(select)`, "margin:0"],
+  // The first button rounds the group's left end, the last its right end. The
+  // middle one had no radius of its own and still has none (a page's
+  // `button {}` reaches it, as it always did). The order below BUTTON is for
+  // gzip, and safe: no two of these rules set one property on one element.
+  [`${BUTTON}:where(:first-child)`, "border-radius:4px 0 0 4px"],
+  [`${BUTTON}:where(:last-child)`, "border-radius:0 4px 4px 0"],
+  [`${BUTTON}:where([aria-disabled=true])`, "opacity:.45;cursor:default"],
+  // A hairline before each button but the first (after BUTTON's border:0).
+  [`${BUTTON}+*`, "border-left:1px solid #ddd"],
+  // The menu (the row's last child) fills the rest of its row, and the whole row
+  // once it wraps (a phone): never wider than the panel, never pushed out by a
+  // margin (ui-review W15).
+  [`${PLAYBACK}-row>:where(:last-child)`, "flex:1 1 auto;min-width:0;max-width:100%;font-variant-numeric:tabular-nums"],
+];
 
 export class PlaybackControl {
   /** The control's root, in the page once mounted. */
@@ -162,46 +208,42 @@ export class PlaybackControl {
       return;
     }
 
+    // The box, shared with the params panel (chrome-style.ts), then the control's own.
+    addChromeRules(CHROME_PARAMS_BOX);
+    addChromeRules(PLAYBACK_RULES);
     const el = this.element;
     el.className = "ml-map-params ml-map-playback";
+    el.dataset["part"] = "root";
     el.setAttribute("role", "group");
     const meta = this.meta();
     const label = String(meta?.["label"] ?? config.parameter);
     el.setAttribute("aria-label", label);
-    // The chrome's shared box (chrome-style.ts, ui-review L6).
-    el.style.cssText = CHROME_BOX;
 
     // The parameter's label, as a params row shows its own (ui-review W15).
     // The group's name already says it: hidden from assistive tech.
     const caption = document.createElement("div");
     caption.className = "ml-map-playback-label";
+    caption.dataset["part"] = "label";
     caption.textContent = label;
     caption.setAttribute("aria-hidden", "true");
-    caption.style.cssText = "font-weight:600;margin:0 0 4px;";
-    // The controls' row: it wraps on a narrow map, the menu then on a row of its own.
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;";
+    row.className = "ml-map-playback-row";
     el.append(caption, row);
 
-    // The step and play buttons as one MapLibre control group (ui-review L8):
-    // white, 29 px, a shared ring and hairlines between them.
     const group = document.createElement("span");
-    group.style.cssText = `display:inline-flex;flex:none;background:#fff;border-radius:4px;box-shadow:${CHROME_SHADOW};`;
+    group.className = "ml-map-playback-group";
     row.appendChild(group);
-    const buttons: Array<[HTMLButtonElement, string, SVGSVGElement, () => void]> = [
-      [this.back, "back", icon("back"), () => this.step(-1)],
-      [this.toggle, "toggle", icon("play"), () => (this.playing ? this.pause() : this.play())],
-      [this.forward, "forward", icon("forward"), () => this.step(1)],
+    const buttons: Array<[HTMLButtonElement, "back" | "toggle" | "forward", string, () => void]> = [
+      [this.back, "back", "step-back", () => this.step(-1)],
+      [this.toggle, "toggle", "play", () => (this.playing ? this.pause() : this.play())],
+      [this.forward, "forward", "step-forward", () => this.step(1)],
     ];
-    for (const [button, name, drawn, act] of buttons) {
+    for (const [button, name, part, act] of buttons) {
       button.type = "button";
       button.dataset["playback"] = name;
-      button.replaceChildren(drawn);
-      // margin:0 — a host page's flow spacing (Starlight's `* + *` margin-top) would stagger the row.
-      button.style.cssText =
-        "margin:0;padding:0;width:29px;height:29px;display:grid;place-items:center;border:0;" +
-        `${name === "back" ? "border-radius:4px 0 0 4px" : "border-left:1px solid #ddd"};` +
-        `${name === "forward" ? "border-radius:0 4px 4px 0;" : ""}background:none;color:#333;cursor:pointer;`;
+      button.dataset["part"] = part;
+      // The toggle's icon, play or pause, is render()'s.
+      if (name !== "toggle") button.replaceChildren(icon(name));
       // aria-disabled, not disabled (ui-review A3): disabling the button that
       // holds focus (step forward at the last value) drops focus to <body>.
       button.addEventListener("click", () => {
@@ -209,10 +251,8 @@ export class PlaybackControl {
       });
       group.appendChild(button);
     }
-    this.back.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepBack"));
-    this.forward.setAttribute("aria-label", this.strings("maplibre-yaml.Playback.StepForward"));
-    this.back.title = this.back.getAttribute("aria-label")!;
-    this.forward.title = this.forward.getAttribute("aria-label")!;
+    setName(this.back, this.strings("maplibre-yaml.Playback.StepBack"));
+    setName(this.forward, this.strings("maplibre-yaml.Playback.StepForward"));
 
     const language = options.language?.();
     const one = this.speeds.indexOf(1);
@@ -223,23 +263,17 @@ export class PlaybackControl {
       option.selected = i === (one < 0 ? 0 : one);
       this.speed.appendChild(option);
     });
-    const speedName = this.strings("maplibre-yaml.Playback.Speed");
-    this.speed.setAttribute("aria-label", speedName);
-    this.speed.title = speedName;
+    setName(this.speed, this.strings("maplibre-yaml.Playback.Speed"));
     // A new speed applies to the wait in progress too.
     this.speed.addEventListener("change", () => {
       if (this.playing && this.timer !== undefined) this.schedule();
     });
-    this.speed.style.margin = "0";
+    this.speed.dataset["part"] = "speed";
     row.appendChild(this.speed);
 
     this.jump.dataset["playback"] = "jump";
-    const jumpName = this.strings("maplibre-yaml.Playback.Value");
-    this.jump.setAttribute("aria-label", jumpName);
-    this.jump.title = jumpName;
-    // Fills the rest of its row, and the whole row once it wraps (a phone):
-    // never wider than the panel, never pushed out by a margin (ui-review W15).
-    this.jump.style.cssText = "margin:0;flex:1 1 auto;min-width:0;max-width:100%;font-variant-numeric:tabular-nums;";
+    this.jump.dataset["part"] = "menu";
+    setName(this.jump, this.strings("maplibre-yaml.Playback.Value"));
     this.jump.addEventListener("change", () => this.jumpTo(Number(this.jump.value)));
     row.appendChild(this.jump);
 
@@ -327,14 +361,13 @@ export class PlaybackControl {
       this.value.textContent = label;
     }
 
-    const name = this.strings(this.playing ? "maplibre-yaml.Playback.Pause" : "maplibre-yaml.Playback.Play");
+    const action = this.strings(this.playing ? "maplibre-yaml.Playback.Pause" : "maplibre-yaml.Playback.Play");
     const drawn = this.playing ? "pause" : "play";
     if (this.toggle.dataset["icon"] !== drawn) {
       this.toggle.dataset["icon"] = drawn;
       this.toggle.replaceChildren(icon(drawn));
     }
-    this.toggle.setAttribute("aria-label", name);
-    this.toggle.title = name;
+    setName(this.toggle, action);
     off(this.toggle, !this.ready || (this.pending && !this.playing));
     off(this.back, !this.ready || this.next(-1) < 0);
     off(this.forward, !this.ready || this.next(1) < 0);

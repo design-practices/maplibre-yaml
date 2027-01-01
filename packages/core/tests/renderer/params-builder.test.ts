@@ -209,18 +209,20 @@ describe("ParamsBuilder anatomy and the chrome sheet (ml-djax.9)", () => {
     expect(container.querySelector(".ml-map-params-notice")!.getAttribute("style")).toBeNull();
   });
 
-  it("adds the panel's rules to the chrome sheet, leaving playback's inline box alone", () => {
+  it("adds the panel's rules to the chrome sheet: the box shared with playback, the min-width the panel's own", () => {
     build({ parameters: { a: { type: "toggle" } } });
     const text = css();
-    expect(text).toContain("@layer nolli.base{.ml-map-params:where(:not(.ml-map-playback)){background:rgba(255,255,255,0.95);");
-    expect(text).toContain("min-width:min(160px,100%)}");
+    // The box is on the class the panel and playback both wear (ml-djax.10).
+    expect(text).toContain("@layer nolli.base{.ml-map-params{background:rgba(255,255,255,0.95);");
+    expect(text).toContain(":where(.nolli,[data-nolli]) .ml-map-params{font:12px/var(--nolli-type-leading-s,18px)");
+    expect(text).toContain(".ml-map-params:where(:not(.ml-map-playback)){min-width:min(160px,100%)}");
     // The unlayered half reverts exactly the formerly-inline properties.
     expect(text).toContain(".ml-map-params-row{display:revert-layer;margin:revert-layer}");
     expect(text).toContain(
       ".ml-map-params-row:where([data-kind=toggle]){display:flex;gap:6px;align-items:center;min-height:24px;margin:0}"
     );
-    // No rule keys on the class playback shares.
-    expect(text).not.toMatch(/(^|[{}\s,])\.ml-map-params[{,]/);
+    // Only the shared box and its token-host rule (each layered and reverted) key on the bare shared class.
+    expect(text.match(/(^|[{}\s,])\.ml-map-params\{/g)).toHaveLength(4);
   });
 });
 

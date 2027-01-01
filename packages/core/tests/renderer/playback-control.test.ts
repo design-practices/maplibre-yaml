@@ -430,3 +430,57 @@ describe("PlaybackControl", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("PlaybackControl anatomy and the chrome sheet (ml-djax.10)", () => {
+  // jsdom has no replaceSync: the sheet is a <style> in <head>.
+  const css = () => [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+
+  it("names its parts, and carries no inline style but the live region's", async () => {
+    const control = create(fakeHost().host);
+    await flush();
+    const el = control.element;
+    expect(el.dataset["part"]).toBe("root");
+    expect(el.classList.contains("ml-map-params")).toBe(true);
+    const part = (name: string) => el.querySelector(`[data-part="${name}"]`);
+    expect(part("label")!.classList.contains("ml-map-playback-label")).toBe(true);
+    expect(part("step-back")).toBe(button(el, "back"));
+    expect(part("play")).toBe(button(el, "toggle"));
+    expect(part("step-forward")).toBe(button(el, "forward"));
+    expect(part("speed")).toBe(speedSelect(el));
+    expect(part("menu")).toBe(el.querySelector("[data-playback=jump]"));
+    // The menu is its row's last child: the sheet's menu rule keys on that.
+    expect(el.querySelector(".ml-map-playback-row")!.lastElementChild).toBe(part("menu"));
+    // The geometry is the sheet's now; the visually-hidden live region must hold without it.
+    expect([...el.querySelectorAll("[style]")]).toEqual([el.querySelector("[data-playback=value]")]);
+    expect(el.getAttribute("style")).toBeNull();
+    // The toggle's icon is drawn once, by render().
+    expect(button(el, "toggle").querySelectorAll("svg")).toHaveLength(1);
+    expect(button(el, "toggle").dataset["icon"]).toBe("play");
+  });
+
+  it("adds its rules to the chrome sheet: layered, then unlayered as revert-layer", () => {
+    create(fakeHost().host);
+    const text = css();
+    // The box it shares with the params panel.
+    expect(text).toContain(".ml-map-params{background:rgba(255,255,255,0.95);");
+    expect(text).toContain(":where(.nolli,[data-nolli]) .ml-map-params{font:12px/var(--nolli-type-leading-s,18px)");
+    expect(text).toMatch(/@layer nolli\.base\{[^@]*\.ml-map-playback-group>\*\{margin:0;padding:0;width:29px;/);
+    expect(text).toContain(".ml-map-playback-group>*:where([aria-disabled=true]){opacity:.45;cursor:default}");
+    expect(text).toContain(".ml-map-playback-group>*:where([aria-disabled=true]){opacity:revert-layer;cursor:revert-layer}");
+    expect(text).toContain(".ml-map-playback-row{display:revert-layer;flex-wrap:revert-layer;");
+    // Every selector is one class in specificity: qualifiers sit in :where().
+    expect(text).not.toMatch(/\.ml-map-playback[\w-]*(>\*)?(\+\*)?:(?!where)/);
+  });
+
+  it("dims a disabled button through its aria-disabled, not an inline style", async () => {
+    const fake = fakeHost({ manual: true });
+    const control = create(fake.host);
+    // Before the first frame: every button is disabled.
+    expect(disabled(button(control.element, "toggle"))).toBe(true);
+    expect(button(control.element, "toggle").style.opacity).toBe("");
+    fake.settle();
+    await flush();
+    expect(disabled(button(control.element, "toggle"))).toBe(false);
+    expect(disabled(button(control.element, "back"))).toBe(true); // at the first value
+  });
+});
