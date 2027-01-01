@@ -21,7 +21,7 @@ Companion to ADR-002. The ADR decides the cut and the rules; this document says 
 | CLI | `@nolli/cli`, bin `nolli` (alias `mlym` kept) | validate, emit, convert, schema, init, breaks, prepare, bake, preview | `@nolli/document`, formats plugin; `@nolli/runtime` for preview | framework, lockstep |
 | npx entry | `nolli` (bare; replaces the `maplibre-yaml` wrapper) | `npx nolli init` with no install | `@nolli/cli` | framework, lockstep |
 | Formats plugin | `maplibre-gl-*`, see §6 | protocols, cloud readers, reprojection, STAC resolver, grid decoders; works on any MapLibre map and in Node | bundles `pmtiles`, `flatgeobuf`, `hyparquet` + compressors, `geotiff`, `proj4`; `maplibre-gl` optional peer (for `addProtocol` only) | independent |
-| 3D Tiles renderer | `@nolli/3d-tiles` (provisional; private and unpublished today as `@maplibre-yaml/3d-tiles`) | draws `3d-tiles` sources and layers with three.js and 3DTilesRendererJS in a MapLibre custom layer; registers a host core reads. No document-free API, so by the coupling rule it is nolli-ring; type-only imports from core today. Its own README already says the name waits for the new namespace | peers `maplibre-gl`, `three`, `3d-tiles-renderer`; `@nolli/document` types | framework, lockstep (revisit if it gains a plain-MapLibre entry point) |
+| 3D Tiles renderer | `@nolli/3d-tiles` (decided 2027-01-01; private and unpublished today as `@maplibre-yaml/3d-tiles`) | the framework adapter: implements the `3d-tiles` document vocabulary through the plugin slot (`tiles` kind), the fallback notice, the Google attribution block and the effects hook, drawing with three.js and 3DTilesRendererJS in a MapLibre custom layer. Not an ecosystem plugin: three MapLibre 3D Tiles integrations already exist on the same renderer (ADR-002 Naming, second clause). Its renderer-level differences (globe through the transition, geoid-free grounding, Google sessions and attribution) are offered upstream to `maplibre-gl-three`, after which this package shrinks to the adapter | `@nolli/document`, `@nolli/runtime`; `three`, `3d-tiles-renderer`, `maplibre-gl` peers | framework, lockstep |
 | Effects plugin | `maplibre-gl-effects` (bare; decided 2026-12-29) | the effect contract, backends, built-ins, `attachEffects` | `zod`; `maplibre-gl` peer | independent |
 
 Not a package: `docs/` (the framework site at the new domain), `examples/`, `e2e/`. They stay in this monorepo, as do both plugins for now; ADR-002 "Ecosystem structure" gives the spin-out triggers and the rule that plugin docs stay out of the framework site. The Python package is deferred and will be its own repository.
@@ -76,7 +76,7 @@ Legend: **D** document, **R** runtime, **F** formats plugin, **E** effects plugi
 | `lib/geojson-split.ts`, `lib/geojson-tiler*.ts` | R, lazy chunk | large-GeoJSON tiling in a worker is loading machinery (the 2026-12-24 large-vector plan) |
 | `protomaps-style.ts` | D | the `mapStyle: { pmtiles, flavor }` shorthand lowers to a style; used by emit and the renderer; bundles `@protomaps/basemaps` |
 | `protomaps-basemap.ts` | R | applies the basemap to a live map: imports `maplibre-gl` types, the runtime version probe and the protocol registration |
-| `decoders.ts`, `host-link.ts` | split / R | **Split:** `decoders.ts` becomes two loader tables, D's for `toml`, `convert`, `classify`, `sun`, `source-checks` and R's for the reader chunks, `story`, `extras`, `messages`, `update`, `live`, `flow`. `host-link.ts` stays R as a CDN-build mechanism |
+| `decoders.ts`, `host-link.ts` | split / R | **Split:** `decoders.ts` becomes two loader tables, D's for `toml`, `convert`, `classify`, `sun`, `source-checks` and R's for the reader chunks, `story`, `extras`, `messages`, `update`, `live`, `flow`. `host-link.ts` → D (PR #354): it is a leaf of contract strings (the registry key, the error name, the foreign-chunk detail) that the document-side seam reads; the CDN-build mechanism itself is `scripts/host-link.ts`, outside the package |
 | `build-flags.d.ts`, `worker-source.d.ts`, `proj4-lib.d.ts` | with their users | build typings |
 
 ### Outside core
@@ -126,6 +126,7 @@ Three lists, because "contribute to the ecosystem" means three different things.
 | What | To | What stays with us afterwards |
 |---|---|---|
 | Non-Mercator COG warping: EPSG:4326 in closed form, projected CRSs through a proj4 mesh (`lib/cog-warp.ts`, `lib/proj.ts`); COG header preflight; an optional `geotiff` `Pool` (bead ml-cnv.12) | `@geomatico/maplibre-cog-protocol` | the palette and ramp options, STAC glue, and the document-side checks. If accepted, F wraps upstream for COG instead of carrying its own protocol |
+| 3D Tiles renderer improvements: drawing through the globe transition and on MapLibre's sphere (the spike's `geo.js` sphere path, within 1 px), grounding at the root bounding volume instead of a 6.5 MB EGM96 GeoTIFF, Google Photorealistic sessions and the live copyright line, device-class tile and cache budgets (`packages/3d-tiles`, `docs/brainstorms/2026-12-29-3d-tiles-spike.md`) | `maplibre-gl-three` (MIT; what MapLibre's own 3D Tiles example is built on; our spike already credits its camera decomposition). Ask before PR, as with geomatico. Cesium's ecosystem grants fund 3D Tiles implementation work and are worth naming in the conversation | the nolli adapter (`@nolli/3d-tiles`): document vocabulary, fallback, emit, slot host, effects hook |
 | Static-host range workarounds: Fastly's 416 on oversized suffix ranges, GitHub Pages hiding `Content-Range` cross-origin (`http.ts`, `lib/cloud-reader.ts`) | `pmtiles` (JS), `flatgeobuf` (JS) where each does its own fetching | our shared reader keeps the strategy for formats that do not |
 | GeoParquet to GeoJSON: geo metadata, WKB decode, footer and bbox-column prefetch, codec loading including the brotli and zstd paths | the `hyparquet` ecosystem, as a sibling reader package or examples | the document-driven column selection (D) |
 | The bundled EPSG definitions table and its generator (`lib/epsg-table.ts`) | `proj4js` as an optional definitions bundle, if nothing equivalent exists; check `epsg-index` first | a thin loader |
@@ -184,6 +185,26 @@ Maintainer direction, 2026-12-28: run the upstream offers and the refactor as se
 - **Different clocks.** Upstream is now, and its pace is set by other maintainers. The refactor waits for the 0.12 tag and then moves fast.
 - **Different authority.** Upstream posts under the maintainer's GitHub identity and is outward-facing; the refactor is internal until the release.
 - **Students are insulated by the pin.** Course pages load `@maplibre-yaml/core@0.12` by minor from unpkg or esm.sh. Nothing on `main` after 0.12 reaches them. Class-critical fixes go on a `release/0.12.x` branch cut at the 0.12.0 tag, as `release/0.6.x` was, and publish as 0.12.x patches. Check the release workflow concurrency bug (ml-tfd.9) before relying on that branch to publish.
+
+### Definition of done for every workstream (maintainer, 2027-01-01)
+
+No unit of work in any ADR-002 stream is complete when its gate passes. Each one follows the compound-engineering flow, in this order, before its PR is opened or un-drafted:
+
+1. **Work.** Implement against the unit's brief and file-ownership line. `pnpm presubmit` exit 0, captured to a file with `$?` checked directly.
+2. **Review.** Run `ce-code-review` on the branch diff and apply every confirmed finding. Then `ce-simplify-code` on the changed files with behaviour preserved, and presubmit again.
+3. **Compound.** If the unit solved a non-obvious problem (a build or chunk-splitting surprise, a CSS layering interaction, a test-spy retargeting, a matrix flake), record it with `ce-compound` under `docs/solutions/` so the next agent does not rediscover it.
+4. **Report.** The PR body says what the review found, what was fixed, and what was left for the maintainer, with the unit's numbers (dist diff, lint count, entry size, presubmit). Ready-for-review requires the full CI matrix green, including the browser-verification legs; presubmit alone is not ready.
+
+Agents never merge and never apply the `ready-for-agent` label. Stacks of PRs stay at most two deep. The maintainer merges green PRs in one batch per visit.
+
+**Standing file-ownership table while the current streams run** (2027-01-01):
+
+| Stream | Owns | Must not touch |
+|---|---|---|
+| Decoders split (ml-0vdf.13) | `formats/decoders.ts`, `formats/seam.ts`, the new document-side seam file, `tsup.config.ts` `SEAMS`, `tests/lazy-chunks`, `tests/build/strip-describe`, `parser/document-text.ts`, `parser/document-value.ts`, `convert/`, the seam's spy tests; one `FILE_RULES` line next to the seam rule | `formats/errors.ts`, `formats/describe-failure.ts`, `formats/wording/*`, chrome files, `packages/tokens`, `docs/src/` |
+| Chrome design system (ml-djax) | `renderer/legend-builder.ts`, `renderer/chrome-*`, `components/styles.ts`, `scrollytelling/styles.ts`, `ui/`, `packages/tokens`, chrome tests and docs pages | `formats/`, `parser/`, `convert/`, `tsup.config.ts`, the package-map script, `docs/plans/2026-12-28-*` |
+| Reader interface (ml-0vdf.9) | the new reader types and codes module(s), additive lines in `plugins.ts`, the RFC document; one `FILE_RULES` line at the end of the array | `formats/decoders.ts`, `formats/seam.ts`, `tsup.config.ts`, the parser and convert files above, chrome files; `formats/errors.ts` only additively |
+| Record keeping (this session) | ADR-002, the companion, the baseline, beads under ml-0vdf | package source |
 
 ### Workstream A: upstream offers (now)
 
@@ -265,8 +286,8 @@ Route every brand-bearing contract surface through one place each, so release da
 | 6 | Console prefix and student-facing sentences | `[maplibre-yaml]` at 105 sites; about ten notice and chunk-card sentences name the library as the actor | one brand constant for both | 105 + ~10 |
 | 7 | Internal keys | effects-host symbol, host-link key, story-impl symbol | per the RFC: plugin-slot key with one-minor fallback; host link follows the version; story-impl follows the slot pattern | 78 files |
 | 7b | Docs links in source | six hard-coded links to the current domain inside hints and notices | one docs base-URL constant | 6 |
-| 8 | `$schema` URLs | `docs.maplibre-yaml.org/schema/...` | new documents get `nolli.dev/schema/...`; **serve the schema files at both domains**, not just a redirect; old URLs valid indefinitely | 27 + 10 docs |
-| 9 | Docs site | `docs.maplibre-yaml.org`, title "maplibre-yaml" | `nolli.dev` at the root documents the framework only, plus an Ecosystem page linking the plugins; path-for-path 301 from the old domain; title, README, front page, social cards | 256 |
+| 8 | `$schema` URLs | `docs.maplibre-yaml.org/schema/...` | new documents get `docs.nolli.dev/schema/...`; **serve the schema files at both domains**, not just a redirect; old URLs valid indefinitely | 27 + 10 docs |
+| 9 | Docs site and landing | `docs.maplibre-yaml.org`, title "maplibre-yaml" | **`nolli.dev` root is the landing page** (PR #326, maintainer 2026-12-29 and 2027-01-01); **`docs.nolli.dev` is the framework documentation**, with an Ecosystem page linking the plugins; path-for-path 301 from the old docs domain to `docs.nolli.dev`; title, README, front page, social cards | 256 |
 | 9b | Plugin docs | effects guide, contract matrix and gallery pages inside the framework docs | each plugin gets a complete README in its package folder and example pages at a neutral URL (repository GitHub Pages, not under `nolli.dev`); the "Writing effects" guide and contract matrix move to the effects package's docs folder (ADR-002, Ecosystem structure) | |
 | 10 | CDN pins in docs and examples | `unpkg.com/@maplibre-yaml/core@0.11` | new scope and version; the student template repository the same day | 36 |
 | 11 | Repository references | `design-practices/maplibre-yaml` | updated after the rename: `.changeset/config.json` repo, `scripts/release.sh` dist-tag probe, 13 workflow lines, badges, CLAUDE.md | 42 |
@@ -279,7 +300,7 @@ Route every brand-bearing contract surface through one place each, so release da
 1. Publish the final versions from the integration branch (prereleases smoked first).
 2. `npm deprecate` every `@maplibre-yaml/*` package and the `maplibre-yaml` wrapper, each message naming its replacement. Deprecate only; no shim release.
 3. Rename the repository on GitHub (redirects clones, links and the beads sync ref). Update the references in item 11.
-4. Switch DNS: `nolli.dev` live, old domain redirecting path-for-path, schema files served at both.
+4. Switch DNS: `nolli.dev` (landing) and `docs.nolli.dev` (docs) live, old docs domain redirecting path-for-path to `docs.nolli.dev`, schema files served at both.
 5. Deploy docs; update the student template repository and map-party.
 6. Announce; awesome-maplibre entries for `maplibre-gl-effects`, the formats plugin and the framework.
 

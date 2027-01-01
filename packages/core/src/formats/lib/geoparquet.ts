@@ -66,7 +66,7 @@ import { parquetMetadataAsync, parquetReadObjects } from "hyparquet/src/index.js
 import type { Tail } from "../http";
 import type { LoadMode } from "../detect";
 import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from "../cloud-host";
-import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
+import type { WholeFileTooLarge } from "../whole-file";
 import type { Projection, ProjInput } from "./proj";
 import { isGeographicCode, isLonLatCrs } from "../crs";
 import { VIEWPORT_DEFAULT_MAX_FEATURES } from "../detect";
