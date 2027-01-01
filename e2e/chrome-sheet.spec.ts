@@ -1,6 +1,6 @@
 /**
- * The chrome sheet (ml-djax.5): the legend's box and swatch geometry and the
- * corners' box moved from inline styles into one stylesheet per document,
+ * The chrome sheet (ml-djax.5): the legend's box and swatch geometry moved
+ * from inline styles into one stylesheet per document (the corners keep inline styles reading --nolli-corner-gap),
  * in `@layer nolli` plus an unlayered `revert-layer` of the same properties.
  *
  * Neutrality for pages without the token stylesheet is e2e/chrome-look.spec.ts
@@ -64,19 +64,21 @@ const read = (page: Page) =>
     };
   });
 
-test("one chrome sheet per document, adopted, holding the corners' and the legend's rules", async ({ page }) => {
+test("one chrome sheet per document, adopted, holding the legend's rules; the corners stay inline, reading the gap", async ({ page }) => {
   await openMap(page);
   const sheets = await page.evaluate(() =>
     document.adoptedStyleSheets
       .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
-      .filter((text) => text.includes(".ml-map-chrome") || text.includes(".maplibre-legend"))
+      .filter((text) => text.includes(".maplibre-legend"))
   );
   expect(sheets).toHaveLength(1);
   expect(sheets[0]).toContain("@layer nolli");
-  expect(sheets[0]).toContain(".maplibre-legend");
-  expect(sheets[0]).toContain(".ml-map-chrome");
+  expect(sheets[0]).toContain(".legend-symbol");
   // Constructable sheets in a real browser: no <style> fallback.
-  expect(await page.locator("style", { hasText: ".ml-map-chrome" }).count()).toBe(0);
+  expect(await page.locator("style", { hasText: ".maplibre-legend" }).count()).toBe(0);
+  // The corners keep inline styles (entry headroom), reading --nolli-corner-gap.
+  const corner = await page.locator(".ml-map-chrome-top-right").getAttribute("style");
+  expect(corner).toContain("gap: var(--nolli-corner-gap,10px)");
 });
 
 test("a hostile page stylesheet changes nothing the legend or the corners compute", async ({ page }) => {

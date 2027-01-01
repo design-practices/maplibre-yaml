@@ -21,29 +21,16 @@
  */
 
 import type { ControlPosition } from "../schemas/map.schema";
-import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 
 /**
- * A corner's box (ml-djax.5), as the inline styles wrote it: `gap`, the
- * edge inset and the stack's spacing are `--nolli-corner-gap` (10 px
- * without the token stylesheet, the grid's 8 on a token host); the offset
- * past MapLibre's controls in the same corner is measured per element
- * (`--nolli-corner-offset`). Bottom corners grow upward so the first piece
- * hugs the edge. Bottom-left pieces stop one gap short of MapLibre's compact
- * attribution (its (i) is 24 px, one gap from the edge): 44 px by default.
+ * The corner gap (ml-djax.5): 10 px, MapLibre's spacing, unless a token host
+ * (`.nolli` / `[data-nolli]` with the token stylesheet) sets the grid's 8.
+ * The corners keep their inline styles, reading it through `var()`: moving
+ * them into the chrome sheet costs the CDN entry about 300 B gzip, and can
+ * come with the first visible redesign of the corners, when their rules
+ * change anyway. The legend's box is in the sheet (legend-builder.ts).
  */
 const G = "var(--nolli-corner-gap,10px)";
-const O = "var(--nolli-corner-offset,0px)";
-const C = ".ml-map-chrome";
-const CORNER_RULES: ChromeRule[] = [
-  [C, `position:absolute;z-index:1;display:flex;flex-direction:column;gap:${G};pointer-events:none;max-height:calc(100% - ${O} - 2*${G})`],
-  // Each corner's class names its edges (ml-map-chrome-top-left …).
-  [`${C}[class*=top]`, `top:calc(${G} + ${O})`],
-  [`${C}[class*=bottom]`, `flex-direction:column-reverse;bottom:calc(${G} + ${O})`],
-  [`${C}[class*=left]`, `left:${G};align-items:flex-start`],
-  [`${C}[class*=right]`, `right:${G};align-items:flex-end`],
-  [`${C}[class*=bottom-left]`, `right:calc(2*${G} + 24px)`],
-];
 
 /**
  * Chrome corners are the SAME four positions the schema's
@@ -117,19 +104,29 @@ export class ChromeLayout {
 
     const el = document.createElement("div");
     el.className = `ml-map-chrome ml-map-chrome-${corner}`;
-    // The corner's box is the chrome sheet's (CORNER_RULES). MapLibre's own
-    // control corner (z-index 2, same inset) may already occupy this corner,
-    // so the chrome corner starts past it: its measured height stays on the
-    // element. Controls added AFTER the first chrome mount are not
-    // re-measured (documented). The height already holds the margin at its
-    // edge, so the first piece sits one gap past the last control.
+    // One spacing in a corner, MapLibre's own between its groups (ui-review L9).
+    el.style.cssText = `position:absolute;z-index:1;display:flex;gap:${G};pointer-events:none`;
+    // Bottom corners grow upward so the first-registered piece hugs the edge.
+    el.style.flexDirection = corner.startsWith("bottom") ? "column-reverse" : "column";
+    // MapLibre's own control corner (z-index 2, same 10px inset) may already
+    // occupy this corner — nudge the chrome corner past it so a navigation
+    // control and the params panel compose instead of overlapping. Controls
+    // added AFTER the first chrome mount are not re-measured (documented).
+    // The corner's height already holds the margin at its edge, so the first
+    // piece sits one gap past the last control, as the controls sit apart.
     const controls = this.host.querySelector<HTMLElement>(
       `.maplibregl-ctrl-${corner}`
     );
-    if (controls?.offsetHeight) el.style.setProperty("--nolli-corner-offset", `${controls.offsetHeight}px`);
+    const h = controls?.offsetHeight || 0;
+    el.style.maxHeight = `calc(100% - ${h}px - 2*${G})`;
+    el.style[corner.startsWith("top") ? "top" : "bottom"] = `calc(${G} + ${h}px)`;
+    el.style[corner.endsWith("left") ? "left" : "right"] = G;
+    // Bottom-left pieces stop one gap short of MapLibre's compact attribution
+    // (its (i): 24px, one gap from the edge; 44px by default) instead of running under it.
+    if (corner === "bottom-left") el.style.right = `calc(2*${G} + 24px)`;
+    el.style.alignItems = corner.endsWith("left") ? "flex-start" : "flex-end";
 
     this.host.appendChild(el);
-    addChromeRules(CORNER_RULES);
     this.corners.set(corner, el);
     return el;
   }

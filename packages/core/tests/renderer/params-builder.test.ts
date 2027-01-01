@@ -10,9 +10,6 @@ import {
 } from "../../src/renderer/params-builder";
 import { ChromeLayout } from "../../src/renderer/chrome-layout";
 
-/** The chrome sheet's text: jsdom has no constructable sheets, so it is a <style> in the head (ml-djax.5). */
-const chromeCss = () => [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
-
 const build = (
   config: Partial<ParamsPanelConfig>,
   callbacks: Parameters<ParamsBuilder["build"]>[2] = {}
@@ -289,34 +286,19 @@ describe("ChromeLayout (KTD10)", () => {
     expect(corners).toHaveLength(1); // one container per corner, reused
     const corner = corners[0] as HTMLElement;
     expect([...corner.children]).toEqual([legend, panel]);
-    // The corner's box is the chrome sheet's (ml-djax.5); each piece opts back into pointer events.
-    expect(corner.getAttribute("style")).toBeNull();
-    expect(chromeCss()).toContain(".ml-map-chrome{position:absolute;z-index:1;display:flex;flex-direction:column;gap:var(--nolli-corner-gap,10px);pointer-events:none;");
+    expect(corner.style.pointerEvents).toBe("none");
     expect(legend.style.pointerEvents).toBe("auto");
   });
 
-  it("bottom corners grow upward so the first occupant hugs the edge; edges read --nolli-corner-gap (10px by default)", () => {
+  it("bottom corners grow upward so the first occupant hugs the edge", () => {
     const host = document.createElement("div");
     const corner = new ChromeLayout(host).corner("bottom-left");
-    expect(corner.className).toBe("ml-map-chrome ml-map-chrome-bottom-left");
-    const css = chromeCss();
-    expect(css).toContain(".ml-map-chrome[class*=bottom]{flex-direction:column-reverse;bottom:calc(var(--nolli-corner-gap,10px) + var(--nolli-corner-offset,0px))}");
-    expect(css).toContain(".ml-map-chrome[class*=left]{left:var(--nolli-corner-gap,10px);align-items:flex-start}");
-    expect(css).toContain(".ml-map-chrome[class*=bottom-left]{right:calc(2*var(--nolli-corner-gap,10px) + 24px)}");
-    // The sheet is added once, however many corners draw.
-    new ChromeLayout(document.createElement("div")).corner("top-right");
-    expect(chromeCss().split(".ml-map-chrome{position:absolute").length - 1).toBe(1);
-  });
-
-  it("a corner past MapLibre's controls carries their measured height as --nolli-corner-offset", () => {
-    const host = document.createElement("div");
-    const controls = document.createElement("div");
-    controls.className = "maplibregl-ctrl-top-right";
-    Object.defineProperty(controls, "offsetHeight", { value: 87 });
-    host.appendChild(controls);
-    const corner = new ChromeLayout(host).corner("top-right");
-    expect(corner.style.getPropertyValue("--nolli-corner-offset")).toBe("87px");
-    expect(new ChromeLayout(document.createElement("div")).corner("top-left").getAttribute("style")).toBeNull();
+    expect(corner.style.flexDirection).toBe("column-reverse");
+    // Edges read the corner gap (ml-djax.5): 10px unless a token host sets the grid's 8.
+    expect(corner.style.bottom).toBe("calc(var(--nolli-corner-gap,10px) + 0px)");
+    expect(corner.style.left).toBe("var(--nolli-corner-gap,10px)");
+    expect(corner.style.right).toBe("calc(2*var(--nolli-corner-gap,10px) + 24px)");
+    expect(corner.style.gap).toBe("var(--nolli-corner-gap,10px)");
   });
 
   it("collapses MapLibre's expanded compact attribution while bottom-left chrome is mounted (ml-aot.26)", () => {

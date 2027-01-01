@@ -7,9 +7,11 @@
  * every stylesheet, so nothing could restyle it short of `!important`. It
  * now lives in one stylesheet per document, adopted once
  * (`document.adoptedStyleSheets`, or a `<style>` where constructable sheets
- * are missing, as in jsdom) and created on the first rules added: the
- * corners' (entry) and the legend's (extras chunk, which reaches this module
- * through the registry, so the state is shared).
+ * are missing, as in jsdom) and created on the first rules added. Today
+ * only the legend adds any (extras chunk). The chrome corners keep inline
+ * styles that read `var(--nolli-corner-gap,10px)`: moving them here costs
+ * the CDN entry about 300 B gzip, and can come with the first visible
+ * redesign of the corners (chrome-layout.ts).
  *
  * Each rule is added twice (brainstorm §4c, spike §11):
  * - its declarations in `@layer nolli`, with today's values, so a page
