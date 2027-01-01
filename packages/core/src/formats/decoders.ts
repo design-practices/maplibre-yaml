@@ -72,7 +72,7 @@
  * {@link getDecoder} rejects with the {@link foreignChunk} notice. The npm
  * build needs no link: esbuild's code splitting shares the modules.
  * 4. A failure to download the chunk rejects {@link getDecoder} with a
- *    {@link FormatError} of code `"chunk"` whose message names the file and
+ *    `FormatError` of code `"chunk"` whose message names the file and
  *    says to copy the whole `dist/` folder or use the CDN. Report it on the
  *    affected source only (the notice path), as pmtiles/flatgeobuf do.
  *
@@ -81,10 +81,10 @@
  * it — see formats/pmtiles.ts.
  */
 
-import { FormatError, type FailureFormat } from "./errors";
 import type { CloudFormat } from "./detect";
-import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
-import { registerFailureWording, type FailureWording } from "./describe-failure";
+// The loading machinery (cache, retry, the chunk and foreign-chunk notices) is the
+// document side's (formats/seam.ts, ADR-002 decoders split step 2); this file keeps the tables.
+import { createSeam, reimport } from "./seam";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -219,136 +219,29 @@ export type DecodedFormat = keyof Decoders;
 /** The reader chunks that word their own failures (`describeFailure`, ml-7qa.5 U4): one without it is another version's. */
 const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]);
 
-/** In-flight or settled loads, one per name per page. A failure is evicted. */
-const loading = new Map<DecodedFormat, Promise<unknown>>();
-
 /**
- * The URL a failed dynamic import names, when the browser says (Chromium:
- * "Failed to fetch dynamically imported module: <url>", Firefox: "error
- * loading dynamically imported module: <url>"). Safari names none.
+ * This table's loader (formats/seam.ts, where each is documented):
+ *
+ * - `getDecoder(name)`: the on-demand library for `name`, downloaded on first
+ *   use and shared by every map on the page; rejects with a `chunk`
+ *   `FormatError` when its file can't be downloaded, and the next call
+ *   downloads it again (under a `?retry=` URL where the browser named it).
+ * - `chunkFailure(name, error, file?)` (internal): that rejection, or the
+ *   foreign-chunk one for a chunk that found no entry of its own version.
+ * - `foreignChunk(name)`: the `chunk` error for a file from another
+ *   maplibre-yaml version.
+ * - `prefetchDecoder(name)`: start downloading without waiting; never rejects.
  */
-function failedUrlOf(error: unknown): string | undefined {
-  for (let e = error, depth = 0; e && depth < 3; e = (e as { cause?: unknown }).cause, depth++) {
-    const message = String((e as { message?: unknown }).message ?? e);
-    const url = /\b(?:https?|file):\/\/\S+?\.m?js\b/.exec(message)?.[0];
-    if (url) return url;
-  }
-  return undefined;
-}
+export const { getDecoder, chunkFailure, foreignChunk, prefetchDecoder } = createSeam(LOADERS, WORDED_READERS);
 
 /**
- * The file a reader failed to download from, and how many times: what the
- * next attempt asks for again.
- */
-const failedFiles = new Map<DecodedFormat, { url: string; attempts: number }>();
-
-/**
- * Ask again for a reader file that failed. A browser keeps a failed dynamic
- * import in its module map — `import()` of the same URL rejects again with
- * no request at all (Chromium, Firefox) — so the retry asks for the same file
- * under a URL of its own (`?retry=<n>`). A test seam, hence an object.
+ * Ask again for a reader file that failed: the seam's retry hook
+ * (formats/seam.ts), shared by every seam on the page. A test seam, hence an
+ * object.
  *
  * @internal
  */
-export const reimport = {
-  load: (url: string): Promise<unknown> => import(/* @vite-ignore */ /* webpackIgnore: true */ url),
-};
-
-/** `url` (a reader file, no query of its own) asked for afresh: `?retry=<attempt>`. */
-function retryUrl(url: string, attempt: number): string {
-  return `${url}${url.includes("?") ? "&" : "?"}retry=${attempt}`;
-}
-
-/**
- * The on-demand library for `name`, downloaded on first use and shared by
- * every map on the page.
- *
- * @throws {FormatError} (code `"chunk"`) when its file can't be downloaded
- *   (offline, a content blocker or CSP, or a self-hosted copy without the
- *   `chunks/` folder). The rejection is not kept: the next call — a
- *   `reload()`, a pan that asks for another tile — downloads the file again
- *   (under a `?retry=` URL where the browser named the file, since it would
- *   otherwise repeat the failure without asking).
- */
-export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F]> {
-  let pending = loading.get(name) as Promise<Decoders[F]> | undefined;
-  if (!pending) {
-    const failed = failedFiles.get(name);
-    const load = failed
-      ? () => reimport.load(retryUrl(failed.url, failed.attempts)) as Promise<Decoders[F]>
-      : (LOADERS[name] as () => Promise<Decoders[F]>);
-    pending = load().then(
-      (library) => {
-        failedFiles.delete(name);
-        // A reader chunk words the failures it raises (ml-7qa.5 U4): its
-        // `describeFailure`, registered before the reader can raise one. A
-        // reader chunk without it is from another version (a cached or
-        // half-copied `chunks/`: one from before U4 still reads its commands
-        // from a host field this core no longer sends) — the same notice as
-        // a core-code chunk that found no registry of its version.
-        const wording = (library as { describeFailure?: unknown } | null)?.describeFailure;
-        if (typeof wording === "function") registerFailureWording(wording as FailureWording);
-        else if (WORDED_READERS.has(name)) {
-          loading.delete(name);
-          throw foreignChunk(name);
-        }
-        return library;
-      },
-      (error: unknown) => {
-        loading.delete(name);
-        // The file as the browser named it (its URL ends at `.js`: a retry's
-        // query is not part of it), else the one already known.
-        const file = failedUrlOf(error) ?? failed?.url;
-        if (file) failedFiles.set(name, { url: file, attempts: (failed?.attempts ?? 0) + 1 });
-        throw chunkFailure(name, error, file);
-      }
-    );
-    loading.set(name, pending);
-  }
-  return pending;
-}
-
-/**
- * What {@link getDecoder} rejects with when `name`'s file failed to load:
- * the `chunk` {@link FormatError} naming `file`, or — for a core-code chunk
- * that downloaded but found no entry of its own version on the page (the
- * host link's error) — {@link foreignChunk}'s.
- *
- * @internal
- */
-export function chunkFailure(name: DecodedFormat, error: unknown, file?: string): FormatError {
-  if ((error as { name?: unknown } | null)?.name === HOST_LINK_ERROR) return foreignChunk(name);
-  return new FormatError({
-    code: "chunk",
-    format: name as FailureFormat,
-    url: file ?? `chunks/${name}.js`,
-    detail: String((error as { message?: unknown } | null)?.message ?? error),
-  });
-}
-
-/**
- * The seam's `chunk` {@link FormatError} for `name`'s file when it
- * downloaded but is not the shape this bundle expects: a `chunks/` folder
- * (or a browser's cached copy of one — chunk names carry no version) from
- * another maplibre-yaml version. The fix is the same as for a missing file.
- */
-export function foreignChunk(name: DecodedFormat): FormatError {
-  return new FormatError({
-    code: "chunk",
-    format: name as FailureFormat,
-    url: `chunks/${name}.js`,
-    detail: FOREIGN_CHUNK_DETAIL,
-  });
-}
-
-/**
- * Start downloading `name`'s library without waiting for it (a document that
- * will need it, seen at parse time). Never rejects: the caller that actually
- * needs the library awaits {@link getDecoder} and reports the failure there.
- */
-export function prefetchDecoder(name: DecodedFormat): void {
-  getDecoder(name).catch(() => undefined);
-}
+export { reimport };
 
 /** Whether this version has a reader for `format`. */
 export function hasDecoder(format: CloudFormat): format is CloudFormat & DecodedFormat {

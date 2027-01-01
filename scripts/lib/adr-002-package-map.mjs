@@ -33,8 +33,12 @@ export const FILE_RULES = [
   [/^formats\/(cog-spec|columns|detect|errors|large-data|describe-failure|protomaps-style)\.ts$/, "D"],
   [/^formats\/wording\//, "D"],
   [/^formats\/build-flags\.d\.ts$/, "D"],
+  // the on-demand seam's loading machinery (decoders split step 2, ml-0vdf.13), and the host
+  // link's contract strings it reads: formats/host-link.ts is a leaf of constants (the key, the
+  // error name, the foreign-chunk detail); the CDN-build mechanism itself is scripts/host-link.ts
+  [/^formats\/(seam|host-link)\.ts$/, "D"],
   // runtime-side files inside formats
-  [/^formats\/(cog-runtime|decoders|host-link)\.ts$/, "R"],
+  [/^formats\/(cog-runtime|decoders)\.ts$/, "R"],
   [/^formats\/lib\/flow\//, "R"],
   [/^formats\/lib\/geojson-/, "R"],
   [/^formats\/worker-source\.d\.ts$/, "R"],
