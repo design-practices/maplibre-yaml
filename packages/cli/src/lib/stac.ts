@@ -8,14 +8,14 @@
  * --resolve` asks, the catalog is read and the asset the source type reads
  * becomes its URL. The walk, the asset rules and the wording live in core
  * (`resolveStacSources`, one implementation with `<ml-map>`); this module
- * is the Node side of it — a `fetch` with the CLI's export timeout, `file:`
- * documents read from disk, the document's own location as the base for a
- * relative `stac:` — and the two things the CLI says about a failure: where
- * it is (`sources.<id>.stac`, or the layer's path for an inline source) and
- * what it is, in the resolver's words.
+ * is the Node side of it — reads through the CLI's transport (a `fetch`
+ * with the export timeout, `file:` documents from disk), the document's
+ * own location as the base for a relative `stac:` — and the two things
+ * the CLI says about a failure: where it is (`sources.<id>.stac`, or the
+ * layer's path for an inline source) and what it is, in the resolver's
+ * words.
  */
 
-import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -25,7 +25,7 @@ import {
   type StacResolveOptions,
   type StacResolveResult,
 } from '@maplibre-yaml/core';
-import { FETCH_TIMEOUT_MS } from './data-loader.js';
+import { nodeTransport } from './transport.js';
 
 export { hasStacSources };
 
@@ -33,46 +33,16 @@ export { hasStacSources };
 export type StacFetchJson = NonNullable<StacResolveOptions['fetchJson']>;
 
 /**
- * One `GET` of a JSON document, for the resolver. Rejects the way the
- * resolver's host contract reads them: an `HTTP <status>` error carries
- * `status`, a body past `maxBytes` is `BodyTooLarge`, a body that isn't
- * JSON is the `SyntaxError`, and the caller's abort passes through. The
- * CLI's export timeout (the one `classify:` data loads under) applies to
- * every request. A `file:` URL — a `stac:` written as a path beside the
- * document — is read from disk the same way.
+ * One `GET` of a JSON document, for the resolver: the CLI's transport
+ * (`lib/transport.ts`), whose rejections are the ones the resolver's host
+ * contract reads — an `HTTP <status>` error carries `status`, a body past
+ * `maxBytes` is `BodyTooLarge`, a body that isn't JSON is the
+ * `SyntaxError`, and the caller's abort passes through. The CLI's export
+ * timeout applies to every request. A `file:` URL — a `stac:` written as a
+ * path beside the document — is read from disk the same way.
  */
-export const fetchJsonNode: StacFetchJson = async (url, { signal, maxBytes } = {}) => {
-  let text: string;
-  if (/^file:/i.test(url)) {
-    const bytes = await readFile(fileURLToPath(url));
-    if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw tooLarge(bytes.byteLength);
-    text = bytes.toString('utf-8');
-  } else if (/^https?:\/\//i.test(url)) {
-    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-    const response = await fetch(url, {
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { accept: 'application/json, application/geo+json;q=0.9, */*;q=0.1' },
-    });
-    if (!response.ok) {
-      throw Object.assign(new Error(`HTTP ${response.status} ${response.statusText}`.trim()), {
-        status: response.status,
-        statusText: response.statusText,
-      });
-    }
-    const declared = Number(response.headers.get('content-length'));
-    if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes) throw tooLarge(declared);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw tooLarge(bytes.byteLength);
-    text = new TextDecoder().decode(bytes);
-  } else {
-    throw new Error(`only http(s) URLs (or a file beside the document) can be read, not \`${url}\``);
-  }
-  return JSON.parse(text) as unknown;
-};
-
-function tooLarge(size: number): Error {
-  return Object.assign(new Error(`the document is ${size} bytes`), { name: 'BodyTooLarge', size });
-}
+export const fetchJsonNode: StacFetchJson = (url, { signal, maxBytes } = {}) =>
+  nodeTransport.fetchJson(url, { maxBytes: maxBytes ?? Number.POSITIVE_INFINITY, signal });
 
 /**
  * Resolve every `stac:` source of a parsed document (v1 or v2, named and
