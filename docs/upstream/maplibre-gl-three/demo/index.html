@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Tiles on the globe: maplibre-gl-three 3.1.0 and @maplibre-yaml/3d-tiles</title>
+  <!--
+    Side-by-side demo for the maplibre-gl-three offer (bead ml-0vdf.20, docs/upstream/maplibre-gl-three/).
+
+    Left:  maplibre-gl-three 3.1.0 from jsDelivr, set up as its README and CDN example do
+           (ThreeDManager with its default EGM96 vertical datum, layer.load3dTiles, the README's
+           offset for the AGI tileset), on three 0.187.0 and 3d-tiles-renderer 0.5.4, its peers.
+    Right: @maplibre-yaml/core and @maplibre-yaml/3d-tiles built from this repository
+           (packages/core/dist, packages/3d-tiles/dist; `ground: auto`), on three 0.188.0 and
+           3d-tiles-renderer 0.5.5, its peers.
+    Both:  maplibre-gl 6.20.0 (maplibre-gl-three's floor; inside the 3d-tiles package's ^6),
+           OpenFreeMap positron, globe projection, the same camera (the two maps are linked).
+    The import map's `scopes` give each side its own three.js and 3d-tiles-renderer.
+
+    Why core is built from the repository: the published @maplibre-yaml/core 0.12.0 predates the
+    plugin slot the 3d-tiles package registers through, and the 3d-tiles package is not on npm
+    yet. Once both are published, the two imports at the bottom can point at unpkg instead.
+
+    Serve the repository root over HTTP (the page imports ../../../../packages/*/dist):
+      pnpm --filter @maplibre-yaml/core build && pnpm --filter @maplibre-yaml/3d-tiles build
+      node docs/upstream/maplibre-gl-three/demo/verify.mjs          (headless, screenshots)
+      or any static server at the repo root, then open /docs/upstream/maplibre-gl-three/demo/
+
+    Query params:
+      tileset = agi (default)  AGI HQ photogrammetry, Exton PA: the tileset maplibre-gl-three's README
+                               and MapLibre's three.js 3D Tiles example use (Cesium sample data, rehosted
+                               by the maplibre-gl-three author; licence unstated).
+              | plateau        PLATEAU Shinjuku LOD2 buildings, no_texture (MLIT Japan, CC BY 4.0:
+                               出典：国土交通省 PLATEAU). City-scale, so it is still visible just below z12.
+      z, lng, lat, p (pitch), b (bearing)   the camera. Defaults: agi z11.5, plateau z11.8 (globe, below z12).
+      projection = globe (default) | mercator
+    window.__demo: { left: {...}, right: {...}, leftMap, rightMap(), tileset } for verify.mjs.
+  -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl.css" />
+  <!-- maplibre-gl-three's CDN example loads proj4 and geotiff as UMD globals; its wrappers re-export them. -->
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.22.0/dist/proj4.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "maplibre-gl": "https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl.mjs",
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+        "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+        "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.js",
+        "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.plugins.js",
+        "maplibre-gl-three": "https://cdn.jsdelivr.net/npm/maplibre-gl-three@3.1.0/dist/maplibre-gl-three.js",
+        "proj4": "https://cdn.jsdelivr.net/npm/maplibre-gl-three@3.1.0/dist/type-wrappers/proj4-wrapper.js",
+        "geotiff": "https://cdn.jsdelivr.net/npm/maplibre-gl-three@3.1.0/dist/type-wrappers/geotiff-wrapper.js"
+      },
+      "scopes": {
+        "https://cdn.jsdelivr.net/npm/maplibre-gl-three@3.1.0/": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+          "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+          "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.three.js",
+          "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.plugins.js"
+        },
+        "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+          "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        },
+        "https://cdn.jsdelivr.net/npm/three@0.187.0/": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef0f3; --fg: #1d1f23; --muted: #5b6270; --card: rgba(255, 255, 255, 0.94); --line: #c9ced6;
+      --ok: #136f3a; --bad: #a3231b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #15171b; --fg: #e6e8eb; --muted: #a3a9b4; --card: rgba(28, 31, 36, 0.94); --line: #363b44; --ok: #5fd08a; --bad: #ff8a80; }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, sans-serif; }
+    header { height: 52px; padding: 8px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; overflow: hidden; }
+    header h1 { font-size: 14px; margin: 0; font-weight: 600; }
+    header nav a { color: inherit; margin-right: 10px; }
+    header .cam { color: var(--muted); font-variant-numeric: tabular-nums; }
+    main { display: grid; grid-template-columns: 1fr 1fr; height: calc(100% - 52px); }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+    .pane { position: relative; min-height: 0; border-right: 1px solid var(--line); }
+    .map { position: absolute; inset: 0; }
+    ml-map { display: block; }
+    .title { position: absolute; z-index: 5; top: 8px; left: 8px; padding: 4px 8px; background: var(--card); border-radius: 6px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+    .title small { display: block; font-weight: 400; color: var(--muted); }
+    .status { position: absolute; z-index: 5; bottom: 30px; left: 8px; right: 8px; max-width: 460px; padding: 6px 8px; background: var(--card); border-radius: 6px; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+    .status .ok { color: var(--ok); font-weight: 600; }
+    .status .bad { color: var(--bad); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>3D Tiles on a MapLibre globe, below z12</h1>
+    <nav id="nav"></nav>
+    <span class="cam" id="cam"></span>
+  </header>
+  <main>
+    <section class="pane">
+      <div class="title">maplibre-gl-three 3.1.0<small>jsDelivr; default EGM96 datum; README offset</small></div>
+      <div class="map" id="left"></div>
+      <div class="status" id="left-status">loading…</div>
+    </section>
+    <section class="pane">
+      <div class="title">@maplibre-yaml/3d-tiles<small>built from this repo; <code>ground: auto</code></small></div>
+      <div class="map" id="right-host"></div>
+      <div class="status" id="right-status">loading…</div>
+    </section>
+  </main>
+  <script type="module">
+    import * as maplibregl from "maplibre-gl";
+
+    const q = new URLSearchParams(location.search);
+    const TILESETS = {
+      agi: {
+        url: "https://pelican-public.s3.amazonaws.com/3dtiles/agi-hq/tileset.json",
+        camera: { lng: -75.596, lat: 40.038, z: 11.5, p: 55, b: -20 },
+        // maplibre-gl-three's README value for this tileset (with its default datum on).
+        leftOffset: { east: 0, up: -234, south: 0 },
+        attribution: "3D: AGI HQ (Cesium sample data)",
+      },
+      plateau: {
+        url: "https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json",
+        camera: { lng: 139.6932, lat: 35.6875, z: 11.8, p: 60, b: 0 },
+        leftOffset: { east: 0, up: 0, south: 0 },
+        attribution: "出典：国土交通省 PLATEAU",
+      },
+    };
+    const key = TILESETS[q.get("tileset")] ? q.get("tileset") : "agi";
+    const T = TILESETS[key];
+    const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
+    const cam = { lng: num("lng", T.camera.lng), lat: num("lat", T.camera.lat), z: num("z", T.camera.z), p: num("p", T.camera.p), b: num("b", T.camera.b) };
+    const globe = (q.get("projection") ?? "globe") === "globe";
+    const STYLE = "https://tiles.openfreemap.org/styles/positron";
+
+    const demo = (window.__demo = { tileset: key, globe, camera: cam, left: { loaded: false, error: null, updates: 0, visible: 0, loadedTiles: 0 }, right: { ready: false, error: null, stats: null } });
+
+    // Navigation
+    const link = (changes, label) => {
+      const u = new URLSearchParams(q);
+      for (const [k, v] of Object.entries(changes)) v === null ? u.delete(k) : u.set(k, v);
+      return `<a href="?${u}">${label}</a>`;
+    };
+    document.getElementById("nav").innerHTML = [
+      link({ tileset: null, z: null }, "AGI z11.5"),
+      link({ tileset: null, z: 11.9 }, "AGI z11.9"),
+      link({ tileset: null, z: 16 }, "AGI z16"),
+      link({ tileset: "plateau", z: null }, "PLATEAU z11.8"),
+      link({ tileset: "plateau", z: 15.5 }, "PLATEAU z15.5"),
+      link({ projection: globe ? "mercator" : null }, globe ? "Mercator" : "globe"),
+    ].join("");
+
+    // ---- left: maplibre-gl-three 3.1.0, as its README and CDN example set it up ----------------
+    const leftMap = new maplibregl.Map({
+      container: "left",
+      style: STYLE,
+      center: [cam.lng, cam.lat],
+      zoom: cam.z,
+      pitch: cam.p,
+      bearing: cam.b,
+      maxPitch: 85,
+      canvasContextAttributes: { antialias: true },
+      attributionControl: { customAttribution: T.attribution },
+    });
+    demo.leftMap = leftMap;
+    leftMap.on("style.load", () => { if (globe) leftMap.setProjection({ type: "globe" }); });
+    leftMap.on("load", async () => {
+      try {
+        const { ThreeDManager } = await import("maplibre-gl-three");
+        const manager = new ThreeDManager();
+        await manager.init(); // fetches the default 15-arcminute EGM96 grid (1.2 MB)
+        const layer = manager.createLayer();
+        leftMap.addLayer(layer, leftMap.getStyle().layers.find((l) => l.type === "symbol")?.id);
+        const asset = await layer.load3dTiles({ tilesetUrl: T.url, offset: T.leftOffset });
+        const tiles = asset.getTilesRenderer();
+        // Count the frames in which maplibre-gl-three updates the tileset (it skips them while
+        // MapLibre's projectionTransition > 0, so on a globe below about z12 this stays put).
+        const update = tiles.update.bind(tiles);
+        tiles.update = (...a) => { demo.left.updates++; return update(...a); };
+        demo.left.tiles = tiles;
+        demo.left.loaded = true;
+      } catch (e) {
+        demo.left.error = String(e?.message ?? e);
+      }
+    });
+
+    // ---- right: @maplibre-yaml/core + @maplibre-yaml/3d-tiles, built from this repository ---------
+    const yaml = `type: map
+id: demo
+${globe ? "projection:\n  type: globe\n" : ""}config:
+  center: [${cam.lng}, ${cam.lat}]
+  zoom: ${cam.z}
+  pitch: ${cam.p}
+  bearing: ${cam.b}
+  mapStyle: ${STYLE}
+sources:
+  tiles:
+    type: 3d-tiles
+    url: ${T.url}
+    attribution: "${T.attribution}"
+layers:
+  - id: tiles
+    type: 3d-tiles
+    source: tiles
+    ground: auto
+`;
+    const el = document.createElement("ml-map");
+    el.className = "map";
+    const script = document.createElement("script");
+    script.type = "text/yaml";
+    script.textContent = yaml;
+    el.appendChild(script);
+    document.getElementById("right-host").appendChild(el);
+    const rightMap = () => el.getMap?.();
+    demo.rightMap = rightMap;
+    try {
+      // Once published: https://unpkg.com/@maplibre-yaml/3d-tiles@<v>/register.js and
+      // https://unpkg.com/@maplibre-yaml/core@<v>/register.js
+      await import("../../../../packages/3d-tiles/dist/register.browser.js");
+      await import("../../../../packages/core/register.js");
+      await el.mapReady();
+      demo.right.ready = true;
+    } catch (e) {
+      demo.right.error = String(e?.message ?? e);
+    }
+
+    // ---- linked cameras ---------------------------------------------------------------------------
+    let syncing = false;
+    const link2 = (from, to) => from.on("move", () => {
+      if (syncing || !to) return;
+      syncing = true;
+      to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), pitch: from.getPitch(), bearing: from.getBearing() });
+      syncing = false;
+    });
+    const rm = rightMap();
+    if (rm) { link2(rm, leftMap); link2(leftMap, rm); }
+
+    // ---- status -----------------------------------------------------------------------------------
+    const flag = (ok, yes, no) => `<span class="${ok ? "ok" : "bad"}">${ok ? yes : no}</span>`;
+    setInterval(() => {
+      const m = rightMap() ?? leftMap;
+      document.getElementById("cam").textContent = `z ${m.getZoom().toFixed(2)} · pitch ${m.getPitch().toFixed(0)} · ${globe ? "globe" : "mercator"}`;
+      const L = demo.left;
+      if (L.tiles) {
+        L.visible = L.tiles.visibleTiles.size;
+        L.loadedTiles = L.tiles.stats?.loaded ?? null;
+      }
+      document.getElementById("left-status").innerHTML = L.error
+        ? flag(false, "", "error: ") + L.error
+        : !L.loaded ? "loading…"
+        : `${flag(L.visible > 0, "drawing", "not drawing")}  visible tiles ${L.visible}\ntileset updates so far ${L.updates}`;
+      const layer = rightMap()?.getLayer("tiles")?.implementation;
+      const s = (demo.right.stats = layer?.stats?.() ?? null);
+      document.getElementById("right-status").innerHTML = demo.right.error
+        ? flag(false, "", "error: ") + demo.right.error
+        : !s ? "loading…"
+        : `${flag(s.tilesVisible > 0, "drawing", "not drawing")}  visible tiles ${s.tilesVisible}\nvariant ${s.variant} · transition ${s.transition.toFixed(2)}\nground ${s.ground == null ? "pending" : s.ground.toFixed(1) + " m"} (${s.groundFrom}) · errorTarget ${s.errorTarget}`;
+    }, 300);
+  </script>
+</body>
+</html>
