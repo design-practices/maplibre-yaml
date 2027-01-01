@@ -28,7 +28,7 @@ import type { Decoders } from "./decoders";
 import type { OpenedFile } from "./flatgeobuf";
 import type * as http from "./http";
 import type { LoadMode } from "./detect";
-import type { WholeFileTooLarge } from "../renderer/cloud-sources";
+import type { WholeFileTooLarge } from "./whole-file";
 
 /** The GeoParquet columns to read: a list (projection) or every column. */
 export type ColumnChoice = readonly string[] | "all";

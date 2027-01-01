@@ -68,7 +68,40 @@ One family per PR, behaviour-neutral, each lowering the count above:
 
 | PR | Family | Before | After | What moved |
 |---|---|---|---|---|
-| `split-knot-host-interfaces` | host interfaces inverted | 106 | 103 | `CloudHost`, `CogHost`, `PmtilesHost`, `GridHost`, `GridLoadHost`, `StacHost` and their option, callback and field types to `formats/{cloud,grid,stac}-host.ts`; `renderer/*-host.ts` are type-only re-exports. formats → runtime type edges 14 → 6 (the six left are `Decoders` from `formats/decoders.ts` and `WholeFileTooLarge` from `renderer/cloud-sources.ts`); formats → document type edges +4 (the hosts' `FormatError`, `FormatFailure`, `LoadMode`: the words → codes family); runtime → formats type +1 (the shims) |
+| #340 `split-knot-host-interfaces` | host interfaces inverted | 106 | 103 | `CloudHost`, `CogHost`, `PmtilesHost`, `GridHost`, `GridLoadHost`, `StacHost` and their option, callback and field types to `formats/{cloud,grid,stac}-host.ts`; `renderer/*-host.ts` are type-only re-exports. formats → runtime type edges 14 → 6 (the six left are `Decoders` from `formats/decoders.ts` and `WholeFileTooLarge` from `renderer/cloud-sources.ts`); formats → document type edges +4 (the hosts' `FormatError`, `FormatFailure`, `LoadMode`: the words → codes family); runtime → formats type +1 (the shims) |
+| #341 `split-knot-type-strays` | type-only stray | 103 | 103 | `utils/swapped-center.ts` takes `CornerBounds` from `utils/bounds.ts` instead of `Bounds` from `interactions/` (already document → document in the map) |
+| #345 `split-map-new-files` | package map | 103 | 110 | `brand.ts`, `plugins.ts`, `plugin-messages.ts` (new in #338/#339) mapped document-side; the rule reports unmapped files. +7: reader chunks import `brand.ts` for console wording, kept as knots (words → codes) |
+| #348 `split-knot-story-keys` | type-only stray | 110 | 110 | `STORY_MAP_KEYS` to `schemas/story-map-keys.ts` (already document-side in the map) |
+| #350 `split-knot-whole-file` | host interfaces, remainder | 110 | 108 | `WholeFileTooLarge` to `formats/whole-file.ts`; formats → runtime type edges 6 → 2 (both `Decoders`) |
+
+## The decoders split: design note (ml-0vdf.13, 2027-01-01)
+
+**Status: designed, not cut.** The split does not fit one behaviour-neutral PR. This section records why, what was measured, and the four smaller PRs that replace it.
+
+### What the seam is today
+
+`formats/decoders.ts` is two tables and one loader. `LOADERS` holds the format libraries plus `update`, `toml`, `convert`, `live`, `grid`, `flow`, `proj`, `stac` and `geojson-tiler`. `CORE_LOADERS` holds `story`, `classify`, `source-checks`, `extras`, `messages`, `sun`, `protomaps-basemap` and `3d-tiles`. The loader is `getDecoder`, which does much more than look a name up: a per-page cache, the `?retry=<n>` re-download after a failed import, the `chunk` `FormatError` that names the file, the foreign-chunk notice for a `chunks/` folder from another version (`HOST_LINK_ERROR`, `WORDED_READERS`), and failure-wording registration from reader chunks.
+
+21 of the 110 warnings on `main` at `2264194c` involve the file: 5 document → runtime (`parser/document-text.ts`, `parser/document-value.ts`, `parser/extension-needs.ts`, `convert/index.ts`, `formats/protomaps-style.ts`), 6 formats → runtime (`data/resolve-stac.ts`, `formats/cog-protocol.ts`, `grid.ts`, `pmtiles.ts` static; `cloud-host.ts`, `grid-host.ts` type-only), and 10 runtime → formats `typeof import()` type references inside the seam itself.
+
+### The three couplings that make it more than a move
+
+1. **The build finds the seam by path and by regex.** `tsup.config.ts` reads `SEAM = "src/formats/decoders.ts"` with two regexes: every `name: () => import("spec")` line, and the `const CORE_LOADERS = { … } satisfies` block, which marks the host-linked chunks. It resolves each spec relative to `src/formats`, and `seamChunksExternal` rewrites an `import()` to `./chunks/<name>.js` only when `resolve(args.importer) === resolve(SEAM)`. `tests/lazy-chunks.test.ts` reads the same file with the same regexes, and `tests/build/strip-describe.test.ts` names it too. A second seam file works only if all four readers accept a list. To keep `entryFor` and the spec strings meaning the same thing, the second file must also live in `src/formats/` (classified document-side by a file rule).
+2. **The parser's slot loader serves the runtime too.** `parser/extension-needs.ts` `loadExtensions` loads every extension slot through `getDecoder`, and that includes the runtime-side `extras` and `messages`. `renderer/map-renderer.ts` and `scrollytelling/story-legend.ts` call it for `extras`, and `components/ml-map.ts` and `components/document-ingest.ts` prefetch through it. A parser that reaches only a document-side table cannot load those two. The ways out are rewiring the runtime callers to a runtime loader (two of them are in `components/**`), or having the runtime table register its loaders into a document-side hook at module init. The second fails silently for a consumer who imports the DOM-free story engine without the renderer. This is the `extension-slots.ts` / `extensions-eager.ts` Split file, and it needs its own PR.
+3. **The tests encode the chunk-failure contract through `decoders.getDecoder`.** Six test files (`parser/toml`, `parser/document-value`, `parser/document-text`, `lazy-chunks`, `components/ml-scrollytelling`, `components/ml-map-update`) spy on `getDecoder` from `formats/decoders` to assert which name loads and what notice a failed TOML or convert chunk produces; 23 more reference it for runtime names. Moving `toml` and `convert` moves those assertions, so the same PR would change both the code and the tests that prove it unchanged.
+
+### The sequence that replaces it
+
+Each step is behaviour-neutral, keeps `dist/` and the chunk names identical, and is checked by diffing `find dist -type f | sort` against `main`:
+
+1. **Seam list, no move.** `tsup.config.ts`, `tests/lazy-chunks.test.ts` and `tests/build/strip-describe.test.ts` read `SEAMS = ["src/formats/decoders.ts"]` (a list of one). `seamChunksExternal` accepts any importer in the list, and the chunk map is keyed by name, not by spec string, so two files may use the same relative spec. Pure build refactor, with a `dist/` diff of zero. This also checks that `scripts/host-link.ts` needs no change: it takes its chunks from `coreChunkEntries` and fingerprints the linked modules' source, so it covers any chunk whichever seam file declares it.
+2. **The loader machinery moves document-side.** `formats/seam.ts` (document) exports `createSeam(loaders, { worded })`, returning `getDecoder`, `prefetchDecoder`, `chunkFailure` and `foreignChunk` over its own cache. `FOREIGN_CHUNK_DETAIL` and `HOST_LINK_ERROR` move into it, and `formats/host-link.ts` re-exports them. `decoders.ts` becomes `createSeam(LOADERS)` plus its tables, so its exports and every spy stay where they are. Count: −0 (the machinery's own imports are already document-side).
+3. **`toml` and `convert` to `formats/document-loaders.ts`** (document, a second seam file, non-host-linked). `parser/document-text.ts`, `parser/document-value.ts` and `convert/index.ts` import from it, and the six tests above retarget their spy, with the same assertions on a different module. `decoders.getDecoder` delegates those two names for one release so runtime callers don't change. Count: −3.
+4. **The slots (`classify`, `source-checks`, `sun`) and the `extension-slots` Split**, together: the document-side slots load from the document table, and the runtime callers of `extras`/`messages` move to a runtime `loadRuntimeExtensions` (needs `components/ml-map.ts` and `components/document-ingest.ts`). Count: −1 (`extension-needs.ts`), plus whatever the Split file itself carries.
+
+Two edges stay after all four, on purpose:
+- **`formats/protomaps-style.ts` → the `protomaps-basemap` chunk.** The chunk is runtime code that applies a basemap to a live map, so the document-side style lowering needs its generator split off first.
+- **The reader modules' static imports of the seam** (`cog-protocol`, `grid`, `pmtiles`, `resolve-stac`). They go away when the reader kind registers through the plugin slot (ml-0vdf.9).
 
 ## The report (main at 0857a8f0, before the knot PRs)
 
