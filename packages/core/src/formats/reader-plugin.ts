@@ -128,7 +128,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
     return { header: facts, ...(facts.crs ? { crs: facts.crs } : {}), columns: facts.columns };
   },
   async cog(buffer, url) {
-    const { readCogHeaderParts } = await getDecoder("cog");
+    const { readCogHeaderParts, isCloudOptimized } = await getDecoder("cog");
     const read = async (offset: number, length: number) => ({
       start: offset,
       bytes: new Uint8Array(await buffer.slice(offset, Math.min(offset + length, buffer.byteLength))),
@@ -138,7 +138,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
     for (let reads = 0; reads < 4; reads++) {
       const header = readCogHeaderParts(parts);
       if (header === "not-tiff") break;
-      if (!("missing" in header)) return { header, ...(header.crs ? { crs: header.crs } : {}) };
+      if (!("missing" in header)) return { header, ...(header.crs ? { crs: header.crs } : {}), cloudOptimized: isCloudOptimized(header) };
       parts.push(await read(header.missing.offset, header.missing.length));
     }
     throw formatError({ code: "not-format", format: "cog", url });

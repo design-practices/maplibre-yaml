@@ -1,0 +1,275 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`validate --resolve, as a consumer sees it > a catalog on the web that links a local file 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [
+      "/sneaky.json",
+    ],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "Catalog \`sneaky\` links to \`file:///etc/hostname\`, which browsers cannot fetch; publish it over https.",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a catalog that is not JSON 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [
+      "/broken.json",
+    ],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "\`<other>/broken.json\` couldn't be read as a STAC catalog, collection or item (not JSON). \`stac:\` takes the URL of a \`catalog.json\`, \`collection.json\` or item JSON.",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a catalog that is not there (404) 1`] = `
+{
+  "requests": {
+    "gallery": [
+      "/stac/nope/collection.json",
+    ],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "\`<gallery>/stac/nope/collection.json\` didn't load (404 Not Found).",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a collection whose asset resolves 1`] = `
+{
+  "requests": {
+    "gallery": [
+      "/stac/boundaries/districts/collection.json",
+    ],
+    "other": [],
+  },
+  "result": {
+    "errors": [],
+    "file": "<file>",
+    "valid": true,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a document without stac: sources: no request, no diagnostic 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [],
+    "file": "<file>",
+    "valid": true,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a format v2 runtime.stac 1`] = `
+{
+  "requests": {
+    "gallery": [
+      "/stac/boundaries/districts/collection.json",
+    ],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "Collection \`boundaries/districts\` has no asset \`nope\` (as a key or a role); it has: data (geoparquet, data), data-fgb (flatgeobuf, data), visual (pmtiles, visual), version-2026-01-01 (geoparquet, archive), source (application/zip, source).",
+        "path": "style.sources.districts.runtime.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a local catalog named by its path, and a relative local item 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [],
+    "file": "<file>",
+    "valid": true,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a local catalog named by its path, and a relative local item 2`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [],
+    "file": "<file>",
+    "valid": true,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > a missing asset 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "Collection \`boundaries/districts\` has no asset \`nope\` (as a key or a role); it has: data (geoparquet, data), data-fgb (flatgeobuf, data), visual (pmtiles, visual), version-2026-01-01 (geoparquet, archive), source (application/zip, source).",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > an asset the source type cannot read 1`] = `
+{
+  "requests": {
+    "gallery": [
+      "/stac/boundaries/districts/collection.json",
+    ],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "Collection \`boundaries/districts\`: asset \`visual\` is pmtiles, which a geojson source cannot read; it has: data (geoparquet, data), data-fgb (flatgeobuf, data), visual (pmtiles, visual), version-2026-01-01 (geoparquet, archive), source (application/zip, source).",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > an injected fetchJson that rejects with a status 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "\`https://stac.example.org/collection.json\` didn't load (503 Service Unavailable).",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > an inline layer source and a named one, both failing 1`] = `
+{
+  "requests": {
+    "gallery": [
+      "/stac/boundaries/districts/collection.json",
+      "/stac/raster/imagery/collection.json",
+      "/stac/raster/imagery/r1/r1.json",
+      "/stac/raster/imagery/r2/r2.json",
+    ],
+    "other": [],
+  },
+  "result": {
+    "errors": [
+      {
+        "kind": "resolve",
+        "message": "Collection \`boundaries/districts\` has no asset \`nope\` (as a key or a role); it has: data (geoparquet, data), data-fgb (flatgeobuf, data), visual (pmtiles, visual), version-2026-01-01 (geoparquet, archive), source (application/zip, source).",
+        "path": "sources.districts.stac",
+        "severity": "error",
+      },
+      {
+        "kind": "resolve",
+        "message": "Collection \`raster/imagery\` has no item \`r9\`; its items are: r1, r2.",
+        "path": "layers.1.source.stac",
+        "severity": "error",
+      },
+    ],
+    "file": "<file>",
+    "valid": false,
+    "warnings": [],
+  },
+}
+`;
+
+exports[`validate --resolve, as a consumer sees it > without --resolve, a stac: source is not read 1`] = `
+{
+  "requests": {
+    "gallery": [],
+    "other": [],
+  },
+  "result": {
+    "errors": [],
+    "file": "<file>",
+    "valid": true,
+    "warnings": [],
+  },
+}
+`;

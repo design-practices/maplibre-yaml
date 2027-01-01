@@ -4,18 +4,25 @@
 
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { resolve } from 'pathe';
 import {
   bigIntegerWarnings,
+  checkRemote,
   parseDocumentText,
+  plugin,
   stripBom,
   type DocumentFormat,
   type DocumentTextResult,
   type ParseError,
+  type Reader,
+  type ReaderPlugin,
+  type Transport,
 } from '@maplibre-yaml/core';
 import type { ValidationResult, ValidationError } from '../types.js';
 import { tomlReaderFailureMessage } from './formatter.js';
-import { resolveDocumentStac, stacSourcePath, type StacFetchJson } from './stac.js';
+import { fetchJsonNode, withFileGuard, type StacFetchJson } from './stac.js';
+import { nodeTransport } from './transport.js';
 
 /** What `validateFile` may be asked beyond the parse. */
 export interface ValidateFileOptions {
@@ -152,21 +159,43 @@ export async function validateFile(filePath: string, options: ValidateFileOption
  * be read or doesn't hold what it asked for (the resolver's message, which
  * lists what the catalog has), and each that resolved to an asset the
  * source type cannot read (`asset: visual` — PMTiles — on a `geojson`
- * source). Nothing is fetched for a document without `stac:` sources.
+ * source). Core's checked phase, `checkRemote`, runs the walk (its `stac`
+ * check only: `mlym validate` reads no data file); nothing is fetched for a
+ * document without `stac:` sources.
  */
 async function resolveStacErrors(
   document: unknown,
   documentPath: string,
   fetchJson: StacFetchJson | undefined
 ): Promise<ValidationError[]> {
-  // An asset the source type can't read is one of the failures (the resolver checks it, with the listing).
-  const { failures } = await resolveDocumentStac(document, { documentPath, fetchJson });
-  return failures.map((failure) => ({
-    path: stacSourcePath(document, failure),
-    message: failure.error.message,
-    severity: 'error' as const,
-    kind: 'resolve' as const,
-  }));
+  const reader = stacReader(document, pathToFileURL(documentPath).href, fetchJson ?? fetchJsonNode);
+  const { errors } = await checkRemote(document, reader, { checks: ['stac'] });
+  return errors.map(({ path, message }) => ({ path, message, severity: 'error' as const, kind: 'resolve' as const }));
+}
+
+/**
+ * The reader the STAC walk runs on: the plugin slot's (core's own, which
+ * the package registers as it loads) on the CLI's transport, set up as
+ * `resolveDocumentStac` sets up core's resolver: JSON through `fetchJson`
+ * behind the local-file guard, a relative href against the document's own
+ * location, and no origin policy (the walk refuses what it can't read).
+ */
+function stacReader(document: unknown, baseUrl: string, fetchJson: StacFetchJson): Reader {
+  const registered = plugin<ReaderPlugin>('reader');
+  if (!registered) throw new Error('no reader is registered (@maplibre-yaml/core registers one as it loads)');
+  const transport: Transport = {
+    ...nodeTransport,
+    fetchJson: withFileGuard(fetchJson, document, baseUrl),
+    absoluteUrl: (href, base) => {
+      try {
+        return new URL(href, base ?? baseUrl).href;
+      } catch {
+        throw new Error(`\`${href}\` is relative and no baseUrl was given`);
+      }
+    },
+    allowsUrl: () => undefined,
+  };
+  return registered.impl.createReader(transport);
 }
 
 /**

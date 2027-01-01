@@ -224,6 +224,13 @@ export interface Probe {
   size?: number | undefined;
   /** A PMTiles archive's tile encoding (the vector source's `encoding:` values). */
   encoding?: NonNullable<VectorSource["encoding"]> | undefined;
+  /**
+   * A COG's layout, judged as the map's preflight judges it: `false` when
+   * the file has no internal tiles, or no overviews for an image larger
+   * than a couple of its tiles, so a reader would download most of it.
+   * Absent for the other formats. (Added in reader U4, for `checkRemote`.)
+   */
+  cloudOptimized?: boolean | undefined;
 }
 
 /**

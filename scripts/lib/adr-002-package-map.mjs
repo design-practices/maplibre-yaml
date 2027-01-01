@@ -76,6 +76,9 @@ export const FILE_RULES = [
   // the document-side values the formats side is handed (ml-0vdf.9 U3): failure factory, detection,
   // the URL check, console wording, the property-name record; document code gathered in one object
   [/^formats\/document-side-values\.ts$/, "D"],
+  // the checked phase of validation (ml-0vdf.9 U4, 2027-01-01): `checkRemote(document, reader)`
+  // compares the document with what a Reader reads; it knows the document and the words, not the network
+  [/^parser\/check-remote\.ts$/, "D"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */

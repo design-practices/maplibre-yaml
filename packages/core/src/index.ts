@@ -167,6 +167,17 @@ export type { Registered, PluginKind, DocumentVersions } from "./plugins";
 export { FORMAT_FAILURE_CODES } from "./formats/reader";
 // Core's reader joins the slot as the package loads (ml-0vdf.9 U3), as it does through the map's grid sources.
 import "./formats/register-reader";
+// The checked phase of validation (experimental, 0.13; RFC 2026-12-28-003 §4c as
+// amended, ml-0vdf.9 U4): the checks that need bytes, run through a Reader the
+// caller supplies; without one, a "not checked: no reader" note per check.
+export { checkRemote, REMOTE_CHECKS, NOT_CHECKED_NO_READER } from "./parser/check-remote";
+export type {
+  CheckRemoteOptions,
+  RemoteCheck,
+  RemoteCheckError,
+  RemoteCheckResult,
+  RemoteCheckWarning,
+} from "./parser/check-remote";
 export type {
   Transport,
   TransportOptions,
