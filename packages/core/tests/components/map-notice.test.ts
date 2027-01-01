@@ -79,8 +79,13 @@ describe("map notice for visitors and authors", () => {
     expect(css).toContain(":where(.nolli,[data-nolli]) .ml-map-notice:where([data-part=root]){font:12px/var(--nolli-type-leading-s,18px)");
     // Nothing keys on the bare class alone, which the entry's bare notice also wears.
     expect(css).not.toMatch(/\.ml-map-notice[{ ,]/);
-    // Every selector is one class in specificity: qualifiers sit in :where().
-    expect(css).not.toMatch(/\.ml-map-notice[\w-]*(>)?:(?!where)/);
+    // Every selector is one class in specificity: qualifiers sit in :where(). Listed
+    // by shape, so a bare [attr], type or pseudo-class qualifier fails too.
+    const selectors = [...css.matchAll(/(?:^|[{}])([^{}@]*\.ml-map-notice[^{}]*)\{/g)].map((m) => m[1]!.trim());
+    expect(selectors.length).toBeGreaterThan(10);
+    for (const selector of selectors) {
+      expect(selector).toMatch(/^(:where\(\.nolli,\[data-nolli\]\) )?\.ml-map-notice(-[a-z]+)?(>)?(:where\([^)]*\))?$/);
+    }
   });
 
   it("knows a local page from a published one", () => {

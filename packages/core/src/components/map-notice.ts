@@ -27,7 +27,7 @@
 import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings";
 import { appendMessage, dismissible, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
 import { isLocalPage } from "./local-page.js";
-import { CHROME_FONT, CHROME_RADIUS, CHROME_SHADOW } from "../renderer/chrome-style.js";
+import { CHROME_FONT, CHROME_RADIUS, CHROME_SHADOW, CHROME_TOKEN_FONT } from "../renderer/chrome-style.js";
 import { addChromeRules, type ChromeRule } from "../renderer/chrome-sheet.js";
 
 // The notice's class, its line kinds and its text rendering are the entry's
@@ -100,7 +100,7 @@ const NOTICE_RULES: ChromeRule[] = [
       `border-radius:${CHROME_RADIUS};box-shadow:${CHROME_SHADOW};font:${CHROME_FONT};text-align:left;overflow-wrap:anywhere`,
   ],
   // On a token host: the type tokens, as the other panels take them; the amber stays.
-  [`:where(.nolli,[data-nolli]) ${ROOT}`, "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif)"],
+  [`:where(.nolli,[data-nolli]) ${ROOT}`, CHROME_TOKEN_FONT],
   [`${PART}title`, "display:block;margin-bottom:2px"],
   [`${PART}details`, "font-size:12px;line-height:1.4"],
   [`${PART}summary`, "cursor:pointer;opacity:0.85"],
@@ -173,6 +173,10 @@ export class MapNotice {
     const doc = this.host.ownerDocument;
     if (!this.root || !this.list) this.mount(doc);
     if (!this.root || !this.list) return;
+    // On every line, as the legend does on every draw: a page that reassigned
+    // document.adoptedStyleSheets since gets the sheet back.
+    addChromeRules(NOTICE_RULES);
+    addChromeRules(NOTICE_COARSE_RULES, "(pointer:coarse)");
     if (!this.root.isConnected) this.host.appendChild(this.root);
     this.watch();
     this.root.dataset["kind"] = this.failures > 0 ? "failure" : "hint";
@@ -284,8 +288,6 @@ export class MapNotice {
   }
 
   private mount(doc: Document): void {
-    addChromeRules(NOTICE_RULES);
-    addChromeRules(NOTICE_COARSE_RULES, "(pointer:coarse)");
     /** An element of the notice: its tag, its class (`ml-map-notice-<part>`) and `data-part`. */
     const part = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string): HTMLElementTagNameMap[K] => {
       const el = doc.createElement(tag);

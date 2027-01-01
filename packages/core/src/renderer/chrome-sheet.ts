@@ -51,7 +51,7 @@
 export type ChromeRule = [selector: string, declarations: string];
 
 /** The sheet's text and where it is adopted: one per realm, whichever chunk's copy of this module adds first. */
-type SheetState = { css: string; sheet?: CSSStyleSheet; style?: HTMLStyleElement };
+type SheetState = { css: string; added: Set<string>; sheet?: CSSStyleSheet; style?: HTMLStyleElement };
 const realm = globalThis as { [key: symbol]: SheetState | undefined };
 const KEY = Symbol.for("maplibre-yaml.chrome-sheet");
 
@@ -60,13 +60,18 @@ const KEY = Symbol.for("maplibre-yaml.chrome-sheet");
  * as `revert-layer`; both halves inside `@media media` when it is given.
  */
 export function addChromeRules(rules: ChromeRule[], media?: string): void {
-  const state = (realm[KEY] ??= { css: "" });
+  const state = (realm[KEY] ??= { css: "", added: new Set() });
   let text =
     `@layer nolli.base{${rules.map(([s, d]) => `${s}{${d}}`).join("")}}` +
     rules.map(([s, d]) => `${s}{${d.replace(/:[^;]+/g, ":revert-layer")}}`).join("");
   if (media) text = `@media ${media}{${text}}`;
-  const fresh = !state.css.includes(text);
-  if (fresh) state.css += text;
+  // Each call's text once, by identity: a substring test would skip plain rules
+  // already added inside an @media block.
+  const fresh = !state.added.has(text);
+  if (fresh) {
+    state.added.add(text);
+    state.css += text;
+  }
   // Constructable sheets where the browser has them; jsdom (which has CSSStyleSheet but no replaceSync) gets a <style>.
   if (document.adoptedStyleSheets && "replaceSync" in CSSStyleSheet.prototype) {
     const sheet = (state.sheet ??= new CSSStyleSheet());

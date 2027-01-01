@@ -39,6 +39,9 @@ export const CHROME_TOKENS =
   "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);" +
   "color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))";
 
+/** CHROME_TOKENS' type alone, for a box that keeps its own colours (the notice's amber, ml-djax.12). */
+export const CHROME_TOKEN_FONT = CHROME_TOKENS.slice(0, CHROME_TOKENS.indexOf(";"));
+
 /**
  * The box of the params panel and of playback, on the class both wear
  * (ml-djax.9, .10): CHROME_BOX, and on a token host CHROME_TOKENS. The

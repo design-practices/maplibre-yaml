@@ -33,6 +33,9 @@ describe("addChromeRules: a media condition, and one sheet across chunks (ml-dja
   it("wraps both halves in the media condition when one is given", () => {
     addChromeRules([[".t-touch", "width:44px"]], "(pointer:coarse)");
     expect(css()).toContain("@media (pointer:coarse){@layer nolli.base{.t-touch{width:44px}}.t-touch{width:revert-layer}}");
+    // The same rules without the condition are new rules, not a repeat of the media block.
+    addChromeRules([[".t-touch", "width:44px"]]);
+    expect(css()).toContain("}}@layer nolli.base{.t-touch{width:44px}}.t-touch{width:revert-layer}");
   });
 
   it("a second copy of the module (another chunk's) adds to the same sheet", async () => {
