@@ -260,6 +260,11 @@ describe("dist/nolli.css (as generated) carries every token, every semantic colo
     expect(substitute(decls.get("--nolli-panel-ring")!)).toBe("0px 0px 0px 2px rgb(0 0 0 / 0.1)");
   });
 
+  it("a resolved data-theme on the host pins color-scheme (the element sets data-theme; ml-djax.7)", () => {
+    expect(css).toContain(':where(.nolli, [data-nolli])[data-theme="light"] { color-scheme: light; }');
+    expect(css).toContain(':where(.nolli, [data-nolli])[data-theme="dark"] { color-scheme: dark; }');
+  });
+
   it("zeroes both durations under prefers-reduced-motion", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n\s+:where\(\.nolli, \[data-nolli\]\) \{\n\s+--nolli-duration-quick: 0ms;\n\s+--nolli-duration-move: 0ms;/);
   });
