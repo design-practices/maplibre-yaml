@@ -30,7 +30,7 @@ import { effectiveLegend, type ClassifyRecord } from "../classify/record";
 // The legend's builder is the map's extras (ml-7qa.5 U3), read through the
 // `extras` slot: the story chunk carries no copy of it.
 import { extensionSlot } from "../extension-slots";
-import { loadExtensions } from "../parser/extension-needs";
+import { loadRuntimeExtensions } from "../runtime-extensions";
 import { extrasFailureMessage } from "../renderer/extras-needs";
 
 /**
@@ -225,7 +225,7 @@ export class StoryLegend {
       if (this.extrasAsked) return;
       this.extrasAsked = true;
       this.panel.innerHTML = this.heading;
-      loadExtensions(["extras"], { extras: "legend:" }).then(
+      loadRuntimeExtensions(["extras"], { extras: "legend:" }).then(
         () => {
           if (!this.destroyed) this.renderItems();
         },

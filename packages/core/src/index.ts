@@ -13,6 +13,8 @@
 // every API here is synchronous, as before. Only the CDN entry and
 // `/register` load them on first use.
 import "./extensions-eager";
+// …and the runtime's own (`extras`, `messages`: ADR-002 decoders split, step 4).
+import "./runtime-extensions-eager";
 
 // Schemas
 export * from "./schemas";

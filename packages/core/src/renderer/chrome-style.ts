@@ -9,13 +9,14 @@
  * values instead, which follow MapLibre's own control group (its 4px radius
  * and 2px ring), so the map's chrome and MapLibre's controls read as one set.
  *
- * Internal; nothing here is a theming API (see ml-8dmi). Playback and the
- * notice write the box inline; the legend's and the params panel's box is the
- * same declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5 and .9),
- * with CHROME_TOKENS after it. Imported
- * only by on-demand chunks, so the CDN entry carries none. The story legend's
+ * Internal; nothing here is a theming API (see ml-8dmi). The notice writes
+ * the box inline; the legend's, the params panel's and playback's box is the
+ * same declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5, .9 and
+ * .10), with CHROME_TOKENS after it. Imported only by on-demand chunks, so the CDN entry carries none. The story legend's
  * stylesheet (scrollytelling/styles.ts) writes the same values as CSS.
  */
+
+import type { ChromeRule } from "./chrome-sheet";
 
 /** MapLibre's `.maplibregl-ctrl-group` ring. */
 export const CHROME_SHADOW = "0 0 0 2px rgba(0,0,0,0.1)";
@@ -36,6 +37,16 @@ export const CHROME_BOX =
 export const CHROME_TOKENS =
   "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);" +
   "color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))";
+
+/**
+ * The box of the params panel and of playback, on the class both wear
+ * (ml-djax.9, .10): CHROME_BOX, and on a token host CHROME_TOKENS. The
+ * panel's min-width is its own rule (params-builder.ts).
+ */
+export const CHROME_PARAMS_BOX: ChromeRule[] = [
+  [".ml-map-params", CHROME_BOX],
+  [":where(.nolli,[data-nolli]) .ml-map-params", CHROME_TOKENS],
+];
 
 /**
  * A disclosure's chevron (the map legend's summary, as the story legend's

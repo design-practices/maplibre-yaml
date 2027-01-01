@@ -8,7 +8,7 @@
  * now lives in one stylesheet per document, adopted once
  * (`document.adoptedStyleSheets`, or a `<style>` where constructable sheets
  * are missing, as in jsdom) and created on the first rules added: the
- * legend's and the params panel's (extras chunk). The chrome corners keep inline
+ * legend's, the params panel's and playback's (extras chunk). The chrome corners keep inline
  * styles that read `var(--nolli-corner-gap,10px)`: moving them here costs
  * the CDN entry about 300 B gzip, and can come with the first visible
  * redesign of the corners (chrome-layout.ts).
