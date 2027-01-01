@@ -90,14 +90,16 @@ export const TILES_PROTOCOL = 1;
 /**
  * The `reader` protocol this core speaks: `impl` is a `ReaderPlugin`
  * (formats/reader.ts; RFC §3d). The contract is declared (ml-0vdf.9 U1);
- * nothing registers or consumes the kind until U3.
+ * nothing registers or consumes the kind until U3, which also lists it in
+ * {@link ACCEPTED} — that changes what {@link registerPlugin} does for a
+ * `reader` registration, so it lands with the registration and its changeset.
  *
  * @experimental
  */
 export const READER_PROTOCOL = 1;
 
 /** The highest protocol core accepts per kind (from 1). A kind not listed is stored at any protocol: core has no contract for it. */
-const ACCEPTED: Record<string, number> = { effects: EFFECTS_PROTOCOL, tiles: TILES_PROTOCOL, reader: READER_PROTOCOL };
+const ACCEPTED: Record<string, number> = { effects: EFFECTS_PROTOCOL, tiles: TILES_PROTOCOL };
 
 /** The pre-slot key per kind (one-minor compatibility, 0.13) and the package that wrote it. */
 const LEGACY: Record<string, [key: string, name: string]> = {

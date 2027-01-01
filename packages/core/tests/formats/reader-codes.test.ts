@@ -10,11 +10,17 @@
  * `read`, the catch-all the entry's last sentence words. So the contract
  * invents no code and drops none.
  *
- * The branches are found with the TypeScript AST, not a regex: a `case`
- * inside `switch (failure.code)` (or `f.code`), and a string compared to
- * `.code` with `===` or `!==`. The `blocker` switch in wording/large-data.ts
- * and the other `code` fields in the tree (HTTP statuses, worker messages)
- * are not codes and are not picked up.
+ * The first direction the compiler also enforces (a `case` label that is
+ * no `FormatFailureCode` is a type error on the discriminant); the second
+ * is this test's own. The branches are found with the TypeScript AST, not
+ * a regex: a `case` inside `switch (failure.code)` (or `f.code`), and a
+ * string compared to `.code` with `===` or `!==`. The `blocker` switch in
+ * wording/large-data.ts and the other `code` fields in the tree (HTTP
+ * statuses, worker messages) are not codes and are not picked up. A
+ * wording that branched some other way (a lookup table, `.includes`, a
+ * prefix test) would not be seen either, and would fail the second
+ * direction loudly rather than pass it; the synthetic-source test below
+ * says exactly which shapes the walker reads.
  */
 
 import { describe, it, expect } from "vitest";
@@ -37,9 +43,9 @@ function isCodeAccess(node: ts.Node): boolean {
   return ts.isPropertyAccessExpression(node) && node.name.text === "code";
 }
 
-/** Every string literal a file's wording branches on as a failure code. */
-function codesBranchedOn(file: string): Set<string> {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+/** Every string literal `text` branches on as a failure code: `case` labels under `switch (x.code)`, and `x.code === "…"` / `!==`. */
+function codesBranchedOn(text: string, fileName = "wording.ts"): Set<string> {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const codes = new Set<string>();
   const visit = (node: ts.Node): void => {
     if (ts.isSwitchStatement(node) && isCodeAccess(node.expression)) {
@@ -61,11 +67,33 @@ function codesBranchedOn(file: string): Set<string> {
   return codes;
 }
 
+describe("the walker", () => {
+  it("reads `switch (x.code)` cases and `x.code ===` / `!==` literals, either operand order", () => {
+    const seen = codesBranchedOn(`
+      switch (failure.code) { case "no-range": case "http": return a; default: return b; }
+      if (f.code === "crs") return c;
+      if ("chunk" !== failure.code) return d;
+    `);
+    expect([...seen].sort()).toEqual(["chunk", "crs", "http", "no-range"]);
+  });
+
+  it("does not read other fields, other comparisons, or other ways of branching on a code", () => {
+    const seen = codesBranchedOn(`
+      switch (failure.blocker) { case "no-bbox": return a; }
+      if (error.status === 404) return b;
+      if (failure.code.startsWith("stac-")) return c;
+      if (["too-large", "no-index"].includes(failure.code)) return d;
+      const table = { compressed: e };
+    `);
+    expect(seen.size).toBe(0);
+  });
+});
+
 describe("FORMAT_FAILURE_CODES and the wording agree", () => {
-  const byFile = new Map(wordingFiles().map((f) => [f, codesBranchedOn(f)] as const));
+  const byFile = new Map(wordingFiles().map((f) => [f, codesBranchedOn(readFileSync(f, "utf8"), f)] as const));
   const branched = new Set([...byFile.values()].flatMap((s) => [...s]));
 
-  it("finds the branches (the walker is live)", () => {
+  it("finds the branches in the real wording (the walker is live on the tree)", () => {
     const withBranches = [...byFile].filter(([, s]) => s.size > 0).map(([f]) => f.slice(SRC.length + 1));
     expect(withBranches).toEqual(
       expect.arrayContaining(["describe-failure.ts", "wording/reader.ts", "wording/stac.ts", "wording/grid.ts", "wording/cog.ts", "wording/large-data.ts"])

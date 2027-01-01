@@ -113,18 +113,22 @@ interface Transport {
 }
 
 // Declared by the document package. Implemented by the formats plugin on top of a Transport.
+// Amended 2027-01-01: `options` is optional where every member of the options type is
+// (readFeatures, resolveStac); decodeGrid's stays required (its `spec` is).
 interface Reader {
   probe(url: string, hint?: { format?: CloudFormat; type?: string }): Promise<Probe>;
-  readFeatures(url: string, options: ReadOptions): Promise<FeatureCollection>;
-  resolveStac(ref: StacRef, options: StacOptions): Promise<StacResolution>;
+  readFeatures(url: string, options?: ReadOptions): Promise<FeatureCollection>;
+  resolveStac(ref: StacRef, options?: StacOptions): Promise<StacResolution>;
   decodeGrid(url: string, options: GridOptions): Promise<GridField>;
 }
 
+// Amended 2027-01-01: `header` is `unknown` on the document side (the plugin types it; see
+// "Amendments"), and `columns` is read-only.
 interface Probe {
   format: CloudFormat;
-  header: PmtilesHeader | CogHeader | ParquetFooter | FgbHeader;
+  header: unknown;            // the plugin's own header type: PmtilesHeader | CogHeader | ParquetFooter | FgbHeader
   crs?: string;
-  columns?: string[];
+  columns?: readonly string[];
   size?: number;
   encoding?: "mvt" | "mlt";
 }
@@ -195,4 +199,10 @@ The implementation plan (`docs/plans/2027-01-01-001-reader-interface-plan.md`, b
 2. **The checked phase is a function, `checkRemote(document, reader)`** (§4c, amended in place), not a parser mode: the parser is network-free today and stays so. If overturned, the U4 unit changes; U1's types do not.
 3. **`checkRemote` is exported in U4, marked `@experimental` like `Probe`** (RFC §8.2): useful to editor integrations and the future Python package. If overturned, U4 keeps it internal; nothing in U1 depends on the answer.
 
-Two smaller things U1 found, for the same review: `Probe.header` cannot be the union §4a writes (`PmtilesHeader | CogHeader | ParquetFooter | FgbHeader`) in a document-side declaration, because those types belong to the format libraries the document package must not name; U1 declares it `unknown`, narrowed by `Probe.format`, and the plugin types it. And the result and option types the formats side declares today (`GridField`, `StacResolution`, the limits) are declared a second time on the document side, pinned equal by a type test, since the plugin keeps its own copy after the split (as `@maplibre-yaml/effects` keeps a copy of `Registered`); the plan spells the policy hook `refuse` where this RFC and U1 keep `allowsUrl`.
+Smaller things U1 found, for the same review:
+
+- `Probe.header` cannot be the union §4a first wrote (`PmtilesHeader | CogHeader | ParquetFooter | FgbHeader`) in a document-side declaration, because those types belong to the format libraries the document package must not name; U1 declares it `unknown`, narrowed by `Probe.format`, and the plugin types it (§4a amended in place). Only `CogHeader` is public today; the plugin will have to export a header type per format before `Probe` leaves experimental.
+- `readFeatures` and `resolveStac` take their options optionally, since every member of `ReadOptions` and `StacOptions` is optional; `decodeGrid`'s stay required because `GridOptions.spec` is. `Probe.columns` is `readonly string[]` (§4a amended in place).
+- §4b's example code names (`range-unreadable`, `body-too-large`, `whole-file-too-large`, `foreign-chunk`, `unsupported-crs`) were illustrative; the codes are the `FormatFailureCode` names `formats/errors.ts` has carried since 0.9 (`no-range`, `too-large`, `chunk`, `crs`, …), listed as a value in `FORMAT_FAILURE_CODES` and pinned to the wording by a test.
+- The result and option types the formats side declares today (`GridField`, `StacResolution`, the limits) are declared a second time on the document side, pinned equal by a type test, since the plugin keeps its own copy after the split (as `@maplibre-yaml/effects` keeps a copy of `Registered`). The plan spells the policy hook `refuse` where this RFC and U1 keep `allowsUrl`.
+- `READER_PROTOCOL = 1` joins the protocol constants in U1; the kind enters the slot's accepted range in U3 with the registration, because listing it changes what the exported `registerPlugin` does for a `reader` registration and so carries a changeset.

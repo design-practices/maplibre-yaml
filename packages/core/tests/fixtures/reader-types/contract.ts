@@ -17,7 +17,11 @@
 import { expectTypeOf } from "vitest";
 import type { AsyncBuffer as HyparquetAsyncBuffer } from "hyparquet";
 import type { AsyncBuffer as ChunkAsyncBuffer } from "../../../src/formats/lib/cloud-reader";
-import type { ColumnChoice as HostColumnChoice, SizeLimits as HostSizeLimits } from "../../../src/formats/cloud-host";
+import type {
+  ColumnChoice as HostColumnChoice,
+  FlatGeobufCallbacks as HostFlatGeobufCallbacks,
+  SizeLimits as HostSizeLimits,
+} from "../../../src/formats/cloud-host";
 import type {
   GridField as HostGridField,
   GridFieldBase as HostGridFieldBase,
@@ -47,6 +51,7 @@ import {
   type GridGeometry,
   type GridLimits,
   type GridPosition,
+  type ReadCallbacks,
   type ReaderPlugin,
   type ScalarGridField,
   type SizeLimits,
@@ -65,7 +70,9 @@ expectTypeOf<AsyncBuffer>().toEqualTypeOf<ChunkAsyncBuffer>();
 expectTypeOf<AsyncBuffer>().toEqualTypeOf<HyparquetAsyncBuffer>();
 expectTypeOf<FileBuffer>().toMatchTypeOf<AsyncBuffer>();
 expectTypeOf<Awaited<ReturnType<typeof openUrlBuffer>>>().toMatchTypeOf<AsyncBuffer>();
-// The CLI's openers are `Transport.open` as they stand: no wrapper, no cast.
+// The CLI's openers are assignable to `Transport.open` as they stand: no
+// wrapper, no cast. (At the type level: the CLI's transport, U2, still has to
+// dispatch a `file:` URL to openFileBuffer, which takes a path and no signal.)
 const openUrl: Transport["open"] = openUrlBuffer;
 const openFile: Transport["open"] = openFileBuffer;
 void openUrl;
@@ -82,6 +89,7 @@ expectTypeOf<"bogus">().toMatchTypeOf<(typeof FORMAT_FAILURE_CODES)[number]>();
 // 3. The formats side's declarations and the document side's are the same types.
 expectTypeOf<ColumnChoice>().toEqualTypeOf<HostColumnChoice>();
 expectTypeOf<SizeLimits>().toEqualTypeOf<HostSizeLimits>();
+expectTypeOf<ReadCallbacks>().toEqualTypeOf<Omit<HostFlatGeobufCallbacks, "onData" | "onError">>();
 expectTypeOf<StacLimits>().toEqualTypeOf<HostStacLimits>();
 expectTypeOf<StacSourceType>().toEqualTypeOf<ChunkStacSourceType>();
 expectTypeOf<StacFormat>().toEqualTypeOf<ChunkStacFormat>();

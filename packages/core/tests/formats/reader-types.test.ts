@@ -33,7 +33,12 @@ if (process.env.CI && !existsSync(DIST)) {
   throw new Error("dist/index.d.ts missing under CI — the build step must run before tests");
 }
 
-/** `tsc -p` over the fixture: an empty string when it compiles, else its diagnostics. */
+/**
+ * `tsc -p` over the fixture: an empty string when it compiles, else its
+ * diagnostics. Only the success branch may answer "": a child that died
+ * without writing to stdout (killed, a crashed bin) still reports, so the
+ * test cannot go green on a `tsc` that never type-checked anything.
+ */
 function tsc(): string {
   const bin = createRequire(join(PKG_ROOT, "package.json")).resolve("typescript/bin/tsc");
   try {
@@ -43,7 +48,9 @@ function tsc(): string {
     });
     return "";
   } catch (error) {
-    return String((error as { stdout?: string }).stdout ?? error);
+    const e = error as { status?: number | null; signal?: string | null; stdout?: string; stderr?: string };
+    const out = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim();
+    return out || `tsc exited (${e.status ?? e.signal ?? "unknown"}) with no output: ${String(error)}`;
   }
 }
 
