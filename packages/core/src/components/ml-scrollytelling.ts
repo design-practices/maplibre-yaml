@@ -69,7 +69,7 @@
  * @fires ml-scrollytelling:error - The story could not be loaded or validated
  */
 
-import { BaseElement } from "./base-element.js";
+import { BaseElement, watchTheme, type ChromeTheme } from "./base-element.js";
 import { fetchDocument } from "./document-ingest.js";
 import { findDocumentScript } from "./document-script.js";
 import { storyChunkCard } from "./chunk-cards.js";
@@ -157,6 +157,12 @@ export class MLScrollytelling extends BaseElement {
   // properties (a framework that copies an element's own props sees none).
   /** The implementation, once its module has loaded and this element has connected. */
   #impl: StoryElement | null = null;
+  /**
+   * The chrome's theme (ml-djax.7): unset follows the page's
+   * `prefers-color-scheme`. Read by `applyTheme(this)`, which a writer calls after setting it.
+   * @internal The hook a future `runtime.chrome.theme` sets; not a public API yet.
+   */
+  declare chromeTheme?: ChromeTheme;
   /** What arrived before it: replayed when it starts. */
   #handoff: StoryHandoff = { value: undefined, chapter: null, fetched: null };
   /** Waiting for the module (one wait per element at a time). */
@@ -295,6 +301,7 @@ export class MLScrollytelling extends BaseElement {
     // The container class the Astro component always carried: page CSS and
     // scripts written against `.scrollytelling-container` keep working.
     this.classList.add("scrollytelling-container");
+    watchTheme(this);
     if (!this.#impl && implementation) this.start(implementation);
     if (this.#impl) {
       this.#impl.connected();
