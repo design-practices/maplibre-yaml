@@ -8,8 +8,8 @@
  * the packages that draw them. Each such package registers a *plugin* here
  * instead: one realm-global registry under
  * `globalThis[Symbol.for("@maplibre-yaml/plugins")]`, with a list of
- * registrations per *kind* (`"effects"`, `"tiles"`; more later) and the
- * listeners waiting for each kind.
+ * registrations per *kind* (`"effects"`, `"tiles"`, `"reader"`; more later)
+ * and the listeners waiting for each kind.
  *
  * The slot lives on `globalThis` under a `Symbol.for` key rather than in a
  * module variable. Core ships several bundles (`index.js`, the browser
@@ -21,7 +21,8 @@
  * from core at runtime); the shape below is the contract.
  *
  * Protocol rules (RFC §3b): each kind has an integer protocol. Core declares
- * the one it speaks per kind ({@link EFFECTS_PROTOCOL}, {@link TILES_PROTOCOL})
+ * the one it speaks per kind ({@link EFFECTS_PROTOCOL}, {@link TILES_PROTOCOL},
+ * {@link READER_PROTOCOL})
  * and refuses a registration outside the range it accepts with one console
  * error naming both packages and both numbers; validation and rendering then
  * proceed as if no plugin were present, which is today's fallback (a static
@@ -50,7 +51,7 @@ import type { PluginMessageCode } from "./plugin-messages";
 export const PLUGINS_KEY = "@maplibre-yaml/plugins";
 
 /** The kinds of plugin core knows, open for the ones it does not yet. */
-export type PluginKind = "effects" | "tiles" | (string & {});
+export type PluginKind = "effects" | "tiles" | "reader" | (string & {});
 
 /** The document `version:`s a plugin understands; `max` absent means every later one too. */
 export interface DocumentVersions {
@@ -86,8 +87,17 @@ export const EFFECTS_PROTOCOL = 1;
 /** The `tiles` protocol this core speaks: `impl` is a `TilesHost` with `apiVersion: 1`. */
 export const TILES_PROTOCOL = 1;
 
+/**
+ * The `reader` protocol this core speaks: `impl` is a `ReaderPlugin`
+ * (formats/reader.ts; RFC §3d). The contract is declared (ml-0vdf.9 U1);
+ * nothing registers or consumes the kind until U3.
+ *
+ * @experimental
+ */
+export const READER_PROTOCOL = 1;
+
 /** The highest protocol core accepts per kind (from 1). A kind not listed is stored at any protocol: core has no contract for it. */
-const ACCEPTED: Record<string, number> = { effects: EFFECTS_PROTOCOL, tiles: TILES_PROTOCOL };
+const ACCEPTED: Record<string, number> = { effects: EFFECTS_PROTOCOL, tiles: TILES_PROTOCOL, reader: READER_PROTOCOL };
 
 /** The pre-slot key per kind (one-minor compatibility, 0.13) and the package that wrote it. */
 const LEGACY: Record<string, [key: string, name: string]> = {

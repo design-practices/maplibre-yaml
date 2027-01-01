@@ -97,7 +97,7 @@ const PLUGIN_NAME = "@maplibre-yaml/effects";
 const PLUGIN_VERSION = "0.2.0";
 
 /** Mirrors core's `PluginKind`. */
-type PluginKind = "effects" | "tiles" | (string & {});
+type PluginKind = "effects" | "tiles" | "reader" | (string & {});
 
 /** Mirrors core's `DocumentVersions`. */
 interface DocumentVersions {

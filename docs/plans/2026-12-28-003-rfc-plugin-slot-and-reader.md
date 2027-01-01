@@ -101,9 +101,11 @@ The network belongs to the host, because the host owns origin policy, timeouts, 
 
 ```ts
 // Declared by the document package. Implemented by the runtime (fetch + capabilities policy) and the CLI (Node fetch + file: URLs).
+// Amended 2027-01-01 (see "Amendments" below): ranged reads come back as the public `AsyncBuffer`
+// (`{ byteLength, slice(start, end?) }`, hyparquet's shape, which core's facts readers take and the CLI
+// already implements) in place of the `fetchRange`/`fetchTail` pair this RFC first proposed.
 interface Transport {
-  fetchRange(url: string, start: number, end?: number, signal?: AbortSignal): Promise<RangeReply>;
-  fetchTail(url: string, bytes: number, signal?: AbortSignal): Promise<RangeReply>;
+  open(url: string, options?: { signal?: AbortSignal }): Promise<AsyncBuffer>;       // ranged reads
   fetchWhole(url: string, options: { maxBytes: number; signal?: AbortSignal }): Promise<ArrayBuffer>;
   fetchJson(url: string, options: { maxBytes: number; signal?: AbortSignal }): Promise<unknown>;
   absoluteUrl(href: string, base?: string): string;
@@ -136,10 +138,10 @@ The plugin throws `FormatFailure { code, detail?, cause? }` with the codes that 
 
 ### 4c. What validation does without a reader
 
-Validation becomes two phases, which is already how the CLI behaves:
+Validation is two phases, which is already how the CLI behaves:
 
-1. **Offline**, synchronous: schema, sugar expansion, `classify:` compilation, reserved prefixes, effect params through `paramSchemas`, format detection from scheme and extension, column selection, Protomaps shorthand. Always runs.
-2. **Checked**, asynchronous, given a `Reader`: PMTiles header (MLT encoding, int64 floor), COG header (bands, CRS, tiling), GeoParquet columns against the selection, STAC resolution, grid geometry. Runs when a reader is supplied. Without one, each check emits a single `info` diagnostic, "not checked: no reader", once per document, so an editor integration that cannot fetch is honest rather than silent.
+1. **Offline**, synchronous: schema, sugar expansion, `classify:` compilation, reserved prefixes, effect params through `paramSchemas`, format detection from scheme and extension, column selection, Protomaps shorthand. Always runs. This is what `parseDocumentText` already is: the parser is network-free, and nothing here changes it.
+2. **Checked**, asynchronous, given a `Reader`: PMTiles header (MLT encoding, int64 floor), COG header (bands, CRS, tiling), GeoParquet columns against the selection, STAC resolution, grid geometry. *Amended 2027-01-01:* not a parser mode but one document-side function, `checkRemote(document, reader)`, that the CLI's `validate --resolve` and `emit` call in place of their per-check code and that an editor integration may call with a reader of its own. Without a reader it returns a single `info` diagnostic, "not checked: no reader", once per document, so an integration that cannot fetch is honest rather than silent.
 
 The runtime and the CLI always supply a reader. `mlym validate` keeps `--resolve` for the STAC walk because it is the one check that can be slow.
 
@@ -184,3 +186,13 @@ The five questions were put to the maintainer with a recommendation each; the ma
 ## 9. What happens next
 
 Implementation is bead-tracked under ml-0vdf and deferred until the 0.12 tag (§7 gives the order inside `core`). Before the tag, the only RFC-related work is keeping this document true as 0.12 units change the seams it describes, which the read-only import-graph check (ml-0vdf.5) will surface.
+
+## Amendments (2027-01-01, from the implementation plan in PR #355)
+
+The implementation plan (`docs/plans/2027-01-01-001-reader-interface-plan.md`, bead ml-0vdf.9) measured the code on 2027-01-01 and corrected two assumptions above. Its §7 put three questions to the maintainer; U1 (`packages/core/src/formats/reader.ts`) is built on the working answers below, each **provisional until the maintainer confirms or overturns it**, and each a small edit to that one module if overturned.
+
+1. **Transport ranged reads are the public `AsyncBuffer`** (§4a, amended in place): `open(url) → AsyncBuffer` replaces `fetchRange`/`fetchTail`. The shape is already exported, already hyparquet's, and already what the CLI's `openFileBuffer`/`openUrlBuffer` return; the static-host workarounds live inside each host's `open`. If overturned, `Transport.open` is the one member that changes.
+2. **The checked phase is a function, `checkRemote(document, reader)`** (§4c, amended in place), not a parser mode: the parser is network-free today and stays so. If overturned, the U4 unit changes; U1's types do not.
+3. **`checkRemote` is exported in U4, marked `@experimental` like `Probe`** (RFC §8.2): useful to editor integrations and the future Python package. If overturned, U4 keeps it internal; nothing in U1 depends on the answer.
+
+Two smaller things U1 found, for the same review: `Probe.header` cannot be the union §4a writes (`PmtilesHeader | CogHeader | ParquetFooter | FgbHeader`) in a document-side declaration, because those types belong to the format libraries the document package must not name; U1 declares it `unknown`, narrowed by `Probe.format`, and the plugin types it. And the result and option types the formats side declares today (`GridField`, `StacResolution`, the limits) are declared a second time on the document side, pinned equal by a type test, since the plugin keeps its own copy after the split (as `@maplibre-yaml/effects` keeps a copy of `Registered`); the plan spells the policy hook `refuse` where this RFC and U1 keep `allowsUrl`.
