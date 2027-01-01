@@ -1,5 +1,5 @@
 /**
- * The chrome sheet (ml-djax.5): the legend's box and swatch geometry moved
+ * The chrome sheet (ml-djax.5; the params panel .9, playback .10): the legend's box and swatch geometry moved
  * from inline styles into one stylesheet per document (the corners keep inline styles reading --nolli-corner-gap),
  * in `@layer nolli` plus an unlayered `revert-layer` of the same properties.
  *
@@ -198,7 +198,7 @@ const readParams = (page: Page) =>
     };
   });
 
-test("the params panel: its anatomy and rules in the one sheet; playback's box still inline (ml-djax.9)", async ({ page }) => {
+test("the params panel: its anatomy and rules in the one sheet (ml-djax.9)", async ({ page }) => {
   await openMap(page);
   const panel = page.locator(".ml-map-params:not(.ml-map-playback)");
   await expect(panel).toHaveAttribute("data-part", "root");
@@ -211,7 +211,7 @@ test("the params panel: its anatomy and rules in the one sheet; playback's box s
   );
   expect(sheets).toHaveLength(1);
   expect(sheets[0]).toContain(".maplibre-legend"); // the legend's sheet, not a second one
-  expect(await page.locator(".ml-map-playback").getAttribute("style")).toContain("padding: 8px 12px");
+  expect(sheets[0]).toContain(".ml-map-playback-row"); // and playback's (ml-djax.10)
 });
 
 test("a hostile page stylesheet changes none of the params panel's formerly-inline properties", async ({ page }) => {
@@ -238,7 +238,7 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
   expect(hostile.panel).toEqual(clean.panel);
   expect(hostile.layerRow).toEqual(clean.layerRow);
   expect(hostile.layerLabel).toEqual(clean.layerLabel);
-  // Playback's inline box is unchanged; its min-width was never inline, so `div { min-width }` reaches it, as on main.
+  // Playback's box is shielded as the panel's is; its min-width was never its own, so `div { min-width }` reaches it, as on main.
   expect({ ...hostile.playback, minWidth: "" }).toEqual({ ...clean.playback, minWidth: "" });
 });
 
@@ -252,11 +252,11 @@ test("the override path reaches the params panel: a rule one compound stronger r
   expect(s.panel.background).toBe("rgb(1, 2, 3)");
   expect(s.layerRow.margin).toBe("7px 0px");
   expect(s.layerLabel.weight).toBe("300");
-  // Playback's box is still inline, so the same rule does not reach it.
-  expect(s.playback.background).not.toBe("rgb(1, 2, 3)");
+  // Playback wears the same class and shares the box (ml-djax.10), so the same rule reaches it.
+  expect(s.playback.background).toBe("rgb(1, 2, 3)");
 });
 
-test("a token host: the params panel takes the token surface, text and type; playback keeps its inline box", async ({ page }) => {
+test("a token host: the params panel and playback take the token surface, text and type", async ({ page }) => {
   await openMap(page);
   const before = await readParams(page);
   await page.addStyleTag({ url: "/packages/tokens/dist/nolli.css" });
@@ -270,5 +270,108 @@ test("a token host: the params panel takes the token surface, text and type; pla
   expect(after.panel.radius).toBe(before.panel.radius);
   expect(after.panel.shadow).toBe(before.panel.shadow);
   expect(after.layerRow).toEqual(before.layerRow); // no token rule touches the rows
-  expect(after.playback).toEqual(before.playback);
+  // Playback's box is the panel's (ml-djax.10): the same tokens, the rest unchanged.
+  expect(after.playback).toEqual({ ...before.playback, background: after.panel.background, color: after.panel.color, font: after.panel.font });
+});
+
+/**
+ * What playback's parts compute (ml-djax.10): the properties that were
+ * inline on its caption, row, button group, buttons and menus, which the
+ * sheet now carries and its revert-layer half shields. Playback draws on
+ * every maplibre-gl leg (a time parameter drives source URLs, not state).
+ */
+const readPlayback = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>(".ml-map-playback")!;
+    const pick = (el: Element, props: string[]) => {
+      const s = getComputedStyle(el);
+      return Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)]));
+    };
+    const part = (name: string) => root.querySelector(`[data-part="${name}"]`)!;
+    const button = ["margin", "padding", "width", "height", "display", "place-items", "border-left", "border-right",
+      "border-radius", "background-color", "color", "cursor", "opacity"];
+    return {
+      label: pick(part("label"), ["font-weight", "margin"]),
+      row: pick(root.querySelector(".ml-map-playback-row")!, ["display", "flex-wrap", "align-items", "gap", "margin"]),
+      group: pick(root.querySelector(".ml-map-playback-group")!, ["display", "flex", "background-color", "border-radius", "box-shadow"]),
+      buttons: ["step-back", "play", "step-forward"].map((name) => pick(part(name), button)),
+      speed: pick(part("speed"), ["margin"]),
+      menu: pick(part("menu"), ["margin", "flex", "min-width", "max-width", "font-variant-numeric"]),
+    };
+  });
+
+test("playback: its anatomy, and no inline style but the live region's (ml-djax.10)", async ({ page }) => {
+  await openMap(page);
+  const root = page.locator(".ml-map-playback");
+  await expect(root).toHaveAttribute("data-part", "root");
+  // The corner's own inline styles (pointer-events, overflow) stay; the box is the sheet's.
+  expect(await root.getAttribute("style")).not.toMatch(/padding|background|radius|shadow|font/);
+  for (const name of ["label", "step-back", "play", "step-forward", "speed", "menu"]) {
+    await expect(root.locator(`[data-part="${name}"]`)).toHaveCount(1);
+  }
+  expect(await root.locator("[style]").evaluateAll((els) => els.map((el) => el.getAttribute("data-playback")))).toEqual(["value"]);
+  const s = await readPlayback(page);
+  // What the inline styles drew (chrome-look.spec.ts checks the look at four sizes).
+  expect(s.buttons.map((b) => b["height"])).toEqual(["29px", "29px", "29px"]);
+  expect(s.buttons.map((b) => b["border-radius"])).toEqual(["4px 0px 0px 4px", "0px", "0px 4px 4px 0px"]);
+  expect(s.buttons.map((b) => b["border-left"].startsWith("1px solid"))).toEqual([false, true, true]);
+  expect(s.menu["flex"]).toBe("1 1 auto");
+  // A disabled button is dimmed by the sheet now, not an inline style: jump to the first value, where step-back is off.
+  await root.locator('[data-part="menu"]').selectOption({ index: 0 });
+  await expect(root.locator('[data-part="step-back"]')).toHaveAttribute("aria-disabled", "true");
+  await expect(root.locator('[data-part="play"]')).toHaveAttribute("aria-disabled", "false");
+  const looks = await root
+    .locator('[data-part="step-back"], [data-part="play"]')
+    .evaluateAll((els) => els.map((el) => [getComputedStyle(el).opacity, getComputedStyle(el).cursor]));
+  expect(looks).toEqual([
+    ["0.45", "default"],
+    ["1", "pointer"],
+  ]);
+});
+
+test("bare page rules change none of playback's formerly-inline properties", async ({ page }) => {
+  await openMap(page);
+  const clean = await readPlayback(page);
+  // Bare element rules on exactly what was inline on playback's parts.
+  // hostile.css is left out here: its `button { min-width; min-height }`
+  // were never inline and size the buttons on main too (the computed-style
+  // comparison in the PR covers it). An enabled button's opacity was never
+  // inline either (only a disabled one's 0.45), so it is not set here.
+  await page.addStyleTag({
+    content:
+      "button { margin: 5px; padding: 9px; width: 50px; height: 50px; display: block; place-items: start;" +
+      " border: 4px solid red; border-radius: 9px; background: red; color: red; cursor: wait; outline-offset: 7px; }" +
+      " select { margin: 7px; flex: none; min-width: 90px; max-width: 30px; font-variant-numeric: normal; }" +
+      " div { display: grid; flex-wrap: nowrap; align-items: end; gap: 20px; margin: 9px; font-weight: 100; }" +
+      " span { display: block; flex: 1 1 0%; background: red; border-radius: 0; box-shadow: none; margin: 10px; }",
+  });
+  await page.waitForTimeout(200);
+  const hostile = await readPlayback(page);
+  // Positive controls: properties that were never inline still reach, as on main.
+  expect(
+    await page.locator('.ml-map-playback [data-part="play"]').evaluate((el) => getComputedStyle(el).outlineOffset)
+  ).toBe("7px");
+  expect(
+    await page.locator(".ml-map-playback-group").evaluate((el) => getComputedStyle(el).marginTop)
+  ).toBe("10px");
+  // The middle button never had a radius of its own (only the ends did), so the page's reaches it, as on main.
+  expect(hostile.buttons[1]!["border-radius"]).toBe("9px");
+  const middleRadius = (s: typeof clean) => ({
+    ...s,
+    buttons: s.buttons.map((b, i) => (i === 1 ? { ...b, "border-radius": "" } : b)),
+  });
+  expect(middleRadius(hostile)).toEqual(middleRadius(clean));
+});
+
+test("the override path reaches playback: a rule one compound stronger restyles its parts", async ({ page }) => {
+  await openMap(page);
+  await page.addStyleTag({
+    content:
+      "body .ml-map-playback-group > * { width: 40px; } body .ml-map-playback-label { font-weight: 300; }" +
+      " body .ml-map-playback-row { gap: 12px; }",
+  });
+  const s = await readPlayback(page);
+  expect(s.buttons.map((b) => b["width"])).toEqual(["40px", "40px", "40px"]);
+  expect(s.label["font-weight"]).toBe("300");
+  expect(s.row["gap"]).toBe("12px");
 });

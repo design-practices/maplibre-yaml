@@ -30,7 +30,7 @@
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
 import { stateDefault } from "./map-options";
-import { CHROME_BOX, CHROME_TOKENS } from "./chrome-style";
+import { CHROME_PARAMS_BOX } from "./chrome-style";
 import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 
 /** One `parameters:` entry's presentation metadata (schema-validated). */
@@ -117,9 +117,9 @@ function sliderText(raw: string, language: string | undefined): string {
 }
 
 /**
- * The panel's root: playback also wears `.ml-map-params` and keeps its box
- * inline, so the panel's rules leave it out. Every rule is one class in
- * specificity (the qualifiers in `:where()`), as the legend's are, so a page
+ * The panel's root: playback also wears `.ml-map-params` and shares its box
+ * (CHROME_PARAMS_BOX), but not its min-width, so that rule leaves it out.
+ * Every rule is one class in specificity (the qualifiers in `:where()`), as the legend's are, so a page
  * rule one compound stronger (`body .ml-map-params`) overrides it; a later
  * rule of the same weight wins by order.
  */
@@ -136,9 +136,7 @@ const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle])";
  * is a toggle with the `ml-map-params-layer` class).
  */
 const PARAMS_RULES: ChromeRule[] = [
-  [PANEL, `${CHROME_BOX}min-width:min(160px,100%)`],
-  // On a token host: the surface, text and type tokens (the rest equal the box).
-  [`:where(.nolli,[data-nolli]) ${PANEL}`, CHROME_TOKENS],
+  [PANEL, "min-width:min(160px,100%)"],
   [".ml-map-params-row", "display:block;margin:4px 0"],
   // A checkbox row (a layer's toggle, a boolean parameter's): the whole
   // <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6),
@@ -186,6 +184,7 @@ export class ParamsBuilder {
     this.keys = new Set(Object.keys(config.parameters ?? {}));
     if (!hasPanelContent(config)) return;
 
+    addChromeRules(CHROME_PARAMS_BOX);
     addChromeRules(PARAMS_RULES);
     const panel = document.createElement("div");
     panel.className = "ml-map-params";
