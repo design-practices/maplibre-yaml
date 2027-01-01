@@ -13,6 +13,10 @@
  *  3. Every contract type the formats side also declares is the same type,
  *     member for member (the plugin keeps a copy after the split).
  *  4. A `reader` registration fits the plugin slot at `READER_PROTOCOL`.
+ *  5. The two transports (U2) are `Transport`s without a cast: the
+ *     runtime's (renderer/transport.ts) and the CLI's (lib/transport.ts),
+ *     which declares its type structurally because core doesn't export
+ *     `Transport` yet.
  */
 import { expectTypeOf } from "vitest";
 import type { AsyncBuffer as HyparquetAsyncBuffer } from "hyparquet";
@@ -42,6 +46,8 @@ import type {
 import type { FormatFailureCode } from "../../../src/formats/errors";
 import { READER_PROTOCOL, type Registered } from "../../../src/plugins";
 import { openFileBuffer, openUrlBuffer, type FileBuffer } from "../../../../cli/src/lib/file-buffer";
+import { createNodeTransport, nodeTransport } from "../../../../cli/src/lib/transport";
+import { createRuntimeTransport } from "../../../src/renderer/transport";
 import {
   FORMAT_FAILURE_CODES,
   type AsyncBuffer,
@@ -115,3 +121,15 @@ const registration: Registered<ReaderPlugin> = {
   impl: plugin,
 };
 void registration;
+
+// 5. The two transports, as built: no cast, no wrapper.
+const runtimeTransport: Transport = createRuntimeTransport({ baseUrl: "https://example.org/" });
+const cliTransport: Transport = createNodeTransport({ timeoutMs: 1000 });
+const cliShared: Transport = nodeTransport;
+void runtimeTransport;
+void cliTransport;
+void cliShared;
+// The checker is live: a transport without the policy is not a Transport.
+// @ts-expect-error allowsUrl is required
+const partial: Transport = { ...createRuntimeTransport(), allowsUrl: undefined };
+void partial;

@@ -63,6 +63,9 @@ export const FILE_RULES = [
   // the reader interface (RFC 2026-12-28-003 §4; ml-0vdf.9 U1, 2027-01-01): Transport, Reader,
   // Probe and the failure codes, declared by the document package; the formats plugin implements them
   [/^formats\/reader\.ts$/, "D"],
+  // the runtime's Transport (ml-0vdf.9 U2, 2027-01-01): fetch plus the capabilities policy; the
+  // host's half of the reader interface, so it stays with the runtime when the formats plugin leaves
+  [/^renderer\/transport\.ts$/, "R"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */
