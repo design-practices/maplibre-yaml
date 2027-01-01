@@ -10,13 +10,12 @@
  * module (formats/lib/grid.ts), reached through the seam, so the package
  * entry never imports the chunk and a page without a grid never downloads
  * it (tests/lazy-chunks.test.ts). The renderer's own path to the same
- * decoder is renderer/grid-sources.ts, whose host this passes along.
+ * decoder is the formats reader's `decodeGrid` (formats/reader-plugin.ts).
  */
 
 import type { GridSource } from "../schemas/source.schema";
 import type { GridField } from "./grid-host";
-import { getDecoder } from "./decoders";
-import { gridHost } from "../renderer/grid-sources";
+import { decodeGridBytes } from "./reader-plugin";
 
 /**
  * Decode a whole grid file already in memory into its field (R7–R11).
@@ -31,5 +30,5 @@ import { gridHost } from "../renderer/grid-sources";
  *   notice shows.
  */
 export async function decodeGrid(bytes: ArrayBuffer | ArrayBufferView, spec: GridSource): Promise<GridField> {
-  return (await getDecoder("grid")).decodeGrid(bytes, spec, gridHost);
+  return decodeGridBytes(bytes, spec);
 }

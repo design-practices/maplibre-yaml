@@ -157,8 +157,30 @@ export type {
 // registry every optional package registers in, a list per kind, an integer
 // protocol per kind that core checks. The effects and tiles hooks below are
 // its kind-shaped faces.
-export { registerPlugin, plugin, onPlugin, EFFECTS_PROTOCOL, TILES_PROTOCOL, PLUGINS_KEY } from "./plugins";
+export { registerPlugin, plugin, onPlugin, EFFECTS_PROTOCOL, TILES_PROTOCOL, READER_PROTOCOL, PLUGINS_KEY } from "./plugins";
 export type { Registered, PluginKind, DocumentVersions } from "./plugins";
+
+// The reader interface (experimental, 0.13; RFC 2026-12-28-003 §4, ml-0vdf.9):
+// a host's Transport, the formats plugin's Reader built on it, and the failure
+// codes that cross between them. Core's own reader registers under the slot's
+// `reader` kind; `plugin("reader")?.impl.createReader(transport)` builds one.
+export { FORMAT_FAILURE_CODES } from "./formats/reader";
+export type {
+  Transport,
+  TransportOptions,
+  BoundedTransportOptions,
+  Reader,
+  ReaderPlugin,
+  ReaderOptions,
+  Probe,
+  ProbeHint,
+  ReadOptions,
+  ReadCallbacks,
+  StacRef,
+  StacOptions,
+  GridOptions,
+  GridDecodeSpec,
+} from "./formats/reader";
 
 // Effects host hook (experimental, 0.7) — how @maplibre-yaml/effects plugs in
 // without core importing it. Also the `effect:` lowering the emitter uses.

@@ -63,6 +63,9 @@ export const FILE_RULES = [
   // the runtime's Transport (ml-0vdf.9 U2, 2027-01-01): fetch plus the capabilities policy; the
   // host's half of the reader interface, so it stays with the runtime when the formats plugin leaves
   [/^renderer\/transport\.ts$/, "R"],
+  // the formats reader (ml-0vdf.9 U3, 2027-01-01): core's `reader` plugin and its registration, and
+  // the cloud reader chunks' host, loader, size guards and first requests, moved out of the renderer
+  [/^formats\/(reader-plugin|cloud-readers)\.ts$/, "F"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */
