@@ -294,8 +294,11 @@ describe("ChromeLayout (KTD10)", () => {
     const host = document.createElement("div");
     const corner = new ChromeLayout(host).corner("bottom-left");
     expect(corner.style.flexDirection).toBe("column-reverse");
-    expect(corner.style.bottom).toBe("10px");
-    expect(corner.style.left).toBe("10px");
+    // Edges read the corner gap (ml-djax.5): 10px unless a token host sets the grid's 8.
+    expect(corner.style.bottom).toBe("calc(var(--nolli-corner-gap,10px) + 0px)");
+    expect(corner.style.left).toBe("var(--nolli-corner-gap,10px)");
+    expect(corner.style.right).toBe("calc(2*var(--nolli-corner-gap,10px) + 24px)");
+    expect(corner.style.gap).toBe("var(--nolli-corner-gap,10px)");
   });
 
   it("collapses MapLibre's expanded compact attribution while bottom-left chrome is mounted (ml-aot.26)", () => {
