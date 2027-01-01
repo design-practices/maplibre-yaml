@@ -11,7 +11,7 @@ import { legendHeadingText } from '../i18n/strings';
 import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/record';
 import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
-import { CHEVRON_STYLE, CHROME_BOX } from './chrome-style';
+import { CHEVRON_STYLE, CHROME_BOX, CHROME_TOKENS } from './chrome-style';
 import { addChromeRules, type ChromeRule } from './chrome-sheet';
 import { consoleWarn } from '../brand';
 
@@ -31,7 +31,7 @@ const LEGEND_RULES: ChromeRule[] = [
   // The box is the same declarations the inline style carried.
   ['.maplibre-legend', `display:block;${CHROME_BOX}min-width:min(140px, 100%)`],
   // On a token host: the surface, text and type tokens (the rest equal the box).
-  [':where(.nolli,[data-nolli]) .maplibre-legend', 'font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))'],
+  [':where(.nolli,[data-nolli]) .maplibre-legend', CHROME_TOKENS],
   ['.legend-symbol', 'display:inline-block;flex:none;width:var(--nolli-swatch-size,12px);height:var(--nolli-swatch-size,12px);border-radius:2px;background:var(--nolli-swatch-color)'],
   ['.legend-symbol.circle', 'border-radius:50%'],
   ['.legend-symbol.line', 'width:16px;height:3px'],

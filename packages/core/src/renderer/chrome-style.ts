@@ -9,9 +9,10 @@
  * values instead, which follow MapLibre's own control group (its 4px radius
  * and 2px ring), so the map's chrome and MapLibre's controls read as one set.
  *
- * Internal; nothing here is a theming API (see ml-8dmi). The params panel,
- * playback and the notice write the box inline; the legend's box is the same
- * declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5). Imported
+ * Internal; nothing here is a theming API (see ml-8dmi). Playback and the
+ * notice write the box inline; the legend's and the params panel's box is the
+ * same declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5 and .9),
+ * with CHROME_TOKENS after it. Imported
  * only by on-demand chunks, so the CDN entry carries none. The story legend's
  * stylesheet (scrollytelling/styles.ts) writes the same values as CSS.
  */
@@ -25,6 +26,16 @@ export const CHROME_FONT = "12px/1.5 system-ui,sans-serif";
 export const CHROME_BOX =
   `background:rgba(255,255,255,0.95);border-radius:${CHROME_RADIUS};box-shadow:${CHROME_SHADOW};` +
   `padding:8px 12px;font:${CHROME_FONT};color:#333;box-sizing:border-box;`;
+
+/**
+ * The box's surface, text and type as tokens, for a chrome-sheet rule after
+ * CHROME_BOX's declarations (ml-djax.5, .9). The tokens exist only under a
+ * token host (nolli.css scopes them to `.nolli` / `[data-nolli]`) and each
+ * fallback is the box's own value, so elsewhere they compute what it did.
+ */
+export const CHROME_TOKENS =
+  "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);" +
+  "color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))";
 
 /**
  * A disclosure's chevron (the map legend's summary, as the story legend's
