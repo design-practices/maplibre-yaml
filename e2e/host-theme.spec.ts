@@ -55,9 +55,22 @@ test("a data-nolli host with the token stylesheet: computed color-scheme follows
   await page.locator("ml-map").evaluate((el: HTMLElement & { chromeTheme?: string }) => {
     el.chromeTheme = "dark";
   });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.emulateMedia({ colorScheme: "light" });
-  expect(await computed()).toEqual({ theme: "dark", scheme: "dark" });
+  // The change event is async: arm a listener on the same query (awaited, so
+  // it is in place before the scheme flips), flip, then await the event. The
+  // element's listener was registered first (on connect), so it has run by then.
+  const flip = async (colorScheme: "light" | "dark") => {
+    await page.evaluate(() => {
+      (window as unknown as { __changed: Promise<void> }).__changed = new Promise<void>((resolve) =>
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => resolve(), { once: true })
+      );
+    });
+    await page.emulateMedia({ colorScheme });
+    await page.evaluate(() => (window as unknown as { __changed: Promise<void> }).__changed);
+  };
+  await flip("dark");
+  expect(await computed(), "the hook holds dark whatever the preference").toEqual({ theme: "dark", scheme: "dark" });
+  await flip("light");
+  expect(await computed(), "still dark after the page turns light").toEqual({ theme: "dark", scheme: "dark" });
   // Never inline: the stylesheet is the only writer of color-scheme.
   expect((await host(page, "ml-map")).scheme).toBe("");
 });
