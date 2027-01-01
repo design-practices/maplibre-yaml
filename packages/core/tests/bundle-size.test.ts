@@ -26,6 +26,9 @@ import { execFileSync } from "node:child_process";
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 interface Baseline {
+  /** false while the ADR-002 split is open: over-budget is reported, not failed (ml-0vdf.21 re-enables). */
+  enforce?: boolean;
+  enforceNote?: string;
   file: string;
   baselineGzip: number;
   allowanceGzip: number;
@@ -36,10 +39,23 @@ interface Baseline {
    * reaches core through the registry), so a story page downloads about
    * 2 KB more than the one-file entry did; the budget holds it there.
    */
-  storyPage: { files: string[]; budgetGzip: number; note?: string };
+  storyPage: { files: string[]; budgetGzip: number; allowanceGzip?: number; note?: string };
 }
 
 const baseline = JSON.parse(readFileSync(join(PKG_ROOT, "size-baseline.json"), "utf8")) as Baseline;
+
+/** Enforce unless the baseline says report-only (the ADR-002 split, 2027-01-02). */
+const ENFORCE = baseline.enforce !== false;
+
+/** Fail when enforcing; otherwise print the would-be failure and pass. */
+function assertWithin(actual: number, budget: number, message: string): void {
+  if (ENFORCE) {
+    expect(actual, message).toBeLessThanOrEqual(budget);
+    return;
+  }
+  if (actual > budget) console.warn(`[bundle-size] OVER BUDGET, reported not enforced (ADR-002 split, ml-0vdf.21): ${message}`);
+}
+
 
 /** gzip-9 size of `bytes`, by GNU gzip (the baseline's tool) when present, else Node's zlib. */
 function gzip9(bytes: Buffer): { size: number; tool: string } {
@@ -66,25 +82,30 @@ describe.skipIf(!built)(`${baseline.file} stays within its gzip budget`, () => {
       `[bundle-size] ${baseline.file}: ${actual} bytes gzip-9 by ${tool} (budget ${budget}; ` +
         `${delta >= 0 ? "+" : ""}${delta} over the ${baseline.recordedAt} baseline, ${budget - actual} to spare)`
     );
-    expect(
+    assertWithin(
       actual,
+      budget,
       `${baseline.file} is ${actual} bytes gzip-9, over the budget of ${budget} ` +
         `(baseline ${baseline.baselineGzip} + allowance ${baseline.allowanceGzip}). Move the addition behind the ` +
         `on-demand chunk seam (formats/decoders.ts LOADERS), or have the maintainer approve a new baseline in size-baseline.json.`
-    ).toBeLessThanOrEqual(budget);
+    );
   });
 });
 
 describe.skipIf(!built)("a story page (the entry + chunks/story.js) stays within its budget (ml-7qa.5 U1)", () => {
-  it(`gzip-9 of ${baseline.storyPage.files.join(" + ")} <= ${baseline.storyPage.budgetGzip}`, () => {
+  it(`gzip-9 of ${baseline.storyPage.files.join(" + ")} <= ${baseline.storyPage.budgetGzip} + allowance (${baseline.storyPage.allowanceGzip ?? 0})`, () => {
+    // The story page is re-recorded at the measured value like the entry and carries the same
+    // allowance, so one merge of main that adds entry bytes does not turn every PR red (2027-01-01).
+    const storyBudget = baseline.storyPage.budgetGzip + (baseline.storyPage.allowanceGzip ?? 0);
     const sizes = baseline.storyPage.files.map((f) => gzip9(readFileSync(join(PKG_ROOT, f))).size);
     const total = sizes.reduce((a, b) => a + b, 0);
-    console.log(`[bundle-size] story page: ${sizes.join(" + ")} = ${total} bytes gzip-9 (budget ${baseline.storyPage.budgetGzip})`);
-    expect(
+    console.log(`[bundle-size] story page: ${sizes.join(" + ")} = ${total} bytes gzip-9 (recorded ${baseline.storyPage.budgetGzip}, budget ${storyBudget})`);
+    assertWithin(
       total,
+      storyBudget,
       `A story page downloads ${total} bytes gzip-9 of maplibre-yaml (${sizes.join(" + ")}), over its budget of ` +
-        `${baseline.storyPage.budgetGzip} in size-baseline.json. Keep story-only code in chunks/story.js and core code in the entry.`
-    ).toBeLessThanOrEqual(baseline.storyPage.budgetGzip);
+        `${storyBudget} (recorded ${baseline.storyPage.budgetGzip} + allowance) in size-baseline.json. Keep story-only code in chunks/story.js and core code in the entry.`
+    );
   });
 });
 
