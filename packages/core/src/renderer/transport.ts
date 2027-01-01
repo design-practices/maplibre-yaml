@@ -141,7 +141,7 @@ export function createRuntimeTransport(options: RuntimeTransportOptions = {}): T
       try {
         return new URL(href, base ?? options.baseUrl ?? (typeof document === "undefined" ? undefined : document.baseURI)).href;
       } catch {
-        throw new Error(`\`${href}\` is relative and no baseUrl was given`);
+        throw new Error(`\`${href}\` is relative, and there is no base URL to resolve it against`);
       }
     },
 

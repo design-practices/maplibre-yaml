@@ -21,7 +21,7 @@ import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
-import { CORE_READER, formatsReader, hostReader, prepareStac } from "../../src/formats/reader-plugin";
+import { CORE_READER, formatsReader, hostReader } from "../../src/formats/register-reader";
 import { plugin, registerPlugin, resetPluginsForTests, READER_PROTOCOL, type Registered } from "../../src/plugins";
 import { createRuntimeTransport } from "../../src/renderer/transport";
 import { FormatError } from "../../src/formats/errors";
@@ -166,11 +166,6 @@ describe("core's reader in the plugin slot", () => {
     it("builds with its own copy when the slot holds no reader", () => {
       expect(plugin("reader")).toBeUndefined();
       expect(typeof hostReader(transport()).decodeGrid).toBe("function");
-    });
-
-    it("loads no stac chunk ahead for another package's reader", async () => {
-      registerPlugin(foreign("maplibre-gl-readers").entry);
-      await expect(prepareStac()).resolves.toBeUndefined();
     });
   });
 });

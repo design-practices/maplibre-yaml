@@ -65,7 +65,14 @@ export const FILE_RULES = [
   [/^renderer\/transport\.ts$/, "R"],
   // the formats reader (ml-0vdf.9 U3, 2027-01-01): core's `reader` plugin and its registration, and
   // the cloud reader chunks' host, loader, size guards and first requests, moved out of the renderer
-  [/^formats\/(reader-plugin|cloud-readers)\.ts$/, "F"],
+  [/^formats\/(reader-plugin|cloud-readers|document-side)\.ts$/, "F"],
+  // core's reader registration (ml-0vdf.9 U3): the formats side's one file with value imports from
+  // the document side (the slot's registerPlugin, and the values bundle it hands the rest of the
+  // formats side through formats/document-side.ts); at extraction the plugin keeps a copy of that contract
+  [/^formats\/register-reader\.ts$/, "F"],
+  // the document-side values the formats side is handed (ml-0vdf.9 U3): failure factory, detection,
+  // the URL check, console wording, the property-name record; document code gathered in one object
+  [/^formats\/document-side-values\.ts$/, "D"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */

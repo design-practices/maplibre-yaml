@@ -165,6 +165,8 @@ export type { Registered, PluginKind, DocumentVersions } from "./plugins";
 // codes that cross between them. Core's own reader registers under the slot's
 // `reader` kind; `plugin("reader")?.impl.createReader(transport)` builds one.
 export { FORMAT_FAILURE_CODES } from "./formats/reader";
+// Core's reader joins the slot as the package loads (ml-0vdf.9 U3); the CDN element entry carries none.
+import "./formats/register-reader";
 export type {
   Transport,
   TransportOptions,

@@ -10,12 +10,13 @@
  * module (formats/lib/grid.ts), reached through the seam, so the package
  * entry never imports the chunk and a page without a grid never downloads
  * it (tests/lazy-chunks.test.ts). The renderer's own path to the same
- * decoder is the formats reader's `decodeGrid` (formats/reader-plugin.ts).
+ * decoder is renderer/grid-sources.ts, whose host is built the same way
+ * (formats/cloud-readers.ts).
  */
 
 import type { GridSource } from "../schemas/source.schema";
 import type { GridField } from "./grid-host";
-import { decodeGridBytes } from "./reader-plugin";
+import { decodeGridBytes } from "./cloud-readers";
 
 /**
  * Decode a whole grid file already in memory into its field (R7–R11).

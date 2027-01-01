@@ -6,9 +6,11 @@
  * **Experimental** (RFC 2026-12-28-003 §3d, §4). The formats side's half of
  * the reader interface: a {@link ReaderPlugin} whose `createReader(transport)`
  * gives a {@link Reader} that knows the formats and reaches the network only
- * through the transport it was given. This module registers it in the
- * plugin slot under the `reader` kind at `READER_PROTOCOL`, and the runtime
- * and `resolveStacSources` build their reader with {@link hostReader}:
+ * through the transport it was given. formats/register-reader.ts registers
+ * it in the plugin slot under the `reader` kind at `READER_PROTOCOL` and
+ * hands this module the document-side values it uses (./document-side), so
+ * the document side is imported here as types only; the runtime and
+ * `resolveStacSources` build their reader with that file's `hostReader`:
  *
  * - `resolveStac` is the `stac` chunk's walk over a host built from the
  *   transport (its `fetchJson`, `absoluteUrl` and `allowsUrl`), which is
@@ -33,19 +35,15 @@
 
 import type { FeatureCollection } from "geojson";
 import { getDecoder, type Decoders } from "./decoders";
-import { formatOfSource, type CloudFormat } from "./detect";
-import { FormatError, formatError, isAbortError, type FormatFailure } from "./errors";
-import { cloudReaders, sizeLimits } from "./cloud-readers";
-import { safeUrl } from "../utils/html";
-import { plugin, registerPlugin, READER_PROTOCOL } from "../plugins";
+import type { CloudFormat } from "./detect";
+import type { FormatFailure } from "./errors";
+import { cloudReaders, gridHostFrom, sizeLimits, stacHostFrom } from "./cloud-readers";
+import { documentSide } from "./document-side";
 import type { SizeLimits } from "./cloud-host";
-import type { GridHost, GridLoadHost } from "./grid-host";
-import type { StacHost } from "./stac-host";
 import type { StacSourceType } from "./lib/stac";
 import type { GridSource } from "../schemas/source.schema";
 import type {
   AsyncBuffer,
-  GridLimits,
   GridOptions,
   Probe,
   ProbeHint,
@@ -53,69 +51,15 @@ import type {
   Reader,
   ReaderOptions,
   ReaderPlugin,
-  StacLimits,
   StacOptions,
   StacRef,
   Transport,
 } from "./reader";
 
-/** The name core's own reader registers under. */
-export const CORE_READER = "@maplibre-yaml/core";
-
-// ---------------------------------------------------------------------------
-// Hosts from a transport: what the stac and grid chunks take
-// ---------------------------------------------------------------------------
-
-/**
- * The `stac` chunk's host on `transport`: every document the walk fetches is
- * asked of the policy first, and a refusal passes through the chunk as it is
- * (ml-k8l).
- */
-export function stacHostFrom(transport: Transport, limits?: Partial<StacLimits>): StacHost {
-  return {
-    fetchJson: (url, o) => {
-      const refused = transport.allowsUrl(url);
-      return refused ? Promise.reject(refused) : transport.fetchJson(url, { ...o, maxBytes: o.maxBytes ?? Infinity });
-    },
-    absoluteUrl: (href, base) => transport.absoluteUrl(href, base),
-    formatError,
-    ...(limits ? { limits } : {}),
-  };
-}
-
-/** What a grid is decoded with when its bytes are already in hand: no network. */
-const gridDecodeHost: GridHost = { formatError, getDecoder };
-
-/**
- * The `grid` chunk's loading host on `transport`: the whole read is the
- * transport's (uncapped without `limits.bytes`), and a URL resolves against
- * the page, or stays as written when it can't (the chunk's cache key).
- */
-export function gridHostFrom(transport: Transport, limits?: Partial<GridLimits>): GridLoadHost {
-  return {
-    ...gridDecodeHost,
-    fetchWhole: async (url, { maxWholeBytes, signal }) => ({
-      bytes: await transport.fetchWhole(url, { maxBytes: maxWholeBytes ?? Infinity, ...(signal ? { signal } : {}) }),
-    }),
-    absoluteUrl: (url) => {
-      try {
-        return transport.absoluteUrl(url);
-      } catch {
-        return url;
-      }
-    },
-    safeUrl,
-    ...(limits ? { limits } : {}),
-  };
-}
-
-/**
- * Decode a grid file already in memory (the package entry's `decodeGrid`,
- * formats/grid.ts): the chunk's decoder with no transport at all.
- */
-export async function decodeGridBytes(bytes: ArrayBuffer | ArrayBufferView, spec: GridSource) {
-  return (await getDecoder("grid")).decodeGrid(bytes, spec, gridDecodeHost);
-}
+/** The document side's failure factory (see ./document-side). */
+const formatError = (failure: FormatFailure) => documentSide().formatError(failure);
+const isAbortError = (error: unknown) => documentSide().isAbortError(error);
+const isFormatError = (error: unknown) => documentSide().isFormatError(error);
 
 // ---------------------------------------------------------------------------
 // Failures: what a transport throws, as a format failure (RFC §4b)
@@ -128,7 +72,7 @@ export async function decodeGridBytes(bytes: ArrayBuffer | ArrayBufferView, spec
  */
 function classify(error: unknown, format: CloudFormat, url: string, limits?: { bytes: number }): unknown {
   const e = error as { name?: unknown; code?: unknown; status?: unknown; statusText?: unknown; size?: unknown; message?: unknown } | null;
-  if (error instanceof FormatError || isAbortError(error) || e?.name === "OriginRefused") return error;
+  if (isFormatError(error) || isAbortError(error) || e?.name === "OriginRefused") return error;
   const at = { format, url };
   if (typeof e?.status === "number") {
     return formatError({ ...at, code: "http", status: e.status, ...(typeof e.statusText === "string" ? { statusText: e.statusText } : {}) });
@@ -207,7 +151,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
       header = await archive.getHeader();
     } catch (error) {
       // The buffer's own failures are classified already; the rest are the library's.
-      if (error instanceof FormatError || isAbortError(error)) throw error;
+      if (isFormatError(error) || isAbortError(error)) throw error;
       const detail = String((error as Error | null)?.message ?? error);
       throw formatError(/magic number/i.test(detail) ? { code: "not-format", format: "pmtiles", url } : { code: "read", format: "pmtiles", url, detail });
     }
@@ -230,7 +174,7 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
 
   /** `url`'s format: the hint's, else the URL's. */
   const formatOf = (url: string, hint?: ProbeHint | ReadOptions): CloudFormat => {
-    const format = hint?.format ?? formatOfSource({ url, ...(hint && "type" in hint && hint.type ? { type: hint.type } : {}) });
+    const format = hint?.format ?? documentSide().formatOfSource({ url, ...(hint && "type" in hint && hint.type ? { type: hint.type } : {}) });
     if (!format) throw new Error(`${url}: no format this reader knows is named by the URL; pass the format`);
     return format;
   };
@@ -286,45 +230,3 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
  * @experimental
  */
 export const formatsReader: ReaderPlugin = { createReader: createFormatsReader };
-
-/**
- * A reader on `transport`: the one the slot holds for the `reader` kind
- * when a plugin other than core registered it first, else core's own. A
- * registration by another core bundle on the page counts as core's: each
- * bundle reads through its own copy, whose errors are its own classes.
- *
- * @internal
- */
-export function hostReader(transport: Transport, options?: ReaderOptions): Reader {
-  return readerInUse().createReader(transport, options);
-}
-
-/** The reader plugin {@link hostReader} builds with. */
-function readerInUse(): ReaderPlugin {
-  const registered = plugin<ReaderPlugin>("reader");
-  return registered && registered.name !== CORE_READER ? registered.impl : formatsReader;
-}
-
-/**
- * Load the `stac` chunk now, when core's reader is the one in use: what lets
- * `resolveStacSources` report a chunk that can't load once, for every
- * source, before it reads anything (the next call downloads it again).
- *
- * @internal
- */
-export async function prepareStac(): Promise<void> {
-  if (readerInUse() === formatsReader) await getDecoder("stac");
-}
-
-// Register once per page: a second core bundle finds a core reader there
-// and adds none (a second registration would be reported as a conflict).
-if (!plugin("reader")) {
-  registerPlugin({
-    kind: "reader",
-    protocol: READER_PROTOCOL,
-    name: CORE_READER,
-    version: "built-in",
-    documentVersions: { min: 1 },
-    impl: formatsReader,
-  });
-}

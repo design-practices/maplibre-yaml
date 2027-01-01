@@ -27,7 +27,9 @@
 import type { StacHost, StacLimits } from "../formats/stac-host";
 import type { StacResolution, StacSourceType } from "../formats/lib/stac";
 import type { Transport } from "../formats/reader";
-import { hostReader, prepareStac } from "../formats/reader-plugin";
+import { getDecoder } from "../formats/decoders";
+import { stacHostFrom } from "../formats/cloud-readers";
+import { formatError } from "../formats/errors";
 import { COG_TILE_SIZE } from "../formats/cog-spec";
 import { isObj, isV2, sitesOf, type Site } from "./stac-sites";
 import type { CapabilityPolicy } from "../capabilities";
@@ -121,20 +123,31 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
   const result: StacResolveResult<T> = { document: input, resolved: [], failures: [], extents: {} };
   if (sites.length === 0) return result;
   const { signal } = options;
+  let resolveStac;
   try {
-    // The chunk first, once: when it can't load, nothing is read and the document comes back as it was.
-    await prepareStac();
+    ({ resolveStac } = await getDecoder("stac"));
   } catch (error) {
     // The chunk didn't load (a `chunk` FormatError, worded): every stac source says so.
     for (const { sourceId, layerId } of sites) result.failures.push({ sourceId, ...(layerId ? { layerId } : {}), error: error as Error });
     return result;
   }
   const policy = options.capabilities;
-  // The page's transport (ml-0vdf.9 U3): the policy refuses every hop the walk takes, and the asset (ml-k8l).
-  const runtime = createRuntimeTransport({ capabilities: () => policy, ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}) });
-  const transport: Transport = options.fetchJson ? { ...runtime, fetchJson: options.fetchJson } : runtime;
-  const reader = hostReader(transport);
-  const limits = { timeoutMs: 20_000, ...options.limits };
+  // The chunk's host is built from the page's transport (ml-0vdf.9 U3), as core's
+  // reader builds it: the policy refuses every hop the walk takes, and the asset (ml-k8l).
+  const base = options.baseUrl ?? (typeof document === "undefined" ? undefined : document.baseURI);
+  const transport: Transport = {
+    ...createRuntimeTransport({ capabilities: () => policy }),
+    ...(options.fetchJson ? { fetchJson: options.fetchJson } : {}),
+    absoluteUrl: (href, b) => {
+      try {
+        return new URL(href, b ?? base).href;
+      } catch {
+        throw new Error(`\`${href}\` is relative and no baseUrl was given`);
+      }
+    },
+  };
+  // Its own failure factory, as before U3: this runs wherever resolveStacSources is called, with or without the map.
+  const host: StacHost = { ...stacHostFrom(transport, { timeoutMs: 20_000, ...options.limits }), formatError };
   const doc = input as unknown as Obj;
   // The structural copy: the document, its `style:` (v2), its sources and layers.
   const out: Obj = { ...doc };
@@ -144,7 +157,7 @@ export async function resolveStacSources<T>(input: T, options: StacResolveOption
   const one = async ({ sourceId, layerId, source, spec, type, write }: Site) => {
     const at = layerId ? { sourceId, layerId } : { sourceId };
     try {
-      const resolution = await reader.resolveStac(spec, { sourceType: type, limits, ...(signal ? { signal } : {}) });
+      const resolution = await resolveStac(spec, type, host, signal);
       // The asset itself (ml-k8l): the source is left as it was, as for any failure.
       const refused = transport.allowsUrl(resolution.url);
       if (refused) throw refused;

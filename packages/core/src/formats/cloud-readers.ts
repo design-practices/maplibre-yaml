@@ -23,17 +23,26 @@
 
 import type { LoadMode } from "./detect";
 import { foreignChunk, getDecoder, type Decoders } from "./decoders";
-import { formatError } from "./errors";
+import { documentSide, useDocumentSide } from "./document-side";
 import { discard, openWhole } from "./flatgeobuf";
 import { TAIL_BYTES } from "./geoparquet";
 import { BodyTooLarge, fetchTail, fetchWhole, httpError, isEncodedRange, rangeRepliesUnreadable } from "./http";
 import { WholeFileTooLarge } from "./whole-file";
-import { recordPropertyNames } from "../data/property-names";
-import { consoleText } from "../utils/console-text";
 import type { CloudHost, SizeLimits, StartedOpen, StartedTail } from "./cloud-host";
+import type { FormatFailure } from "./errors";
+import type { GridHost, GridLoadHost } from "./grid-host";
+import type { StacHost } from "./stac-host";
+import type { GridLimits, StacLimits, Transport } from "./reader";
+import type { GridSource } from "../schemas/source.schema";
+
+/** The document side's failure factory (see ./document-side). */
+const formatError = (failure: FormatFailure) => documentSide().formatError(failure);
 
 // One class on the page (see ./whole-file); cloud-sources re-exports it from here.
 export { WholeFileTooLarge };
+
+// The hand-over the runtime makes as it loads (renderer/cloud-sources): these hosts reach the document side through it.
+export { useDocumentSide };
 
 // ---------------------------------------------------------------------------
 // Size guards and viewport defaults (design §4.4; maintainer-accepted)
@@ -118,6 +127,7 @@ export type ReaderFormat = "flatgeobuf" | "geoparquet";
  * @internal
  */
 export const cloudHost: CloudHost = {
+  // The document side's, handed in by formats/register-reader.ts (see ./document-side).
   formatError,
   getDecoder,
   BodyTooLarge,
@@ -126,8 +136,8 @@ export const cloudHost: CloudHost = {
   openWhole,
   discard,
   http: { fetchTail, fetchWhole, httpError, isEncodedRange, rangeRepliesUnreadable },
-  consoleText,
-  recordPropertyNames,
+  consoleText: (message) => documentSide().consoleText(message),
+  recordPropertyNames: (data, names) => documentSide().recordPropertyNames(data, names),
 };
 
 /** The reader chunks already loaded and given the host, by format. */
@@ -191,4 +201,59 @@ export function startGeoParquetTail(url: string, maxWholeBytes: number): Started
 export function abandonStarted(started: StartedOpen | StartedTail): void {
   started.abort.abort();
   if ("opened" in started) void started.opened.then(discard, () => undefined);
+}
+
+// ---------------------------------------------------------------------------
+// Hosts from a transport: what the stac and grid chunks take (reader U3)
+// ---------------------------------------------------------------------------
+
+/**
+ * The `stac` chunk's host on `transport`: every document the walk fetches is
+ * asked of the policy first, and a refusal passes through the chunk as it is
+ * (ml-k8l).
+ */
+export function stacHostFrom(transport: Transport, limits?: Partial<StacLimits>): StacHost {
+  return {
+    fetchJson: (url, o) => {
+      const refused = transport.allowsUrl(url);
+      return refused ? Promise.reject(refused) : transport.fetchJson(url, { ...o, maxBytes: o.maxBytes ?? Infinity });
+    },
+    absoluteUrl: (href, base) => transport.absoluteUrl(href, base),
+    formatError,
+    ...(limits ? { limits } : {}),
+  };
+}
+
+/** What a grid is decoded with when its bytes are already in hand: no network. */
+const gridDecodeHost: GridHost = { formatError, getDecoder };
+
+/**
+ * The `grid` chunk's loading host on `transport`: the whole read is the
+ * transport's (uncapped without `limits.bytes`), and a URL resolves against
+ * the page, or stays as written when it can't (the chunk's cache key).
+ */
+export function gridHostFrom(transport: Transport, limits?: Partial<GridLimits>): GridLoadHost {
+  return {
+    ...gridDecodeHost,
+    fetchWhole: async (url, { maxWholeBytes, signal }) => ({
+      bytes: await transport.fetchWhole(url, { maxBytes: maxWholeBytes ?? Infinity, ...(signal ? { signal } : {}) }),
+    }),
+    absoluteUrl: (url) => {
+      try {
+        return transport.absoluteUrl(url);
+      } catch {
+        return url;
+      }
+    },
+    safeUrl: (url) => documentSide().safeUrl(url),
+    ...(limits ? { limits } : {}),
+  };
+}
+
+/**
+ * Decode a grid file already in memory (the package entry's `decodeGrid`,
+ * formats/grid.ts): the chunk's decoder with no transport at all.
+ */
+export async function decodeGridBytes(bytes: ArrayBuffer | ArrayBufferView, spec: GridSource) {
+  return (await getDecoder("grid")).decodeGrid(bytes, spec, gridDecodeHost);
 }

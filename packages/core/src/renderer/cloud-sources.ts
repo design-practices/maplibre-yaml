@@ -38,6 +38,7 @@ import {
 } from "../formats/detect";
 import { cogSourceSpec } from "../formats/cog-spec";
 import { FormatError } from "../formats/errors";
+import { documentSideValues } from "../formats/document-side-values";
 import {
   WHOLE_FILE_WARN_BYTES,
   WHOLE_FILE_MAX_BYTES,
@@ -45,6 +46,7 @@ import {
   WHOLE_FILE_MAX_DECODED_BYTES,
   WholeFileTooLarge,
   abandonStarted,
+  useDocumentSide,
   cloudHost,
   cloudReaders,
   loadedCloudReaders,
@@ -64,6 +66,10 @@ import type { GeoParquetFacts, GeoParquetLevelFacts } from "../formats/lib/geopa
 
 export type { ColumnChoice, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "./cloud-host";
 export type { AsyncBuffer, FlatGeobufFacts, GeoParquetFacts, GeoParquetLevelFacts };
+
+// The formats side's hosts reach the document side through a hand-over
+// (formats/document-side; reader U3): the runtime gives it as it loads.
+useDocumentSide(documentSideValues);
 
 // The size guards, the reader chunks' host and loader, and the first requests
 // a read starts while its chunk downloads are the formats side's
