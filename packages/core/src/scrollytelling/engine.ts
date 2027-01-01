@@ -27,7 +27,7 @@ import type {
   ChapterAction,
   ScrollytellingBlock,
 } from "../schemas/scrollytelling.schema";
-import { STORY_MAP_KEYS } from "./keys";
+import { STORY_MAP_KEYS } from "../schemas/story-map-keys";
 import { wantsAutomaticLegend } from "../classify/record";
 import { storyColumns } from "../formats/columns";
 import { suggest } from "../utils/suggest";
