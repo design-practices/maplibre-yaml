@@ -89,17 +89,28 @@ export interface ExtensionSlots {
 /** A slot's name: the name of the chunk that fills it. */
 export type ExtensionName = keyof ExtensionSlots;
 
+/**
+ * Each slot's owner (ADR-002 decoders split, step 4): the document side's
+ * load with the parse, the runtime's with a running map. A slot added to
+ * {@link ExtensionSlots} without an owner here is a compile error.
+ */
+const SLOT_OWNER = {
+  classify: "document",
+  "source-checks": "document",
+  sun: "document",
+  extras: "runtime",
+  messages: "runtime",
+} as const satisfies Record<ExtensionName, "document" | "runtime">;
+
 /** The document side's slots: what a parse can need, loaded by parser/extension-needs.ts. */
-export type DocumentExtensionName = "classify" | "source-checks" | "sun";
+export type DocumentExtensionName = { [N in ExtensionName]: (typeof SLOT_OWNER)[N] extends "document" ? N : never }[ExtensionName];
 
 /** The runtime's slots: what a running map draws with, loaded by runtime-extensions.ts. */
 export type RuntimeExtensionName = Exclude<ExtensionName, DocumentExtensionName>;
 
-const DOCUMENT_SLOTS: ReadonlySet<ExtensionName> = new Set<DocumentExtensionName>(["classify", "source-checks", "sun"]);
-
 /** Whether `name` is one of the document side's slots. */
 export function isDocumentExtension(name: ExtensionName): name is DocumentExtensionName {
-  return DOCUMENT_SLOTS.has(name);
+  return SLOT_OWNER[name] === "document";
 }
 
 /** The registered extensions. */
