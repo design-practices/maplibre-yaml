@@ -185,6 +185,26 @@ Maintainer direction, 2026-12-28: run the upstream offers and the refactor as se
 - **Different authority.** Upstream posts under the maintainer's GitHub identity and is outward-facing; the refactor is internal until the release.
 - **Students are insulated by the pin.** Course pages load `@maplibre-yaml/core@0.12` by minor from unpkg or esm.sh. Nothing on `main` after 0.12 reaches them. Class-critical fixes go on a `release/0.12.x` branch cut at the 0.12.0 tag, as `release/0.6.x` was, and publish as 0.12.x patches. Check the release workflow concurrency bug (ml-tfd.9) before relying on that branch to publish.
 
+### Definition of done for every workstream (maintainer, 2027-01-01)
+
+No unit of work in any ADR-002 stream is complete when its gate passes. Each one follows the compound-engineering flow, in this order, before its PR is opened or un-drafted:
+
+1. **Work.** Implement against the unit's brief and file-ownership line. `pnpm presubmit` exit 0, captured to a file with `$?` checked directly.
+2. **Review.** Run `ce-code-review` on the branch diff and apply every confirmed finding. Then `ce-simplify-code` on the changed files with behaviour preserved, and presubmit again.
+3. **Compound.** If the unit solved a non-obvious problem (a build or chunk-splitting surprise, a CSS layering interaction, a test-spy retargeting, a matrix flake), record it with `ce-compound` under `docs/solutions/` so the next agent does not rediscover it.
+4. **Report.** The PR body says what the review found, what was fixed, and what was left for the maintainer, with the unit's numbers (dist diff, lint count, entry size, presubmit). Ready-for-review requires the full CI matrix green, including the browser-verification legs; presubmit alone is not ready.
+
+Agents never merge and never apply the `ready-for-agent` label. Stacks of PRs stay at most two deep. The maintainer merges green PRs in one batch per visit.
+
+**Standing file-ownership table while the current streams run** (2027-01-01):
+
+| Stream | Owns | Must not touch |
+|---|---|---|
+| Decoders split (ml-0vdf.13) | `formats/decoders.ts`, `formats/seam.ts`, the new document-side seam file, `tsup.config.ts` `SEAMS`, `tests/lazy-chunks`, `tests/build/strip-describe`, `parser/document-text.ts`, `parser/document-value.ts`, `convert/`, the seam's spy tests; one `FILE_RULES` line next to the seam rule | `formats/errors.ts`, `formats/describe-failure.ts`, `formats/wording/*`, chrome files, `packages/tokens`, `docs/src/` |
+| Chrome design system (ml-djax) | `renderer/legend-builder.ts`, `renderer/chrome-*`, `components/styles.ts`, `scrollytelling/styles.ts`, `ui/`, `packages/tokens`, chrome tests and docs pages | `formats/`, `parser/`, `convert/`, `tsup.config.ts`, the package-map script, `docs/plans/2026-12-28-*` |
+| Reader interface (ml-0vdf.9) | the new reader types and codes module(s), additive lines in `plugins.ts`, the RFC document; one `FILE_RULES` line at the end of the array | `formats/decoders.ts`, `formats/seam.ts`, `tsup.config.ts`, the parser and convert files above, chrome files; `formats/errors.ts` only additively |
+| Record keeping (this session) | ADR-002, the companion, the baseline, beads under ml-0vdf | package source |
+
 ### Workstream A: upstream offers (now)
 
 **Home.** Forks of the upstream repositories under a separate directory, not this repo. Drafts and reproductions in this repo under `docs/upstream/<target>/` on their own worktree, if kept in the repo at all. No file under `packages/` changes.
