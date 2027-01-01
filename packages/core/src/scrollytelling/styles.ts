@@ -415,7 +415,8 @@ ml-scrollytelling .scrolly-legend {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  max-width: min(300px, calc(100% - 20px));
+  /* One corner gap each side (ml-djax.8): 10 px, or the grid's 8 on a token host. */
+  max-width: min(300px, calc(100% - 2 * var(--nolli-corner-gap, 10px)));
   pointer-events: auto;
   font: 12px/1.5 system-ui, -apple-system, sans-serif;
 }

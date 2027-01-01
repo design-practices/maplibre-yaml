@@ -22,13 +22,13 @@ vi.hoisted(() => {
   w.URL.revokeObjectURL ??= () => {};
 });
 
-vi.mock("../../src/formats/decoders", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
 
 import { parseDocumentText, YAMLParser, YAML_PARSE_OPTIONS } from "../../src";
-import { getDecoder } from "../../src/formats/decoders";
+import { getDecoder } from "../../src/formats/document-loaders";
 import { FormatError } from "../../src/formats/errors";
 import { readToml } from "../../src/parser/toml/index";
 

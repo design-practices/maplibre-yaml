@@ -128,8 +128,8 @@ describe("stripped and unstripped schemas validate the same corpus identically",
         `export { YAMLParser } from ${JSON.stringify(join(PKG_ROOT, "src/parser/yaml-parser.ts"))};\n`
     );
     // The seam's import()s (readers, TOML) are never reached by a YAML parse: left external.
-    // Every seam file (the list `SEAMS` in tsup.config.ts, ADR-002 decoders split step 1).
-    const seamFiles = new Set(["src/formats/decoders.ts"].map((file) => resolve(PKG_ROOT, file)));
+    // Every seam file (the list `SEAMS` in tsup.config.ts, ADR-002 decoders split steps 1 and 3).
+    const seamFiles = new Set(["src/formats/decoders.ts", "src/formats/document-loaders.ts"].map((file) => resolve(PKG_ROOT, file)));
     const seamExternal = {
       name: "seam-external",
       setup(build: ResolveBuild) {

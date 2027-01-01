@@ -15,13 +15,13 @@ vi.hoisted(() => {
   w.URL.revokeObjectURL ??= () => {};
 });
 
-vi.mock("../../src/formats/decoders", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
 
 import { readDocumentValue } from "../../src";
-import { getDecoder } from "../../src/formats/decoders";
+import { getDecoder } from "../../src/formats/document-loaders";
 
 const SCHEMA = "https://docs.maplibre-yaml.org/schema/latest/map.schema.json";
 

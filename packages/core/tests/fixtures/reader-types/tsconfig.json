@@ -1,0 +1,17 @@
+{
+  "extends": "../../../../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["node"]
+  },
+  // The contract file by name (a missing file is TS6053, never an empty
+  // program that compiles), plus core's ambient declarations (build flags,
+  // the `?worker-source` modules, the untyped codec and proj4 imports): the
+  // formats-side types the fixture compares against reach the reader chunks,
+  // which need them as core's own tsconfig (`src/**/*`) provides them.
+  "files": ["contract.ts"],
+  "include": ["../../../src/**/*.d.ts"]
+}

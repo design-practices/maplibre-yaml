@@ -146,8 +146,8 @@ gallery's `add-3d-tiles-using-threejs` row points at that upstream example.
 
 maplibre-gl-three does not draw while `projectionTransition > 0`, so on a globe
 map its tiles vanish below about z12. This spike draws through the sphere
-instead. maplibre-gl-three also corrects heights with an EGM96 geoid (a 6.5 MB
-GeoTIFF). This spike grounds tilesets differently (see the ground notes in §4).
+instead. maplibre-gl-three also corrects heights with an EGM96 geoid grid (1.19 MiB by
+default, 6.25 MiB for the optional finer grid; the datum can be disabled). This spike grounds tilesets differently (see the ground notes in §4).
 
 ### Results
 
@@ -586,7 +586,7 @@ deck.gl 10's regression and its MapLibre-overlay split are a further caution.
 Do **not** depend on maplibre-gl-three:
 
 - its globe handling skips transition frames;
-- its EGM96 GeoTIFF is 6.5 MB;
+- its EGM96 geoid grid is a 1.19 MiB download by default (6.25 MiB for the optional finer grid), and we can ground without one;
 - the spike's equivalent glue is about 4 KB gz.
 
 Credit its camera decomposition (MIT).
@@ -719,7 +719,7 @@ layers:
    device class, and decide whether docs examples use PLATEAU's `no_texture`
    tilesets.
 7. **Ground.** Ship `ground: auto | <m> | terrain`, with no geoid model (versus
-   maplibre-gl-three's 6.5 MB EGM96)? And 7b: leave hiding a basemap's
+   maplibre-gl-three's EGM96 grid, 1.19 MiB by default)? And 7b: leave hiding a basemap's
    extrusions to the document?
 8. **Floor.** maplibre-gl ≥ 5.24 for 3D Tiles (the same as the globe floor),
    with absence declared on 4.x?

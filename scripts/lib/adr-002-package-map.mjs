@@ -33,8 +33,15 @@ export const FILE_RULES = [
   [/^formats\/(cog-spec|columns|detect|errors|large-data|describe-failure|protomaps-style)\.ts$/, "D"],
   [/^formats\/wording\//, "D"],
   [/^formats\/build-flags\.d\.ts$/, "D"],
+  // the on-demand seam's loading machinery (decoders split step 2, ml-0vdf.13), and the host
+  // link's contract strings it reads: formats/host-link.ts is a leaf of constants (the key, the
+  // error name, the foreign-chunk detail); the CDN-build mechanism itself is scripts/host-link.ts
+  [/^formats\/(seam|host-link)\.ts$/, "D"],
+  // the document side's own seam table (decoders split step 3): `toml` and `convert`; in formats/
+  // because the build resolves a chunk spec relative to that directory
+  [/^formats\/document-loaders\.ts$/, "D"],
   // runtime-side files inside formats
-  [/^formats\/(cog-runtime|decoders|host-link)\.ts$/, "R"],
+  [/^formats\/(cog-runtime|decoders)\.ts$/, "R"],
   [/^formats\/lib\/flow\//, "R"],
   [/^formats\/lib\/geojson-/, "R"],
   [/^formats\/worker-source\.d\.ts$/, "R"],
@@ -53,6 +60,12 @@ export const FILE_RULES = [
   // slot (companion §3 seam 1: the document package declares it) and the slot's wording
   [/^(brand|plugins|plugin-messages)\.ts$/, "D"],
   [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
+  // the reader interface (RFC 2026-12-28-003 §4; ml-0vdf.9 U1, 2027-01-01): Transport, Reader,
+  // Probe and the failure codes, declared by the document package; the formats plugin implements them
+  [/^formats\/reader\.ts$/, "D"],
+  // the runtime's Transport (ml-0vdf.9 U2, 2027-01-01): fetch plus the capabilities policy; the
+  // host's half of the reader interface, so it stays with the runtime when the formats plugin leaves
+  [/^renderer\/transport\.ts$/, "R"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */
