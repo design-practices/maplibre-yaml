@@ -366,7 +366,7 @@ test("playback: its anatomy, and no inline style but the live region's (ml-djax.
   // What the inline styles drew (chrome-look.spec.ts checks the look at four sizes).
   expect(s.buttons.map((b) => b["height"])).toEqual(["29px", "29px", "29px"]);
   expect(s.buttons.map((b) => b["border-radius"])).toEqual(["4px 0px 0px 4px", "0px", "0px 4px 4px 0px"]);
-  expect(s.buttons.map((b) => b["border-left"].startsWith("1px solid"))).toEqual([false, true, true]);
+  expect(s.buttons.map((b) => b["border-left"]!.startsWith("1px solid"))).toEqual([false, true, true]);
   expect(s.menu["flex"]).toBe("1 1 auto");
   // A disabled button is dimmed by the sheet now, not an inline style: jump to the first value, where step-back is off.
   await root.locator('[data-part="menu"]').selectOption({ index: 0 });
