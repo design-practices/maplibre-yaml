@@ -197,10 +197,11 @@ describe("LegendBuilder", () => {
       builder.build(container, layers, config);
 
       expect(container.innerHTML).toContain("legend-symbol circle");
-      expect(container.innerHTML).toContain("background:#ff0000");
+      // The colour stays on the swatch, as a custom property the chrome sheet reads (ml-djax.5).
+      expect(container.innerHTML).toContain("--nolli-swatch-color:#ff0000");
     });
 
-    it("gives every swatch a size and the legend a box (core ships no stylesheet)", () => {
+    it("gives every swatch a size and the legend a box through the chrome sheet (ml-djax.5)", () => {
       builder.build(container, [], {
         items: [
           { shape: "circle" as const, color: "#f00", label: "C" },
@@ -208,14 +209,29 @@ describe("LegendBuilder", () => {
           { shape: "line" as const, color: "#00f", label: "L" },
         ],
       });
+      // No box or geometry inline any more; the swatch keeps only its colour.
       for (const span of container.querySelectorAll<HTMLElement>(".legend-symbol")) {
-        expect(span.style.width).not.toBe("");
-        expect(span.style.height).not.toBe("");
-        expect(span.style.display).toBe("inline-block");
+        expect(span.getAttribute("style")).toMatch(/^--nolli-swatch-color:#[0-9a-f]{3}$/);
       }
-      const box = container.querySelector<HTMLElement>("details.maplibre-legend")!;
-      expect(box.style.background).not.toBe("");
-      expect(box.style.padding).not.toBe("");
+      expect(container.querySelector("details.maplibre-legend")!.hasAttribute("style")).toBe(false);
+      // jsdom has no constructable sheets, so the chrome sheet is a <style> in the head.
+      const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+      expect(css).toContain(
+        "@layer nolli{.maplibre-legend{display:block;background:rgba(255,255,255,0.95);border-radius:4px;box-shadow:0 0 0 2px rgba(0,0,0,0.1);padding:8px 12px;font:12px/1.5 system-ui,sans-serif;color:#333;box-sizing:border-box;min-width:min(140px, 100%)}"
+      );
+      expect(css).toContain(".legend-symbol{display:inline-block;flex:none;width:var(--nolli-swatch-size,12px);height:var(--nolli-swatch-size,12px);border-radius:2px;background:var(--nolli-swatch-color)}");
+      // The unlayered half reverts exactly those properties, no others.
+      expect(css).toContain(
+        "}.maplibre-legend{display:revert-layer;background:revert-layer;border-radius:revert-layer;box-shadow:revert-layer;padding:revert-layer;font:revert-layer;color:revert-layer;box-sizing:revert-layer;min-width:revert-layer}"
+      );
+      expect(css).not.toContain("all:revert-layer");
+    });
+
+    it("a graduated circle keeps its size on the element; the story panel's items get the sheet too", () => {
+      const html = builder.itemsHTML([{ shape: "circle", color: "#123456", label: "Big", size: 20 } as any]);
+      expect(html).toContain('style="--nolli-swatch-color:#123456;--nolli-swatch-size:20px"');
+      const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+      expect(css).toContain(".legend-symbol.circle{border-radius:50%}");
     });
 
     it("renders line symbols", () => {
