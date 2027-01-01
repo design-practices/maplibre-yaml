@@ -57,6 +57,9 @@ export const FILE_RULES = [
   // slot (companion §3 seam 1: the document package declares it) and the slot's wording
   [/^(brand|plugins|plugin-messages)\.ts$/, "D"],
   [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
+  // the reader interface (RFC 2026-12-28-003 §4; ml-0vdf.9 U1, 2027-01-01): Transport, Reader,
+  // Probe and the failure codes, declared by the document package; the formats plugin implements them
+  [/^formats\/reader\.ts$/, "D"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */
