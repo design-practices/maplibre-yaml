@@ -199,8 +199,14 @@ describe.skipIf(!existsSync(join(DIST, "register.browser.js")))("the builds", ()
 
   it("the CDN entry carries none of the facts readers", () => {
     const main = read("register.browser.js");
-    for (const marker of ["readGeoParquetFacts", "readFlatGeobufFacts", "parquetFacts", "headerFacts"]) {
+    for (const marker of ["readGeoParquetFacts", "readFlatGeobufFacts"]) {
       expect(main.includes(marker), marker).toBe(false);
+    }
+    // Core's reader (ml-0vdf.9 U3) calls the chunks' facts readers by name
+    // (`chunk.parquetFacts(...)`, a property the minifier keeps); their code
+    // is the chunks'. A definition or bare reference would be unqualified.
+    for (const marker of ["parquetFacts", "headerFacts"]) {
+      expect(new RegExp(`(?<![.\\w$])${marker}\\b`).test(main), marker).toBe(false);
     }
   });
 

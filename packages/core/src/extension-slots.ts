@@ -7,7 +7,7 @@
  * therefore doesn't carry: `classify:` (its schema, checks, compiler,
  * palettes, legend lines and live runtime) and the checks for cloud-native,
  * COG, grid and STAC sources (with the STAC resolver). Each is a core-code
- * chunk (`CORE_LOADERS` in formats/decoders.ts: `classify`,
+ * chunk (`CORE_LOADERS` in formats/document-loaders.ts: `classify`,
  * `source-checks`), and the code that would have imported it reads this
  * module's slot instead:
  *
@@ -35,9 +35,22 @@
  *   The parser loads it for a document with `light.sun`, like the source
  *   checks, so the renderer finds it filled and lights the first frame.
  * - **Node, the npm root entry and the tooling bundle** register every slot at
- *   import (extensions-eager.ts): `mlym`, Astro's build and any script that
- *   imports `@maplibre-yaml/core` see every API synchronous, as before.
- *   `@maplibre-yaml/core/schemas` registers the `classify:` schema alone.
+ *   import (extensions-eager.ts and runtime-extensions-eager.ts): `mlym`,
+ *   Astro's build and any script that imports `@maplibre-yaml/core` see
+ *   every API synchronous, as before. `@maplibre-yaml/core/schemas`
+ *   registers the `classify:` schema alone.
+ *
+ * **Who owns which slot** (ADR-002 decoders split, step 4). The document
+ * side's ({@link DocumentExtensionName}: `classify`, `source-checks`, `sun`)
+ * load from the document seam (formats/document-loaders.ts) through
+ * parser/extension-needs.ts and register eagerly in extensions-eager.ts. The
+ * runtime's ({@link RuntimeExtensionName}: `extras`, `messages`) load from
+ * the runtime seam (formats/decoders.ts) through runtime-extensions.ts and
+ * register eagerly in runtime-extensions-eager.ts. The registry itself stays
+ * one, here: plugins.ts reads the `messages` slot through it. Its two
+ * type-only imports of runtime modules below are what is left of the
+ * coupling; they go when the plugin slot replaces this module (RFC
+ * 2026-12-28-003, ml-0vdf.9).
  *
  * The slots are module state, not a `globalThis` key: two bundles on a page
  * (the CDN entry and `index.browser.js`) each keep their own zod and their
@@ -75,6 +88,30 @@ export interface ExtensionSlots {
 
 /** A slot's name: the name of the chunk that fills it. */
 export type ExtensionName = keyof ExtensionSlots;
+
+/**
+ * Each slot's owner (ADR-002 decoders split, step 4): the document side's
+ * load with the parse, the runtime's with a running map. A slot added to
+ * {@link ExtensionSlots} without an owner here is a compile error.
+ */
+const SLOT_OWNER = {
+  classify: "document",
+  "source-checks": "document",
+  sun: "document",
+  extras: "runtime",
+  messages: "runtime",
+} as const satisfies Record<ExtensionName, "document" | "runtime">;
+
+/** The document side's slots: what a parse can need, loaded by parser/extension-needs.ts. */
+export type DocumentExtensionName = { [N in ExtensionName]: (typeof SLOT_OWNER)[N] extends "document" ? N : never }[ExtensionName];
+
+/** The runtime's slots: what a running map draws with, loaded by runtime-extensions.ts. */
+export type RuntimeExtensionName = Exclude<ExtensionName, DocumentExtensionName>;
+
+/** Whether `name` is one of the document side's slots. */
+export function isDocumentExtension(name: ExtensionName): name is DocumentExtensionName {
+  return SLOT_OWNER[name] === "document";
+}
 
 /** The registered extensions. */
 let slots: Partial<ExtensionSlots> = {};

@@ -62,6 +62,17 @@ describe("the document side's names route to formats/document-loaders", () => {
     // A runtime name still goes to this module's own table.
     expect(foreignChunk("pmtiles").failure).toMatchObject({ format: "pmtiles", url: "chunks/pmtiles.js" });
   });
+
+  // Step 4: the document side's extension slots moved there too, as core-code chunks.
+  it("the document slots (classify, source-checks, sun) route there too; the runtime's (extras, messages) stay here", async () => {
+    for (const name of ["classify", "source-checks", "sun"] as const) {
+      expect(documentLoaders.isDocumentDecoder(name)).toBe(true);
+      expect(getDecoder(name)).toBe(documentLoaders.getDecoder(name));
+      expect(foreignChunk(name).failure).toEqual(documentLoaders.foreignChunk(name).failure);
+    }
+    expect(typeof (await getDecoder("sun")).resolveLight).toBe("function");
+    for (const name of ["extras", "messages", "story", "protomaps-basemap", "3d-tiles"]) expect(documentLoaders.isDocumentDecoder(name)).toBe(false);
+  });
 });
 
 describe("getDecoder", () => {

@@ -10,9 +10,10 @@
  * `import()` in {@link LOADERS}, and the build turns each into a file of its
  * own that a page downloads only when a document uses that format — or, for
  * the engine, when a running map is first given a changed document. (The
- * TOML reader and the converter are the document side's own seam,
+ * TOML reader, the converter and the document's extension slots —
+ * `classify`, `source-checks`, `sun` — are the document side's own seam,
  * formats/document-loaders.ts, in the same form; ADR-002 decoders split,
- * step 3.)
+ * steps 3 and 4.)
  *
  * - **CDN / plain HTML** (`register.js` → `dist/register.browser.js`): the
  *   library becomes `dist/chunks/<name>.js`, fetched relative to the bundle's
@@ -130,28 +131,18 @@ const CORE_LOADERS = {
   // small shell in the entry (components/ml-scrollytelling.ts) that loads
   // this on connect, alongside the story's `src`.
   story: () => import("../components/story-element"),
-  // `classify:` (ml-7qa.5 U2): its schema, checks, compiler, palettes,
-  // legend lines and live runtime. The parser loads it for the first
-  // document with a `classify:` (or a COG `colorRamp:`, which reads the
-  // palettes) and fills the `classify` slot (extension-slots.ts).
-  classify: () => import("../classify/extension"),
-  // The cloud-native, COG, grid and STAC source checks and the STAC
-  // resolver (ml-7qa.5 U2): loaded by the parser for the first document
-  // whose sources need them, into the `source-checks` slot.
-  "source-checks": () => import("../parser/source-checks"),
+  // (`classify`, `source-checks` and `sun`, the document's slots, are the
+  // document seam's core-code chunks: formats/document-loaders.ts.)
   // The map's extras (ml-7qa.5 U3): the legend, the params panel, the
   // `images:` loader, `markers:` and the controls but the attribution. The
   // renderer starts it when a document uses one (renderer/extras-needs.ts)
-  // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts).
+  // and applies its chrome when it is in, into the `extras` slot (extension-slots.ts,
+  // loaded by runtime-extensions.ts).
   extras: () => import("../renderer/extras"),
   // The message catalogue, the error card and the notice (ml-7qa.5 U4):
   // `<ml-map>` loads it on its first problem (components/messages-slot.ts)
   // into the `messages` slot; the first-line set stays in the entry.
   messages: () => import("../components/messages"),
-  // `light.sun` (ml-3mwb U3): NOAA's solar position, local time to UTC and
-  // the sun's checks. The parser loads it for a document with `light.sun`
-  // into the `sun` slot; the renderer then resolves the light synchronously.
-  sun: () => import("../sun/extension"),
   // A Protomaps basemap (`mapStyle: { pmtiles: … }`, ml-cnv.7): the
   // @protomaps/basemaps generator with the style it builds, the file checks
   // and the renderer's loader (ml-7qa.5 U3). The renderer and the emitter
@@ -211,7 +202,8 @@ const LOADERS = {
 
 /**
  * The library module behind each on-demand name: this table's, and the
- * document side's (`toml`, `convert`) that {@link getDecoder} still answers for.
+ * document side's (`toml`, `convert`, `classify`, `source-checks`, `sun`)
+ * that {@link getDecoder} still answers for.
  */
 export type Decoders = SeamModules<typeof LOADERS> & DocumentDecoders;
 
@@ -226,10 +218,11 @@ const seam = createSeam(LOADERS, WORDED_READERS);
 
 /**
  * The seam that answers for `name`: the document side's own
- * (formats/document-loaders.ts) for `toml` and `convert`, this table's for
- * every other name. For one release this file's exports serve both tables,
- * so runtime callers of the two need no change (ADR-002 decoders split,
- * step 3); when the delegation goes, this is the one line to remove.
+ * (formats/document-loaders.ts) for its names (`toml`, `convert`, and the
+ * slots `classify`, `source-checks`, `sun`), this table's for every other
+ * name. For one release this file's exports serve both tables, so a caller
+ * that still asks here needs no change (ADR-002 decoders split, steps 3 and
+ * 4); when the delegation goes, this is the one line to remove.
  */
 const seamFor = (name: DecodedFormat): Seam<SeamLoaders> => (isDocumentDecoder(name) ? documentSeam : seam);
 

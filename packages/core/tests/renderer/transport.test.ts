@@ -197,7 +197,8 @@ describe("the runtime transport", () => {
   it("resolves a relative href against `base`, else its own base URL", () => {
     expect(transport.absoluteUrl("a.json", "https://stac.example.org/cat/catalog.json")).toBe("https://stac.example.org/cat/a.json");
     expect(transport.absoluteUrl("../data/x.parquet")).toBe("https://example.org/data/x.parquet");
-    expect(() => createRuntimeTransport().absoluteUrl("x.json")).toThrow(/relative and no baseUrl/);
+    // Not resolveStacSources' words (they stay in the source-checks chunk, whose marker they are).
+    expect(() => createRuntimeTransport().absoluteUrl("x.json")).toThrow(/is relative, and there is no base URL/);
   });
 });
 

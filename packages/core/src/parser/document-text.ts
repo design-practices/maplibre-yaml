@@ -40,8 +40,8 @@ import type { MapBlockV2 } from "../schemas/map-v2.schema";
 import { LayerSchema } from "../schemas/layer.schema";
 import { MapConfigSchema } from "../schemas/map.schema";
 import { getDecoder } from "../formats/document-loaders";
-import { isExtensionPending, type ExtensionName, type ExtensionPending } from "../extension-slots";
-import { loadExtensions, prefetchExtensions } from "./extension-needs";
+import { isExtensionPending, type DocumentExtensionName, type ExtensionPending } from "../extension-slots";
+import { loadExtensions, pendingDocumentSlots, prefetchExtensions } from "./extension-needs";
 import { bigIntegerMessage, schemaKeys } from "./validation-utils";
 
 export type { DocumentFormat };
@@ -143,14 +143,15 @@ export async function parseDocumentText(
       toml = await getDecoder("toml");
     } catch (error) {
       // Each round registers what the last one named, so two are the most a document takes.
-      if (!isExtensionPending(error) || attempt > 2) throw error;
-      await loadExtensions(error.names, error.reasons);
+      const pending = pendingDocumentSlots(error);
+      if (!pending || attempt > 2) throw error;
+      await loadExtensions(pending.names, pending.reasons);
     }
   }
 }
 
 /** The text a synchronous read last found waiting on chunks, and which. */
-let lastPending: { text: string; names: ExtensionName[]; reasons: ExtensionPending["reasons"] } | undefined;
+let lastPending: { text: string; names: DocumentExtensionName[]; reasons: ExtensionPending["reasons"] } | undefined;
 
 /**
  * {@link parseDocumentText} without waiting: the result for YAML, JSON and
@@ -168,9 +169,10 @@ export function readDocumentTextNow(
   try {
     return readText(text, options);
   } catch (error) {
-    if (!isExtensionPending(error)) throw error;
-    prefetchExtensions(error.names);
-    lastPending = { text, names: error.names, reasons: error.reasons };
+    const pending = pendingDocumentSlots(error);
+    if (!pending) throw error;
+    prefetchExtensions(pending.names);
+    lastPending = { text, names: pending.names, reasons: pending.reasons };
     return undefined;
   }
 }
