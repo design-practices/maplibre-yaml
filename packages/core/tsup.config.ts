@@ -28,7 +28,20 @@ import { workerSourcePlugin } from "./scripts/worker-source";
 //   seam library that is a runtime `dependency` stays a bare `import("spec")`.
 // ---------------------------------------------------------------------------
 
-const SEAM = "src/formats/decoders.ts";
+/**
+ * The seam files: every file whose `name: () => import("spec")` lines become
+ * chunks (ADR-002 decoders split, step 1 of the design note in
+ * docs/plans/2026-12-28-004-import-graph-baseline.md). Each lives in
+ * `src/formats/`, so a spec means the same module whichever file writes it
+ * ({@link entryFor}), and chunk names are unique across all of them.
+ * tests/lazy-chunks.test.ts and tests/build/strip-describe.test.ts read the
+ * same list.
+ */
+const SEAMS = ["src/formats/decoders.ts"];
+
+/** A seam file's text with its comments removed (the doc block's example, the reserved lines don't count). */
+const seamSource = (file: string) =>
+  readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 /**
  * The COG library (ml-cnv.2, `chunks/cog.js` / `formats/cog.js`) reads with
@@ -104,28 +117,31 @@ const minifyStoryCss = {
   },
 };
 
-/** The seam's table: on-demand name → specifier, as written in the `import()`. */
-const seam: Record<string, string> = Object.fromEntries(
-  [
-    ...readFileSync(SEAM, "utf8")
-      // Comments don't count: the doc block's example, the reserved lines.
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "")
-      .matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']\s*\)/g),
-  ].map(([, name, spec]) => [name!, spec!])
-);
+/** The seam's table, across every seam file: on-demand name → specifier, as written in the `import()`. */
+const seam: Record<string, string> = {};
+for (const file of SEAMS) {
+  for (const [, name, spec] of seamSource(file).matchAll(
+    /["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']\s*\)/g
+  )) {
+    if (name! in seam) throw new Error(`tsup.config.ts: on-demand name "${name}" is declared twice across the seam files (${SEAMS.join(", ")})`);
+    seam[name!] = spec!;
+  }
+}
 
 /**
- * The seam's core-code chunks (`CORE_LOADERS`, ml-7qa.5 U0): the library's
- * own code, which in the CDN build reaches core through the host link
- * (scripts/host-link.ts) — built apart from the entry and the format chunks.
+ * The seam's core-code chunks (`CORE_LOADERS` in each seam file, ml-7qa.5
+ * U0): the library's own code, which in the CDN build reaches core through
+ * the host link (scripts/host-link.ts) — built apart from the entry and the
+ * format chunks.
  */
 const coreChunks: Set<string> = new Set(
-  [
-    ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
-      readFileSync(SEAM, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
-    )?.[1] ?? "").matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
-  ].map(([, name]) => name!)
+  SEAMS.flatMap((file) =>
+    [
+      ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(seamSource(file))?.[1] ?? "").matchAll(
+        /["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g
+      ),
+    ].map(([, name]) => name!)
+  )
 );
 
 /** An entry point for a specifier written in the seam (paths are relative to it). */
@@ -168,9 +184,9 @@ const seamChunksExternal = {
     const bySpec = new Map(Object.entries(seam).map(([name, spec]) => [spec, name]));
     const escaped = [...bySpec.keys()].map((s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
     if (escaped.length === 0) return;
-    const seamFile = resolve(SEAM);
+    const seamFiles = new Set(SEAMS.map((file) => resolve(file)));
     build.onResolve({ filter: new RegExp(`^(?:${escaped.join("|")})$`) }, (args) => {
-      if (args.kind !== "dynamic-import" || resolve(args.importer) !== seamFile) return undefined;
+      if (args.kind !== "dynamic-import" || !seamFiles.has(resolve(args.importer))) return undefined;
       return { path: `./chunks/${bySpec.get(args.path)}.js`, external: true };
     });
   },

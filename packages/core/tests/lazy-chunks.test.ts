@@ -41,24 +41,34 @@ if (process.env.CI && !built) {
   throw new Error("dist/ missing under CI — the build step must run before tests");
 }
 
-/** The seam's on-demand names, read the way tsup.config.ts reads them. */
-const SEAM_NAMES = [
-  ...readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "")
-    .matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
-].map((m) => m[1]!);
+/**
+ * The seam files, relative to `src/`: the list `SEAMS` in tsup.config.ts
+ * (ADR-002 decoders split, step 1). Their `import()`s are the chunks, so they
+ * are the one place the main bundle may reach chunk code.
+ */
+const SEAM_FILES = ["formats/decoders.ts"];
+
+/** A seam file's text with its comments removed, as tsup.config.ts reads it. */
+const seamSource = (file: string) =>
+  readFileSync(join(PKG_ROOT, "src", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+/** The seam's on-demand names across every seam file, read the way tsup.config.ts reads them. */
+const SEAM_NAMES = SEAM_FILES.flatMap((file) =>
+  [...seamSource(file).matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g)].map((m) => m[1]!)
+);
 
 /**
- * The core-code chunks (`CORE_LOADERS`, ml-7qa.5 U0): the library's own code,
- * which in the CDN build reaches core through the host link
- * (scripts/host-link.ts) instead of a hand-written host.
+ * The core-code chunks (`CORE_LOADERS` in each seam file, ml-7qa.5 U0): the
+ * library's own code, which in the CDN build reaches core through the host
+ * link (scripts/host-link.ts) instead of a hand-written host.
  */
-const CORE_NAMES = [
-  ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(
-    readFileSync(join(PKG_ROOT, "src/formats/decoders.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
-  )?.[1] ?? "").matchAll(/["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g),
-].map((m) => m[1]!);
+const CORE_NAMES = SEAM_FILES.flatMap((file) =>
+  [
+    ...(/const CORE_LOADERS = \{([\s\S]*?)\n?\} satisfies/.exec(seamSource(file))?.[1] ?? "").matchAll(
+      /["']?([a-z0-9][\w-]*)["']?\s*:\s*\(\)\s*=>\s*import\(/g
+    ),
+  ].map((m) => m[1]!)
+);
 
 /** The registry key the CDN entry publishes its modules under, for this version. */
 const HOST_LINK_KEY = `maplibre-yaml/core@${(JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")) as { version: string }).version}`;
@@ -448,7 +458,7 @@ describe("the seam", () => {
       readdirSync(join(PKG_ROOT, "src", dir), { withFileTypes: true }).flatMap((d) => {
         const path = dir ? `${dir}/${d.name}` : d.name;
         if (d.isDirectory()) return path === "formats/lib" ? [] : importers(path);
-        if (!d.name.endsWith(".ts") || path === "formats/decoders.ts") return [];
+        if (!d.name.endsWith(".ts") || SEAM_FILES.includes(path)) return [];
         return valueImports(path).some((spec) => /(?:^|\/)lib\/[\w-]+$/.test(spec) && resolve(PKG_ROOT, "src", dirname(path), spec).includes(`${sep}formats${sep}lib${sep}`))
           ? [path]
           : [];
@@ -630,7 +640,7 @@ describe("the seam", () => {
       readdirSync(join(PKG_ROOT, "src", dir), { withFileTypes: true }).flatMap((d) => {
         const path = dir ? `${dir}/${d.name}` : d.name;
         if (d.isDirectory()) return importers(path);
-        if (!d.name.endsWith(".ts") || path === "formats/decoders.ts") return [];
+        if (!d.name.endsWith(".ts") || SEAM_FILES.includes(path)) return [];
         const source = readFileSync(join(PKG_ROOT, "src", path), "utf8");
         return [...source.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].some((m) => /story-element/.test(m[1]!)) ? [path] : [];
       });

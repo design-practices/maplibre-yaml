@@ -307,7 +307,7 @@ export class StoryLegend {
       `:scope > .scrolly-map-container .maplibregl-ctrl-${corner}`
     );
     // The corner's height holds its edge margin: 10 px past the last control (ui-review L9).
-    let controlsExtent = controls?.offsetHeight || 0;
+    const controlsExtent = controls?.offsetHeight || 0;
     const container = this.host.querySelector<HTMLElement>(":scope > .scrolly-map-container");
     const chrome = container?.querySelector<HTMLElement>(`.ml-map-chrome-${corner}`);
     if (chrome && chrome !== this.chromeWatched) {
@@ -319,18 +319,37 @@ export class StoryLegend {
       this.chromeObserver?.disconnect();
       this.chromeObserver?.observe(chrome);
     }
-    if (container && chrome?.childElementCount) {
-      const map = container.getBoundingClientRect();
+    // Beside the rail: one gap past its outer edge, measured, since its inset
+    // moves at the narrow breakpoint (styles.ts: 14 px, 8 px under 768). Where
+    // nothing lays out (jsdom) the desktop rail's 38 px (24 px markers, 14 px in).
+    const rail = left ? null : container?.querySelector<HTMLElement>(":scope > .chapter-markers");
+    // The corner gap (ml-djax.8): 10 px, MapLibre's spacing, unless a token
+    // host (`.nolli` / `[data-nolli]` with the token stylesheet) sets the
+    // grid's 8. The variable the map's chrome corners read (#352,
+    // renderer/chrome-layout.ts), so both legends sit at one inset.
+    const G = "var(--nolli-corner-gap,10px)";
+    let extent = `${controlsExtent}px`;
+    // One layout read of the map's box, only when the chrome or the rail needs it.
+    const map = chrome?.childElementCount || rail ? container?.getBoundingClientRect() : undefined;
+    if (map && chrome?.childElementCount) {
       const box = chrome.getBoundingClientRect();
-      controlsExtent = Math.max(controlsExtent, Math.ceil(top ? box.bottom - map.top : map.bottom - box.top));
+      const reach = Math.ceil(top ? box.bottom - map.top : map.bottom - box.top);
+      // The corner sits one gap in (calc(gap + controls)), so its reach holds
+      // that gap in px. Taken out at the value the corner computes now (its
+      // `gap` is the same variable) and put back as the var(), the legend
+      // follows a change of the variable that moves the corner without
+      // resizing it, which no ResizeObserver reports: a token host opting in
+      // after the chrome drew.
+      if (reach > controlsExtent) extent = `${G} + ${reach - (parseFloat(getComputedStyle(chrome).rowGap) || 0)}px`;
     }
-    const railOnRight = !left && this.host.querySelector(":scope > .scrolly-map-container > .chapter-markers");
+    const railExtent = rail && map ? Math.ceil(map.right - rail.getBoundingClientRect().left) || 38 : 0;
     const style = this.root.style;
-    style.top = top ? `${10 + controlsExtent}px` : "";
-    style.bottom = top ? "" : `${10 + controlsExtent}px`;
-    style.left = left ? "10px" : "";
-    style.right = left ? "" : railOnRight ? "48px" : "10px";
-    style.setProperty("--ml-story-legend-offset", `${20 + controlsExtent}px`);
+    style.top = top ? `calc(${G} + ${extent})` : "";
+    style.bottom = top ? "" : `calc(${G} + ${extent})`;
+    style.left = left ? G : "";
+    style.right = left ? "" : rail ? `calc(${G} + ${railExtent}px)` : G;
+    // The panel's max-height reads this: the inset at both ends.
+    style.setProperty("--ml-story-legend-offset", `calc(2*${G} + ${extent})`);
   }
 
   private setOpen(open: boolean, byReader: boolean): void {
