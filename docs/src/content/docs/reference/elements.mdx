@@ -266,7 +266,7 @@ other child is left where it is.
 
 #### Parts of the built-in controls
 
-The legend, the parameters panel and the playback control name their pieces
+The legend, the parameters panel, the playback control and the notice name their pieces
 with `data-part`, and say what kind a piece is with `data-kind` (the legend's
 open or collapsed state is `data-state`). Their default look is in one
 stylesheet in the `@layer nolli` cascade layer, so a rule one step more
@@ -278,6 +278,7 @@ specific than the control's own wins without `!important`:
 | Legend (`.maplibre-legend`) | `root` (`data-state="open"` or `"collapsed"`), `toggle` (the title that opens and closes it), `title` (the legend's `title:`), `group`, `group-heading` (a classified layer's name), `item`, `swatch`, `label`, and `range` for a numeric class's label | On `group-heading` and `item`: `steps`, `categories`, `graduated` or `authored` |
 | Parameters panel (`.ml-map-params`) | `root`; on each row `field`, holding `label`, `control` (the slider, menu or checkbox) and `value` (a slider's readout, a read-only value); `notice`, shown in place of controls the running maplibre-gl can't drive (below 5.6) | On each `field`: `range`, `select`, `toggle` (a boolean parameter), `layer` (a layer's visibility checkbox), or `readonly` |
 | Playback (`.ml-map-playback`) | `root`, `label`, `step-back`, `play`, `step-forward`, `speed`, `menu` (the value menu) | |
+| Notice (`.ml-map-notice`) | `root`, `title` (the lead line), `details` (the author's disclosure), `summary`, `list`, `item` (one problem), `more` ("and N more"), `dismiss` (the close button). Each part but `item` and `more` also has the class `ml-map-notice-<part>`. The plainer notice shown when the map's message code can't download has no parts and keeps its inline look | On `root`: `failure` once anything failed to load, `hint` while it holds only author hints |
 
 The element has no size of its own: give it `display: block` and a height.
 

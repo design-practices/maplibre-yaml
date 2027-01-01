@@ -9,10 +9,11 @@
  * values instead, which follow MapLibre's own control group (its 4px radius
  * and 2px ring), so the map's chrome and MapLibre's controls read as one set.
  *
- * Internal; nothing here is a theming API (see ml-8dmi). The notice writes
- * the box inline; the legend's, the params panel's and playback's box is the
- * same declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5, .9 and
- * .10), with CHROME_TOKENS after it. Imported only by on-demand chunks, so the CDN entry carries none. The story legend's
+ * Internal; nothing here is a theming API (see ml-8dmi). The legend's, the
+ * params panel's and playback's box is the same declarations in the chrome
+ * sheet (chrome-sheet.ts, ml-djax.5, .9 and .10), with CHROME_TOKENS after
+ * it; the notice's keeps its amber and takes the radius, ring and type
+ * (map-notice.ts, ml-djax.12). Imported only by on-demand chunks, so the CDN entry carries none. The story legend's
  * stylesheet (scrollytelling/styles.ts) writes the same values as CSS.
  */
 
