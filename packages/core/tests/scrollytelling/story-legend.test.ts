@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { storyLegendPlacement, StoryLegend } from "../../src/scrollytelling/story-legend";
 import { storyMapDocument, railHTML, chaptersHTML } from "../../src/scrollytelling";
+import { SCROLLYTELLING_CSS } from "../../src/scrollytelling/styles";
 import { ScrollytellingBlockSchema } from "../../src/schemas";
 
 const chapters = (...alignments: Array<string | undefined>) =>
@@ -114,6 +115,42 @@ describe("StoryLegend", () => {
     expect(document.activeElement).toBe(toggle);
     legend.destroy();
     expect(host.querySelector(".scrolly-legend-layer")).toBeNull();
+  });
+
+  it("sits one corner gap from the edge, reading --nolli-corner-gap like the map's chrome corners (ml-djax.8)", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const build = (alignments: Array<string | undefined>) =>
+      ScrollytellingBlockSchema.parse({
+        type: "scrollytelling",
+        id: "s",
+        config: { center: [0, 0], zoom: 1, mapStyle: "https://x/style.json" },
+        legend: { items: [{ color: "#f00", label: "Red" }] },
+        chapters: chapters(...alignments),
+      });
+    // Top-left, no controls: the edge insets are the gap itself.
+    const tl = new StoryLegend(host, build([undefined]), null);
+    host.appendChild(tl.layer);
+    tl.layout();
+    expect(tl.element.style.left).toBe("var(--nolli-corner-gap,10px)");
+    expect(tl.element.style.top).toBe("calc(var(--nolli-corner-gap,10px) + 0px)");
+    expect(tl.element.style.right).toBe("");
+    expect(tl.element.style.getPropertyValue("--ml-story-legend-offset")).toBe("calc(2*var(--nolli-corner-gap,10px) + 0px)");
+    tl.destroy();
+    // Top-right beside the rail: one gap past the rail's outer edge (38 px).
+    const container = document.createElement("div");
+    container.className = "scrolly-map-container";
+    container.innerHTML = '<div class="chapter-markers"></div>';
+    host.appendChild(container);
+    const tr = new StoryLegend(host, build(["left", "left"]), null);
+    host.appendChild(tr.layer);
+    tr.layout();
+    expect(tr.element.dataset.corner).toBe("top-right");
+    expect(tr.element.style.right).toBe("calc(var(--nolli-corner-gap,10px) + 38px)");
+    expect(tr.element.style.left).toBe("");
+    tr.destroy();
+    // The stylesheet's half: the legend's max-width leaves one gap each side.
+    expect(SCROLLYTELLING_CSS).toMatch(/\.scrolly-legend \{[^}]*max-width: min\(300px, calc\(100% - 2 \* var\(--nolli-corner-gap, 10px\)\)\)/);
   });
 });
 
