@@ -14,59 +14,44 @@
  * export's contract note about the plugin stands, and nothing is guessed.
  */
 
-import { open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { cogRuntimeDraws, readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
 import { localDataCandidates } from './data-loader.js';
+import { nodeTransport } from './transport.js';
 
 /** The bytes a COG header fits in (the reader's own first read). */
 const HEAD_BYTES = 64 * 1024;
 
-/** How long one header read may take at export. */
-const FETCH_TIMEOUT_MS = 30_000;
+/**
+ * The largest file read whole for its header when the server ignores
+ * `Range:` (`python -m http.server`). Past it the header isn't read, and a
+ * header that isn't read is not reported.
+ */
+const WHOLE_FALLBACK_BYTES = 16 * 1024 * 1024;
 
 /** Reads up to `length` bytes from the start of a file (injectable for tests). */
 export type HeadReader = (url: string, length: number, documentPath?: string) => Promise<Uint8Array>;
 
-/** The default reader: one ranged request for an http(s) URL; otherwise the first existing local candidate. */
+/**
+ * The default reader, through the CLI's transport: one ranged read of an
+ * http(s) URL (the whole file, up to {@link WHOLE_FALLBACK_BYTES}, from a
+ * server that ignores ranges); otherwise the first existing local
+ * candidate.
+ */
 export const defaultHeadReader: HeadReader = async (url, length, documentPath) => {
-  if (/^https?:\/\//i.test(url)) {
-    const response = await fetch(url, {
-      headers: { Range: `bytes=0-${length - 1}` },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    // A server without range support sends the whole file: keep the start only.
-    const reader = response.body?.getReader();
-    if (!reader) return new Uint8Array(await response.arrayBuffer()).subarray(0, length);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (size < length) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      size += value.length;
-    }
-    await reader.cancel().catch(() => undefined);
-    const bytes = new Uint8Array(Math.min(size, length));
-    let at = 0;
-    for (const chunk of chunks) {
-      const part = chunk.subarray(0, bytes.length - at);
-      bytes.set(part, at);
-      at += part.length;
-      if (at >= bytes.length) break;
-    }
-    return bytes;
+  let href = url;
+  if (!/^https?:\/\//i.test(url)) {
+    const found = localDataCandidates(url, documentPath).find((file) => existsSync(file));
+    if (!found) throw new Error('no file found');
+    href = pathToFileURL(found).href;
   }
-  const found = localDataCandidates(url, documentPath).find((file) => existsSync(file));
-  if (!found) throw new Error('no file found');
-  const handle = await open(found, 'r');
   try {
-    const bytes = new Uint8Array(length);
-    const { bytesRead } = await handle.read(bytes, 0, length, 0);
-    return bytes.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
+    const file = await nodeTransport.open(href);
+    return new Uint8Array(await file.slice(0, Math.min(length, file.byteLength)));
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'no-range') throw error;
+    return new Uint8Array(await nodeTransport.fetchWhole(href, { maxBytes: WHOLE_FALLBACK_BYTES })).subarray(0, length);
   }
 };
 

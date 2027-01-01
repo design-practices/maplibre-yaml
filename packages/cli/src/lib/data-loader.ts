@@ -12,9 +12,9 @@
  * when nothing is found.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   decodeFlatGeobuf,
   decodeGeoParquet,
@@ -22,9 +22,10 @@ import {
   type ClassifyDataLoader,
   type CloudFormat,
 } from '@maplibre-yaml/core';
+import { nodeTransport } from './transport.js';
 
-/** How long one data fetch may take at export (shared with the STAC resolution, lib/stac.ts). */
-export const FETCH_TIMEOUT_MS = 30_000;
+/** No size cap on a data load at export (as before the transport; the runtime's caps are the page's). */
+const NO_CAP = { maxBytes: Number.POSITIVE_INFINITY };
 
 /** The folders from `dir` up towards the filesystem root (at most `limit`). */
 function ancestors(dir: string, limit = 8): string[] {
@@ -69,39 +70,53 @@ export function decodeFeatureFile(
   return format === 'geoparquet' ? decodeGeoParquet(bytes, name) : decodeFlatGeobuf(bytes, name);
 }
 
+/**
+ * Where to read `url` from: an http(s) URL as it is, else the first local
+ * candidate that exists, as a `file:` URL (with its path, for messages).
+ *
+ * @throws When no candidate exists, naming the first few tried.
+ */
+function locate(url: string, documentPath?: string): { href: string; path?: string } {
+  if (/^https?:\/\//i.test(url)) return { href: url };
+  const candidates = localDataCandidates(url, documentPath);
+  const found = candidates.find((path) => existsSync(path));
+  if (!found) {
+    const shown = candidates.slice(0, 4).join(', ') + (candidates.length > 4 ? ', …' : '');
+    throw new Error(`no file found (looked for ${shown})`);
+  }
+  return { href: pathToFileURL(found).href, path: found };
+}
+
+/** A failed remote read, in the words `mlym emit` reports: the server's status, or why the request failed. */
+function remoteError(error: unknown): Error {
+  const e = error as { status?: unknown; statusText?: unknown; message?: unknown } | null;
+  if (typeof e?.status === 'number') {
+    return new Error(`the server answered ${e.status} ${typeof e.statusText === 'string' ? e.statusText : ''}`.trim());
+  }
+  return new Error(`the request failed (${String(e?.message ?? error)})`);
+}
+
 /** Read a FlatGeobuf or GeoParquet file (http(s) or local, same rules as below) and decode it. */
 async function loadFeatureFile(
   url: string,
   format: 'flatgeobuf' | 'geoparquet',
   documentPath?: string
 ): Promise<unknown> {
-  let bytes: Uint8Array;
-  if (/^https?:\/\//i.test(url)) {
-    let response: Response;
-    try {
-      response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    } catch (error) {
-      throw new Error(`the request failed (${(error as Error).message})`);
-    }
-    if (!response.ok) {
-      throw new Error(`the server answered ${response.status} ${response.statusText}`.trim());
-    }
-    bytes = new Uint8Array(await response.arrayBuffer());
-  } else {
-    const candidates = localDataCandidates(url, documentPath);
-    const found = candidates.find((path) => existsSync(path));
-    if (!found) {
-      const shown = candidates.slice(0, 4).join(', ') + (candidates.length > 4 ? ', …' : '');
-      throw new Error(`no file found (looked for ${shown})`);
-    }
-    bytes = new Uint8Array(readFileSync(found));
+  const { href, path } = locate(url, documentPath);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await nodeTransport.fetchWhole(href, NO_CAP);
+  } catch (error) {
+    if (path !== undefined) throw error;
+    throw remoteError(error);
   }
-  return decodeFeatureFile(bytes, format, url);
+  return decodeFeatureFile(new Uint8Array(bytes), format, url);
 }
 
 /**
  * A loader for `bakeClassify`: fetches http(s) URLs, reads local paths
- * relative to `documentPath`. Rejects with a message that says what was tried.
+ * relative to `documentPath`, both through the CLI's transport. Rejects
+ * with a message that says what was tried.
  */
 export function createDataLoader(documentPath?: string): ClassifyDataLoader {
   return async (url: string, options?: { format?: CloudFormat }) => {
@@ -113,32 +128,13 @@ export function createDataLoader(documentPath?: string): ClassifyDataLoader {
     if (format === 'flatgeobuf' || format === 'geoparquet') {
       return loadFeatureFile(url, format, documentPath);
     }
-    if (/^https?:\/\//i.test(url)) {
-      let response: Response;
-      try {
-        response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      } catch (error) {
-        throw new Error(`the request failed (${(error as Error).message})`);
-      }
-      if (!response.ok) {
-        throw new Error(`the server answered ${response.status} ${response.statusText}`.trim());
-      }
-      try {
-        return await response.json();
-      } catch {
-        throw new Error('the response is not JSON');
-      }
-    }
-    const candidates = localDataCandidates(url, documentPath);
-    const found = candidates.find((path) => existsSync(path));
-    if (!found) {
-      const shown = candidates.slice(0, 4).join(', ') + (candidates.length > 4 ? ', …' : '');
-      throw new Error(`no file found (looked for ${shown})`);
-    }
+    const { href, path } = locate(url, documentPath);
     try {
-      return JSON.parse(readFileSync(found, 'utf-8'));
+      return await nodeTransport.fetchJson(href, NO_CAP);
     } catch (error) {
-      throw new Error(`${found} is not valid JSON (${(error as Error).message})`);
+      if (path !== undefined) throw new Error(`${path} is not valid JSON (${(error as Error).message})`);
+      if ((error as Error | null)?.name === 'SyntaxError') throw new Error('the response is not JSON');
+      throw remoteError(error);
     }
   };
 }

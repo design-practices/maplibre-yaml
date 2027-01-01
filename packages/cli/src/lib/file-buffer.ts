@@ -128,8 +128,8 @@ export interface UrlBufferOptions {
 /** "30 s", "0.2 s". */
 const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
 
-/** The caller's signal and a fresh per-request timeout, as one signal. */
-function requestSignal(timeout: AbortSignal, caller: AbortSignal | undefined): AbortSignal {
+/** The caller's signal and a fresh per-request timeout, as one signal (also the Node transport's, lib/transport.ts). */
+export function requestSignal(timeout: AbortSignal, caller: AbortSignal | undefined): AbortSignal {
   if (!caller) return timeout;
   const any = (AbortSignal as { any?: (signals: AbortSignal[]) => AbortSignal }).any;
   if (any) return any([caller, timeout]);
