@@ -179,11 +179,11 @@ export class MapNotice {
     addChromeRules(NOTICE_COARSE_RULES, "(pointer:coarse)");
     if (!this.root.isConnected) this.host.appendChild(this.root);
     this.watch();
-    this.root.dataset["kind"] = this.failures > 0 ? "failure" : "hint";
+    // The kind and the lead line both turn on whether anything failed.
+    const failing = this.failures > 0;
+    this.root.dataset["kind"] = failing ? "failure" : "hint";
     if (this.title) {
-      this.title.textContent = this.t(
-        this.failures > 0 ? "maplibre-yaml.Notice.Title" : "maplibre-yaml.Notice.HintsTitle"
-      );
+      this.title.textContent = this.t(failing ? "maplibre-yaml.Notice.Title" : "maplibre-yaml.Notice.HintsTitle");
     }
 
     if (this.seen.size > MAX_ITEMS) {

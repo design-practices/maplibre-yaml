@@ -29,6 +29,9 @@ export const CHROME_BOX =
   `background:rgba(255,255,255,0.95);border-radius:${CHROME_RADIUS};box-shadow:${CHROME_SHADOW};` +
   `padding:8px 12px;font:${CHROME_FONT};color:#333;box-sizing:border-box;`;
 
+/** The box's type as tokens, alone: for a box that keeps its own colours (the notice's amber, ml-djax.12). */
+export const CHROME_TOKEN_FONT = "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif)";
+
 /**
  * The box's surface, text and type as tokens, for a chrome-sheet rule after
  * CHROME_BOX's declarations (ml-djax.5, .9). The tokens exist only under a
@@ -36,11 +39,7 @@ export const CHROME_BOX =
  * fallback is the box's own value, so elsewhere they compute what it did.
  */
 export const CHROME_TOKENS =
-  "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);" +
-  "color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))";
-
-/** CHROME_TOKENS' type alone, for a box that keeps its own colours (the notice's amber, ml-djax.12). */
-export const CHROME_TOKEN_FONT = CHROME_TOKENS.slice(0, CHROME_TOKENS.indexOf(";"));
+  `${CHROME_TOKEN_FONT};color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))`;
 
 /**
  * The box of the params panel and of playback, on the class both wear
