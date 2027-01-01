@@ -50,6 +50,9 @@ export const FILE_RULES = [
   [/^utils\/event-emitter\.ts$/, "R"],
   // top-level entries
   [/^(effects-host|tiles-host|tiles-words|extension-slots|extensions-eager|capabilities)\.ts$/, "D"],
+  // added after 0.12 (#338, #339, 2026-12-31; ml-0vdf.19): the brand constants, the plugin
+  // slot (companion §3 seam 1: the document package declares it) and the slot's wording
+  [/^(brand|plugins|plugin-messages)\.ts$/, "D"],
   [/^(react|register|register\.browser|maplibre|index|index\.browser)\.ts$/, "R"],
 ];
 
