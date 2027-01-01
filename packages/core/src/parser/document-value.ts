@@ -22,7 +22,7 @@
  * file, so it stays out of `register.browser.js`.
  */
 
-import { getDecoder } from "../formats/decoders";
+import { getDecoder } from "../formats/document-loaders";
 import {
   detectDocumentFormat,
   scanJsonText,

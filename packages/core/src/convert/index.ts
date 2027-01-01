@@ -15,7 +15,7 @@
  * imports this module, so no map page downloads either.
  */
 
-import { getDecoder } from "../formats/decoders";
+import { getDecoder } from "../formats/document-loaders";
 import { isFormatError } from "../formats/errors";
 import { parseDocumentText, stripBom, type DocumentSignals, type DocumentTextResult } from "../parser/document-text";
 import type { DocumentFormat, ParseError } from "../parser/yaml-parser";

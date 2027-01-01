@@ -30,12 +30,39 @@ function online() {
   vi.resetModules();
 }
 
-import { getDecoder, hasDecoder } from "../../src/formats/decoders";
+import { chunkFailure, foreignChunk, getDecoder, hasDecoder } from "../../src/formats/decoders";
+import * as documentLoaders from "../../src/formats/document-loaders";
 import { install } from "../../src/formats/pmtiles";
 import { decodeFlatGeobuf } from "../../src/renderer/cloud-sources";
 import { isFormatError } from "../../src/formats/errors";
 
 afterEach(online);
+
+// ADR-002 decoders split, step 3: `toml` and `convert` are the document side's
+// seam (formats/document-loaders.ts), and this module's exports still answer
+// for them by delegating, so a runtime caller (components/document-ingest.ts)
+// and the document side share one load.
+describe("the document side's names route to formats/document-loaders", () => {
+  it("getDecoder hands out the same load as the document seam: one cache, one download", async () => {
+    expect(documentLoaders.isDocumentDecoder("toml")).toBe(true);
+    expect(documentLoaders.isDocumentDecoder("convert")).toBe(true);
+    expect(documentLoaders.isDocumentDecoder("pmtiles")).toBe(false);
+    const toml = getDecoder("toml");
+    expect(documentLoaders.getDecoder("toml")).toBe(toml);
+    expect(typeof (await toml).readToml).toBe("function");
+    expect(await getDecoder("convert")).toBe(await documentLoaders.getDecoder("convert"));
+  });
+
+  it("chunkFailure and foreignChunk name the document chunk's file and format, as the document seam does", () => {
+    const error = new Error("offline");
+    expect(chunkFailure("toml", error).failure).toMatchObject({ code: "chunk", format: "toml", url: "chunks/toml.js" });
+    expect(chunkFailure("toml", error).failure).toEqual(documentLoaders.chunkFailure("toml", error).failure);
+    expect(foreignChunk("convert").failure).toMatchObject({ code: "chunk", format: "convert", url: "chunks/convert.js" });
+    expect(foreignChunk("convert").failure).toEqual(documentLoaders.foreignChunk("convert").failure);
+    // A runtime name still goes to this module's own table.
+    expect(foreignChunk("pmtiles").failure).toMatchObject({ format: "pmtiles", url: "chunks/pmtiles.js" });
+  });
+});
 
 describe("getDecoder", () => {
   it("loads each reader once and shares it", async () => {

@@ -165,6 +165,65 @@ describe("ParamsBuilder", () => {
   });
 });
 
+describe("ParamsBuilder anatomy and the chrome sheet (ml-djax.9)", () => {
+  /** The chrome sheet's text as jsdom sees it (a <style>, no constructable sheets). */
+  const css = () => [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+
+  it("names its parts and each field's kind; no element carries an inline style", () => {
+    const container = build({
+      parameters: {
+        year: { label: "Year", type: "range", min: 0, max: 10 },
+        mode: { label: "Mode", values: ["a", "b"] },
+        dot: { label: "Dot", type: "toggle" },
+        odd: { label: "Odd", type: "wavelet" },
+        loose: { label: "Loose", type: "range" },
+      },
+      state: { year: { default: 5 }, mode: { default: "a" }, dot: { default: true } },
+      toggleableLayers: [{ id: "roads", label: "Roads", visible: true }],
+    });
+    const panel = container.querySelector<HTMLElement>(".ml-map-params")!;
+    expect(panel.dataset.part).toBe("root");
+    const fields = [...panel.querySelectorAll<HTMLElement>('[data-part="field"]')];
+    expect(fields.map((f) => [f.querySelector('[data-part="label"]')!.textContent, f.dataset.kind])).toEqual([
+      ["Year", "range"],
+      ["Mode", "select"],
+      ["Dot", "toggle"],
+      ["Odd", "readonly"],
+      ["Loose", "readonly"],
+      ["Roads", "toggle"],
+    ]);
+    expect(fields[0].querySelector('input[type=range][data-part="control"]')).not.toBeNull();
+    expect(fields[0].querySelector('[data-part="value"]')!.textContent).toBe("5");
+    expect(fields[1].querySelector('select[data-part="control"]')).not.toBeNull();
+    // A checkbox row: the box first, then its caption (ui-review L10).
+    expect(fields[2].firstElementChild!.matches('input[type=checkbox][data-part="control"]')).toBe(true);
+    expect(fields[5].classList.contains("ml-map-params-layer")).toBe(true);
+    expect(fields[5].firstElementChild!.matches('input[type=checkbox][data-part="control"]')).toBe(true);
+    expect(fields[3].querySelector('[data-part="value"]')!.textContent).toBe("—");
+    // The geometry is the sheet's now, so a page rule can reach it.
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+  });
+
+  it("the declared-absence notice is styled by the sheet, not inline", () => {
+    const container = build({ stateSupported: false, parameters: { a: { type: "range", min: 0, max: 1 } } });
+    expect(container.querySelector(".ml-map-params-notice")!.getAttribute("style")).toBeNull();
+  });
+
+  it("adds the panel's rules to the chrome sheet, leaving playback's inline box alone", () => {
+    build({ parameters: { a: { type: "toggle" } } });
+    const text = css();
+    expect(text).toContain("@layer nolli.base{.ml-map-params:where(:not(.ml-map-playback)){background:rgba(255,255,255,0.95);");
+    expect(text).toContain("min-width:min(160px,100%)}");
+    // The unlayered half reverts exactly the formerly-inline properties.
+    expect(text).toContain(".ml-map-params-row{display:revert-layer;margin:revert-layer}");
+    expect(text).toContain(
+      ".ml-map-params-row:where([data-kind=toggle]){display:flex;gap:6px;align-items:center;min-height:24px;margin:0}"
+    );
+    // No rule keys on the class playback shares.
+    expect(text).not.toMatch(/(^|[{}\s,])\.ml-map-params[{,]/);
+  });
+});
+
 describe("ParamsBuilder: current values and seeds (live documents, U5)", () => {
   const meta = {
     year: { type: "range", min: 2000, max: 2030, step: 1 },

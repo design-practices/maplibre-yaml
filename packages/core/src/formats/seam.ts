@@ -3,8 +3,9 @@
  * @module @maplibre-yaml/core/formats/seam
  *
  * @description
- * A seam file (formats/decoders.ts today; the list `SEAMS` in tsup.config.ts)
- * is a table of literal `import()`s the build turns into chunks. What happens
+ * A seam file (formats/decoders.ts, formats/document-loaders.ts; the list
+ * `SEAMS` in tsup.config.ts) is a table of literal `import()`s the build turns
+ * into chunks. What happens
  * around each import is the same for every table, so it lives here, on the
  * document side, and each seam file builds its getter with
  * {@link createSeam}:
@@ -22,9 +23,9 @@
  * - **Failure wording.** A reader chunk that words its own failures
  *   (`describeFailure`) registers it as it loads.
  *
- * Moved from formats/decoders.ts without a change in behaviour, so a
- * document-side table can use the same machinery (step 3: `toml` and
- * `convert`). formats/decoders.ts keeps its exports.
+ * Moved from formats/decoders.ts without a change in behaviour, so the
+ * document-side table (formats/document-loaders.ts: `toml` and `convert`,
+ * step 3) uses the same machinery. formats/decoders.ts keeps its exports.
  */
 
 import { FormatError, type FailureFormat } from "./errors";
