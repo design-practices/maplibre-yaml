@@ -234,7 +234,9 @@ export class PlaybackControl {
     const group = document.createElement("span");
     group.className = "ml-map-playback-group";
     row.appendChild(group);
-    const buttons: Array<[HTMLButtonElement, "back" | "toggle" | "forward", string, () => void]> = [
+    const buttons: Array<
+      [HTMLButtonElement, "back" | "toggle" | "forward", "step-back" | "play" | "step-forward", () => void]
+    > = [
       [this.back, "back", "step-back", () => this.step(-1)],
       [this.toggle, "toggle", "play", () => (this.playing ? this.pause() : this.play())],
       [this.forward, "forward", "step-forward", () => this.step(1)],
