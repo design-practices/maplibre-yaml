@@ -31,6 +31,7 @@ import {
 import type { MapBlock, ScrollytellingBlock } from "../parser/yaml-parser.js";
 import { getDecoder } from "../formats/decoders.js";
 import { extensionsNamedIn, prefetchExtensions } from "../parser/extension-needs.js";
+import { prefetchRuntimeExtensions } from "../runtime-extensions.js";
 import { resolveDocumentUrl } from "../utils/document-base.js";
 import { isFilePage, looksLikeHtml, resolveUrl, srcBareCard, srcFetchFailedCard, type ErrorCardContent } from "./first-line.js";
 import { loadMessages } from "./messages-slot.js";
@@ -129,7 +130,7 @@ export function readDocument<K extends "map" | "story">(
   // side by side instead (ml-7qa.5 U3). The renderer decides; this only
   // starts the download early.
   // (`legend: false` turns that legend off: nothing to start.)
-  if (kind === "map" && named.includes("classify") && !LEGEND_OFF.test(doc.text)) prefetchExtensions(["extras"]);
+  if (kind === "map" && named.includes("classify") && !LEGEND_OFF.test(doc.text)) prefetchRuntimeExtensions(["extras"]);
   const now = doc.reader ? undefined : readDocumentTextNow(doc.text, options);
   if (now) return now as never;
   return Promise.resolve(doc.reader)

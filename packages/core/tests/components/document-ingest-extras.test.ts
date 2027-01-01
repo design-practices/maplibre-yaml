@@ -10,6 +10,11 @@ vi.mock("../../src/parser/extension-needs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/parser/extension-needs")>();
   return { ...actual, prefetchExtensions: (names: Iterable<string>) => void prefetched.push([...names]) };
 });
+// The extras are the runtime's slot (ADR-002 decoders split, step 4): their prefetch goes through its own loader.
+vi.mock("../../src/runtime-extensions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/runtime-extensions")>();
+  return { ...actual, prefetchRuntimeExtensions: (names: Iterable<string>) => void prefetched.push([...names]) };
+});
 
 import { readDocument } from "../../src/components/document-ingest";
 

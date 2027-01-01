@@ -631,7 +631,8 @@ describe("the seam", () => {
     expect(header).toMatch(/only through the \*\*host link\*\*/);
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
-    expect(CORE_NAMES).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap", "3d-tiles"]);
+    // Across both seam files: the document slots are formats/document-loaders.ts's (decoders split step 4).
+    expect([...CORE_NAMES].sort()).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap", "3d-tiles"].sort());
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {

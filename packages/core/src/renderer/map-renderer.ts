@@ -26,6 +26,7 @@ import type { LegendBuilder } from './legend-builder';
 import type { ClassifyRuntime } from './classify-runtime';
 import { ExtensionPending, extensionSlot, requireExtension, type ExtrasExtension } from '../extension-slots';
 import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
+import { loadRuntimeExtensions } from '../runtime-extensions';
 import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed, paramsPanelCorner, playbackParameter } from './extras-needs';
 import { timeParameters } from './time-sources';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
@@ -933,7 +934,7 @@ export class MapRenderer {
     // with the style; the chrome applies them when they are in.
     const extrasNeeded = extrasNeededBy({ layers, options: this.applied.options }, { legendSlot: Boolean(options.legendElement) });
     if (extrasNeeded && !extensionSlot('extras')) {
-      this.extrasLoading = loadExtensions(['extras'], { extras: extrasNeeded });
+      this.extrasLoading = loadRuntimeExtensions(['extras'], { extras: extrasNeeded });
       this.extrasLoading.catch(() => undefined); // reported at `load`
     }
     this.pendingState = options.initialState ? { ...options.initialState } : null;
@@ -1563,7 +1564,7 @@ export class MapRenderer {
         ? Promise.resolve()
         : extensionSlot('extras')
           ? loadImages(extensionSlot('extras')!)
-          : (this.extrasLoading ?? loadExtensions(['extras'], { extras: 'images:' })).then(
+          : (this.extrasLoading ?? loadRuntimeExtensions(['extras'], { extras: 'images:' })).then(
               () => (this.destroyed ? undefined : loadImages(requireExtension('extras'))),
               () => undefined
             );
@@ -2299,7 +2300,7 @@ export class MapRenderer {
    * @throws (rejects) the download's error when the file can't be downloaded.
    */
   extrasReady(): Promise<void> {
-    return extensionSlot('extras') ? Promise.resolve() : loadExtensions(['extras']);
+    return extensionSlot('extras') ? Promise.resolve() : loadRuntimeExtensions(['extras']);
   }
 
   /**
@@ -2349,7 +2350,7 @@ export class MapRenderer {
       apply(extras);
       return;
     }
-    void loadExtensions(['extras'], { extras: neededBy }).then(
+    void loadRuntimeExtensions(['extras'], { extras: neededBy }).then(
       () => {
         if (!this.destroyed) apply(requireExtension('extras'));
       },
@@ -3282,7 +3283,7 @@ export class MapRenderer {
         // (review P2-b): the notice says what is missing, and everything
         // else applies (the renderer's hooks leave out what needs it).
         nextExtras && !extensionSlot('extras')
-          ? loadExtensions(['extras'], { extras: nextExtras }).catch((error: unknown) => {
+          ? loadRuntimeExtensions(['extras'], { extras: nextExtras }).catch((error: unknown) => {
               if (!stale()) this.reportExtrasFailure(error, nextExtras);
             })
           : undefined,
