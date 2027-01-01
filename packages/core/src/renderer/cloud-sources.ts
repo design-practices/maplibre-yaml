@@ -53,7 +53,7 @@ import {
 import { registerSourceDataLoader, type SourceDataLoader } from "../data/source-data";
 import { recordPropertyNames } from "../data/property-names";
 import { consoleText } from "../utils/console-text";
-import type { WholeFileCost } from "../formats/wording/large-data";
+import { WholeFileTooLarge } from "../formats/whole-file";
 import type { CloudHost, ColumnChoice, SizeLimits, StartedOpen, StartedTail } from "./cloud-host";
 import type { AsyncBuffer } from "../formats/lib/cloud-reader";
 import type { FlatGeobufFacts } from "../formats/lib/flatgeobuf";
@@ -219,26 +219,9 @@ export function placeholderTileSpec(type: unknown): Obj {
 // FlatGeobuf and GeoParquet: the size guards
 // ---------------------------------------------------------------------------
 
-/** A whole-file read refused for size: the caller reads by view instead. */
-export class WholeFileTooLarge extends Error {
-  /**
-   * @param size - The bytes a whole read would transfer, when known.
-   * @param opened - The file already opened (GeoParquet: its footer), reused
-   *   by the by-view read instead of a second open.
-   * @param features - The feature count, when that is what decided (ml-37r.16).
-   * @param cost - What the read would cost against which limits (the notes
-   *   and notices name the one it is over).
-   */
-  constructor(
-    readonly size?: number,
-    readonly opened?: unknown,
-    readonly features?: number,
-    readonly cost?: Omit<WholeFileCost, "format">
-  ) {
-    super("too large to load whole");
-    this.name = "WholeFileTooLarge";
-  }
-}
+// A whole-file read refused for size: declared with the readers that throw it
+// (formats/whole-file.ts, ADR-002); re-exported so this module's importers keep their path.
+export { WholeFileTooLarge };
 
 const DEFAULT_LIMITS: Required<SizeLimits> = {
   warn: WHOLE_FILE_WARN_BYTES,
