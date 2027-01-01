@@ -38,8 +38,8 @@ test("the story legend sits one corner gap from the edge: 10 px, then 8 px on a 
       const corner = legend.dataset.corner ?? "";
       // The legend stacks below the map's own chrome in its corner (the params
       // panel here) when there is any, else below the map's top edge. Measured
-      // from whichever it sits under, so the number is the gap alone: it holds
-      // whether or not the chrome corners themselves read the variable (#352).
+      // from whichever it sits under, so the number is the gap alone. Opting in
+      // moves the corner (it reads the variable too) without resizing it.
       const chrome = container.querySelector<HTMLElement>(`.ml-map-chrome-${corner}`);
       const above = chrome?.childElementCount ? chrome.getBoundingClientRect().bottom : map.top;
       return {
