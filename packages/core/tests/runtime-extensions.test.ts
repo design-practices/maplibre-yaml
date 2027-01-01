@@ -5,6 +5,9 @@
  * load through runtime-extensions.ts from the runtime seam.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Fresh modules, so the slots start empty and both seam mocks reach every import.
 vi.hoisted(() => vi.resetModules());
@@ -67,6 +70,19 @@ describe("who loads which slot", () => {
     prefetchRuntimeExtensions(["extras", "messages"]);
     await Promise.resolve();
     expect(askedOf(getRuntimeDecoder)).toEqual(["messages"]);
+  });
+});
+
+describe("the npm root entry fills both owners' slots at import", () => {
+  it("index.ts imports both eager halves, and the runtime's fills extras and messages", async () => {
+    const index = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/index.ts"), "utf8");
+    expect(index).toMatch(/^import "\.\/extensions-eager";$/m);
+    expect(index).toMatch(/^import "\.\/runtime-extensions-eager";$/m);
+    emptyExtensionSlotsForTests();
+    await import("../src/runtime-extensions-eager");
+    expect(extensionSlot("extras")).toBeDefined();
+    expect(extensionSlot("messages")).toBeDefined();
+    expect(askedOf(getRuntimeDecoder)).toEqual([]);
   });
 });
 
