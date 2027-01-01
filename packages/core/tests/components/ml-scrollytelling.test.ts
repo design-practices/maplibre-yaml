@@ -720,9 +720,10 @@ describe("goToChapter() before the story has arrived (review P2-2)", () => {
 describe("stories in any format (U4)", () => {
   const STORY_TOML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fixtures/toml/story.toml"), "utf8");
   // The TOML reader, through both seams a `.toml` story is read through; `classify`
-  // through the runtime seam only, which is the one that loads it.
+  // through the document seam only, which is the one the parser loads it from
+  // (ADR-002 decoders split, step 4).
   const tomlReader = tomlReaderGate([vi.mocked(getDecoder), vi.mocked(getDocumentDecoder)]);
-  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
+  const realGetDocumentDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
   afterEach(tomlReader.restore);
   /** Wait for the chapters or the card (the TOML reader is a dynamic import). */
   const settled = async (el: Element) => {
@@ -805,10 +806,10 @@ describe("stories in any format (U4)", () => {
     const { emptyExtensionSlotsForTests } = await import("../../src/extension-slots");
     const slots = emptyExtensionSlotsForTests();
     try {
-      vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
         name === "classify"
           ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: "chunks/classify.js", detail: "offline" }))
-          : realGetDecoder(name as never)) as never);
+          : realGetDocumentDecoder(name as never)) as never);
       const classified = () => ({
         ...storyObject(),
         layers: [
@@ -829,7 +830,7 @@ describe("stories in any format (U4)", () => {
       expect(card).toContain("(chunks/classify.js) couldn't be downloaded");
       // A story element has no reload(): the card doesn't send the reader to one.
       expect(card).not.toContain("reload()");
-      vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+      vi.mocked(getDocumentDecoder).mockImplementation(realGetDocumentDecoder);
       el.story = classified() as never;
       for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter"); i++) await settle(5);
       expect(el.querySelectorAll(".scrolly-chapter").length).toBe(2);
@@ -845,8 +846,8 @@ describe("stories in any format (U4)", () => {
     try {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
-      vi.mocked(getDecoder).mockImplementation(((name: string) =>
-        name === "classify" ? gate.then(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
+      vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
+        name === "classify" ? gate.then(() => realGetDocumentDecoder(name as never)) : realGetDocumentDecoder(name as never)) as never);
       const el = document.createElement("ml-scrollytelling") as MLScrollytelling;
       document.body.appendChild(el);
       el.story = {

@@ -40,6 +40,9 @@ export const FILE_RULES = [
   // the document side's own seam table (decoders split step 3): `toml` and `convert`; in formats/
   // because the build resolves a chunk spec relative to that directory
   [/^formats\/document-loaders\.ts$/, "D"],
+  // the runtime's extension slots (`extras`, `messages`; decoders split step 4): their loader over
+  // the runtime seam and their eager registration, split from extension-slots/extensions-eager
+  [/^runtime-extensions(-eager)?\.ts$/, "R"],
   // runtime-side files inside formats
   [/^formats\/(cog-runtime|decoders)\.ts$/, "R"],
   [/^formats\/lib\/flow\//, "R"],

@@ -28,16 +28,23 @@
  * {@link extensionsNamedIn} is only a prefetch: a scan of the text that
  * starts the downloads while the text is still being parsed. Correctness
  * never depends on it.
+ *
+ * This file loads the document side's slots only, from the document seam
+ * (formats/document-loaders.ts). The runtime's (`extras`, `messages`) load
+ * through runtime-extensions.ts, with the same loader ({@link createSlotLoader})
+ * over the runtime seam (ADR-002 decoders split, step 4).
  */
 
-import { getDecoder } from "../formats/decoders";
+import { getDecoder } from "../formats/document-loaders";
 import { FORMAT_INFO, formatFromUrl } from "../formats/detect";
 import { FormatError, isFormatError } from "../formats/errors";
 import {
   ExtensionPending,
   extensionSlot,
+  isDocumentExtension,
   isExtensionPending,
   registerExtension,
+  type DocumentExtensionName,
   type ExtensionName,
   type ExtensionSlots,
 } from "../extension-slots";
@@ -151,8 +158,8 @@ export function sunNeededBy(value: unknown, version: 1 | 2): string | undefined 
 }
 
 /** The slots a document needs, registered or not, with what needs each. */
-function needs(value: unknown, version: 1 | 2): Partial<Record<ExtensionName, string>> {
-  const out: Partial<Record<ExtensionName, string>> = {};
+function needs(value: unknown, version: 1 | 2): Partial<Record<DocumentExtensionName, string>> {
+  const out: Partial<Record<DocumentExtensionName, string>> = {};
   const classify = classifyNeededBy(value);
   if (classify) out.classify = classify;
   const checks = sourceChecksNeededBy(value, version);
@@ -163,8 +170,8 @@ function needs(value: unknown, version: 1 | 2): Partial<Record<ExtensionName, st
 }
 
 /** The slots a document needs, registered or not. */
-export function extensionsNeededBy(value: unknown, version: 1 | 2): ExtensionName[] {
-  return Object.keys(needs(value, version)) as ExtensionName[];
+export function extensionsNeededBy(value: unknown, version: 1 | 2): DocumentExtensionName[] {
+  return Object.keys(needs(value, version)) as DocumentExtensionName[];
 }
 
 /**
@@ -173,43 +180,75 @@ export function extensionsNeededBy(value: unknown, version: 1 | 2): ExtensionNam
  */
 export function requireExtensionsFor(value: unknown, version: 1 | 2): void {
   const reasons = needs(value, version);
-  const missing = (Object.keys(reasons) as ExtensionName[]).filter((name) => !extensionSlot(name));
+  const missing = (Object.keys(reasons) as DocumentExtensionName[]).filter((name) => !extensionSlot(name));
   if (missing.length > 0) throw new ExtensionPending(missing, reasons);
 }
 
-/**
- * Download and register the named slots' chunks, side by side.
- *
- * @param reasons - What in the document needs each ({@link ExtensionPending.reasons}):
- *   a failure carries it as `neededBy`, for the card.
- * @throws {FormatError} (code `"chunk"`) when a chunk can't be downloaded,
- *   as {@link getDecoder} does; nothing is kept, so the next call asks again.
- */
-export async function loadExtensions(
-  names: Iterable<ExtensionName>,
-  reasons: Partial<Record<ExtensionName, string>> = {}
-): Promise<void> {
-  await Promise.all(
-    [...new Set(names)].map(async (name) => {
-      if (extensionSlot(name)) return;
-      let extension: ExtensionSlots[typeof name];
-      try {
-        extension = (await getDecoder(name)) as ExtensionSlots[typeof name];
-      } catch (error) {
-        // A copy of the seam's error (it may be shared by other waiters), saying what needed the file.
-        const neededBy = reasons[name];
-        if (neededBy && isFormatError(error)) throw Object.assign(new FormatError(error.failure), { neededBy });
-        throw error;
-      }
-      registerExtension(name, extension as never);
-    })
-  );
+/** Loading a set of slots from one seam: {@link createSlotLoader}'s result. */
+export interface SlotLoader<N extends ExtensionName> {
+  /**
+   * Download and register the named slots' chunks, side by side.
+   *
+   * @param reasons - What in the document needs each ({@link ExtensionPending.reasons}):
+   *   a failure carries it as `neededBy`, for the card.
+   * @throws {FormatError} (code `"chunk"`) when a chunk can't be downloaded,
+   *   as the seam's `getDecoder` does; nothing is kept, so the next call asks again.
+   */
+  load(names: Iterable<N>, reasons?: Partial<Record<N, string>>): Promise<void>;
+  /** Start loading the named slots' chunks without waiting (never rejects: the reader that needs them reports). */
+  prefetch(names: Iterable<N>): void;
 }
 
-/** Start loading the named slots' chunks without waiting (never rejects: the reader that needs them reports). */
-export function prefetchExtensions(names: Iterable<ExtensionName>): void {
-  const missing = [...names].filter((name) => !extensionSlot(name));
-  if (missing.length > 0) loadExtensions(missing).catch(() => undefined);
+/**
+ * The slot loader over one seam's `getDecoder`: this file's for the document
+ * side's slots, runtime-extensions.ts's for the runtime's.
+ */
+export function createSlotLoader<N extends ExtensionName>(getDecoder: (name: N) => Promise<unknown>): SlotLoader<N> {
+  async function load(names: Iterable<N>, reasons: Partial<Record<N, string>> = {}): Promise<void> {
+    await Promise.all(
+      [...new Set(names)].map(async (name) => {
+        if (extensionSlot(name)) return;
+        let extension: ExtensionSlots[N];
+        try {
+          extension = (await getDecoder(name)) as ExtensionSlots[N];
+        } catch (error) {
+          // A copy of the seam's error (it may be shared by other waiters), saying what needed the file.
+          const neededBy = reasons[name];
+          if (neededBy && isFormatError(error)) throw Object.assign(new FormatError(error.failure), { neededBy });
+          throw error;
+        }
+        registerExtension(name, extension as never);
+      })
+    );
+  }
+  function prefetch(names: Iterable<N>): void {
+    const missing = [...names].filter((name) => !extensionSlot(name));
+    if (missing.length > 0) load(missing).catch(() => undefined);
+  }
+  return { load, prefetch };
+}
+
+/** The document side's slots, from the document seam (formats/document-loaders.ts). */
+const documentSlots = createSlotLoader<DocumentExtensionName>((name) => getDecoder(name));
+
+/**
+ * Download and register the named document slots' chunks, side by side
+ * ({@link SlotLoader.load}).
+ */
+export const loadExtensions: SlotLoader<DocumentExtensionName>["load"] = documentSlots.load;
+
+/** Start loading the named document slots' chunks without waiting ({@link SlotLoader.prefetch}). */
+export const prefetchExtensions: SlotLoader<DocumentExtensionName>["prefetch"] = documentSlots.prefetch;
+
+/**
+ * The document slots `error` waits on, when it is an {@link ExtensionPending}
+ * this file can fill: a parse only ever needs document slots, and one naming
+ * a runtime slot is not the parser's to load.
+ */
+export function pendingDocumentSlots(error: unknown): ExtensionPending & { names: DocumentExtensionName[] } | undefined {
+  return isExtensionPending(error) && error.names.every(isDocumentExtension)
+    ? (error as ExtensionPending & { names: DocumentExtensionName[] })
+    : undefined;
 }
 
 /**
@@ -221,8 +260,9 @@ export function withExtensions<T>(parse: () => T, attempts = 3): T | Promise<T> 
   try {
     return parse();
   } catch (error) {
-    if (!isExtensionPending(error) || attempts <= 1) throw error;
-    return loadExtensions(error.names, error.reasons).then(() => withExtensions(parse, attempts - 1));
+    const pending = pendingDocumentSlots(error);
+    if (!pending || attempts <= 1) throw error;
+    return loadExtensions(pending.names, pending.reasons).then(() => withExtensions(parse, attempts - 1));
   }
 }
 
@@ -247,8 +287,8 @@ export function renderExtensionsLoading(value: unknown): Promise<void> | undefin
  * file; a `sun:` key. Only for starting downloads early ({@link prefetchExtensions}):
  * the parse decides.
  */
-export function extensionsNamedIn(text: string): ExtensionName[] {
-  const names: ExtensionName[] = [];
+export function extensionsNamedIn(text: string): DocumentExtensionName[] {
+  const names: DocumentExtensionName[] = [];
   if (typeof text !== "string") return names;
   if (/\b(?:classify|colorRamp)["']?\s*[:=.\]]/.test(text)) names.push("classify");
   if (

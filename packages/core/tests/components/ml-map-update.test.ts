@@ -1310,8 +1310,9 @@ layers:
 });
 
 
+// The slots load through the document seam (formats/document-loaders, ADR-002 decoders split step 4).
 describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () => {
-  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
+  const realGetDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
   let slots: { restore(): void };
   beforeEach(async () => {
     // As on a CDN page: nothing registered until a document needs it.
@@ -1319,13 +1320,13 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
   });
   afterEach(() => {
     slots.restore();
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder);
   });
 
-  const asked = () => vi.mocked(getDecoder).mock.calls.map(([name]) => name);
+  const asked = () => vi.mocked(getDocumentDecoder).mock.calls.map(([name]) => name);
   /** The named chunks can't be downloaded. */
   function block_(...names: string[]): void {
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
       names.includes(name)
         ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: `chunks/${name}.js`, detail: "offline" }))
         : realGetDecoder(name as never)) as never);
@@ -1336,7 +1337,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     });
 
   it("a document with neither renders in the same turn and asks for no chunk", () => {
-    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     const el = document.createElement("ml-map") as MLMap;
     el.setAttribute("config", JSON.stringify(block()));
     document.body.appendChild(el);
@@ -1345,7 +1346,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
   });
 
   it("a classify: document waits for chunks/classify.js, then renders it compiled", async () => {
-    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     const el = document.createElement("ml-map") as MLMap;
     el.setAttribute("config", JSON.stringify(classified()));
     document.body.appendChild(el);
@@ -1361,7 +1362,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
   });
 
   it("a config object with a cloud-native source waits for chunks/source-checks.js", async () => {
-    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     const el = document.createElement("ml-map") as MLMap;
     el.config = block({ sources: { pts: { type: "vector", url: "pmtiles://https://example.com/a.pmtiles" } }, layers: [] }) as any;
     document.body.appendChild(el);
@@ -1385,7 +1386,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     expect(card).toContain("(chunks/classify.js) couldn't be downloaded");
     expect(card).toContain("reload()");
     expect(seen.map((e) => e.type)).toEqual(["ml-map:error"]);
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder);
     await el.reload();
     await settle();
     expect(renderers).toHaveLength(1);
@@ -1399,7 +1400,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     document.body.appendChild(el);
     await settle();
     expect(el.querySelector(".ml-map-error")!.textContent).toContain("(chunks/classify.js) couldn't be downloaded");
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder);
     el.config = classified() as any;
     await settle();
     expect(renderers).toHaveLength(1);
@@ -1409,7 +1410,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
   function hold(name: string): () => void {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    vi.mocked(getDecoder).mockImplementation(((n: string) =>
+    vi.mocked(getDocumentDecoder).mockImplementation(((n: string) =>
       n === name ? gate.then(() => realGetDecoder(n as never)) : realGetDecoder(n as never)) as never);
     return release;
   }
@@ -1452,7 +1453,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     document.body.appendChild(el);
     await settle();
     expect(el.querySelector(".ml-map-error")!.textContent).toContain("chunks/classify.js");
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder);
     await el.reload();
     await settle();
     expect(renderers).toHaveLength(1);
@@ -1487,7 +1488,7 @@ describe("classify: and the source checks load on first use (ml-7qa.5 U2)", () =
     expect(result.errors?.[0]).toMatchObject({ kind: "chunk", message: expect.stringContaining("chunks/classify.js") });
     expect(seen.map((e) => e.type)).toEqual(["ml-map:update-rejected"]);
     expect(first().update).not.toHaveBeenCalled();
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder);
     await expect(el.update(JSON.stringify(classified()))).resolves.toMatchObject({ outcome: "applied" });
     expect(first().update.mock.calls[0]![0].layers[0].metadata["maplibre-yaml:classify"].field).toBe("pop");
   });

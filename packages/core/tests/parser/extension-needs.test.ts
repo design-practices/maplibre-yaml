@@ -8,16 +8,17 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 // The vitest setup fills the slots (tests/helpers/register-extensions.ts):
-// start from fresh modules, so these slots start empty and the decoders
-// mock below reaches every import.
+// start from fresh modules, so these slots start empty and the seam
+// mock below reaches every import. The slots these tests load are the
+// document side's, from the document seam (ADR-002 decoders split, step 4).
 vi.hoisted(() => vi.resetModules());
 
-vi.mock("../../src/formats/decoders", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
 
-import { getDecoder } from "../../src/formats/decoders";
+import { getDecoder } from "../../src/formats/document-loaders";
 import { FormatError, isFormatError } from "../../src/formats/errors";
 import { parseDocumentText, readDocumentTextNow } from "../../src/parser/document-text";
 import { extensionSlot, emptyExtensionSlotsForTests, ExtensionPending, registerClassifySchema } from "../../src/extension-slots";
