@@ -34,10 +34,10 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
   };
 });
 
-import { GridSourceManager, gridHost } from "../../src/renderer/grid-sources";
+import { GridSourceManager, gridReader, gridTransport } from "../../src/renderer/grid-sources";
 import { LayerManager } from "../../src/renderer/layer-manager";
 import { clearGridCache } from "../../src/formats/lib/grid";
-import type { GridLoadHost } from "../../src/renderer/grid-host";
+import type { Reader, Transport } from "../../src/formats/reader";
 import type { GridSource } from "../../src/schemas/source.schema";
 
 /** A test's own URL space: the chunk's decode cache is module level. */
@@ -58,7 +58,7 @@ const settle = async () => {
 };
 
 let fetchWhole: ReturnType<typeof vi.fn>;
-let host: GridLoadHost;
+let host: Reader;
 const callbacks = () => ({ onLoaded: vi.fn(), onError: vi.fn() });
 
 beforeEach(() => {
@@ -67,7 +67,8 @@ beforeEach(() => {
   holdImport();
   // Never answers: a download that started is what each test looks for.
   fetchWhole = vi.fn(() => new Promise(() => undefined));
-  host = { ...gridHost, fetchWhole: fetchWhole as unknown as GridLoadHost["fetchWhole"] };
+  // The grid manager's reader (ml-0vdf.9 U3) on a transport whose whole read is the stub.
+  host = gridReader({ ...gridTransport, fetchWhole: fetchWhole as unknown as Transport["fetchWhole"] });
 });
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -196,6 +196,7 @@ vi.mock("maplibre-gl", () => {
 
 vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/formats/decoders")>();
+  const realGetDecoder = real.getDecoder;
   const getDecoder = vi.fn(async (name: string) => {
     if (name === "flow") {
       if (fx.state.flowFails) {
@@ -204,8 +205,12 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
       return fx.flowChunk;
     }
     if (name === "grid") return fx.gridChunk;
-    return real.getDecoder(name as never);
+    return realGetDecoder(name as never);
   });
+  // The formats reader (ml-0vdf.9 U3) loads the grid chunk itself, and the setup file already
+  // loaded it (register-extensions → parser/source-checks → data/resolve-stac) bound to the real
+  // seam, before this mock existed: route the real seam through the same fake.
+  vi.spyOn(real, "getDecoder").mockImplementation(getDecoder as typeof real.getDecoder);
   return { ...real, getDecoder, prefetchDecoder: vi.fn((name: string) => void getDecoder(name).catch(() => undefined)) };
 });
 

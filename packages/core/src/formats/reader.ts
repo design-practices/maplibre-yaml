@@ -38,9 +38,10 @@
  * equal. Importing them from the formats side instead would be a document →
  * formats edge the boundary lint forbids.
  *
- * Types only, plus one constant the entry never reaches: importing this
- * module costs a page nothing. No caller yet (U2 builds the transports, U3
- * registers the kind); index.ts exports nothing from here until U3.
+ * Types only, plus one constant: importing this module costs a page
+ * nothing. The runtime's transport is renderer/transport.ts (U2), core's
+ * reader and its registration formats/reader-plugin.ts (U3); index.ts
+ * exports the interface and {@link FORMAT_FAILURE_CODES} from U3.
  */
 
 import type { FeatureCollection } from "geojson";
@@ -170,6 +171,16 @@ export interface Transport {
    * the error to report instead of fetching.
    */
   allowsUrl(url: string): Error | undefined;
+  /**
+   * Whether `url`'s host answers range requests from a compressed copy of
+   * the file, with or without a `Content-Encoding` that says so (jsDelivr's
+   * Cloudflare leg): its parts are then not the file's bytes. Asked only by
+   * a reader whose ranged read came back as the wrong bytes, before it
+   * retries with one whole read (which the platform decodes). `false` when
+   * it can't tell. Optional (added in reader U3): a transport without it
+   * gets no retry, and the reader reports the bytes as not the format.
+   */
+  rangesUnreadable?(url: string): Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------
