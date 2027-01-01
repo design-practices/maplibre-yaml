@@ -1,10 +1,13 @@
 /**
  * @file Map-level keys a story shares with a `type: map` document
- * @module @maplibre-yaml/core/scrollytelling
+ * @module @maplibre-yaml/core/schemas/story-map-keys
  *
  * @remarks
  * Its own module, free of zod, so both the schema and the DOM-free engine
- * can import it without the engine pulling the validator in.
+ * can import it without the engine pulling the validator in. It sits with
+ * the schemas (moved from `scrollytelling/keys.ts`, 2026-12-31, ml-0vdf.15)
+ * because the document package owns it (ADR-002): the story schema reads it,
+ * and the runtime's engine imports it from here.
  */
 
 /**

@@ -42,6 +42,11 @@ for (const r of results) {
   for (const m of r.messages) {
     if (m.ruleId !== "adr-002/boundaries") continue;
     const match = /a (\w+) file imports the (\w+) file `([^`]+)`( \((\w+)\))?/.exec(m.message);
+    if (!match && /has no destination/.test(m.message)) {
+      const file = relative(root, r.filePath).split("\\").join("/");
+      warnings.push({ file, line: m.line, from: "unmapped", to: "(no rule)", target: file, kind: "static" });
+      continue;
+    }
     warnings.push({
       file: relative(root, r.filePath).split("\\").join("/"),
       line: m.line,

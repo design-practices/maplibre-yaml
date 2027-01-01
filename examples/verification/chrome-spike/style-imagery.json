@@ -1,0 +1,19 @@
+{
+  "version": 8,
+  "name": "chrome-spike-imagery",
+  "_comment": "An imagery basemap stand-in for the chrome spike: the e2e server's synthetic landcover raster (/landcover/{z}/{x}/{y}.png, valley green to rock grey over relief), so the chrome is tested over a busy, mid-luminance ground without a network request.",
+  "glyphs": "/glyphs/{fontstack}/{range}.pbf",
+  "sources": {
+    "landcover": {
+      "type": "raster",
+      "tiles": ["/landcover/{z}/{x}/{y}.png"],
+      "tileSize": 256,
+      "minzoom": 0,
+      "maxzoom": 10
+    }
+  },
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#5c6b4a" } },
+    { "id": "landcover", "type": "raster", "source": "landcover" }
+  ]
+}

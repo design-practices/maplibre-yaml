@@ -1,0 +1,287 @@
+/*
+ * Chrome spike prototype stylesheet (ml-djax.2). Not shipped: this is the
+ * shape the runtime's adopted stylesheet will take, applied to today's
+ * legend through the data-part / data-state attributes core now carries.
+ *
+ * Three pieces, in cascade order from weakest to strongest:
+ *
+ *  1. @layer nolli.reset, nolli.base, nolli.theme — the chrome's own rules.
+ *     Layered, so any unlayered author rule outranks them by definition
+ *     (no specificity games to override the chrome), and :where() so even
+ *     a layered author rule does.
+ *  2. An UNLAYERED, @scope'd reset: [data-part], [data-part] * { all:
+ *     revert-layer }. A layered rule loses to every unlayered one, so a
+ *     page's global `summary { padding: 16px }` would deform the legend's
+ *     toggle no matter what the layers say. revert-layer from the implicit
+ *     outermost (unlayered) layer rolls each property back to the highest
+ *     named layer, i.e. to our theme/base. At (0,1,0) it beats element and
+ *     universal selectors (the hostile case) and loses to anything an author
+ *     writes with one more compound (`.page [data-part=toggle]`,
+ *     `ml-map [data-part]`) — which is the override path we want to keep.
+ *     Measured in e2e/chrome-spike.spec.ts with and without it.
+ *  3. The MapLibre skin, unlayered: MapLibre's control CSS is unlayered, so
+ *     ours must be too, after it in source order, at >= its specificity.
+ *     Guarded by @container not style(--ml-c-bg-1): a page that loads
+ *     maplibre-theme keeps its theme.
+ */
+
+@layer nolli.reset, nolli.base, nolli.theme;
+
+/* ---- 2. the unlayered scoped reset ------------------------------------ */
+
+@scope (ml-map:not([data-no-reset])) to ([slot]) {
+  [data-part],
+  [data-part] * {
+    all: revert-layer;
+  }
+}
+
+/* ---- 1. the chrome's layers ------------------------------------------- */
+
+@layer nolli.reset {
+  @scope (ml-map) to ([slot]) {
+    :where([data-part]) {
+      box-sizing: border-box;
+      margin: 0;
+    }
+    /* A <summary> toggle: no marker, no UA padding. */
+    :where([data-part="toggle"]) {
+      list-style: none;
+      padding: 0;
+      cursor: pointer;
+    }
+    :where([data-part="toggle"])::-webkit-details-marker {
+      display: none;
+    }
+  }
+}
+
+@layer nolli.base {
+  @scope (ml-map) to ([slot]) {
+    :where([data-part="root"]) {
+      display: block;
+      min-width: min(140px, 100%);
+      padding: var(--nolli-panel-padding-block) var(--nolli-panel-padding-inline);
+      font: var(--nolli-font-weight-regular) var(--nolli-type-size-s) / var(--nolli-type-leading-s) var(--nolli-font);
+      font-variant-numeric: tabular-nums;
+    }
+    :where([data-part="toggle"]) {
+      display: flex;
+      align-items: center;
+      gap: var(--nolli-space-2);
+      /* The toggle is the legend's one control: at least the hit area tall. */
+      min-height: var(--nolli-control-hit-area);
+      font-weight: var(--nolli-font-weight-strong);
+    }
+    :where([data-part="toggle"]) > span[aria-hidden] {
+      /* The chevron keeps core's inline geometry; only its turn is timed here. */
+      transition: transform var(--nolli-duration-quick);
+    }
+    :where([data-part="title"]) {
+      font-weight: var(--nolli-font-weight-strong);
+      margin-top: var(--nolli-space-1);
+    }
+    :where([data-part="group"]) {
+      display: grid;
+      gap: var(--nolli-space-1);
+      margin-top: var(--nolli-space-1);
+    }
+    :where([data-part="group-heading"]) {
+      font-weight: var(--nolli-font-weight-strong);
+      margin-top: var(--nolli-space-1);
+    }
+    :where([data-part="group-heading"]:first-child) {
+      margin-top: 0;
+    }
+    :where([data-part="item"]) {
+      display: flex;
+      align-items: center;
+      gap: var(--nolli-space-2);
+      min-height: var(--nolli-type-leading-s);
+    }
+    :where([data-part="swatch"]) {
+      display: inline-block;
+      flex: none;
+      width: var(--nolli-swatch-size, var(--nolli-legend-swatch-size));
+      height: var(--nolli-swatch-size, var(--nolli-legend-swatch-size));
+      background: var(--nolli-swatch-color, currentColor);
+      border-radius: 2px;
+    }
+    :where([data-part="swatch"].circle) {
+      border-radius: 50%;
+    }
+    :where([data-part="swatch"].line) {
+      width: var(--nolli-space-4);
+      height: var(--nolli-space-1);
+    }
+    :where([data-part="swatch"].icon) {
+      width: auto;
+      height: auto;
+      background: none;
+    }
+    :where([data-part="range"]) {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+@layer nolli.theme {
+  @scope (ml-map) to ([slot]) {
+    :where([data-part="root"]) {
+      background: var(--nolli-surface);
+      color: var(--nolli-text);
+      border-radius: var(--nolli-panel-radius);
+      box-shadow: var(--nolli-panel-ring);
+    }
+    :where([data-part="toggle"]):focus-visible {
+      outline: var(--nolli-focus-ring-width) solid var(--nolli-focus);
+      outline-offset: 2px;
+      border-radius: 2px;
+    }
+    :where([data-part="group-heading"]) {
+      color: var(--nolli-text);
+    }
+    :where([data-part="range"]) {
+      color: var(--nolli-text-muted);
+    }
+    /* Collapsed: the toggle is the whole panel; nothing else draws. */
+    :where([data-part="root"][data-state~="collapsed"]) {
+      min-width: 0;
+    }
+  }
+}
+
+/* ---- 3. the MapLibre skin (unlayered, guarded) ------------------------ */
+
+@container not style(--ml-c-bg-1) {
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-top-left .maplibregl-ctrl { margin: var(--nolli-corner-gap) 0 0 var(--nolli-corner-gap); }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: var(--nolli-corner-gap) var(--nolli-corner-gap) 0 0; }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 0 0 var(--nolli-corner-gap) var(--nolli-corner-gap); }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 var(--nolli-corner-gap) var(--nolli-corner-gap) 0; }
+
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group {
+    background: var(--nolli-surface);
+    border-radius: var(--nolli-panel-radius);
+    box-shadow: var(--nolli-panel-ring);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group:not(:empty) {
+    box-shadow: var(--nolli-panel-ring);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button {
+    box-sizing: border-box;
+    width: var(--nolli-control-size);
+    height: var(--nolli-control-size);
+    min-width: var(--nolli-control-size);
+    min-height: var(--nolli-control-size);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--nolli-text);
+    font: var(--nolli-font-weight-regular) var(--nolli-type-size-s) / var(--nolli-type-leading-s) var(--nolli-font);
+    line-height: 1;
+    outline: 0;
+    box-shadow: none;
+    transition: background-color var(--nolli-duration-quick);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button + button {
+    border-top: 1px solid var(--nolli-border);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:first-child {
+    border-radius: var(--nolli-panel-radius) var(--nolli-panel-radius) 0 0;
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:last-child {
+    border-radius: 0 0 var(--nolli-panel-radius) var(--nolli-panel-radius);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:only-child {
+    border-radius: var(--nolli-panel-radius);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:hover {
+    background: var(--nolli-surface-muted);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:focus-visible {
+    box-shadow: inset 0 0 0 var(--nolli-focus-ring-width) var(--nolli-focus);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  /* MapLibre's icons are black SVG data URIs; light-dark() cannot invert an
+     image, so the resolved mode on the host does. */
+  ml-map:not([data-no-skin])[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(1) hue-rotate(180deg);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-group button:disabled .maplibregl-ctrl-icon {
+    opacity: 0.35;
+  }
+
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-scale {
+    box-sizing: border-box;
+    background: var(--nolli-surface);
+    color: var(--nolli-text);
+    border: 2px solid var(--nolli-border);
+    border-top: 0;
+    border-radius: 0 0 var(--nolli-panel-radius) var(--nolli-panel-radius);
+    padding: 0 var(--nolli-space-1);
+    font: var(--nolli-font-weight-regular) var(--nolli-type-size-s) / var(--nolli-type-leading-s) var(--nolli-font);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The attribution control is a <details>/<summary> (compact) or a <div>:
+     the one MapLibre control a page's global details/summary rules reach. */
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-attrib {
+    box-sizing: border-box;
+    background: var(--nolli-surface);
+    color: var(--nolli-text);
+    border: 0;
+    border-radius: var(--nolli-panel-radius);
+    padding: 0 var(--nolli-space-1);
+    font: var(--nolli-font-weight-regular) var(--nolli-type-size-s) / var(--nolli-type-leading-s) var(--nolli-font);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-attrib.maplibregl-compact {
+    padding: 0;
+    min-height: var(--nolli-control-hit-area);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-attrib a {
+    color: var(--nolli-accent);
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-attrib-button {
+    box-sizing: border-box;
+    width: var(--nolli-control-hit-area);
+    height: var(--nolli-control-hit-area);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--nolli-panel-radius);
+    box-shadow: none;
+    list-style: none;
+    letter-spacing: normal;
+    text-transform: none;
+    font-size: 0;
+    background-color: transparent;
+  }
+  ml-map:not([data-no-skin]) .maplibregl-ctrl-attrib-button::-webkit-details-marker {
+    display: none;
+  }
+  ml-map:not([data-no-skin])[data-theme="dark"] .maplibregl-ctrl-attrib-button {
+    filter: invert(1);
+  }
+}
+
+/* Reduced motion: the tokens already zero both durations; this covers any
+   transition the skin or the chrome names outright. */
+@media (prefers-reduced-motion: reduce) {
+  ml-map [data-part],
+  ml-map [data-part] *,
+  ml-map .maplibregl-ctrl button {
+    transition: none;
+  }
+}

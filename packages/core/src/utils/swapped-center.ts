@@ -14,7 +14,10 @@
  * (ml-aot.71): there the places span the distance, so nothing is "far off".
  */
 
-import type { Bounds } from "../interactions/geometry-bounds";
+// The corner form of map bounds, `[[w, s], [e, n]]`: the same shape
+// interactions/geometry-bounds names `Bounds`, taken from the document-side
+// bounds helper so this file depends on nothing under interactions/ (ADR-002).
+import type { CornerBounds as Bounds } from "./bounds";
 
 /** The bounding box of some [lng, lat] points, or `null` for none. */
 export function boundsOfPoints(points: ReadonlyArray<readonly [number, number]>): Bounds | null {

@@ -1,0 +1,46 @@
+/*
+ * A hostile page stylesheet: the global element rules a real embedding page
+ * might carry (a CSS reset gone wrong, a theme that styles every <button>,
+ * a "* { font-family }"). Unlayered on purpose: a layered rule would lose
+ * to this by definition, so the chrome's survival is the unlayered, scoped
+ * `revert-layer` reset's doing. Loaded by index.html with ?hostile=1.
+ */
+* {
+  box-sizing: content-box;
+  font-family: "Comic Sans MS", "Chalkboard SE", cursive;
+}
+button {
+  padding: 20px;
+  font-size: 18px;
+  min-height: 48px;
+  min-width: 90px;
+  border-radius: 999px;
+  background: hotpink;
+  border: 3px solid red;
+  color: yellow;
+  box-shadow: 0 0 0 6px lime;
+}
+summary {
+  font-size: 24px;
+  padding: 16px;
+  list-style: disc inside;
+  background: hotpink;
+  min-height: 48px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+details {
+  border: 4px dashed red;
+  padding: 20px;
+  background: yellow;
+  color: purple;
+  border-radius: 24px;
+  margin: 30px;
+}
+div {
+  line-height: 2.5;
+}
+span {
+  display: block;
+  margin: 10px;
+}

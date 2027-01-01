@@ -24,7 +24,7 @@
  * `new MapRenderer(...)`.
  */
 
-import type { StacHost, StacLimits } from "../renderer/stac-host";
+import type { StacHost, StacLimits } from "../formats/stac-host";
 import type { StacResolution, StacSourceType } from "../formats/lib/stac";
 import { getDecoder } from "../formats/decoders";
 import { fetchWhole } from "../formats/http";

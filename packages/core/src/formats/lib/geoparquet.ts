@@ -65,7 +65,7 @@ import { decompressLz4, decompressLz4Raw } from "hyparquet-compressors/src/lz4.j
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet/src/index.js";
 import type { Tail } from "../http";
 import type { LoadMode } from "../detect";
-import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from "../../renderer/cloud-host";
+import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from "../cloud-host";
 import type { WholeFileTooLarge } from "../../renderer/cloud-sources";
 import type { Projection, ProjInput } from "./proj";
 import { isGeographicCode, isLonLatCrs } from "../crs";
