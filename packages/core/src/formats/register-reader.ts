@@ -10,19 +10,17 @@
  * slot's, and the values bundle; every other formats file imports the
  * document side as types only.
  *
- * Imported by the npm root entry (index.ts), for the consumers that hold a
- * network of their own: the CLI, an editor, the checked phase of
- * validation (U4). The map's own path does not import it, so no CDN payload
- * carries a `Reader` (its `probe` and `readFeatures` would cost the
- * `source-checks` chunk about 1.4 KB gzip): the map and `resolveStacSources`
- * build the grid and STAC chunks' hosts from the runtime transport with the
- * same builders the reader uses (formats/cloud-readers.ts).
+ * Imported wherever a reader is built: the map's grid sources
+ * (renderer/grid-sources), `resolveStacSources` (data/resolve-stac, the
+ * `source-checks` chunk on a CDN page) and the npm root entry (index.ts),
+ * which also serves the consumers with a network of their own: the CLI, an
+ * editor, the checked phase of validation (U4).
  */
 
 import { plugin, registerPlugin, READER_PROTOCOL } from "../plugins";
 import { documentSideValues } from "./document-side-values";
 import { useDocumentSide } from "./document-side";
-import { formatsReader } from "./reader-plugin";
+import { formatsReader, loadStacChunk } from "./reader-plugin";
 import type { Reader, ReaderOptions, ReaderPlugin, Transport } from "./reader";
 
 useDocumentSide(documentSideValues);
@@ -59,6 +57,17 @@ function readerInUse(): ReaderPlugin {
  */
 export function hostReader(transport: Transport, options?: ReaderOptions): Reader {
   return readerInUse().createReader(transport, options);
+}
+
+/**
+ * Load the `stac` chunk now, when core's reader is the one in use: what lets
+ * `resolveStacSources` report a chunk that can't load once, for every
+ * source, before it reads anything (the next call downloads it again).
+ *
+ * @internal
+ */
+export async function prepareStac(): Promise<void> {
+  if (readerInUse() === formatsReader) await loadStacChunk();
 }
 
 export { formatsReader };

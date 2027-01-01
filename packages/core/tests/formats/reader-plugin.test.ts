@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { CORE_READER, formatsReader, hostReader } from "../../src/formats/register-reader";
+import { gridHostFrom } from "../../src/formats/cloud-readers";
+import * as entry from "../../src/index";
 import { plugin, registerPlugin, resetPluginsForTests, READER_PROTOCOL, type Registered } from "../../src/plugins";
 import { createRuntimeTransport } from "../../src/renderer/transport";
 import { FormatError } from "../../src/formats/errors";
@@ -34,7 +36,7 @@ const ASSETS = join(HERE, "../../../../docs/public/gallery-assets");
 const GRIDS = join(HERE, "../../../../examples/verification/null-earth/data");
 const bytesOf = (rel: string) => readFileSync(join(ASSETS, rel));
 
-type Mode = "ranges" | "gzip-copy" | "not-found";
+type Mode = "ranges" | "gzip-copy" | "not-found" | "no-range";
 let server: Server;
 let origin = "";
 const requests: { method: string; path: string; range?: string }[] = [];
@@ -55,7 +57,8 @@ beforeAll(async () => {
       return;
     }
     const size = body.byteLength;
-    const m = /^bytes=(\d*)-(\d*)$/.exec(range ?? "");
+    // `no-range`: ignores `Range:`, as `python -m http.server` does.
+    const m = mode === "no-range" ? null : /^bytes=(\d*)-(\d*)$/.exec(range ?? "");
     if (!m) {
       if (mode === "gzip-copy") {
         // The whole file, declared compressed: the platform decodes it.
@@ -222,6 +225,23 @@ describe("probe: a file's header through Transport.open", () => {
     expect(requests.map((r) => r.method)).toEqual(["GET"]);
   });
 
+  it("a host that ignores ranges: the tail read finds no ranges, then one whole read under the cap", async () => {
+    const probe = await reader().probe(at("cloud-native/elevation.cog.tif", "no-range"));
+    expect(probe).toMatchObject({ format: "cog", size: bytesOf("cloud-native/elevation.cog.tif").byteLength });
+    expect(requests.map((r) => `${r.method} ${r.range ?? "whole"}`)).toEqual(["GET bytes=-65536", "GET whole"]);
+  });
+
+  it("over the read cap, the whole-read fallbacks say why ranges failed, with the size", async () => {
+    const capped = formatsReader.createReader(transport(), { limits: { read: { max: 1000 } } });
+    expect(await failureOf(capped.probe(at("cloud-native/elevation.cog.tif", "no-range")))).toMatchObject({ code: "no-range", format: "cog" });
+    expect(await failureOf(capped.probe(at("cloud-native/districts.fgb", "gzip-copy")))).toMatchObject({ code: "encoded-range", format: "flatgeobuf" });
+  });
+
+  it("a transport whose rangesUnreadable rejects gets no retry: the bytes are reported as not the format", async () => {
+    const t = { ...transport(), rangesUnreadable: () => Promise.reject(new Error("HEAD failed")) };
+    expect(await failureOf(reader(t).probe(at("cloud-native/districts.fgb", "gzip-copy")))).toMatchObject({ code: "not-format" });
+  });
+
   it("a URL the policy refuses is refused before any request", async () => {
     const refused = createRuntimeTransport({ baseUrl: `${origin}/`, capabilities: () => policy(["https://elsewhere.org"]) });
     await expect(reader(refused).probe(at("cloud-native/districts.fgb"))).rejects.toMatchObject({ name: "OriginRefused" });
@@ -286,6 +306,46 @@ describe("decodeGrid and resolveStac: the chunks' hosts built from the transport
     const fresh = `${at("stac/catalog.json")}?walk=2`;
     await expect(reader(refused).resolveStac({ href: fresh, collection: "raster/imagery", item: "r1" }, { sourceType: "raster" })).rejects.toMatchObject({ name: "OriginRefused" });
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("the reader's policy against the chunks' page-wide caches", () => {
+  const geometry = { nx: 360, ny: 181, lo1: -180, la1: 90, dx: 1, dy: 1 };
+  const wind = { encoding: "rg-uv", range: [-40, 40], grid: geometry, units: "m/s", nodata: { channel: "b", below: 128 } } as const;
+
+  it("a catalog the page already fetched is still asked of the reader's policy (the chunk's memo is page-wide)", async () => {
+    const href = `${at("stac/catalog.json")}?walk=3`;
+    await reader().resolveStac({ href, collection: "raster/imagery", item: "r1" }, { sourceType: "raster" });
+    requests.length = 0;
+    const refused = createRuntimeTransport({ baseUrl: `${origin}/`, capabilities: () => policy(["https://elsewhere.org"]) });
+    await expect(reader(refused).resolveStac({ href, collection: "raster/imagery", item: "r1" }, { sourceType: "raster" })).rejects.toMatchObject({ name: "OriginRefused" });
+    expect(requests).toHaveLength(0);
+  });
+
+  it("decodeGrid asks the policy before the chunk's page-wide field cache", async () => {
+    const refused = createRuntimeTransport({ baseUrl: `${origin}/`, capabilities: () => policy(["https://elsewhere.org"]) });
+    await expect(reader(refused).decodeGrid(at("grids/2026111400-f000-wind-10m.png"), { spec: wind as never })).rejects.toMatchObject({ name: "OriginRefused" });
+    expect(requests).toHaveLength(0);
+  });
+
+  it("the grid host keeps a URL it can't resolve as written (no page, no base)", () => {
+    expect(gridHostFrom(createRuntimeTransport()).absoluteUrl("frames/f000.png")).toBe("frames/f000.png");
+  });
+});
+
+describe("the package entry", () => {
+  it("exports the reader interface's values and registers core's reader", () => {
+    expect(entry.READER_PROTOCOL).toBe(1);
+    expect(entry.FORMAT_FAILURE_CODES).toContain("no-range");
+    expect(entry.plugin<ReaderPlugin>("reader")?.name).toBe(CORE_READER);
+  });
+});
+
+describe("cancelling a read", () => {
+  it("readFeatures rejects with the caller's abort, not a format failure", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(reader().readFeatures(at("cloud-native/districts.fgb"), { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 

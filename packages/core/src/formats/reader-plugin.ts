@@ -92,9 +92,12 @@ async function classified<T>(read: () => Promise<T>, format: CloudFormat, url: s
   }
 }
 
+/** The failure code `error` carries, if it is a format failure. */
+const failureOf = (error: unknown) => (error as { failure?: FormatFailure } | null)?.failure;
+
 /** Whether `error` says the bytes are not the format (the compressed-copy retry's cue). */
 const wrongBytes = (error: unknown) => {
-  const code = (error as { failure?: FormatFailure } | null)?.failure?.code;
+  const code = failureOf(error)?.code;
   return code === "not-format" || code === "compressed";
 };
 
@@ -153,7 +156,8 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
       // The buffer's own failures are classified already; the rest are the library's.
       if (isFormatError(error) || isAbortError(error)) throw error;
       const detail = String((error as Error | null)?.message ?? error);
-      throw formatError(/magic number/i.test(detail) ? { code: "not-format", format: "pmtiles", url } : { code: "read", format: "pmtiles", url, detail });
+      // As the map's reader buckets them (formats/lib/pmtiles `classifyPmtilesError`).
+      throw formatError(/magic number|spec version/i.test(detail) ? { code: "not-format", format: "pmtiles", url } : { code: "read", format: "pmtiles", url, detail });
     }
     const encoding = PMTILES_ENCODING[header.tileType];
     return { header, ...(encoding ? { encoding } : {}) };
@@ -186,14 +190,38 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
   return {
     async probe(url, hint) {
       const format = formatOf(url, hint);
-      const buffer = classifiedBuffer(await classified(() => transport.open(url), format, url), format, url);
+      /**
+       * The header from one whole read under the read cap, when ranges can't
+       * serve it (`why`): a host that ignores them, or one that answers them
+       * from a compressed copy. Over the cap it is `why`, as the map's readers
+       * word it, with the size.
+       */
+      const fromWhole = async (why: "no-range" | "encoded-range") => {
+        let bytes: ArrayBuffer;
+        try {
+          bytes = await whole(url, format, readLimits().max);
+        } catch (error) {
+          const failure = failureOf(error);
+          if (failure?.code !== "too-large") throw error;
+          throw formatError({ code: why, format, url, ...(failure.size !== undefined ? { size: failure.size } : {}) });
+        }
+        return { format, size: bytes.byteLength, ...(await HEADERS[format](inMemory(bytes), url)) };
+      };
+      let buffer: AsyncBuffer;
+      try {
+        buffer = classifiedBuffer(await classified(() => transport.open(url), format, url), format, url);
+      } catch (error) {
+        if (failureOf(error)?.code === "no-range") return fromWhole("no-range");
+        throw error;
+      }
       try {
         return { format, size: buffer.byteLength, ...(await HEADERS[format](buffer, url)) };
       } catch (error) {
+        if (failureOf(error)?.code === "no-range") return fromWhole("no-range");
         // A host that serves ranges from a compressed copy: one whole read, which the platform decodes.
-        if (!wrongBytes(error) || !(await transport.rangesUnreadable?.(url))) throw error;
-        const bytes = await whole(url, format, readLimits().max);
-        return { format, size: bytes.byteLength, ...(await HEADERS[format](inMemory(bytes), url)) };
+        // A transport that can't tell (or fails to) gets no retry.
+        if (!wrongBytes(error) || !(await transport.rangesUnreadable?.(url).catch(() => false))) throw error;
+        return fromWhole("encoded-range");
       }
     },
 
@@ -210,18 +238,35 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
     async resolveStac(ref: StacRef, o: StacOptions = {}) {
       const { resolveStac } = await getDecoder("stac");
       const limits = { ...defaults.stac, ...o.limits };
+      // The chunk fetches each document once per page, so a catalog another
+      // transport read first is asked of this one's policy here, not at fetch.
+      const root = transport.allowsUrl(transport.absoluteUrl(ref.href, o.base));
+      if (root) throw root;
       // Without a `sourceType` the walk needs `asset:` to choose; otherwise it reports that no asset fits.
-      return resolveStac(ref, o.sourceType as StacSourceType, stacHostFrom(transport, limits), o.signal);
+      const resolution = await resolveStac(ref, o.sourceType as StacSourceType, stacHostFrom(transport, limits), o.signal);
+      // The asset itself (ml-k8l).
+      const refused = transport.allowsUrl(resolution.url);
+      if (refused) throw refused;
+      return resolution;
     },
 
     decodeGrid(url: string, o: GridOptions) {
       const host = gridHostFrom(transport, { ...defaults.grid, ...o.limits });
+      // The chunk's field cache is page-wide: a file another transport read first is asked of this one's policy here.
+      const safe = host.safeUrl(url);
+      const refused = safe === null ? undefined : transport.allowsUrl(host.absoluteUrl(safe));
+      if (refused) return Promise.reject(refused);
       // The runtime passes the whole source (its `cache:` too); the chunk reads `url` from it.
       const source = ((o.spec as Partial<GridSource>).url === url ? o.spec : { ...o.spec, url }) as GridSource;
       if (gridChunk) return gridChunk.loadGrid(source, host, o.signal);
       return getDecoder("grid").then((chunk) => (gridChunk = chunk).loadGrid(source, host, o.signal));
     },
   };
+}
+
+/** The `stac` chunk, loaded now (formats/register-reader `prepareStac`). @internal */
+export async function loadStacChunk(): Promise<void> {
+  await getDecoder("stac");
 }
 
 /**
