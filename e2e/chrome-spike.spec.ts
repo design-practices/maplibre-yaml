@@ -313,7 +313,9 @@ test("a hostile page stylesheet (global button, summary, *, details, div, span r
   await page.screenshot({ path: join(SHOTS, "light-light-hostile-no-reset.png") });
   expect(leaked.toggle.box.height).toBeGreaterThan(clean.toggle.box.height + 20);
   expect(leaked.toggle.fontSize).toBe("24px");
-  expect(leaked.root.fontFamily).toMatch(/Comic Sans/);
+  // Since ml-djax.5 core's own chrome sheet reverts the legend box's properties (font among them)
+  // whatever the page does, so the hostile `*` font no longer reaches the panel even with this page's reset off.
+  expect(leaked.root.fontFamily).toBe(clean.root.fontFamily);
   console.log(
     `[chrome-spike] hostile leak without the reset: toggle ${clean.toggle.box.width.toFixed(0)}x${clean.toggle.box.height.toFixed(0)} → ` +
       `${leaked.toggle.box.width.toFixed(0)}x${leaked.toggle.box.height.toFixed(0)}; panel ${clean.root.box.width.toFixed(0)}x${clean.root.box.height.toFixed(0)} → ` +

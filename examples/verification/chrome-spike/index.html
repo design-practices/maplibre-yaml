@@ -221,6 +221,9 @@ layers:
         if (stripped.has(el) || el.closest("[slot]")) continue; // once each; never an author's slot
         stripped.add(el);
         const css = el.getAttribute("style") ?? "";
+        // Since ml-djax.5 the legend's box and swatches carry no inline geometry,
+        // only the swatch's custom properties: those are kept as they are.
+        if (/^\s*(--[\w-]+\s*:[^;]*;?\s*)*$/.test(css)) continue;
         el.removeAttribute("style");
         if (el.dataset.part === "swatch") {
           const color = COLOR.exec(css)?.[1];

@@ -102,10 +102,13 @@ html { --nolli-font: "Geist Variable", var(--nolli-font-family-system); }
 ```
 
 Force a mode on one host with `color-scheme: dark` (or `light`); every
-`light-dark()` pair follows. The runtime chrome will adopt the same stylesheet
-once per document (`document.adoptedStyleSheets`, per §4c of the brainstorm);
-until then the legend spike page (`examples/verification/chrome-spike/`) is
-the reference consumer.
+`light-dark()` pair follows. The runtime chrome adopts its own rules once per
+document (`document.adoptedStyleSheets`, per §4c of the brainstorm; core's
+`renderer/chrome-sheet.ts`) and reads these tokens through `var()` with
+today's values as fallbacks, so a page opts in by loading `nolli.css` and
+marking the host `data-nolli`. `e2e/chrome-sheet.spec.ts` is the reference
+check; the legend spike page (`examples/verification/chrome-spike/`) remains
+as the measured prototype.
 
 References stay live in the CSS: a semantic token that references a primitive
 is emitted as `var(--nolli-…)`, so overriding `--nolli-space-2` on the host
