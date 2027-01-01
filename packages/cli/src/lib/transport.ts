@@ -62,6 +62,13 @@ export interface NodeTransport {
   fetchWhole(url: string, options: NodeBoundedOptions): Promise<ArrayBuffer>;
   /** The whole body, parsed as JSON. */
   fetchJson(url: string, options: NodeBoundedOptions): Promise<unknown>;
+  /**
+   * The file's first `length` bytes (fewer for a shorter file), from one
+   * request whose body is read only that far: a server that ignores
+   * `Range:` sends the whole file, and the rest is cancelled. Not part of
+   * core's `Transport`: the COG header check at export (`cog-refs.ts`).
+   */
+  fetchHead(url: string, options: NodeTransportCallOptions & { length: number }): Promise<Uint8Array>;
   /** `href` against `base`, else the transport's `baseUrl` (default: the working directory). */
   absoluteUrl(href: string, base?: string): string;
   /** `undefined` for an http(s) or `file:` URL, else the error to report. */
@@ -120,6 +127,25 @@ async function readCapped(response: Response, max: number): Promise<ArrayBuffer>
   return out.buffer;
 }
 
+/** A response body's first `length` bytes (fewer when it ends sooner); the rest is cancelled. */
+async function readPrefix(response: Response, length: number): Promise<Uint8Array> {
+  const out = new Uint8Array(length);
+  let at = 0;
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return new Uint8Array(await response.arrayBuffer()).subarray(0, length);
+  }
+  while (at < length) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const part = value.subarray(0, length - at);
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  await reader.cancel().catch(() => undefined);
+  return out.subarray(0, at);
+}
+
 /** The CLI's transport (see the file note). */
 export function createNodeTransport(options: NodeTransportOptions = {}): NodeTransport {
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
@@ -134,17 +160,11 @@ export function createNodeTransport(options: NodeTransportOptions = {}): NodeTra
     if (refused) throw refused;
   };
 
-  const whole = async (url: string, { maxBytes, signal }: NodeBoundedOptions, accept?: string): Promise<ArrayBuffer> => {
-    guard(url);
-    if (isFile(url)) {
-      const path = fileURLToPath(url);
-      const { size } = await stat(path);
-      if (size > maxBytes) throw tooLarge(size);
-      return ownBuffer(await readFile(path));
-    }
+  /** One `GET` under the timeout and the caller's signal; an error status rejects with `status` and `statusText`. */
+  const get = async (url: string, signal: AbortSignal | undefined, headers?: Record<string, string>): Promise<Response> => {
     const response = await (options.fetch ?? fetch)(url, {
       signal: requestSignal(AbortSignal.timeout(timeoutMs), signal),
-      ...(accept ? { headers: { accept } } : {}),
+      ...(headers ? { headers } : {}),
     });
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
@@ -153,7 +173,18 @@ export function createNodeTransport(options: NodeTransportOptions = {}): NodeTra
         statusText: response.statusText,
       });
     }
-    return readCapped(response, maxBytes);
+    return response;
+  };
+
+  const whole = async (url: string, { maxBytes, signal }: NodeBoundedOptions, accept?: string): Promise<ArrayBuffer> => {
+    guard(url);
+    if (isFile(url)) {
+      const path = fileURLToPath(url);
+      const { size } = await stat(path);
+      if (size > maxBytes) throw tooLarge(size);
+      return ownBuffer(await readFile(path));
+    }
+    return readCapped(await get(url, signal, accept ? { accept } : undefined), maxBytes);
   };
 
   return {
@@ -177,6 +208,14 @@ export function createNodeTransport(options: NodeTransportOptions = {}): NodeTra
     fetchWhole: (url, bounded) => whole(url, bounded),
     async fetchJson(url, bounded) {
       return JSON.parse(new TextDecoder().decode(await whole(url, bounded, JSON_ACCEPT))) as unknown;
+    },
+    async fetchHead(url, { length, signal }) {
+      guard(url);
+      if (isFile(url)) {
+        return withFileBuffer(fileURLToPath(url), async (file) => new Uint8Array(await file.slice(0, length)));
+      }
+      const response = await get(url, signal, { Range: `bytes=0-${length - 1}` });
+      return readPrefix(response, length);
     },
     absoluteUrl(href, base) {
       return new URL(href, base ?? options.baseUrl ?? pathToFileURL(process.cwd() + sep).href).href;

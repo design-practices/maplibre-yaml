@@ -76,7 +76,7 @@ export function decodeFeatureFile(
  *
  * @throws When no candidate exists, naming the first few tried.
  */
-function locate(url: string, documentPath?: string): { href: string; path?: string } {
+export function locate(url: string, documentPath?: string): { href: string; path?: string } {
   if (/^https?:\/\//i.test(url)) return { href: url };
   const candidates = localDataCandidates(url, documentPath);
   const found = candidates.find((path) => existsSync(path));
@@ -130,7 +130,8 @@ export function createDataLoader(documentPath?: string): ClassifyDataLoader {
     }
     const { href, path } = locate(url, documentPath);
     try {
-      return await nodeTransport.fetchJson(href, NO_CAP);
+      // fetchWhole, not fetchJson: a classify data load has never sent the STAC reads' `Accept`.
+      return JSON.parse(new TextDecoder().decode(await nodeTransport.fetchWhole(href, NO_CAP))) as unknown;
     } catch (error) {
       if (path !== undefined) throw new Error(`${path} is not valid JSON (${(error as Error).message})`);
       if ((error as Error | null)?.name === 'SyntaxError') throw new Error('the response is not JSON');

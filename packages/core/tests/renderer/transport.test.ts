@@ -29,7 +29,15 @@ const SMALL = "cloud-native/districts.parquet"; // 13 KB: inside one tail
 const JSON_DOC = "stac/catalog.json";
 const bytesOf = (rel: string) => new Uint8Array(readFileSync(join(ASSETS, rel)));
 
-type Mode = "ranges" | "no-range" | "fastly";
+/**
+ * - `ranges`: serves ranges (the default); `no-range`: ignores them;
+ * - `fastly`: a suffix longer than the file is 416 with the size;
+ * - `status`, `whole`, `short`: the first (suffix) range is served, any
+ *   later range is a 503, a 200 with the whole file, or one byte short;
+ * - `chunked`: a 200 streamed with no `Content-Length`.
+ * An inverted range (`bytes=10-9`) is 416, as real servers answer it.
+ */
+type Mode = "ranges" | "no-range" | "fastly" | "status" | "whole" | "short" | "chunked";
 let server: Server;
 let origin = "";
 const requests: { path: string; range?: string }[] = [];
@@ -48,7 +56,21 @@ beforeAll(async () => {
       return;
     }
     const size = body.byteLength;
+    if (mode === "chunked") {
+      res.writeHead(200);
+      for (let at = 0; at < size; at += 4096) res.write(body.subarray(at, at + 4096));
+      res.end();
+      return;
+    }
     const m = mode === "no-range" ? null : /^bytes=(\d*)-(\d*)$/.exec(range ?? "");
+    if (m && m[1] !== "" && (mode === "status" || mode === "whole")) {
+      if (mode === "status") {
+        res.writeHead(503).end();
+        return;
+      }
+      res.writeHead(200, { "content-length": size }).end(body);
+      return;
+    }
     if (!m) {
       res.writeHead(200, { "content-length": size });
       res.end(req.method === "HEAD" ? undefined : body);
@@ -67,6 +89,15 @@ beforeAll(async () => {
     } else {
       start = Number(m[1]);
       end = Math.min(m[2] === "" ? size - 1 : Number(m[2]), size - 1);
+      if (end < start) {
+        res.writeHead(416, { "content-range": `bytes */${size}` }).end();
+        return;
+      }
+      if (mode === "short") {
+        res.writeHead(206, { "content-range": `bytes ${start}-${end}/${size}` });
+        res.end(body.subarray(start, end));
+        return;
+      }
     }
     res.writeHead(206, { "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
     res.end(body.subarray(start, end + 1));
@@ -109,6 +140,20 @@ describe("the runtime transport", () => {
     expect(requests).toEqual([]);
   });
 
+  it("rejects a slice before the tail the server answers wrongly: its status, the whole file, or a short part", async () => {
+    await expect((await transport.open(at(COG, "status"))).slice(0, 10)).rejects.toMatchObject({ status: 503 });
+    await expect((await transport.open(at(COG, "whole"))).slice(0, 10)).rejects.toMatchObject({ code: "no-range" });
+    await expect((await transport.open(at(COG, "short"))).slice(0, 10)).rejects.toMatchObject({ code: "short-read" });
+  });
+
+  it("answers an empty slice before the tail without a request", async () => {
+    const file = await transport.open(at(COG));
+    requests.length = 0;
+    expect((await file.slice(10, 10)).byteLength).toBe(0);
+    expect((await file.slice(20, 5)).byteLength).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
   it("rejects `no-range` for a file bigger than a tail from a server that ignores ranges", async () => {
     await expect(transport.open(at(COG, "no-range"))).rejects.toMatchObject({ name: "RangeReadError", code: "no-range" });
   });
@@ -139,9 +184,14 @@ describe("the runtime transport", () => {
     await expect(gated.fetchWhole(at(SMALL), { maxBytes: 1e6 })).rejects.toMatchObject({ name: "OriginRefused" });
     await expect(gated.fetchJson(at(JSON_DOC), { maxBytes: 1e6 })).rejects.toMatchObject({ name: "OriginRefused" });
     expect(requests).toEqual([]);
-    // The policy is read at call time.
+    // The policy is read at call time, by every request a buffer makes too.
     current = policy([origin]);
     expect(gated.allowsUrl(at(JSON_DOC))).toBeUndefined();
+    const file = await gated.open(at(COG));
+    current = policy(["https://tiles.example.org"]);
+    requests.length = 0;
+    await expect(file.slice(0, 10)).rejects.toMatchObject({ name: "OriginRefused" });
+    expect(requests).toEqual([]);
   });
 
   it("resolves a relative href against `base`, else its own base URL", () => {
@@ -175,6 +225,23 @@ describe("the CLI transport", () => {
     await expect(transport.open(at(COG, "no-range"))).rejects.toMatchObject({ code: "no-range" });
     await expect(transport.fetchWhole(at(SMALL), { maxBytes: 10 })).rejects.toMatchObject({ name: "BodyTooLarge" });
     await expect(transport.fetchJson(at("missing.json"), { maxBytes: 100 })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("stops a streamed body with no Content-Length at the cap", async () => {
+    const want = bytesOf(COG);
+    expect(new Uint8Array(await transport.fetchWhole(at(COG, "chunked"), { maxBytes: want.length }))).toEqual(want);
+    await expect(transport.fetchWhole(at(COG, "chunked"), { maxBytes: 10_000 })).rejects.toMatchObject({ name: "BodyTooLarge" });
+  });
+
+  it("reads a head: one range request, a server that ignores ranges cut short, a file:", async () => {
+    const want = bytesOf(COG);
+    requests.length = 0;
+    expect(await transport.fetchHead(at(COG), { length: 1024 })).toEqual(want.slice(0, 1024));
+    expect(requests).toEqual([{ path: `/${COG}`, range: "bytes=0-1023" }]);
+    expect(await transport.fetchHead(at(COG, "no-range"), { length: 1024 })).toEqual(want.slice(0, 1024));
+    expect(await transport.fetchHead(at(COG, "chunked"), { length: 5000 })).toEqual(want.slice(0, 5000));
+    expect(await transport.fetchHead(fileUrl(SMALL), { length: 1e6 })).toEqual(bytesOf(SMALL));
+    await expect(transport.fetchHead(at("missing.tif"), { length: 10 })).rejects.toMatchObject({ status: 404 });
   });
 
   it("refuses any scheme but http(s) and file:", async () => {

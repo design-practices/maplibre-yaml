@@ -92,7 +92,12 @@ export function createRuntimeTransport(options: RuntimeTransportOptions = {}): T
         // The host sent (or would have to send) the whole file, and it is
         // bigger than a tail: no ranges from this host. The reader falls back.
         if (error instanceof BodyTooLarge) {
-          throw rangeError(`${url}: the server can't serve range requests, so only the whole file could be read`, "no-range");
+          throw rangeError(
+            error.ranges === false
+              ? `${url}: the server ignores range requests, so only the whole file could be read`
+              : `${url}: the server's range replies can't be placed in the file (compressed, or no size), so only the whole file could be read`,
+            "no-range"
+          );
         }
         throw error;
       }
@@ -101,7 +106,11 @@ export function createRuntimeTransport(options: RuntimeTransportOptions = {}): T
         byteLength: size,
         async slice(begin: number, end?: number): Promise<ArrayBuffer> {
           const [from, to] = bounds(size, begin, end);
-          if (from >= tailStart) return tailBytes.slice(from - tailStart, to - tailStart);
+          if (to === from) return new ArrayBuffer(0);
+          if (from >= tailStart && to <= tailStart + tailBytes.byteLength) {
+            return tailBytes.slice(from - tailStart, to - tailStart);
+          }
+          guard(url);
           const response = await fetch(url, { ...init, headers: { Range: `bytes=${from}-${to - 1}` } });
           if (!response.ok) {
             discardBody(response);

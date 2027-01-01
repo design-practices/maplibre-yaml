@@ -14,46 +14,23 @@
  * export's contract note about the plugin stands, and nothing is guessed.
  */
 
-import { existsSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { cogRuntimeDraws, readCogHeader, type EmitWarning } from '@maplibre-yaml/core';
-import { localDataCandidates } from './data-loader.js';
+import { locate } from './data-loader.js';
 import { nodeTransport } from './transport.js';
 
 /** The bytes a COG header fits in (the reader's own first read). */
 const HEAD_BYTES = 64 * 1024;
 
-/**
- * The largest file read whole for its header when the server ignores
- * `Range:` (`python -m http.server`). Past it the header isn't read, and a
- * header that isn't read is not reported.
- */
-const WHOLE_FALLBACK_BYTES = 16 * 1024 * 1024;
-
 /** Reads up to `length` bytes from the start of a file (injectable for tests). */
 export type HeadReader = (url: string, length: number, documentPath?: string) => Promise<Uint8Array>;
 
 /**
- * The default reader, through the CLI's transport: one ranged read of an
- * http(s) URL (the whole file, up to {@link WHOLE_FALLBACK_BYTES}, from a
- * server that ignores ranges); otherwise the first existing local
- * candidate.
+ * The default reader, through the CLI's transport: one ranged request for
+ * an http(s) URL (a server that ignores ranges: its first bytes, the rest
+ * cancelled); otherwise the first existing local candidate.
  */
-export const defaultHeadReader: HeadReader = async (url, length, documentPath) => {
-  let href = url;
-  if (!/^https?:\/\//i.test(url)) {
-    const found = localDataCandidates(url, documentPath).find((file) => existsSync(file));
-    if (!found) throw new Error('no file found');
-    href = pathToFileURL(found).href;
-  }
-  try {
-    const file = await nodeTransport.open(href);
-    return new Uint8Array(await file.slice(0, Math.min(length, file.byteLength)));
-  } catch (error) {
-    if ((error as { code?: unknown } | null)?.code !== 'no-range') throw error;
-    return new Uint8Array(await nodeTransport.fetchWhole(href, { maxBytes: WHOLE_FALLBACK_BYTES })).subarray(0, length);
-  }
-};
+export const defaultHeadReader: HeadReader = async (url, length, documentPath) =>
+  nodeTransport.fetchHead(locate(url, documentPath).href, { length });
 
 /** The file a `cog://` URL names: the scheme and the plugin's `#` options removed. */
 export function cogFileUrl(url: string): string {
