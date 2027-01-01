@@ -12,21 +12,32 @@ import { classifyRecordOf, isPending, type ClassifyRecord } from '../classify/re
 import { isExtensionPending, requireExtension } from '../extension-slots';
 import type { ClassifyConfig } from '../schemas/classify.schema';
 import { CHEVRON_STYLE, CHROME_BOX } from './chrome-style';
+import { addChromeRules, type ChromeRule } from './chrome-sheet';
 import { consoleWarn } from '../brand';
 
 /**
- * Inline base styles: the chrome's shared box (chrome-style.ts). Core ships
- * no stylesheet, so without these the legend rendered as bare text and every
- * swatch was a 0x0 span. Inline (not a stylesheet) for the same reason the
- * params panel is: nothing to load, and an author `slot="legend"` replaces it.
+ * The legend's box and swatch geometry (ml-djax.5), in the chrome sheet
+ * (chrome-sheet.ts) rather than inline: the shared box of chrome-style.ts
+ * (MapLibre's 4 px radius and 2 px ring, 8/12 padding, 12 px system type)
+ * and 12 px swatches, each value a `--nolli-*` token with today's value as
+ * its fallback, so a page without the token stylesheet computes exactly
+ * what the inline styles did. A swatch keeps its colour (and a graduated
+ * circle its size) on the element as `--nolli-swatch-color` /
+ * `--nolli-swatch-size`. Rules key off the legend's own classes, not
+ * `@scope (ml-map)`: the same markup draws in a story's pinned legend and in
+ * a plain div when MapRenderer is used without the element.
  */
-const LEGEND_BOX_STYLE = `display:block;${CHROME_BOX}min-width:min(140px, 100%);`;
-
-const SYMBOL_STYLE = {
-  circle: 'display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;',
-  square: 'display:inline-block;flex:none;width:12px;height:12px;border-radius:2px;',
-  line: 'display:inline-block;flex:none;width:16px;height:3px;border-radius:2px;',
-} as const;
+const LEGEND_RULES: ChromeRule[] = [
+  // The box is the same declarations the inline style carried.
+  ['.maplibre-legend', `display:block;${CHROME_BOX}min-width:min(140px, 100%)`],
+  // On a token host: the surface, text and type tokens (the rest equal the box).
+  [':where(.nolli,[data-nolli]) .maplibre-legend', 'font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))'],
+  ['.legend-symbol', 'display:inline-block;flex:none;width:var(--nolli-swatch-size,12px);height:var(--nolli-swatch-size,12px);border-radius:2px;background:var(--nolli-swatch-color)'],
+  ['.legend-symbol.circle', 'border-radius:50%'],
+  ['.legend-symbol.line', 'width:16px;height:3px'],
+  // An icon swatch had no inline style: the browser's own span.
+  ['.legend-symbol.icon', 'display:inline;flex:0 1 auto;width:auto;height:auto;border-radius:0'],
+];
 
 type Layer = z.infer<typeof LayerSchema>;
 type LegendConfig = z.infer<typeof LegendConfigSchema>;
@@ -126,8 +137,10 @@ export class LegendBuilder {
     //
     // `data-part` names each piece of the legend's anatomy and `data-state`
     // / `data-kind` its state (chrome design system, ml-djax §4a): hooks for
-    // a stylesheet, beside the classes and inline styles, which stay.
-    let html = `<details class="maplibre-legend" data-part="root" data-state="${config?.collapsed ? "collapsed" : "open"}" style="${LEGEND_BOX_STYLE}"${config?.collapsed ? "" : " open"}>`;
+    // a stylesheet, beside the classes. The box and swatch geometry are in
+    // the chrome sheet (LEGEND_RULES); the toggle, heading and per-item
+    // layout still write their styles inline.
+    let html = `<details class="maplibre-legend" data-part="root" data-state="${config?.collapsed ? "collapsed" : "open"}"${config?.collapsed ? "" : " open"}>`;
     html += `<summary class="legend-title" data-part="toggle" style="cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px;list-style:none;">${escapeHtml(this.strings('maplibre-yaml.Legend.Title'))}<span aria-hidden="true" style="${CHEVRON_STYLE}"></span></summary>`;
     if (heading) {
       html += `<div class="legend-heading" data-part="title" style="font-weight:600;margin-top:4px;">${escapeHtml(heading)}</div>`;
@@ -138,6 +151,7 @@ export class LegendBuilder {
     }
     html += '</div></details>';
 
+    addChromeRules(LEGEND_RULES);
     el.innerHTML = html;
     const details = el.querySelector('details');
     const turn = () => {
@@ -176,6 +190,8 @@ export class LegendBuilder {
    * for a host that puts them in its own panel (a story's pinned legend).
    */
   itemsHTML(items: LegendEntry[]): string {
+    // A story's panel lives outside any <ml-map>: the swatches need the sheet there too.
+    addChromeRules(LEGEND_RULES);
     return `<div class="legend-items" data-part="group">${items.map((item) => this.renderItem(item)).join('')}</div>`;
   }
 
@@ -194,12 +210,9 @@ export class LegendBuilder {
 
     // A graduated circle's swatch is drawn at its class's size, centred in a
     // fixed-width cell so the labels stay aligned.
-    const sized = (kind: 'circle' | 'line' | 'square') =>
-      item.size !== undefined && kind === 'circle'
-        ? `${SYMBOL_STYLE[kind]}width:${item.size}px;height:${item.size}px;`
-        : SYMBOL_STYLE[kind];
     const swatch = (kind: 'circle' | 'line' | 'square') => {
-      const span = `<span class="legend-symbol ${kind}" data-part="swatch" style="background:${escapeHtml(item.color)};${sized(kind)}"></span>`;
+      const size = item.size !== undefined && kind === 'circle' ? `;--nolli-swatch-size:${item.size}px` : '';
+      const span = `<span class="legend-symbol ${kind}" data-part="swatch" style="--nolli-swatch-color:${escapeHtml(item.color)}${size}"></span>`;
       return item.size !== undefined
         ? `<span class="legend-symbol-cell" style="display:inline-flex;flex:none;justify-content:center;align-items:center;width:${this.cellWidth}px;">${span}</span>`
         : span;
