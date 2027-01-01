@@ -36,7 +36,7 @@ import type { GridLimits, StacLimits, Transport } from "./reader";
 import type { GridSource } from "../schemas/source.schema";
 
 /** The document side's failure factory (see ./document-side). */
-const formatError = (failure: FormatFailure) => documentSide().formatError(failure);
+export const formatError = (failure: FormatFailure) => documentSide().formatError(failure);
 
 // One class on the page (see ./whole-file); cloud-sources re-exports it from here.
 export { WholeFileTooLarge };

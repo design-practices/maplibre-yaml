@@ -3,7 +3,7 @@
  * @module @maplibre-yaml/core/formats/document-side-values
  *
  * @description
- * Document side (FILE_RULES). The failure factory, format detection, the
+ * Classified on the document side (scripts/lib/adr-002-package-map.mjs). The failure factory, format detection, the
  * URL scheme check, the console wording and the property-name record, as
  * one {@link DocumentSide} object that the runtime (renderer/cloud-sources)
  * and core's reader registration (formats/register-reader) hand the formats

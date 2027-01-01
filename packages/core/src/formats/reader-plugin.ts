@@ -37,7 +37,8 @@ import type { FeatureCollection } from "geojson";
 import { getDecoder, type Decoders } from "./decoders";
 import type { CloudFormat } from "./detect";
 import type { FormatFailure } from "./errors";
-import { cloudReaders, gridHostFrom, sizeLimits, stacHostFrom } from "./cloud-readers";
+import { cloudReaders, formatError, gridHostFrom, sizeLimits, stacHostFrom } from "./cloud-readers";
+import { HEADER_BYTES } from "./cog";
 import { documentSide } from "./document-side";
 import type { SizeLimits } from "./cloud-host";
 import type { StacSourceType } from "./lib/stac";
@@ -57,7 +58,6 @@ import type {
 } from "./reader";
 
 /** The document side's failure factory (see ./document-side). */
-const formatError = (failure: FormatFailure) => documentSide().formatError(failure);
 const isAbortError = (error: unknown) => documentSide().isAbortError(error);
 const isFormatError = (error: unknown) => documentSide().isFormatError(error);
 
@@ -114,9 +114,6 @@ const inMemory = (bytes: ArrayBuffer): AsyncBuffer => ({ byteLength: bytes.byteL
 // probe: a file's header facts through Transport.open
 // ---------------------------------------------------------------------------
 
-/** The first read of a TIFF header: a GDAL COG's whole header fits (the CLI reads the same). */
-const TIFF_HEAD_BYTES = 64 * 1024;
-
 /** A PMTiles archive's tile types that name a vector encoding (its spec's `TileType`). */
 const PMTILES_ENCODING: Record<number, Probe["encoding"]> = { 1: "mvt", 6: "mlt" };
 
@@ -136,7 +133,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
       start: offset,
       bytes: new Uint8Array(await buffer.slice(offset, Math.min(offset + length, buffer.byteLength))),
     });
-    const parts = [await read(0, TIFF_HEAD_BYTES)];
+    const parts = [await read(0, HEADER_BYTES)];
     // An "IFD last" GeoTIFF keeps its directory at the end: a few more reads at most.
     for (let reads = 0; reads < 4; reads++) {
       const header = readCogHeaderParts(parts);
