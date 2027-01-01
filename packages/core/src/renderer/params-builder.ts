@@ -124,8 +124,9 @@ function sliderText(raw: string, language: string | undefined): string {
  * rule of the same weight wins by order.
  */
 const PANEL = ".ml-map-params:where(:not(.ml-map-playback))";
-/** A checkbox row: a boolean parameter's (`toggle`) or a layer's visibility (`layer`). */
-const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle],[data-kind=layer])";
+/** The checkbox kinds: a boolean parameter's (`toggle`) and a layer's visibility (`layer`). */
+const CHECKBOX_KINDS = "[data-kind=toggle],[data-kind=layer]";
+const CHECKBOX_ROW = `.ml-map-params-row:where(${CHECKBOX_KINDS})`;
 
 /**
  * The panel's box and its rows' geometry (ml-djax.9), in the chrome sheet
@@ -146,7 +147,7 @@ const PARAMS_RULES: ChromeRule[] = [
   [CHECKBOX_ROW, "display:flex;gap:6px;align-items:center;min-height:24px;margin:0"],
   // A caption over its control. Beside a checkbox it stays unstyled, as it
   // was: plain text the page's own rules reach.
-  [".ml-map-params-row:where(:not([data-kind=toggle],[data-kind=layer]))>.ml-map-params-label", "display:block;font-weight:600"],
+  [`.ml-map-params-row:where(:not(${CHECKBOX_KINDS}))>.ml-map-params-label`, "display:block;font-weight:600"],
   [".ml-map-params-row>:where(select,[type=range])", "width:100%;display:block"],
   [".ml-map-params-notice", "max-width:200px;color:#666"],
 ];
