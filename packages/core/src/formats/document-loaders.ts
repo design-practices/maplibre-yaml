@@ -52,10 +52,14 @@ export type DocumentDecoders = SeamModules<typeof DOCUMENT_LOADERS>;
 export type DocumentDecoderName = keyof DocumentDecoders;
 
 /**
- * This table's loader (formats/seam.ts, where each is documented): the same
- * four as formats/decoders.ts exports, over this table and its own cache.
+ * This table's seam (formats/seam.ts, where each function is documented), over
+ * this table and its own cache. formats/decoders.ts answers for these names
+ * through this object; the document side imports the functions below.
  */
-export const { getDecoder, chunkFailure, foreignChunk, prefetchDecoder } = createSeam(DOCUMENT_LOADERS);
+export const documentSeam = createSeam(DOCUMENT_LOADERS);
+
+/** The same four as formats/decoders.ts exports, for this table. */
+export const { getDecoder, chunkFailure, foreignChunk, prefetchDecoder } = documentSeam;
 
 /** Whether `name` is one of this table's: what formats/decoders.ts routes here. */
 export function isDocumentDecoder(name: string): name is DocumentDecoderName {

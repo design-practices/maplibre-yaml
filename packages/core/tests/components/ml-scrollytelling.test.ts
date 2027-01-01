@@ -781,10 +781,17 @@ describe("stories in any format (U4)", () => {
 
   it("the TOML reader can't be downloaded: one card naming it, and no map", async () => {
     mute("error");
+    // A `.toml` src: the ingest prefetches the reader through the runtime seam
+    // (formats/decoders, which delegates) and a rejected prefetch is the card; the
+    // parser would read through the document seam. Both fail here, since a spy on
+    // one seam does not see a call that enters through the other (see
+    // ml-map-update.test.ts, gateTomlReader).
+    const offline = () => Promise.reject(new FormatError({ code: "chunk", format: "toml" as never, url: "chunks/toml.js", detail: "offline" }));
+    vi.mocked(getDecoder).mockImplementation(((name: string) => (name === "toml" ? offline() : realGetDecoder(name as never))) as never);
     vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
-      name === "toml"
-        ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: "chunks/toml.js", detail: "offline" }))
-        : realGetDocumentDecoder(name as never)) as never);
+      name === "toml" ? offline() : realGetDocumentDecoder(name as never)) as never);
+    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     vi.stubGlobal("fetch", vi.fn(tomlResponse));
     const el = document.createElement("ml-scrollytelling");
     el.setAttribute("src", "stories/ring.toml");
@@ -794,6 +801,9 @@ describe("stories in any format (U4)", () => {
     expect(card).toContain("Couldn't read the TOML document");
     expect(card).toContain("the TOML reader (chunks/toml.js) couldn't be downloaded");
     expect(el.querySelector("ml-map")).toBeNull();
+    // The card came from the rejected prefetch, the path a page takes: the parse never ran.
+    expect(vi.mocked(getDecoder)).toHaveBeenCalledWith("toml");
+    expect(vi.mocked(getDocumentDecoder)).not.toHaveBeenCalledWith("toml");
   });
 
   it("a story object with classify: waits for chunks/classify.js (ml-7qa.5 U2): the card when it can't be downloaded, the story once it can", async () => {
@@ -879,15 +889,25 @@ describe("stories in any format (U4)", () => {
 // a story waiting on the TOML reader never lands over a newer story.
 describe("stories in any format: one ingest path, the newest wins (KTD8)", () => {
   const STORY_TOML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fixtures/toml/story.toml"), "utf8");
-  const realGetDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
-  afterEach(() => vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder));
+  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
+  const realGetDocumentDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
+  afterEach(() => {
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDocumentDecoder);
+  });
 
-  /** Hold the TOML reader's download until `release()`. */
+  /**
+   * Hold the TOML reader's download until `release()`, through either seam:
+   * the ingest's prefetch for a `.toml` src (formats/decoders) and the
+   * parser's read (formats/document-loaders).
+   */
   function holdTomlReader(): () => void {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
       name === "toml" ? gate.then(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
+    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
+      name === "toml" ? gate.then(() => realGetDocumentDecoder(name as never)) : realGetDocumentDecoder(name as never)) as never);
     return release;
   }
   const chapterIds = (el: Element) => [...el.querySelectorAll<HTMLElement>(".scrolly-chapter")].map((s) => s.dataset.chapterId);

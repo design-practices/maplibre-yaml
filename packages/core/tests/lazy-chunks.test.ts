@@ -2,8 +2,9 @@
  * @file On-demand readers and the update engine (ml-7qa.5, 0.9; ml-4ug, 0.10): what the builds emit
  *
  * @description
- * The format libraries behind the seam (src/formats/decoders.ts), and the
- * live-documents update engine that rides the same seam (KTD10), must not
+ * The format libraries behind the seam files (`SEAM_FILES` below: the runtime's
+ * src/formats/decoders.ts and the document side's src/formats/document-loaders.ts),
+ * and the live-documents update engine that rides the same seam (KTD10), must not
  * be in the main bundle of either build:
  *
  * - CDN: `register.browser.js` statically imports nothing but `maplibre-gl`
@@ -334,6 +335,9 @@ describe("the seam", () => {
     // Every on-demand library has markers, so the "not in the main bundle"
     // checks below cover all of them.
     expect(Object.keys(LIBRARY_MARKERS).sort()).toEqual([...SEAM_NAMES].sort());
+    // A name is declared in one seam file only (tsup.config.ts refuses a second declaration;
+    // this list, read the same way, must agree with it).
+    expect(new Set(SEAM_NAMES).size).toBe(SEAM_NAMES.length);
   });
 
   it("the update engine's sources import core modules as types only, and never emitter/ or export/ (KTD10)", () => {

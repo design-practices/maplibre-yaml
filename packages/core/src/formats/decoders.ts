@@ -1,5 +1,5 @@
 /**
- * @file The one seam every on-demand library is reached through
+ * @file The runtime's seam: the on-demand libraries and core-code chunks a running map reaches
  * @module @maplibre-yaml/core/formats/decoders
  *
  * @description
@@ -88,16 +88,10 @@ import type { CloudFormat } from "./detect";
 import type { FormatError } from "./errors";
 // The loading machinery (cache, retry, the chunk and foreign-chunk notices) is the
 // document side's (formats/seam.ts, ADR-002 decoders split step 2); this file keeps the tables.
-import { createSeam, reimport, type SeamModules } from "./seam";
+import { createSeam, reimport, type Seam, type SeamLoaders, type SeamModules } from "./seam";
 // The document side's own table (step 3): `toml` and `convert` live there, and
-// this file's loader still answers for them (see below).
-import {
-  chunkFailure as documentChunkFailure,
-  foreignChunk as documentForeignChunk,
-  getDecoder as getDocumentDecoder,
-  isDocumentDecoder,
-  type DocumentDecoders,
-} from "./document-loaders";
+// this file's exports still answer for them (see `seamFor` below).
+import { documentSeam, isDocumentDecoder, type DocumentDecoders } from "./document-loaders";
 
 /**
  * What core calls in the `cog` chunk (formats/lib/cog.ts), named
@@ -215,9 +209,6 @@ const LOADERS = {
   ...CORE_LOADERS,
 } satisfies Record<string, () => Promise<unknown>>;
 
-/** The names this table loads itself. */
-type RuntimeDecoderName = keyof typeof LOADERS;
-
 /**
  * The library module behind each on-demand name: this table's, and the
  * document side's (`toml`, `convert`) that {@link getDecoder} still answers for.
@@ -234,17 +225,22 @@ const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geopa
 const seam = createSeam(LOADERS, WORDED_READERS);
 
 /**
+ * The seam that answers for `name`: the document side's own
+ * (formats/document-loaders.ts) for `toml` and `convert`, this table's for
+ * every other name. For one release this file's exports serve both tables,
+ * so runtime callers of the two need no change (ADR-002 decoders split,
+ * step 3); when the delegation goes, this is the one line to remove.
+ */
+const seamFor = (name: DecodedFormat): Seam<SeamLoaders> => (isDocumentDecoder(name) ? documentSeam : seam);
+
+/**
  * The on-demand library for `name`, downloaded on first use and shared by
  * every map on the page; rejects with a `chunk` `FormatError` when its file
  * can't be downloaded, and the next call downloads it again (under a
- * `?retry=` URL where the browser named it). A document-side name (`toml`,
- * `convert`) is answered by its own seam (formats/document-loaders.ts): for
- * one release this entry point serves both tables, so runtime callers of
- * the two need no change (ADR-002 decoders split, step 3).
+ * `?retry=` URL where the browser named it).
  */
 export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F]> {
-  const pending = isDocumentDecoder(name) ? getDocumentDecoder(name) : seam.getDecoder(name as RuntimeDecoderName);
-  return pending as Promise<Decoders[F]>;
+  return seamFor(name).getDecoder(name) as Promise<Decoders[F]>;
 }
 
 /**
@@ -255,12 +251,12 @@ export function getDecoder<F extends DecodedFormat>(name: F): Promise<Decoders[F
  * @internal
  */
 export function chunkFailure(name: DecodedFormat, error: unknown, file?: string): FormatError {
-  return isDocumentDecoder(name) ? documentChunkFailure(name, error, file) : seam.chunkFailure(name, error, file);
+  return seamFor(name).chunkFailure(name, error, file);
 }
 
 /** The `chunk` `FormatError` for `name`'s file when it is from another maplibre-yaml version. */
 export function foreignChunk(name: DecodedFormat): FormatError {
-  return isDocumentDecoder(name) ? documentForeignChunk(name) : seam.foreignChunk(name);
+  return seamFor(name).foreignChunk(name);
 }
 
 /** Start downloading `name`'s module without waiting; never rejects. */
