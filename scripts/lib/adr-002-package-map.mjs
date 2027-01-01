@@ -37,6 +37,9 @@ export const FILE_RULES = [
   // link's contract strings it reads: formats/host-link.ts is a leaf of constants (the key, the
   // error name, the foreign-chunk detail); the CDN-build mechanism itself is scripts/host-link.ts
   [/^formats\/(seam|host-link)\.ts$/, "D"],
+  // the document side's own seam table (decoders split step 3): `toml` and `convert`; in formats/
+  // because the build resolves a chunk spec relative to that directory
+  [/^formats\/document-loaders\.ts$/, "D"],
   // runtime-side files inside formats
   [/^formats\/(cog-runtime|decoders)\.ts$/, "R"],
   [/^formats\/lib\/flow\//, "R"],

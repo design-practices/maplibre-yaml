@@ -43,10 +43,10 @@ if (process.env.CI && !built) {
 
 /**
  * The seam files, relative to `src/`: the list `SEAMS` in tsup.config.ts
- * (ADR-002 decoders split, step 1). Their `import()`s are the chunks, so they
+ * (ADR-002 decoders split, steps 1 and 3). Their `import()`s are the chunks, so they
  * are the one place the main bundle may reach chunk code.
  */
-const SEAM_FILES = ["formats/decoders.ts"];
+const SEAM_FILES = ["formats/decoders.ts", "formats/document-loaders.ts"];
 
 /** A seam file's text with its comments removed, as tsup.config.ts reads it. */
 const seamSource = (file: string) =>

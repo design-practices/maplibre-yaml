@@ -72,9 +72,15 @@ vi.mock("../../src/renderer/map-renderer", () => ({
   }),
 }));
 
-// The TOML reader's download, failed per test (U4); the real chunk otherwise.
+// The runtime seam's chunks (classify), failed per test (U2); the real chunk otherwise.
 vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+  return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
+});
+// The document side's seam (formats/document-loaders, ADR-002 decoders split step 3):
+// the TOML reader is held or failed per test through it; the real chunk otherwise.
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
 
@@ -85,6 +91,7 @@ import { registerMLScrollytelling, MLScrollytelling } from "../../src/components
 import { MapRenderer } from "../../src/renderer/map-renderer";
 import { YAMLParser } from "../../src/parser/yaml-parser";
 import { getDecoder } from "../../src/formats/decoders";
+import { getDecoder as getDocumentDecoder } from "../../src/formats/document-loaders";
 import { FormatError } from "../../src/formats/errors";
 
 const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -712,7 +719,11 @@ describe("goToChapter() before the story has arrived (review P2-2)", () => {
 describe("stories in any format (U4)", () => {
   const STORY_TOML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fixtures/toml/story.toml"), "utf8");
   const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
-  afterEach(() => vi.mocked(getDecoder).mockImplementation(realGetDecoder));
+  const realGetDocumentDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
+  afterEach(() => {
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDocumentDecoder);
+  });
   /** Wait for the chapters or the card (the TOML reader is a dynamic import). */
   const settled = async (el: Element) => {
     for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter, .scrolly-error"); i++) await settle(5);
@@ -770,10 +781,10 @@ describe("stories in any format (U4)", () => {
 
   it("the TOML reader can't be downloaded: one card naming it, and no map", async () => {
     mute("error");
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
       name === "toml"
         ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: "chunks/toml.js", detail: "offline" }))
-        : realGetDecoder(name as never)) as never);
+        : realGetDocumentDecoder(name as never)) as never);
     vi.stubGlobal("fetch", vi.fn(tomlResponse));
     const el = document.createElement("ml-scrollytelling");
     el.setAttribute("src", "stories/ring.toml");
@@ -868,14 +879,14 @@ describe("stories in any format (U4)", () => {
 // a story waiting on the TOML reader never lands over a newer story.
 describe("stories in any format: one ingest path, the newest wins (KTD8)", () => {
   const STORY_TOML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fixtures/toml/story.toml"), "utf8");
-  const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
-  afterEach(() => vi.mocked(getDecoder).mockImplementation(realGetDecoder));
+  const realGetDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
+  afterEach(() => vi.mocked(getDocumentDecoder).mockImplementation(realGetDecoder));
 
   /** Hold the TOML reader's download until `release()`. */
   function holdTomlReader(): () => void {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
       name === "toml" ? gate.then(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
     return release;
   }
@@ -926,17 +937,17 @@ describe("stories in any format: one ingest path, the newest wins (KTD8)", () =>
     const el = document.createElement("ml-scrollytelling") as MLScrollytelling;
     document.body.appendChild(el);
     const release = holdTomlReader();
-    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     el.story = STORY_TOML;
     el.setAttribute("config", STORY_TOML);
     el.story = STORY_TOML;
     await settle();
-    expect(vi.mocked(getDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
+    expect(vi.mocked(getDocumentDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
     expect(el.story).toBeNull();
     release();
     for (let i = 0; i < 200 && !el.querySelector(".scrolly-chapter, .scrolly-error"); i++) await settle(5);
     expect(el.story?.id).toBe("ring-of-fire");
-    expect(vi.mocked(getDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
+    expect(vi.mocked(getDocumentDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
   });
 });
 

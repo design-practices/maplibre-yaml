@@ -26,6 +26,12 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
 });
+// The document side's seam (formats/document-loaders, ADR-002 decoders split step 3):
+// the TOML reader is held or failed per test through it; the real chunk otherwise.
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
+  return { ...actual, getDecoder: vi.fn(actual.getDecoder) };
+});
 
 /** Whether author hints show on the page (the dev-only policy): toggled per test. */
 let hintsOn = true;
@@ -167,6 +173,7 @@ vi.mock("../../src/renderer/map-renderer", () => ({
 import { MLMap } from "../../src/components/ml-map";
 import { MapRenderer } from "../../src/renderer/map-renderer";
 import { getDecoder } from "../../src/formats/decoders";
+import { getDecoder as getDocumentDecoder } from "../../src/formats/document-loaders";
 import { FormatError } from "../../src/formats/errors";
 import type { MLMapProps } from "../../src/react";
 
@@ -1085,23 +1092,38 @@ layers: []
 });
 
 describe("documents in any format: one ingest path, the newest wins (JSON and TOML, U4)", () => {
+  // The TOML reader is asked for through two seams (ADR-002 decoders split, step 3):
+  // the parser through the document one (formats/document-loaders), the ingest's
+  // prefetch for a `.toml` URL through the runtime one (formats/decoders, which
+  // delegates). A spy on one seam cannot see a call entering through the other (the
+  // module a mock factory's importOriginal loads binds to unmocked dependencies), so
+  // the hold and the block go through both, and each assertion reads the seam its
+  // call enters through.
   const realGetDecoder = vi.mocked(getDecoder).getMockImplementation()!;
-  afterEach(() => vi.mocked(getDecoder).mockImplementation(realGetDecoder));
+  const realGetDocumentDecoder = vi.mocked(getDocumentDecoder).getMockImplementation()!;
+  const restoreTomlReader = () => {
+    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    vi.mocked(getDocumentDecoder).mockImplementation(realGetDocumentDecoder);
+  };
+  afterEach(restoreTomlReader);
+  /** `toml` through either seam is answered by `answer(real)`; every other name as before. */
+  function gateTomlReader(answer: (real: () => Promise<unknown>) => Promise<unknown>): void {
+    vi.mocked(getDecoder).mockImplementation(((name: string) =>
+      name === "toml" ? answer(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
+    vi.mocked(getDocumentDecoder).mockImplementation(((name: string) =>
+      name === "toml" ? answer(() => realGetDocumentDecoder(name as never)) : realGetDocumentDecoder(name as never)) as never);
+  }
 
   /** Hold the TOML reader's download until `release()`. */
   function holdTomlReader(): () => void {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
-      name === "toml" ? gate.then(() => realGetDecoder(name as never)) : realGetDecoder(name as never)) as never);
+    gateTomlReader((real) => gate.then(real));
     return release;
   }
   /** The TOML reader can't be downloaded. */
   function blockTomlReader(): void {
-    vi.mocked(getDecoder).mockImplementation(((name: string) =>
-      name === "toml"
-        ? Promise.reject(new FormatError({ code: "chunk", format: name as never, url: "chunks/toml.js", detail: "offline" }))
-        : realGetDecoder(name as never)) as never);
+    gateTomlReader(() => Promise.reject(new FormatError({ code: "chunk", format: "toml" as never, url: "chunks/toml.js", detail: "offline" })));
   }
 
   const TOML = (id: string, zoom = 9) => `type = "map"
@@ -1201,7 +1223,7 @@ layers:
     expect(el.getRenderer()).toBe(first());
     expect(first().update).not.toHaveBeenCalled();
     // The same text again is tried again (the reader may download now).
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    restoreTomlReader();
     await expect(el.update(TOML("m", 4))).resolves.toMatchObject({ outcome: "applied" });
     expect(first().update).toHaveBeenCalledTimes(1);
   });
@@ -1220,7 +1242,7 @@ layers:
     expect(card).toContain("reload()");
     expect(card).not.toContain("Other layers are unaffected");
     expect(seen.map((e) => e.type)).toEqual(["ml-map:error"]);
-    vi.mocked(getDecoder).mockImplementation(realGetDecoder);
+    restoreTomlReader();
     await el.reload();
     await settle();
     expect(renderers).toHaveLength(1);
@@ -1268,7 +1290,7 @@ layers:
   it("while TOML text is being read, el.config is the last applied document; the same text twice starts one read", async () => {
     const { el } = await mounted();
     const release = holdTomlReader();
-    vi.mocked(getDecoder).mockClear();
+    vi.mocked(getDocumentDecoder).mockClear();
     const text = TOML("next", 4);
     el.config = text;
     expect(el.config?.id).toBe("m");
@@ -1276,7 +1298,7 @@ layers:
     const joined = el.update(text);
     await settle();
     expect(el.config?.id).toBe("m");
-    expect(vi.mocked(getDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
+    expect(vi.mocked(getDocumentDecoder).mock.calls.filter((c) => c[0] === "toml")).toHaveLength(1);
     release();
     await expect(joined).resolves.toMatchObject({ outcome: "applied" });
     expect(first().update).toHaveBeenCalledTimes(1);

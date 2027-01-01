@@ -10,7 +10,8 @@ import { workerSourcePlugin } from "./scripts/worker-source";
 // ---------------------------------------------------------------------------
 // On-demand format libraries (ml-7qa.5)
 //
-// Every `name: () => import("spec")` line in the seam (src/formats/decoders.ts)
+// Every `name: () => import("spec")` line in a seam file (src/formats/decoders.ts,
+// src/formats/document-loaders.ts)
 // becomes a file of its own in both builds, so a page downloads the library
 // only when a document uses that format:
 //
@@ -37,7 +38,7 @@ import { workerSourcePlugin } from "./scripts/worker-source";
  * tests/lazy-chunks.test.ts and tests/build/strip-describe.test.ts read the
  * same list.
  */
-const SEAMS = ["src/formats/decoders.ts"];
+const SEAMS = ["src/formats/decoders.ts", "src/formats/document-loaders.ts"];
 
 /** A seam file's text with its comments removed (the doc block's example, the reserved lines don't count). */
 const seamSource = (file: string) =>

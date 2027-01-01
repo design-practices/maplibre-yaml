@@ -19,14 +19,14 @@ vi.hoisted(() => {
 });
 
 // The TOML reader is a lazy chunk. Nothing in these tests may ask for it.
-vi.mock("../../src/formats/decoders", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/formats/decoders")>();
+vi.mock("../../src/formats/document-loaders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/formats/document-loaders")>();
   return { ...actual, getDecoder: vi.fn(actual.getDecoder), prefetchDecoder: vi.fn(actual.prefetchDecoder) };
 });
 
 import * as core from "../../src";
 import { parseDocumentText, YAMLParser } from "../../src";
-import { getDecoder, prefetchDecoder } from "../../src/formats/decoders";
+import { getDecoder, prefetchDecoder } from "../../src/formats/document-loaders";
 import { wordForJson } from "../../src/components/document-script";
 
 const STYLE = "https://demotiles.maplibre.org/style.json";
