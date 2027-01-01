@@ -140,7 +140,7 @@ const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle],[data-kind=lay
 const PARAMS_RULES: ChromeRule[] = [
   [PANEL, "min-width:min(160px,100%)"],
   [".ml-map-params-row", "display:block;margin:4px 0"],
-  // A checkbox row (a layer's toggle, a boolean parameter's): the whole
+  // A checkbox row (a boolean parameter's `toggle`, a layer's `layer`): the whole
   // <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6),
   // with no margin so the pitch stays 24 rather than 32.
   [CHECKBOX_ROW, "display:flex;gap:6px;align-items:center;min-height:24px;margin:0"],
@@ -327,7 +327,7 @@ export class ParamsBuilder {
         break;
       }
       case "toggle": {
-        // A checkbox and its label on one line, as a layer's toggle row (ui-review L10).
+        // A checkbox and its label on one line, as a layer's visibility row (ui-review L10).
         const input = this.checkbox(current === true);
         input.addEventListener("change", () => {
           callbacks.onStateChange?.(key, input.checked);

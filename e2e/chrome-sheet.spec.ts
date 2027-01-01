@@ -237,6 +237,8 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
       .first()
       .evaluate((el) => getComputedStyle(el).marginTop)
   ).toBe("10px");
+  // A layer row is a checkbox row (ml-djax.11: its own kind, the same rule as a boolean parameter's).
+  expect(clean.layerRow).toMatchObject({ display: "flex", minHeight: "24px", alignItems: "center", gap: "6px" });
   // A checkbox caption had no style of its own (it was plain text), and still has none.
   expect(clean.layerLabel.weight).toBe("400");
   expect(hostile.panel).toEqual(clean.panel);
@@ -253,16 +255,16 @@ test("a hostile page stylesheet changes none of the params panel's formerly-inli
  * (a wrapper module re-exporting the real one), and the panel takes that path.
  */
 async function openWithoutState(page: Page): Promise<void> {
-  await openMap(page, (p) =>
-    p.route("**/vendor/maplibre-gl.esm.js", (route) =>
+  await openMap(page, async (p) => {
+    await p.route("**/vendor/maplibre-gl.esm.js", (route) =>
       route.fulfill({
         contentType: "text/javascript",
         body:
           'import m from "/vendor/maplibre-gl.esm.js?with-state"; delete m.Map.prototype.setGlobalStateProperty;' +
           ' export * from "/vendor/maplibre-gl.esm.js?with-state"; export default m;',
       })
-    )
-  );
+    );
+  });
   await expect(page.locator('.ml-map-params [data-part="notice"]')).toBeVisible();
 }
 
