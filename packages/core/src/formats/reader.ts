@@ -47,6 +47,7 @@ import type { FeatureCollection } from "geojson";
 import type { CloudFormat, LoadMode } from "./detect";
 import type { FormatFailureCode } from "./errors";
 import type { GridSource } from "../schemas/sources/grid";
+import type { VectorSource } from "../schemas/sources/vector";
 
 export type { FailureFormat, FormatFailure, FormatFailureCode } from "./errors";
 
@@ -210,8 +211,8 @@ export interface Probe {
   columns?: readonly string[] | undefined;
   /** The file's size in bytes, when the header or the transport says. */
   size?: number | undefined;
-  /** A PMTiles archive's tile encoding. */
-  encoding?: "mvt" | "mlt" | undefined;
+  /** A PMTiles archive's tile encoding (the vector source's `encoding:` values). */
+  encoding?: NonNullable<VectorSource["encoding"]> | undefined;
 }
 
 /**
@@ -238,9 +239,6 @@ export interface SizeLimits {
   /** GeoParquet decoded bytes above which a whole read isn't attempted (`WHOLE_FILE_MAX_DECODED_BYTES`). */
   maxDecoded?: number;
 }
-
-/** `[west, south, east, north]`. @experimental */
-export type ReadBBox = readonly [number, number, number, number];
 
 /**
  * What a read reports besides its features — the author hints and view
@@ -274,8 +272,8 @@ export interface ReadOptions extends TransportOptions {
   limits?: Partial<SizeLimits> | undefined;
   /** The source's `load:`, normalized (`loadModeOf`). */
   load?: LoadMode | undefined;
-  /** The view to read, when reading by view. */
-  byView?: ReadBBox | undefined;
+  /** The view to read, `[west, south, east, north]`, when reading by view. */
+  byView?: readonly [number, number, number, number] | undefined;
   callbacks?: ReadCallbacks | undefined;
 }
 

@@ -23,7 +23,7 @@
  * says exactly which shapes the walker reads.
  */
 
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,8 +90,13 @@ describe("the walker", () => {
 });
 
 describe("FORMAT_FAILURE_CODES and the wording agree", () => {
-  const byFile = new Map(wordingFiles().map((f) => [f, codesBranchedOn(readFileSync(f, "utf8"), f)] as const));
-  const branched = new Set([...byFile.values()].flatMap((s) => [...s]));
+  // Parsed once the block runs (not at collection, so a filtered run skips it).
+  let byFile: Map<string, Set<string>>;
+  let branched: Set<string>;
+  beforeAll(() => {
+    byFile = new Map(wordingFiles().map((f) => [f, codesBranchedOn(readFileSync(f, "utf8"), f)] as const));
+    branched = new Set([...byFile.values()].flatMap((s) => [...s]));
+  });
 
   it("finds the branches in the real wording (the walker is live on the tree)", () => {
     const withBranches = [...byFile].filter(([, s]) => s.size > 0).map(([f]) => f.slice(SRC.length + 1));
