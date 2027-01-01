@@ -1,14 +1,16 @@
 ---
 title: Moving chrome from inline styles to a stylesheet; prove neutrality with a full computed-style dump, not spec assertions
 date: 2027-01-01
+last_updated: 2027-01-01
 category: best-practices
 module: packages/core renderer (chrome stylesheet)
 problem_type: best_practice
 component: frontend_stimulus
 severity: medium
 applies_when:
-  - "Moving any chrome component's inline style=\"\" into the adopted chrome sheet (renderer/chrome-sheet.ts): legend (#352), params panel (ml-djax.9), next playback and the notice"
+  - "Moving any chrome component's inline style=\"\" into the adopted chrome sheet (renderer/chrome-sheet.ts): legend (#352), params panel (ml-djax.9), playback (ml-djax.10), next the notice"
   - "Writing a selector for a component that shares a class with another component (the params panel and playback both wear .ml-map-params)"
+  - "Folding a declaration into a broader rule to save bytes, or writing a hostile-page e2e for a component whose inline styles were conditional"
 tags: [chrome-design-system, computed-style, neutrality, revert-layer, specificity, where-selector, playwright, size-budget]
 ---
 
@@ -43,7 +45,28 @@ component.
    default: the rule's `revert-layer` half would newly shield it from page rules. Scope the rule
    that styles its siblings so it skips it
    (`.ml-map-params-row:where(:not([data-kind=toggle]))>.ml-map-params-label`).
-4. **Check the e2e page on every maplibre-gl leg.** The browser matrix runs 4.7.1 to 6.19; below
+4. **Run the dump with hostile.css loaded too, and match elements by position, not class.** A
+   clean page cannot show rule 3 being broken; only a page rule on the property can. Dump each
+   page clean and with `examples/verification/chrome-spike/hostile.css`, and key each element by
+   root index, element index and tag: the slice itself adds classes (playback's row and button
+   group gained `ml-map-playback-row` and `-group`), so keying by class pairs nothing.
+5. **Do not fold a declaration into a broader rule when one element never had it.** To save a
+   selector on ml-djax.10, the ends' radius was folded into the rule for every button and reset
+   in the `+*` rule (`border-radius:0`). That computes the same on a clean page, but it gives the
+   middle (play) button, which never had a radius of its own, a shielded `0`. The hostile dump
+   caught it (`border-radius` 999px on main, 0 on the branch). Only the first and last buttons
+   get radius rules (`packages/core/src/renderer/playback-control.ts`, `PLAYBACK_RULES`).
+6. **A hostile e2e injects rules only on what was unconditionally inline.** Playback's
+   opacity was inline only while a button was disabled (`off()` cleared it otherwise), and
+   hostile.css's `button { min-width; min-height }` were never inline. Both reach the buttons on
+   main too, so a `hostile equals clean` assertion that includes them fails for base behaviour.
+   Inject on the unconditional properties, read a never-inline property as a positive control,
+   and where a part legitimately stays page-reachable (the middle button's radius), assert that
+   it is reached and compare the rest (`e2e/chrome-sheet.spec.ts`, "bare page rules change none
+   of playback's formerly-inline properties"). Read conditional state in a real browser
+   separately: the anatomy test jumps to the first value and reads 0.45/default on the disabled
+   step-back.
+7. **Check the e2e page on every maplibre-gl leg.** The browser matrix runs 4.7.1 to 6.19; below
    5.6 state-driven parameters become a notice, and on `chrome-look.html` the `hour` select
    belongs to playback, not the panel. Read only rows that exist on every leg (layer rows).
 
@@ -63,6 +86,12 @@ Every remaining ml-djax slice that moves inline styles into the sheet, and any c
 `chrome-sheet.ts` itself.
 
 ## Examples
+
+The ml-djax.10 dump (playback, stacked on #364): `chrome-look.html` and
+`effects/shadows.html?scene=seam&time=1` (which needs `packages/effects` built), clean and with
+hostile.css, four sizes: 16 scenarios, 592 element reads. After the rule-5 fix the only
+difference is the icon svg's `vertical-align` (-1px to baseline), removed on purpose as dead in
+a grid item; no box moved.
 
 The ml-djax.9 dump: 17 elements per size on `live-update.html` and the params panel plus
 playback on `chrome-look.html`, four sizes each, 0 property differences after the review fixes.
