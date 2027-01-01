@@ -326,11 +326,19 @@ export class StoryLegend {
     }
     const railOnRight = !left && this.host.querySelector(":scope > .scrolly-map-container > .chapter-markers");
     const style = this.root.style;
-    style.top = top ? `${10 + controlsExtent}px` : "";
-    style.bottom = top ? "" : `${10 + controlsExtent}px`;
-    style.left = left ? "10px" : "";
-    style.right = left ? "" : railOnRight ? "48px" : "10px";
-    style.setProperty("--ml-story-legend-offset", `${20 + controlsExtent}px`);
+    // The corner gap (ml-djax.8): 10 px, MapLibre's spacing, unless a token
+    // host (`.nolli` / `[data-nolli]` with the token stylesheet) sets the
+    // grid's 8. The same variable the map's chrome corners read
+    // (renderer/chrome-layout.ts), so both legends sit at one inset.
+    const G = "var(--nolli-corner-gap,10px)";
+    style.top = top ? `calc(${G} + ${controlsExtent}px)` : "";
+    style.bottom = top ? "" : `calc(${G} + ${controlsExtent}px)`;
+    style.left = left ? G : "";
+    // Beside the rail: one gap past its outer edge (the rail's 24 px markers
+    // sit 14 px from the edge, so 38 px; 48 px by default).
+    style.right = left ? "" : railOnRight ? `calc(${G} + 38px)` : G;
+    // The panel's max-height reads this: the inset at both ends.
+    style.setProperty("--ml-story-legend-offset", `calc(2*${G} + ${controlsExtent}px)`);
   }
 
   private setOpen(open: boolean, byReader: boolean): void {
