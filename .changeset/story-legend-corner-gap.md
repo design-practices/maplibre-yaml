@@ -2,4 +2,4 @@
 "@maplibre-yaml/core": patch
 ---
 
-A story's pinned legend now sits the same distance from the map's edge as the map's own chrome corners: its insets read `--nolli-corner-gap` (10 px unless set), so on an element marked `data-nolli` with the token stylesheet loaded it moves onto the 8 px grid with the legend, the params panel and the skinned controls instead of staying 10 px out. Pages without the token stylesheet see no change.
+A story's pinned legend reads `--nolli-corner-gap` for its insets (10 px unless set), the same variable the map's chrome corners read, so on an element marked `data-nolli` with the token stylesheet loaded it sits 8 px from the map's edge and 8 px below the map's own chrome in its corner, on the grid, instead of staying 10 px out. Pages without the token stylesheet see no change.

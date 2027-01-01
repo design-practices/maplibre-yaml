@@ -319,24 +319,27 @@ export class StoryLegend {
       this.chromeObserver?.disconnect();
       this.chromeObserver?.observe(chrome);
     }
-    if (container && chrome?.childElementCount) {
-      const map = container.getBoundingClientRect();
+    // Beside the rail: one gap past its outer edge, measured, since its inset
+    // moves at the narrow breakpoint (styles.ts: 14 px, 8 px under 768). Where
+    // nothing lays out (jsdom) the desktop rail's 38 px (24 px markers, 14 px in).
+    const rail = left ? null : container?.querySelector<HTMLElement>(":scope > .chapter-markers");
+    // One layout read of the map's box, only when the chrome or the rail needs it.
+    const map = chrome?.childElementCount || rail ? container?.getBoundingClientRect() : undefined;
+    if (map && chrome?.childElementCount) {
       const box = chrome.getBoundingClientRect();
       controlsExtent = Math.max(controlsExtent, Math.ceil(top ? box.bottom - map.top : map.bottom - box.top));
     }
-    const railOnRight = !left && this.host.querySelector(":scope > .scrolly-map-container > .chapter-markers");
+    const railExtent = rail && map ? Math.ceil(map.right - rail.getBoundingClientRect().left) || 38 : 0;
     const style = this.root.style;
     // The corner gap (ml-djax.8): 10 px, MapLibre's spacing, unless a token
     // host (`.nolli` / `[data-nolli]` with the token stylesheet) sets the
-    // grid's 8. The same variable the map's chrome corners read
-    // (renderer/chrome-layout.ts), so both legends sit at one inset.
+    // grid's 8. The variable the map's chrome corners read from #352 on
+    // (renderer/chrome-layout.ts), so both legends come to sit at one inset.
     const G = "var(--nolli-corner-gap,10px)";
     style.top = top ? `calc(${G} + ${controlsExtent}px)` : "";
     style.bottom = top ? "" : `calc(${G} + ${controlsExtent}px)`;
     style.left = left ? G : "";
-    // Beside the rail: one gap past its outer edge (the rail's 24 px markers
-    // sit 14 px from the edge, so 38 px; 48 px by default).
-    style.right = left ? "" : railOnRight ? `calc(${G} + 38px)` : G;
+    style.right = left ? "" : rail ? `calc(${G} + ${railExtent}px)` : G;
     // The panel's max-height reads this: the inset at both ends.
     style.setProperty("--ml-story-legend-offset", `calc(2*${G} + ${controlsExtent}px)`);
   }

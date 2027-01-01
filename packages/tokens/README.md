@@ -42,7 +42,10 @@ an override; the defaults never depend on one.
 **Component** tokens size parts: `legend-swatch-size`, `panel-padding`
 (`block`/`inline`), `panel-radius`, `panel-ring`, `control-hit-area`,
 `control-size`, `popup-max-width`, `corner-gap`. Every one is on the 4 px grid
-and references a primitive or states the sum it is built from.
+and references a primitive or states the sum it is built from. `corner-gap`
+is read live by the runtime: the map's chrome corners and a story's pinned
+legend set their insets as `var(--nolli-corner-gap, 10px)`, so a `data-nolli`
+host with this stylesheet puts them 8 px from the edge.
 
 ## The rules behind the values (P0)
 

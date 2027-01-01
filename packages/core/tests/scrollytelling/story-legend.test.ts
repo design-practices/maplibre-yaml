@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { storyLegendPlacement, StoryLegend } from "../../src/scrollytelling/story-legend";
 import { storyMapDocument, railHTML, chaptersHTML } from "../../src/scrollytelling";
+import { SCROLLYTELLING_CSS } from "../../src/scrollytelling/styles";
 import { ScrollytellingBlockSchema } from "../../src/schemas";
 
 const chapters = (...alignments: Array<string | undefined>) =>
@@ -148,6 +149,8 @@ describe("StoryLegend", () => {
     expect(tr.element.style.right).toBe("calc(var(--nolli-corner-gap,10px) + 38px)");
     expect(tr.element.style.left).toBe("");
     tr.destroy();
+    // The stylesheet's half: the legend's max-width leaves one gap each side.
+    expect(SCROLLYTELLING_CSS).toMatch(/\.scrolly-legend \{[^}]*max-width: min\(300px, calc\(100% - 2 \* var\(--nolli-corner-gap, 10px\)\)\)/);
   });
 });
 
