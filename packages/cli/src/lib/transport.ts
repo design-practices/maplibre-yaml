@@ -180,8 +180,10 @@ export function createNodeTransport(options: NodeTransportOptions = {}): NodeTra
     guard(url);
     if (isFile(url)) {
       const path = fileURLToPath(url);
-      const { size } = await stat(path);
-      if (size > maxBytes) throw tooLarge(size);
+      if (Number.isFinite(maxBytes)) {
+        const { size } = await stat(path);
+        if (size > maxBytes) throw tooLarge(size);
+      }
       return ownBuffer(await readFile(path));
     }
     return readCapped(await get(url, signal, accept ? { accept } : undefined), maxBytes);

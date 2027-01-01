@@ -10,9 +10,10 @@
  * (`resolveStacSources`, one implementation with `<ml-map>`); this module
  * is the Node side of it — reads through the CLI's transport (a `fetch`
  * with the export timeout, `file:` documents from disk), the document's
- * own location as the base for a relative `stac:` — and the two things the CLI says about a failure: where
- * it is (`sources.<id>.stac`, or the layer's path for an inline source) and
- * what it is, in the resolver's words.
+ * own location as the base for a relative `stac:` — and the two things
+ * the CLI says about a failure: where it is (`sources.<id>.stac`, or the
+ * layer's path for an inline source) and what it is, in the resolver's
+ * words.
  */
 
 import { dirname, relative, resolve, sep } from 'node:path';
