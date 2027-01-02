@@ -1,5 +1,5 @@
 /**
- * @file The document side's extension slots filled at import, every reader's wording registered (ml-7qa.5 U2, U4)
+ * @file The document side's extension slots filled at import, every reader's wording registered (ml-7qa.5 U2, U4; reader U5)
  * @module @maplibre-yaml/core/extensions-eager
  *
  * @description
@@ -18,18 +18,15 @@ import * as classify from "./classify/extension";
 import * as sourceChecks from "./parser/source-checks";
 import * as sun from "./sun/extension";
 import { registerExtension } from "./extension-slots";
-import { registerFailureWording } from "./formats/describe-failure";
-import { describeCloudReaderFailure } from "./formats/wording/large-data";
-import { describeCogReaderFailure } from "./formats/wording/cog";
-import { describeGridReaderFailure } from "./formats/wording/grid";
-import { describeStacReaderFailure } from "./formats/wording/stac";
+import { registerFailureWording, registerNoteWording } from "./formats/describe-failure";
+import { describeFailure, describeNote } from "./formats/wording/reader-words";
 
 registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
 // `light.sun` (ml-3mwb U3): resolved and checked in the same turn.
 registerExtension("sun", sun);
-// The reader chunks' wording (ml-7qa.5 U4): a `FormatError` built outside a
-// reader (a script, a test, `mlym`) reads as it does from the reader itself.
-for (const wording of [describeCloudReaderFailure, describeCogReaderFailure, describeGridReaderFailure, describeStacReaderFailure]) {
-  registerFailureWording(wording);
-}
+// The readers' words (ml-7qa.5 U4; the `reader-words` chunk's since reader U5):
+// a `FormatError` built outside a reader (a script, a test, `mlym`) reads as it
+// does from the reader itself, and so does a note.
+registerFailureWording(describeFailure);
+registerNoteWording(describeNote);

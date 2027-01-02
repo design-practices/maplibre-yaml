@@ -29,6 +29,7 @@ import { consoleText } from "../utils/console-text";
 import { fileUrlOf, HEADER_BYTES, type CogRequest } from "./cog";
 import type { CogHeader } from "./cog-header";
 import { foreignChunk, getDecoder, type Decoders } from "./decoders";
+import { documentSide } from "./document-side";
 import { FormatError, formatError } from "./errors";
 import type { InstallResult, ProtocolHost } from "./pmtiles";
 
@@ -91,6 +92,8 @@ function startHeaderRead(fileUrl: string): void {
 export const cogHost: CogHost = {
   formatError,
   consoleText,
+  // The prefixed console line (reader U5: the chunk imports no brand), the document side's.
+  log: (level, message) => documentSide().consoleLog(level, message),
   getDecoder,
   takeHeaderRead(fileUrl) {
     const read = headerReads.get(fileUrl);

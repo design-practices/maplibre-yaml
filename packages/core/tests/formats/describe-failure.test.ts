@@ -1,9 +1,10 @@
 /**
- * A reader chunk words the failures it raises (ml-7qa.5 U4): its
- * `describeFailure`, registered by the seam as the chunk loads. The entry
- * words only what it raises itself — a chunk that didn't download, a reader
- * that couldn't start, a format it can't read, CORS — and reads anything
- * else unregistered as "couldn't be read".
+ * The readers' failures and notes are worded by the document side (reader
+ * U5; ml-7qa.5 U4 before it, by each chunk): the `reader-words` chunk, which
+ * the seam loads beside a reader chunk and registers before handing the
+ * reader over. The entry words only what it raises itself — a chunk that
+ * didn't download, a reader that couldn't start, a format it can't read,
+ * CORS — and reads anything else unregistered as "couldn't be read".
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
@@ -21,6 +22,7 @@ async function fresh() {
 
 afterEach(() => {
   vi.doUnmock("../../src/formats/lib/pmtiles");
+  vi.doUnmock("../../src/formats/wording/reader-words");
   vi.resetModules();
 });
 
@@ -60,34 +62,70 @@ describe("the entry's own wording, with no reader chunk loaded", () => {
   it("reads a reader's failure as 'couldn't be read' until its wording is registered, then in the reader's words", async () => {
     const { describeFormatFailure, registerFailureWording } = await fresh();
     expect(describeFormatFailure(tooLarge)).toBe("`/data/lots.parquet` couldn't be read as GeoParquet.");
-    const { describeCloudReaderFailure } = await import("../../src/formats/wording/large-data");
-    registerFailureWording(describeCloudReaderFailure);
-    registerFailureWording(describeCloudReaderFailure);
+    const { describeFailure } = await import("../../src/formats/wording/reader-words");
+    registerFailureWording(describeFailure);
+    registerFailureWording(describeFailure);
     expect(describeFormatFailure(tooLarge)).toMatch(/^`\/data\/lots\.parquet` has 900,000 features, more than a page loads whole \(400,000 features\)/);
     // What the entry raises keeps the entry's words.
     expect(describeFormatFailure({ code: "chunk", format: "geoparquet", url: "chunks/geoparquet.js" })).toMatch(/^The GeoParquet reader/);
   });
 });
 
-describe("the seam registers a reader chunk's wording as it loads", () => {
-  it("getDecoder('pmtiles') registers the chunk's describeFailure before it resolves", async () => {
-    const wording = vi.fn((failure: { code: string }) => (failure.code === "no-range" ? "the chunk's own words" : undefined));
-    vi.doMock("../../src/formats/lib/pmtiles", () => ({ describeFailure: wording }));
-    const { describeFormatFailure } = await fresh();
-    const failure = { code: "no-range", format: "pmtiles", url: "/a.pmtiles" } as const;
+describe("the seam registers the readers' words as a reader chunk loads (reader U5)", () => {
+  const failure = { code: "no-range", format: "pmtiles", url: "/a.pmtiles" } as const;
+
+  it("getDecoder('pmtiles') loads the words chunk beside it and registers its failure and note wording before it resolves", async () => {
+    const wording = vi.fn((f: { code: string }) => (f.code === "no-range" ? "the document side's words" : undefined));
+    const notes = vi.fn(() => "a note in words");
+    vi.doMock("../../src/formats/lib/pmtiles", () => ({ chunkProtocol: 2 }));
+    vi.doMock("../../src/formats/wording/reader-words", () => ({ describeFailure: wording, describeNote: notes }));
+    const { describeFormatFailure, describeReaderNote } = await fresh();
     expect(describeFormatFailure(failure)).toBe("`/a.pmtiles` couldn't be read as PMTiles.");
     const { getDecoder } = await import("../../src/formats/decoders");
     await getDecoder("pmtiles");
-    expect(describeFormatFailure(failure)).toBe("the chunk's own words");
+    expect(describeFormatFailure(failure)).toBe("the document side's words");
+    expect(describeReaderNote({ code: "unsorted", url: "/a.parquet" })).toBe("a note in words");
     // A FormatError built from then on carries it, whole and synchronously.
     const { FormatError } = await import("../../src/formats/errors");
-    expect(new FormatError(failure).message).toBe("the chunk's own words");
+    expect(new FormatError(failure).message).toBe("the document side's words");
   });
 
-  it("every reader chunk exports its wording (the seam registers it)", () => {
-    for (const lib of ["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]) {
+  it("a reader chunk without this version's chunkProtocol is another version's (one that words itself, or older): the foreign-chunk notice, asked again next time", async () => {
+    const { FOREIGN_CHUNK_DETAIL } = await import("../../src/formats/host-link");
+    // (A module namespace reads an export it lacks as undefined; vitest's mock must be told.)
+    vi.doMock("../../src/formats/lib/pmtiles", () => ({ Protocol: class {}, describeFailure: () => "its own words", chunkProtocol: undefined }));
+    const { describeFormatFailure } = await fresh();
+    const { getDecoder } = await import("../../src/formats/decoders");
+    await expect(getDecoder("pmtiles")).rejects.toMatchObject({
+      failure: { code: "chunk", format: "pmtiles", url: "chunks/pmtiles.js", detail: FOREIGN_CHUNK_DETAIL },
+    });
+    // Its own wording is never registered; the words chunk's was not either (the reader was refused first).
+    expect(describeFormatFailure(failure)).toBe("`/a.pmtiles` couldn't be read as PMTiles.");
+    // Not kept: the next call asks again (the same module here, so the same notice).
+    await expect(getDecoder("pmtiles")).rejects.toMatchObject({ failure: { detail: FOREIGN_CHUNK_DETAIL } });
+  });
+
+  it("a words chunk that can't be downloaded: the reader can't run, so the chunk notice names the words file under the reader's name", async () => {
+    vi.doMock("../../src/formats/lib/pmtiles", () => ({ chunkProtocol: 2 }));
+    vi.doMock("../../src/formats/wording/reader-words", () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await fresh();
+    const { getDecoder } = await import("../../src/formats/decoders");
+    const error = (await getDecoder("pmtiles").catch((e: unknown) => e)) as Error & { failure: object };
+    expect(error.failure).toMatchObject({ code: "chunk", format: "pmtiles", url: "chunks/reader-words.js" });
+    expect(error.message).toMatch(/^The PMTiles reader \(`chunks\/reader-words\.js`\) couldn't be downloaded\./);
+  });
+
+  it("no reader chunk ships words: none imports formats/wording/ or the brand, and each declares the contract", () => {
+    for (const lib of ["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac", "cloud-reader", "cog-reader", "decode-worker"]) {
       const source = readFileSync(join(SRC, `formats/lib/${lib}.ts`), "utf8");
-      expect(source, lib).toMatch(/^export \{ describe\w+ as describeFailure \} from "\.\.\/wording\/\w[\w-]*";$/m);
+      expect(source, lib).not.toMatch(/from "\.\.\/wording\//);
+      expect(source, lib).not.toMatch(/from "\.\.\/\.\.\/brand"/);
+      expect(source, lib).not.toMatch(/describeFailure/);
+    }
+    for (const lib of ["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]) {
+      expect(readFileSync(join(SRC, `formats/lib/${lib}.ts`), "utf8"), lib).toMatch(/^export \{ chunkProtocol \} from "\.\/chunk-protocol";$/m);
     }
   });
 });

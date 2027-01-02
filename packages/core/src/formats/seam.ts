@@ -18,10 +18,13 @@
  * - **The `chunk` notice.** A file that can't be downloaded rejects with a
  *   `FormatError` of code `"chunk"` naming it. A chunk from another version,
  *   whether it found no host-link registry of its own version or is a
- *   worded reader without `describeFailure`, rejects with the foreign-chunk
- *   notice ({@link FOREIGN_CHUNK_DETAIL}).
- * - **Failure wording.** A reader chunk that words its own failures
- *   (`describeFailure`) registers it as it loads.
+ *   reader chunk that doesn't declare this version's contract
+ *   (`chunkProtocol`, {@link READER_CHUNK_PROTOCOL}), rejects with the
+ *   foreign-chunk notice ({@link FOREIGN_CHUNK_DETAIL}).
+ * - **The readers' words.** A reader chunk ships no words (reader U5): the
+ *   table's words chunk (`reader-words`, the document side's) loads beside
+ *   it, and its failure and note wording are registered before the reader
+ *   chunk's module is handed over, so a reader never raises unworded.
  *
  * Moved from formats/decoders.ts without a change in behaviour, so the
  * document-side table (formats/document-loaders.ts: `toml` and `convert`,
@@ -29,11 +32,22 @@
  */
 
 import { FormatError, type FailureFormat } from "./errors";
-import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR } from "./host-link";
-import { registerFailureWording, type FailureWording } from "./describe-failure";
+import { FOREIGN_CHUNK_DETAIL, HOST_LINK_ERROR, READER_CHUNK_PROTOCOL } from "./host-link";
+import { registerFailureWording, registerNoteWording, type FailureWording, type NoteWording } from "./describe-failure";
 
 /** A seam table: on-demand name → its literal `import()`. */
 export type SeamLoaders = Record<string, () => Promise<unknown>>;
+
+/**
+ * A table's reader chunks and the chunk that words them (reader U5). Each
+ * reader must export `chunkProtocol` equal to {@link READER_CHUNK_PROTOCOL};
+ * `words` names the table's entry for the words chunk, whose
+ * `describeFailure` and `describeNote` are registered as a reader loads.
+ */
+export interface SeamReaders {
+  names: ReadonlySet<string>;
+  words: string;
+}
 
 /** The module behind each name of a seam table. */
 export type SeamModules<L extends SeamLoaders> = { [K in keyof L]: Awaited<ReturnType<L[K]>> };
@@ -110,11 +124,13 @@ function retryUrl(url: string, attempt: number): string {
  * The loader for one seam table.
  *
  * @param loaders - The table: one literal `import()` per name.
- * @param worded - The reader chunks that word their own failures
- *   (`describeFailure`, ml-7qa.5 U4): one that loads without it is another
- *   version's, and rejects with the foreign-chunk notice.
+ * @param readers - Its reader chunks and their words chunk (reader U5): a
+ *   reader that loads without this version's `chunkProtocol` is another
+ *   version's, and rejects with the foreign-chunk notice; one whose words
+ *   can't load rejects with the words chunk's `chunk` notice, under the
+ *   reader's name.
  */
-export function createSeam<L extends SeamLoaders>(loaders: L, worded: ReadonlySet<string> = new Set()): Seam<L> {
+export function createSeam<L extends SeamLoaders>(loaders: L, readers?: SeamReaders): Seam<L> {
   type Name = keyof L & string;
   /** In-flight or settled loads, one per name per page. A failure is evicted. */
   const loading = new Map<Name, Promise<unknown>>();
@@ -147,25 +163,14 @@ export function createSeam<L extends SeamLoaders>(loaders: L, worded: ReadonlySe
       const load = failed
         ? () => reimport.load(retryUrl(failed.url, failed.attempts)) as Promise<SeamModules<L>[F]>
         : (loaders[name] as () => Promise<SeamModules<L>[F]>);
-      pending = load().then(
+      const loaded = load().then(
         (library) => {
           failedFiles.delete(name);
-          // A reader chunk words the failures it raises (ml-7qa.5 U4): its
-          // `describeFailure`, registered before the reader can raise one. A
-          // reader chunk without it is from another version (a cached or
-          // half-copied `chunks/`: one from before U4 still reads its commands
-          // from a host field this core no longer sends) — the same notice as
-          // a core-code chunk that found no registry of its version.
-          const wording = (library as { describeFailure?: unknown } | null)?.describeFailure;
-          if (typeof wording === "function") registerFailureWording(wording as FailureWording);
-          else if (worded.has(name)) {
-            loading.delete(name);
-            throw foreignChunk(name);
-          }
           return library;
         },
         (error: unknown) => {
-          loading.delete(name);
+          // Only this load's own entry: a call made after another failure may have started a new one.
+          if (loading.get(name) === pending) loading.delete(name);
           // The file as the browser named it (its URL ends at `.js`: a retry's
           // query is not part of it), else the one already known.
           const file = failedUrlOf(error) ?? failed?.url;
@@ -173,9 +178,50 @@ export function createSeam<L extends SeamLoaders>(loaders: L, worded: ReadonlySe
           throw chunkFailure(name, error, file);
         }
       );
+      pending = readers?.names.has(name) ? withWords(name, loaded) : loaded;
       loading.set(name, pending);
     }
     return pending;
+  }
+
+  /**
+   * A reader chunk's load, joined with its words (reader U5): the words
+   * chunk loads beside it, through this seam (one download per page, the
+   * same retry), and is registered before the reader's module is handed
+   * over. A reader without this version's `chunkProtocol` is from another
+   * version (a cached or half-copied `chunks/`, whose chunks still word
+   * their own failures, or older) — the same notice as a core-code chunk
+   * that found no registry of its version — and that is checked first, so
+   * a `chunks/` folder from before U5, which has no words file, still reads
+   * as another version's rather than as a missing file. Neither outcome is
+   * kept: the next call asks again.
+   */
+  function withWords<T>(name: Name, loaded: Promise<T>): Promise<T> {
+    const words = getDecoder(readers!.words as Name).catch((error: unknown) => {
+      // The words chunk's own notice (its file, or "another version"), under
+      // the reader's name: it is the reader that can't run.
+      const failure = (error as { failure?: FormatError["failure"] } | null)?.failure;
+      throw failure ? new FormatError({ ...failure, format: name as FailureFormat }) : chunkFailure(name, error);
+    });
+    // Only this load's own entry: a call made after it failed may have started another.
+    const evict = () => {
+      if (loading.get(name) === joined) loading.delete(name);
+    };
+    // Awaited only after the reader: a rejection meanwhile is not an unhandled one.
+    words.catch(() => undefined);
+    const joined: Promise<T> = loaded
+      .then(async (library) => {
+        if ((library as { chunkProtocol?: unknown } | null)?.chunkProtocol !== READER_CHUNK_PROTOCOL) throw foreignChunk(name);
+        const { describeFailure, describeNote } = (await words) as { describeFailure: FailureWording; describeNote: NoteWording };
+        registerFailureWording(describeFailure);
+        registerNoteWording(describeNote);
+        return library;
+      })
+      .catch((error: unknown) => {
+        evict();
+        throw error;
+      });
+    return joined;
   }
 
   function prefetchDecoder(name: Name): void {

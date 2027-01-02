@@ -1,16 +1,16 @@
 /**
- * @file What the grid chunk says about a grid it can't decode (ml-7qa.5 U4)
+ * @file What core says about a grid the grid reader can't decode (ml-7qa.5 U4; reader U5)
  * @module @maplibre-yaml/core/formats/wording/grid
  *
  * @description
  * A grid source's own failures — too many cells, a file in another
  * coordinate system, a PNG it doesn't decode, an image of another size than
- * `grid:` declares — worded in the `grid` chunk that raises them
- * (formats/wording/reader.ts).
+ * `grid:` declares. The `grid` chunk raises them as codes; these words
+ * reach a page in the `reader-words` chunk (formats/wording/reader-words.ts).
  */
 
 import type { FormatFailure } from "../errors";
-import { describeCrs, describeReaderFailure, fileNameOf, megabytes, vectorCrsCommands } from "./reader";
+import { describeCrs, fileNameOf, megabytes, vectorCrsCommands } from "./reader";
 
 /** A count as "856,687" (English grouping: author hints are English). */
 function count(n: number): string {
@@ -110,9 +110,4 @@ export function describeGridFailure(failure: FormatFailure): string | undefined 
     default:
       return undefined;
   }
-}
-
-/** The grid chunk's wording (its `describeFailure`, registered by the seam). */
-export function describeGridReaderFailure(failure: FormatFailure): string | undefined {
-  return describeGridFailure(failure) ?? describeReaderFailure(failure);
 }

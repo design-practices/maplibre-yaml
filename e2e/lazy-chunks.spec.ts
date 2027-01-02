@@ -240,6 +240,8 @@ layers:
     expect([...new Set(scripts.filter((s) => s.includes("/my-site/")))].sort()).toEqual([
       "/my-site/js/maplibre-yaml/chunks/flatgeobuf.js",
       "/my-site/js/maplibre-yaml/chunks/pmtiles.js",
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      "/my-site/js/maplibre-yaml/chunks/reader-words.js",
       // The cloud-native source checks (ml-7qa.5 U2): the document is read with them.
       "/my-site/js/maplibre-yaml/chunks/source-checks.js",
       "/my-site/js/maplibre-yaml/register.browser.js",
@@ -680,7 +682,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(errors).toEqual([]);
   });
 
-  test("a FlatGeobuf page requests chunks/source-checks.js and chunks/flatgeobuf.js (and its decode worker that file), and no other chunk", async ({ page }) => {
+  test("a FlatGeobuf page requests chunks/source-checks.js, chunks/flatgeobuf.js and chunks/reader-words.js (and its decode worker that file), and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("fgb", "/gallery-assets/cloud-native/districts.fgb")));
@@ -693,12 +695,14 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(chunksOf(scripts)).toEqual([
       `${SELF}/chunks/source-checks.js`,
       `${SELF}/chunks/flatgeobuf.js`,
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      `${SELF}/chunks/reader-words.js`,
       `${SELF}/chunks/flatgeobuf.js`,
     ]);
     expect(errors).toEqual([]);
   });
 
-  test("a GeoParquet page requests chunks/source-checks.js and chunks/geoparquet.js (and its decode worker that file), and no other chunk", async ({ page }) => {
+  test("a GeoParquet page requests chunks/source-checks.js, chunks/geoparquet.js and chunks/reader-words.js (and its decode worker that file), and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, sourceDoc("gp", "/gallery-assets/cloud-native/districts.parquet")));
@@ -711,6 +715,8 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(chunksOf(scripts)).toEqual([
       `${SELF}/chunks/source-checks.js`,
       `${SELF}/chunks/geoparquet.js`,
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      `${SELF}/chunks/reader-words.js`,
       `${SELF}/chunks/geoparquet.js`,
     ]);
     expect(errors).toEqual([]);
@@ -728,7 +734,13 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "data");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/geoparquet.js`, `${SELF}/chunks/geoparquet-brotli.js`]);
+    // The readers' words (reader U5), loaded beside the first reader chunk.
+    expect(chunksOf(scripts)).toEqual([
+      `${SELF}/chunks/source-checks.js`,
+      `${SELF}/chunks/geoparquet.js`,
+      `${SELF}/chunks/reader-words.js`,
+      `${SELF}/chunks/geoparquet-brotli.js`,
+    ]);
     expect(errors).toEqual([]);
   });
 
@@ -767,7 +779,7 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     expect(order.filter((e) => e === "file requested")).toHaveLength(1);
     expect(errors).toEqual([]);
   });
-  test("a PMTiles page requests chunks/source-checks.js and chunks/pmtiles.js once, and no other chunk", async ({ page }) => {
+  test("a PMTiles page requests chunks/source-checks.js, chunks/pmtiles.js and chunks/reader-words.js once, and no other chunk", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, tiledDoc("pm", "pmtiles")));
@@ -775,11 +787,12 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForFeatures(page, "map", "tiled", "districts");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/pmtiles.js`]);
+    // The readers' words (reader U5), loaded beside the first reader chunk.
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/pmtiles.js`, `${SELF}/chunks/reader-words.js`]);
     expect(errors).toEqual([]);
   });
 
-  test("a COG page requests chunks/source-checks.js and chunks/cog.js once, and no codec for its DEFLATE file", async ({ page }) => {
+  test("a COG page requests chunks/source-checks.js, chunks/cog.js and chunks/reader-words.js once, and no codec for its DEFLATE file", async ({ page }) => {
     const errors = await guard(page);
     const scripts = scriptsOf(page);
     await serveSite(page, site, pageHtml(`${SELF}/register.browser.js`, tiledDoc("cog", "cog")));
@@ -787,7 +800,8 @@ test.describe("cloud adapters ride in their reader chunks (bundle headroom U5)",
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForTiled(page, "map", "tiled");
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
-    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/cog.js`]);
+    // The readers' words (reader U5), loaded beside the first reader chunk.
+    expect(chunksOf(scripts)).toEqual([`${SELF}/chunks/source-checks.js`, `${SELF}/chunks/cog.js`, `${SELF}/chunks/reader-words.js`]);
     expect(errors).toEqual([]);
   });
 
@@ -1163,8 +1177,13 @@ layers:
     await page.evaluate(() => (document.getElementById("map") as any).mapReady());
     await waitForLayer(page, "map", "pier-dot");
     await waitForFeatures(page, "map", "protomaps", "earth");
-    // The same two chunks as before the style code moved: the generator (now with the style) and the PMTiles reader.
-    expect([...new Set(chunksOf(scripts))].sort()).toEqual([`${SELF}/chunks/pmtiles.js`, `${SELF}/chunks/protomaps-basemap.js`]);
+    // The same two chunks as before the style code moved: the generator (now with the style) and the PMTiles
+    // reader, with the readers' words beside the reader (reader U5).
+    expect([...new Set(chunksOf(scripts))].sort()).toEqual([
+      `${SELF}/chunks/pmtiles.js`,
+      `${SELF}/chunks/protomaps-basemap.js`,
+      `${SELF}/chunks/reader-words.js`,
+    ]);
     expect(chunksOf(scripts).filter((s) => s.endsWith("/protomaps-basemap.js"))).toHaveLength(1);
     await expect(page.locator("#map .ml-map-notice")).toHaveCount(0);
     expect(errors).toEqual([]);

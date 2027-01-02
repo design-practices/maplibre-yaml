@@ -11,23 +11,27 @@
  *
  * Core reaches these modules only through the seam (formats/decoders.ts),
  * and they import core as types only: what they need from it — the
- * plain-language error, the message builders, the HTTP helpers, the size
- * guards — is the {@link CloudHost} the main bundle hands each chunk as it
- * loads ({@link useHost}). The leaf modules they import (formats/crs,
- * formats/large-data, formats/detect) import nothing themselves.
+ * plain-language error, the words for a note, the console, the HTTP
+ * helpers, the size guards — is the {@link CloudHost} the main bundle hands
+ * each chunk as it loads ({@link useHost}). They ship no words (reader U5):
+ * a hint or console line is a {@link ReaderNote}, a code and the facts, that
+ * the host words (`describe`, the document side's formats/wording/notes.ts).
+ * The leaf modules they import (formats/crs, formats/detect) import nothing
+ * themselves.
  */
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-// The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
-import * as messages from "../wording/large-data";
-import type { WholeFileCost } from "../wording/large-data";
 import type { FormatError } from "../errors";
 import type { LoadMode } from "../detect";
 import type { CloudHost, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "../cloud-host";
 import type { WholeFileTooLarge } from "../whole-file";
-import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
-import { BRAND_NAME, CONSOLE_PREFIX, consoleWarn } from "../../brand";
+
+/** A note the host words (reader U5), named through the host so the readers import no document-side type for it. */
+export type ReaderNote = Parameters<CloudHost["describe"]>[0];
+
+/** What a whole read would have cost, as a read-by-view note carries it. */
+type WholeFileCost = Extract<ReaderNote, { code: "read-by-view" }>["cost"];
 
 // ---------------------------------------------------------------------------
 // The host (renderer/cloud-host)
@@ -46,7 +50,8 @@ export function useHost(host: CloudHost): void {
 
 /** What this chunk uses from core (see {@link useHost}). */
 export function host(): CloudHost {
-  if (!bound) throw new Error(`${BRAND_NAME}: a cloud reader ran before the renderer gave it its host (useHost)`);
+  // (An invariant, never a reader's message: the plugin's own name, as formats/document-side.ts spells it.)
+  if (!bound) throw new Error("maplibre-yaml: a cloud reader ran before the renderer gave it its host (useHost)");
   return bound;
 }
 
@@ -143,16 +148,19 @@ export function costLimits(limits: Required<SizeLimits>): WholeFileCost["limits"
   return { features: limits.maxFeatures, bytes: limits.max, decoded: limits.maxDecoded };
 }
 
-/** The console note for a whole file a server sent because it ignores `Range:`. */
-export function noRangeNote(url: string, what: string): string {
-  return (
-    `${CONSOLE_PREFIX} ` +
-    host().consoleText(
-      `${url}: this server doesn't support range requests, so ${what}. ` +
-        "Hosts like GitHub Pages, Netlify, S3 and R2 support them (`python -m http.server` " +
-        "doesn't; `npx serve` does)."
-    )
-  );
+/** A note for the console: worded by the host, its `` `code` `` spans quoted, under the library's prefix. */
+export function consoleNote(level: "warn" | "info", note: ReaderNote): void {
+  const { consoleText, describe, log } = host();
+  log(level, consoleText(describe(note)));
+}
+
+/**
+ * The console note for a whole file a server sent because it ignores
+ * `Range:`: `load: viewport` reads it whole instead (`"viewport"`), or every
+ * column came down (`"columns"`).
+ */
+export function noRangeNote(url: string, then: "viewport" | "columns"): void {
+  consoleNote("warn", { code: "no-range", url, then });
 }
 
 /** The files {@link reprojectNote} has noted, for the page's life. */
@@ -165,12 +173,7 @@ const reprojected = new Set<string>();
 export function reprojectNote(url: string, crs: string): void {
   if (reprojected.has(url)) return;
   reprojected.add(url);
-  console.info(
-    `${CONSOLE_PREFIX} ` +
-      host().consoleText(
-        `\`${url}\` is in ${crs}; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster.`
-      )
-  );
+  consoleNote("info", { code: "reprojecting", url, crs });
 }
 
 /** The files {@link droppedNote} has noted, for the page's life. */
@@ -185,13 +188,7 @@ const dropped = new Set<string>();
 export function droppedNote(url: string, crs: string, count: number): void {
   if (count === 0 || dropped.has(url)) return;
   dropped.add(url);
-  consoleWarn(
-    `` +
-      host().consoleText(
-        `\`${url}\`: ${count} ${count === 1 ? "feature has" : "features have"} coordinates outside where ${crs} ` +
-          `is defined, so ${count === 1 ? "it was" : "they were"} left out.`
-      )
-  );
+  consoleNote("warn", { code: "dropped", url, crs, count });
 }
 
 // ---------------------------------------------------------------------------
@@ -371,29 +368,28 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
   protected abstract estimate(view: BBox, zoom: number): number;
 
   /**
-   * An author hint when reading `view` would decode far more than the
+   * An author note when reading `view` would decode far more than the
    * features in it (GeoParquet's whole row groups), else undefined: the view
    * is then not read either.
    */
-  protected decodeTooCostly(_view: BBox, _estimate: number, _zoom: number): string | undefined {
+  protected decodeTooCostly(_view: BBox, _estimate: number, _zoom: number): ReaderNote | undefined {
     return undefined;
   }
 
   /**
-   * The author hint for a view over `maxFeatures`, when the reader words its
-   * own (a GeoParquet overview level too dense), else undefined.
+   * The author note for a view over `maxFeatures`, when the reader has one
+   * of its own (a GeoParquet overview level too dense), else undefined.
    */
-  protected denseHint(_view: BBox, _estimate: number, _zoom: number): string | undefined {
+  protected denseHint(_view: BBox, _estimate: number, _zoom: number): ReaderNote | undefined {
     return undefined;
   }
 
   /**
-   * The routes to drawing the file at every zoom, as hints end with them
-   * (the Large data guide's table, 0.10 U5): PMTiles — a FlatGeobuf through
-   * GeoParquet, in the command itself. GeoParquet adds an overview file.
+   * Whether the file is an overview file (GeoParquet's `geo:overviews`): the
+   * hints' routes to every zoom then don't offer writing one (0.10 U5).
    */
-  protected everyZoom(): string {
-    return `To draw it at every zoom (a citywide view too), convert it to PMTiles: ${messages.pmtilesCommand(this.url, this.format)}. `;
+  protected get isOverviewFile(): boolean {
+    return false;
   }
 
   /** Whether a by-view read picks a level by zoom (a GeoParquet overview file), rather than reading from `minzoom`. */
@@ -414,12 +410,13 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
   }
 
   /**
-   * An author hint. `once`: the host shows it once for the source, across
-   * the loaders a live update recreates (see {@link FlatGeobufCallbacks.onHint}).
+   * An author hint, worded by the host. `once`: the host shows it once for
+   * the source, across the loaders a live update recreates (see
+   * {@link FlatGeobufCallbacks.onHint}).
    */
-  protected hint(message: string, once?: string): void {
-    if (this.callbacks.onHint) this.callbacks.onHint(message, once);
-    else consoleWarn(host().consoleText(message));
+  protected hint(note: ReaderNote, once?: string): void {
+    if (this.callbacks.onHint) this.callbacks.onHint(host().describe(note), once);
+    else consoleNote("warn", note);
   }
 
   /**
@@ -427,23 +424,17 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
    * instead: why, and the ways to change it.
    */
   protected autoNote(tooLarge: WholeFileTooLarge | undefined, size?: number): void {
-    const cause = messages.wholeFileCause({
-      format: this.format,
-      size: tooLarge?.size ?? size,
-      features: tooLarge?.features,
-      ...tooLarge?.cost,
-    });
+    const cost: WholeFileCost = { format: this.format, size: tooLarge?.size ?? size, features: tooLarge?.features, ...tooLarge?.cost };
     this.hint(
-      `\`${this.url}\` ${cause.text}, so only the part in view is read, ` +
-        // An overview file is read from zoom 0 because its coarsest level
-        // serves the widest views: say that, not "from zoom 0" (U5).
-        (this.readsLevels ? "at the overview level that fits the zoom. " : `from zoom ${this.minzoom}. `) +
-        "Add `load: viewport` to the source to say so (this note then goes). " +
-        (cause.raise !== undefined
-          ? `To load it whole anyway, raise \`load: { maxFeatures: ${cause.raise} }\` (${messages.raiseCost(cause.raise, false)}). `
-          : "") +
-        this.everyZoom() +
-        messages.largeDataLinks(this.format),
+      {
+        code: "read-by-view",
+        format: this.format,
+        url: this.url,
+        cost,
+        levels: this.readsLevels,
+        minzoom: this.minzoom,
+        overviews: this.isOverviewFile,
+      },
       "auto"
     );
   }
@@ -479,17 +470,7 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
         const estimate = Math.round(this.estimate(view, zoom));
         const lower = Math.floor(zoom);
         const helps = estimate <= this.load.maxFeatures && this.decodeTooCostly(view, estimate, zoom) === undefined;
-        console.info(
-          `${CONSOLE_PREFIX} ` +
-            host().consoleText(
-            `${this.url} is read by view from zoom ${this.minzoom}, so nothing of it is drawn further ` +
-              "out and the reader is asked to zoom in. " +
-              (helps
-                ? `To read it from here, lower \`minzoom\` to ${lower} under \`load:\`; to draw it at every zoom, convert it to PMTiles. `
-                : `Further out its views hold more than \`maxFeatures\`, so a lower \`minzoom\` wouldn't draw it; to draw it at every zoom, convert it to PMTiles: ${messages.pmtilesCommand(this.url, this.format)}. `) +
-              messages.largeDataLinks(this.format)
-          )
-        );
+        consoleNote("info", { code: "below-minzoom", format: this.format, url: this.url, minzoom: this.minzoom, lower, helps });
       }
       return;
     }
@@ -503,23 +484,10 @@ export abstract class ViewLoader<Opening extends { abort: AbortController } = { 
       if (!this.hintedDense) {
         this.hintedDense = true;
         const own = this.denseHint(view, estimate, zoom);
-        // A raise only while the view stays usable (formats/large-data):
-        // 800,000 parcels by view ran at 6 fps on 5.1 GB.
-        const raise = roundedRaise(estimate);
         // Once per source and budget, across the readers a live update
         // recreates (KTD14): a changed `maxFeatures` is worth a new hint.
         if (own !== undefined) this.hint(own, `dense-level:${max}`);
-        else this.hint(
-          `\`${this.url}\` has about ${messages.formatCount(estimate)} features in view, more than one read ` +
-            `takes (\`maxFeatures\`: ${messages.formatCount(max)}), so nothing of it is drawn until the map is ` +
-            "zoomed in. " +
-            (raise <= SAFE_VIEW_FEATURES
-              ? `To draw this view, raise \`maxFeatures\` to ${raise} under \`load:\` (${messages.raiseCost(raise, true)}). `
-              : "That is too many to draw at once in a browser. ") +
-            this.everyZoom() +
-            messages.largeDataLinks(this.format),
-          `dense:${max}`
-        );
+        else this.hint({ code: "too-dense", format: this.format, url: this.url, estimate, max, overviews: this.isOverviewFile }, `dense:${max}`);
       }
       return;
     }

@@ -1,15 +1,16 @@
 /**
- * @file What the COG chunk says about a GeoTIFF it can't draw (ml-7qa.5 U4)
+ * @file What core says about a GeoTIFF the COG reader can't draw (ml-7qa.5 U4; reader U5)
  * @module @maplibre-yaml/core/formats/wording/cog
  *
  * @description
  * A COG's own failures — no map coordinates, a CRS this build can't warp,
- * a file that isn't cloud-optimized — with the GDAL command that fixes each,
- * worded in the `cog` chunk that raises them (formats/wording/reader.ts).
+ * a file that isn't cloud-optimized — with the GDAL command that fixes each.
+ * The `cog` chunk raises them as codes; these words reach a page in the
+ * `reader-words` chunk (formats/wording/reader-words.ts).
  */
 
 import type { FormatFailure } from "../errors";
-import { describeCrs, describeReaderFailure, fileNameOf } from "./reader";
+import { describeCrs, fileNameOf } from "./reader";
 
 /** The GDAL command that writes a COG in Web Mercator, which every reader draws. */
 function cogWarpCommand(url: string): string {
@@ -39,9 +40,4 @@ export function describeCogFailure(failure: FormatFailure): string | undefined {
     default:
       return undefined;
   }
-}
-
-/** The COG chunk's wording (its `describeFailure`, registered by the seam). */
-export function describeCogReaderFailure(failure: FormatFailure): string | undefined {
-  return describeCogFailure(failure) ?? describeReaderFailure(failure);
 }

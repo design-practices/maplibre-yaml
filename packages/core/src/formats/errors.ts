@@ -15,6 +15,7 @@
 
 import { describeFormatFailure } from "./describe-failure.js";
 import type { CloudFormat } from "./detect";
+import type { WholeFileCost } from "./wording/large-data";
 
 /** Why a cloud-native source didn't load. */
 export type FormatFailureCode =
@@ -185,6 +186,104 @@ export interface FormatFailure {
   /** `stac-scheme`: the asset href as resolved. */
   href?: string | undefined;
 }
+
+/** The formats a data provider can read by view (FlatGeobuf, GeoParquet). */
+export type ByViewFormat = "flatgeobuf" | "geoparquet";
+
+/**
+ * An author note a reader gives while it reads — not a failure: the map
+ * draws, but the document or the file could do better (a file too large to
+ * read whole, read by view instead; a view too dense to read; a file
+ * reprojected in the browser). Like a {@link FormatFailure}, it crosses from
+ * the reader to core as a code plus the facts (RFC 2026-12-28-003 §4b;
+ * ml-0vdf.9 U5): the reader chunks ship no words, and the document side
+ * words each note (formats/wording/notes.ts), through the host's `describe`.
+ */
+export type ReaderNote =
+  /**
+   * A server that ignores `Range:` sent the whole file: `load: viewport`
+   * reads it whole instead (`then: "viewport"`), or every column came down,
+   * not just the ones the map reads (`"columns"`).
+   */
+  | { code: "no-range"; url: string; then: "viewport" | "columns" }
+  /** A file in a projected CRS, reprojected in the browser (console, once per file). */
+  | { code: "reprojecting"; url: string; crs: string }
+  /** `count` features of a reprojected file fell outside where its CRS is defined, and were left out. */
+  | { code: "dropped"; url: string; crs: string; count: number }
+  /**
+   * A file too large to read whole, read by view instead (`cost`: what the
+   * whole read would have cost). `levels`: an overview file, read at the level
+   * that fits the zoom; `overviews`: the file is an overview file.
+   */
+  | {
+      code: "read-by-view";
+      format: ByViewFormat;
+      url: string;
+      cost: WholeFileCost;
+      levels: boolean;
+      minzoom: number;
+      overviews: boolean;
+    }
+  /** Read by view from `minzoom`, and the map is further out; `helps`: this view would be read from zoom `lower`. */
+  | { code: "below-minzoom"; format: ByViewFormat; url: string; minzoom: number; lower: number; helps: boolean }
+  /** About `estimate` features in view, more than `max` (`maxFeatures`) a read takes. */
+  | { code: "too-dense"; format: ByViewFormat; url: string; estimate: number; max: number; overviews: boolean }
+  /** A FlatGeobuf file of `size` bytes, loading whole; `indexed`: it has a spatial index; `ranges`: its host serves ranges. */
+  | { code: "slow-whole"; url: string; size: number; indexed: boolean; ranges: boolean }
+  /** A GeoParquet file whose read columns are `size` bytes, loading whole; `blocker`: what stops a by-view read. */
+  | { code: "slow-columns"; url: string; size: number; blocker: "no-bbox" | "unsorted" | "no-range" | undefined }
+  /** A GeoParquet file whose row groups aren't spatially sorted, read whole instead of by view. */
+  | { code: "unsorted"; url: string }
+  /** An overview file in a newer `geo:overviews` major `version`; `canonical`: its full-detail level is drawn. */
+  | { code: "overviews-newer"; url: string; version: string; canonical: boolean }
+  /** An overview file whose level `level` declares no zoom, drawn at full detail from `minzoom`. */
+  | { code: "overviews-no-zoom"; url: string; level: number; minzoom: number }
+  /**
+   * An overview file whose zoom-`zoom` level still holds about `estimate`
+   * features in view, over `max`; `coarsest`: it is the coarsest level, at
+   * zoom `lowest`, which holds about `coarsestInView` here; `from`: the zoom
+   * its levels would have to start at.
+   */
+  | {
+      code: "dense-level";
+      url: string;
+      estimate: number;
+      max: number;
+      zoom: number;
+      coarsest: boolean;
+      lowest: number;
+      coarsestInView: number;
+      from: number;
+    }
+  /**
+   * A GeoParquet view whose row groups (up to `largest` rows; `groups` of
+   * them, `rows` in all) decode to more than the map's limit, `budget` rows
+   * (`factor` × `maxFeatures`), for about `estimate` features in view;
+   * `smallGroups`: its row groups are already small; `overviews`: the file is
+   * an overview file.
+   */
+  | {
+      code: "decode-cost";
+      url: string;
+      largest: number;
+      estimate: number;
+      groups: number;
+      rows: number;
+      budget: number;
+      factor: number;
+      smallGroups: boolean;
+      overviews: boolean;
+    }
+  /** A reader decodes `format` files on the page, not in a background worker (`why`: what stopped the worker). */
+  | { code: "decoded-on-page"; format: string; why: string }
+  /**
+   * A PMTiles archive of MLT tiles: with `runtime`, the running maplibre-gl
+   * draws no MLT; without, its tiles failed on 64-bit integer columns.
+   */
+  | { code: "mlt"; url: string; runtime?: string | undefined };
+
+/** A {@link ReaderNote}'s code. */
+export type ReaderNoteCode = ReaderNote["code"];
 
 /**
  * A classified cloud-native failure. `message` is the plain-language

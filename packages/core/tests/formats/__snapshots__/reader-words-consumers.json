@@ -1,0 +1,2026 @@
+{
+  "notes": {
+    "fgb: viewport on a host without ranges": [
+      [
+        "warn",
+        "[maplibre-yaml] /norange/points.fgb: this server doesn't support range requests, so \"load: viewport\" reads the whole file instead. Hosts like GitHub Pages, Netlify, S3 and R2 support them (\"python -m http.server\" doesn't; \"npx serve\" does)."
+      ]
+    ],
+    "fgb: too large by bytes, indexed: read by view": [
+      [
+        "warn",
+        "[maplibre-yaml] \"/oversize/60/points.fgb\" is 60 MB, more than a page loads whole (50 MB transferred), so only the part in view is read, from zoom 10. Add \"load: viewport\" to the source to say so (this note then goes). To draw it at every zoom (a citywide view too), convert it to PMTiles: \"uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet\", then uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\" (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: too large by bytes, no index: refused": [
+      [
+        "error",
+        "`/oversize/60/points-noindex.fgb` is 60 MB, more than a page loads whole (50 MB transferred), and it can't be read by view: it has no spatial index. Re-create it with one: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES points-noindex-indexed.fgb points-noindex.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points-noindex.fgb points-noindex.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points-noindex.parquet', 'points-noindex-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-noindex-ov.parquet', 'points-noindex.pmtiles', layer_name='points-noindex', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: too large by count, indexed: read by view": [
+      [
+        "warn",
+        "[maplibre-yaml] \"/points.fgb\" has 400 features, more than a page loads whole (100 features), so only the part in view is read, from zoom 10. Add \"load: viewport\" to the source to say so (this note then goes). To load it whole anyway, raise \"load: { maxFeatures: 10000 }\" (about 2 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: \"uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet\", then uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\" (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: too large by count, no index: refused": [
+      [
+        "error",
+        "`/points-noindex.fgb` has 400 features, more than a page loads whole (100 features), and it can't be read by view: it has no spatial index. Re-create it with one: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES points-noindex-indexed.fgb points-noindex.fgb`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 10000 }` (about 2 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points-noindex.fgb points-noindex.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points-noindex.parquet', 'points-noindex-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-noindex-ov.parquet', 'points-noindex.pmtiles', layer_name='points-noindex', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: a view over maxFeatures (hint)": [
+      [
+        "hint",
+        "`/points.fgb` has about 400 features in view, more than one read takes (`maxFeatures`: 50), so nothing of it is drawn until the map is zoomed in. To draw this view, raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "dense:50"
+      ]
+    ],
+    "fgb: a view over maxFeatures (console)": [
+      [
+        "warn",
+        "[maplibre-yaml] \"/points.fgb\" has about 400 features in view, more than one read takes (\"maxFeatures\": 50), so nothing of it is drawn until the map is zoomed in. To draw this view, raise \"maxFeatures\" to 10000 under \"load:\" (about 2.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: \"uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet\", then uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\" (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: a citywide view, no raise": [
+      [
+        "hint",
+        "`/points.fgb` has about 856,606 features in view, more than one read takes (`maxFeatures`: 150,000), so nothing of it is drawn until the map is zoomed in. That is too many to draw at once in a browser. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "dense:150000"
+      ]
+    ],
+    "fgb: below minzoom, lowering helps": [
+      [
+        "info",
+        "[maplibre-yaml] /points.fgb is read by view from zoom 11, so nothing of it is drawn further out and the reader is asked to zoom in. To read it from here, lower \"minzoom\" to 9 under \"load:\"; to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: below minzoom, lowering doesn't help": [
+      [
+        "info",
+        "[maplibre-yaml] /points.fgb is read by view from zoom 11, so nothing of it is drawn further out and the reader is asked to zoom in. Further out its views hold more than \"maxFeatures\", so a lower \"minzoom\" wouldn't draw it; to draw it at every zoom, convert it to PMTiles: \"uvx --from geoparquet-io==1.7.0 gpio convert geoparquet points.fgb points.parquet\", then uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\" (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: the 10-50 MB note, indexed and not": [
+      [
+        "warn",
+        "[maplibre-yaml] /points.fgb is 0 MB; loading it whole may take a few seconds. To read only the part in view, add \"load: viewport\" (it has a spatial index; it needs a host with HTTP range requests); to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ],
+      [
+        "warn",
+        "[maplibre-yaml] /points-noindex.fgb is 0 MB; loading it whole may take a few seconds. To read only the part in view, give it a spatial index (\"ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES points-noindex-indexed.fgb points-noindex.fgb\") and add \"load: viewport\"; to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "fgb: reprojected in the browser": [
+      [
+        "info",
+        "[maplibre-yaml] \"/districts-3857.fgb\" is in EPSG:3857; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster."
+      ]
+    ],
+    "fgb: one feature left out of a reprojected file": [
+      [
+        "info",
+        "[maplibre-yaml] \"/offworld-32618.fgb\" is in EPSG:32618; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster."
+      ],
+      [
+        "warn",
+        "[maplibre-yaml] \"/offworld-32618.fgb\": 1 feature has coordinates outside where EPSG:32618 is defined, so it was left out."
+      ]
+    ],
+    "fgb: failures in plain words": [
+      [
+        "error",
+        "HTTP 404: Not Found for /missing.fgb"
+      ],
+      [
+        "error",
+        "`/not-really.fgb` isn't a FlatGeobuf file. A wrong path often returns a web page instead — check the file name and folder."
+      ],
+      [
+        "error",
+        "`/districts-unknown-crs.fgb` is in EPSG:3400, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb districts-unknown-crs.fgb`."
+      ],
+      [
+        "error",
+        "`/points-noindex.fgb` has no spatial index, so it can't be read one part at a time (`load: viewport`). Re-create it with an index — `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES out.fgb points-noindex.fgb` — or use `load: all`."
+      ]
+    ],
+    "gp: below minzoom": [
+      [
+        "info",
+        "[maplibre-yaml] /points.parquet is read by view from zoom 11, so nothing of it is drawn further out and the reader is asked to zoom in. To read it from here, lower \"minzoom\" to 9 under \"load:\"; to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: viewport on a host without ranges": [
+      [
+        "warn",
+        "[maplibre-yaml] /norange/points.parquet: this server doesn't support range requests, so \"load: viewport\" reads the whole file instead. Hosts like GitHub Pages, Netlify, S3 and R2 support them (\"python -m http.server\" doesn't; \"npx serve\" does)."
+      ]
+    ],
+    "gp: viewport on an unsorted file": [
+      [
+        "warn",
+        "[maplibre-yaml] /points-zstd.parquet isn't spatially sorted (each row group spans most of the file), so reading by view would read almost all of it: reading it whole instead. Sort it to make \"load: viewport\" pay off: \"uvx --from geoparquet-io==1.7.0 gpio sort hilbert points-zstd.parquet points-zstd-hilbert.parquet --row-group-size 10000 --add-bbox\"."
+      ]
+    ],
+    "gp: unsorted, over the limit": [
+      [
+        "error",
+        "`/points-zstd.parquet` has 400 features, more than a page loads whole (100 features), and it can't be read by view: its rows aren't in spatially sorted row groups (each row group spans most of the file, so every view would read most of it). Sort it: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert points-zstd.parquet points-zstd-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 10000 }` (about 2 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points-zstd.parquet', 'points-zstd-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-zstd-ov.parquet', 'points-zstd.pmtiles', layer_name='points-zstd', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: no ranges, over the limit": [
+      [
+        "error",
+        "`/norange/points.parquet` has 400 features, more than a page loads whole (100 features), and it can't be read by view: this server doesn't support HTTP range requests. Host it where they work (GitHub Pages, Netlify, Cloudflare, S3, R2; preview locally with `npx serve`, not `python -m http.server`); it is then read by view. Or load it whole anyway with `load: { maxFeatures: 10000 }` (about 2 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: no bbox column, viewport": [
+      [
+        "error",
+        "`/districts-nobbox.parquet` has no `bbox` covering column, so it can't be read one part at a time (`load: viewport`). Write it with one, sorted — `uvx --from geoparquet-io==1.7.0 gpio sort hilbert districts-nobbox.parquet districts-nobbox-hilbert.parquet --row-group-size 10000 --add-bbox`, or GeoPandas `to_parquet(..., write_covering_bbox=True)` after sorting by `geometry.hilbert_distance()` — or use `load: all`."
+      ]
+    ],
+    "gp: too large, sorted: read by view": [
+      [
+        "warn",
+        "[maplibre-yaml] \"/points.parquet\" is 0.0 MB (the columns this map reads), more than a page loads whole (0.0 MB transferred), so only the part in view is read, from zoom 10. Add \"load: viewport\" to the source to say so (this note then goes). To draw it at every zoom (a citywide view too), convert it to PMTiles: uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\" (the parcel recipe; MapLibre draws zoom 14's tiles further in). Or, for points and lines, or to keep one GeoParquet file, write an overview file (experimental), read at the level that fits the zoom: uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\". More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: too large, not by view: refused": [
+      [
+        "error",
+        "`/districts.parquet` is 0.0 MB (the columns this map reads), more than a page loads whole (0.0 MB transferred), and it can't be read by view: its rows aren't in spatially sorted row groups (each row group spans most of the file, so every view would read most of it). Sort it: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert districts.parquet districts-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('districts.parquet', 'districts-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('districts-ov.parquet', 'districts.pmtiles', layer_name='districts', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: no ranges, over the guard": [
+      [
+        "error",
+        "`/norange/points.parquet` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+      ]
+    ],
+    "gp: failures in plain words": [
+      [
+        "error",
+        "`/points-geoarrow.parquet` stores its geometry as GeoArrow (`point`), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet points-geoarrow.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+      ],
+      [
+        "error",
+        "`/districts-9999.parquet` is in EPSG:9999, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.parquet districts-9999.parquet`."
+      ],
+      [
+        "error",
+        "HTTP 404: Not Found for /missing.parquet"
+      ],
+      [
+        "error",
+        "`/not-really.parquet` isn't a GeoParquet file. A wrong path often returns a web page instead — check the file name and folder."
+      ],
+      [
+        "error",
+        "`/plain.parquet` is a Parquet file but not GeoParquet (it has no geometry metadata). Write it with GeoPandas `to_parquet`, `ogr2ogr -f Parquet`, or DuckDB's spatial extension."
+      ]
+    ],
+    "gp: a view over maxFeatures": [
+      [
+        "hint",
+        "`/points.parquet` has about 400 features in view, more than one read takes (`maxFeatures`: 100), so nothing of it is drawn until the map is zoomed in. To draw this view, raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). Or, for points and lines, or to keep one GeoParquet file, write an overview file (experimental), read at the level that fits the zoom: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\"`. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "dense:100"
+      ]
+    ],
+    "gp: a view whose row groups decode too much": [
+      [
+        "hint",
+        "`/points.parquet` has row groups of up to 50 rows, and each row group a view touches is decoded whole: this view holds about 4 features but touches 2 row groups, 100 rows, over this map's decode limit of 60 rows (3 × `maxFeatures`), so nothing is read until the map is zoomed in. Its row groups are already small, but loosely packed (each spans a wide area): sort it along a Hilbert curve, which packs nearby rows tightly: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert points.parquet points-hilbert.parquet --row-group-size 10000 --add-bbox`. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-ov.parquet', 'points.pmtiles', layer_name='points', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). Or, for points and lines, or to keep one GeoParquet file, write an overview file (experimental), read at the level that fits the zoom: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points.parquet', 'points-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\"`. Or raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "decode:20"
+      ]
+    ],
+    "gp: overviews in a newer format": [
+      [
+        "hint",
+        "`/lots-v1.parquet` has overviews in a newer format (geo:overviews 1.0.0) than this version of maplibre-yaml reads: drawing its full-detail level only. Update maplibre-yaml, or rebuild the overviews with tylertoo 0.8.0 from the data they were made from (`source.parquet` here): `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('source.parquet', 'source-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\"`. To read it at full detail without this note, add `overviews: false` under `load:`. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#overview-geoparquet",
+        "overviews"
+      ]
+    ],
+    "gp: an overview level too dense": [
+      [
+        "hint",
+        "`/lots-overviews.parquet` is an overview file, and its zoom-13 level still has about 364 features in view, more than one read takes (`maxFeatures`: 300), so nothing of it is drawn until the map is zoomed in; a coarser level isn't drawn instead (its coarsest, zoom 10, has about 256 here). To draw this view, rebuild the overviews from the data they were made from (`lots.parquet` here) with fewer features per level — a higher `drop_rate` (tylertoo's default is 1.65): `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('lots.parquet', 'lots-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True, drop_rate=2.5)\"`. Or raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom, convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('lots.parquet', 'lots-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('lots-ov.parquet', 'lots.pmtiles', layer_name='lots', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#overview-geoparquet",
+        "dense-level:300"
+      ]
+    ],
+    "gp: below every overview level, too dense": [
+      [
+        "hint",
+        "`/lots-overviews.parquet` is an overview file, and its zoom-10 level, its coarsest, still has about 256 features in view, more than one read takes (`maxFeatures`: 200), so nothing of it is drawn until the map is zoomed in. To draw this view, rebuild the overviews from the data they were made from (`lots.parquet` here) with fewer features per level — a higher `drop_rate` (tylertoo's default is 1.65), and levels from zoom 0 (its own start at zoom 10): `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('lots.parquet', 'lots-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True, drop_rate=2.5)\"`. Or raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom, convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('lots.parquet', 'lots-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('lots-ov.parquet', 'lots.pmtiles', layer_name='lots', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#overview-geoparquet",
+        "dense-level:200"
+      ]
+    ],
+    "gp: an overview file too large to read whole: read by view at its levels": [
+      [
+        "hint",
+        "`/lots-overviews.parquet` has 600 features, more than a page loads whole (500 features), so only the part in view is read, at the overview level that fits the zoom. Add `load: viewport` to the source to say so (this note then goes). To load it whole anyway, raise `load: { maxFeatures: 10000 }` (about 2 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('lots-overviews.parquet', 'lots-overviews-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('lots-overviews-ov.parquet', 'lots-overviews.pmtiles', layer_name='lots-overviews', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "auto"
+      ]
+    ],
+    "gp: a view whose row groups decode too much, on a file the hint's command sorted": [
+      [
+        "hint",
+        "`/points-hilbert.parquet` has row groups of up to 50 rows, and each row group a view touches is decoded whole: this view holds about 4 features but touches 2 row groups, 100 rows, over this map's decode limit of 60 rows (3 × `maxFeatures`), so nothing is read until the map is zoomed in. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points-hilbert.parquet', 'points-hilbert-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('points-hilbert-ov.parquet', 'points-hilbert.pmtiles', layer_name='points-hilbert', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). Or, for points and lines, or to keep one GeoParquet file, write an overview file (experimental), read at the level that fits the zoom: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('points-hilbert.parquet', 'points-hilbert-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True)\"`. Or raise `maxFeatures` to 10000 under `load:` (about 2.5 GB of browser memory for parcel-like polygons, less for points). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format",
+        "decode:20"
+      ]
+    ],
+    "gp: an overview level with no zoom": [
+      [
+        "hint",
+        "`/lots-nozoom.parquet` has overviews, but its level 1 declares neither `zoom` nor `gsd`, so the level for a zoom can't be chosen: drawing it at full detail only, from zoom 10. Rebuild the overviews with a zoom on every level (tylertoo writes one), or add `overviews: false` under `load:` to say so.",
+        "no-zoom"
+      ]
+    ],
+    "gp: the 10-50 MB note, sorted, unsorted, no ranges": [
+      [
+        "warn",
+        "[maplibre-yaml] /points.parquet: the columns this map reads are 0 MB; loading them whole may take a few seconds. To read only the part in view, add \"load: viewport\" (it has a \"bbox\" column and sorted row groups); or list fewer \"columns:\"; or, to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ],
+      [
+        "warn",
+        "[maplibre-yaml] /points-zstd.parquet: the columns this map reads are 0 MB; loading them whole may take a few seconds. To read only the part in view, sort it (\"uvx --from geoparquet-io==1.7.0 gpio sort hilbert points-zstd.parquet points-zstd-hilbert.parquet --row-group-size 10000 --add-bbox\") and add \"load: viewport\"; or list fewer \"columns:\"; or, to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ],
+      [
+        "warn",
+        "[maplibre-yaml] /norange/points.parquet: the columns this map reads are 0 MB; loading them whole may take a few seconds. list fewer \"columns:\"; or, to draw it at every zoom, convert it to PMTiles. More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+      ]
+    ],
+    "gp: reprojected in the browser": [
+      [
+        "info",
+        "[maplibre-yaml] \"/districts-native-2272.parquet\" is in EPSG:2272; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster."
+      ]
+    ],
+    "gp: features left out of a reprojected file": [
+      [
+        "info",
+        "[maplibre-yaml] \"/dropped-2272.parquet\" is in EPSG:2272; reprojecting it in the browser. For a large file, writing it in EPSG:4326 loads faster."
+      ],
+      [
+        "warn",
+        "[maplibre-yaml] \"/dropped-2272.parquet\": 2 features have coordinates outside where EPSG:2272 is defined, so they were left out."
+      ]
+    ],
+    "decode worker: decoded on the page": [
+      [
+        "warn",
+        "[maplibre-yaml] FlatGeobuf files are decoded on the page, not in a background worker, so a large one can freeze the page while it loads: its code runs from \"file:///app/node_modules/x/flatgeobuf.js\", not an http(s) URL a worker can import (a bundler rewrote import.meta.url)."
+      ]
+    ],
+    "pmtiles: the MLT notices": [
+      [
+        "hint",
+        "`https://example.test/data/lots.pmtiles` holds MLT tiles, which maplibre-gl draws from version 6; this page runs 5.24.0. Use maplibre-gl 6 or later, or build the archive with MVT tiles. More: https://docs.maplibre-yaml.org/guides/large-data/#mlt-tiles"
+      ],
+      [
+        "hint",
+        "`https://example.test/data/lots-int64.pmtiles` holds MLT tiles with 64-bit integer columns, which this MapLibre version can't draw. Use maplibre-gl 6.21 or later, write those columns as doubles or strings, or build MVT tiles. More: https://docs.maplibre-yaml.org/guides/large-data/#mlt-tiles"
+      ]
+    ]
+  },
+  "failures": [
+    [
+      "pmtiles no-range #0",
+      "`https://example.test/data/file.pmtiles` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "pmtiles encoded-range #0",
+      "`https://example.test/data/file.pmtiles` comes from a server that compresses the parts of files it sends, so the PMTiles reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "pmtiles cors #0",
+      "The browser couldn't read `https://example.test/data/file.pmtiles`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A PMTiles file on another site needs that site to send `Access-Control-Allow-Origin` and to allow the `Range` header."
+    ],
+    [
+      "pmtiles not-format #0",
+      "`https://example.test/data/file.pmtiles` isn't a PMTiles file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "pmtiles not-format #1",
+      "`https://example.test/data/file.pmtiles` isn't a PMTiles file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "pmtiles not-format #2",
+      "`https://example.test/data/file.pmtiles` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "pmtiles compressed #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles http #0",
+      "`https://example.test/data/file.pmtiles` didn't load (HTTP error)."
+    ],
+    [
+      "pmtiles http #1",
+      "`https://example.test/data/file.pmtiles` didn't load (404 Not Found)."
+    ],
+    [
+      "pmtiles http #2",
+      "`https://example.test/data/file.pmtiles` didn't load (404 Gone Away)."
+    ],
+    [
+      "pmtiles http #3",
+      "`https://example.test/data/file.pmtiles` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "pmtiles http #4",
+      "`https://example.test/data/file.pmtiles` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "pmtiles http #5",
+      "`https://example.test/data/file.pmtiles` didn't load (HTTP error)."
+    ],
+    [
+      "pmtiles too-large #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #2",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #3",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #4",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #5",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #6",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #7",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #8",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #9",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #10",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #11",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #12",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #13",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles too-large #14",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles no-index #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles crs #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles crs #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles crs #2",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles crs #3",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles crs #4",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles not-geoparquet #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles encoding #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles encoding #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles encoding #2",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles encoding #3",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles encoding #4",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles: nodata: b."
+    ],
+    [
+      "pmtiles not-cloud-optimized #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles unsupported #0",
+      "`https://example.test/data/file.pmtiles` is a PMTiles file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "pmtiles decoder #0",
+      "The PMTiles reader couldn't be set up, so `https://example.test/data/file.pmtiles` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "pmtiles decoder #1",
+      "The PMTiles reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.pmtiles` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "pmtiles chunk #0",
+      "The PMTiles reader (`https://example.test/data/file.pmtiles`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "pmtiles chunk #1",
+      "The PMTiles reader (`https://example.test/data/file.pmtiles`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "pmtiles dimensions #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles dimensions #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles stac-fetch #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "pmtiles stac-fetch #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "pmtiles stac-collection #0",
+      "`https://example.test/data/file.pmtiles` is collection `?`, not `undefined`."
+    ],
+    [
+      "pmtiles stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "pmtiles stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "pmtiles stac-collection #3",
+      "`https://example.test/data/file.pmtiles` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "pmtiles stac-item #0",
+      "`https://example.test/data/file.pmtiles` has no item `undefined`; its items are: none."
+    ],
+    [
+      "pmtiles stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "pmtiles stac-item #2",
+      "`https://example.test/data/file.pmtiles` is item `i1`, not `x`."
+    ],
+    [
+      "pmtiles stac-asset #0",
+      "`https://example.test/data/file.pmtiles` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "pmtiles stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "pmtiles stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "pmtiles stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "pmtiles stac-asset #4",
+      "The collection at `https://example.test/data/file.pmtiles` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "pmtiles stac-version #0",
+      "`https://example.test/data/file.pmtiles` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "pmtiles stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "pmtiles stac-scheme #0",
+      "`https://example.test/data/file.pmtiles` links to `https://example.test/data/file.pmtiles`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "pmtiles stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "pmtiles stac-scheme #2",
+      "`https://example.test/data/file.pmtiles` links to `https://example.test/data/file.pmtiles`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "pmtiles stac-unreachable #0",
+      "`https://example.test/data/file.pmtiles` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "pmtiles stac-unreachable #1",
+      "`https://example.test/data/file.pmtiles` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "pmtiles stac-unreachable #2",
+      "`https://example.test/data/file.pmtiles` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "pmtiles read #0",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles."
+    ],
+    [
+      "pmtiles read #1",
+      "`https://example.test/data/file.pmtiles` couldn't be read as PMTiles: Invalid header size."
+    ],
+    [
+      "flatgeobuf no-range #0",
+      "`https://example.test/data/file.fgb` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "flatgeobuf encoded-range #0",
+      "`https://example.test/data/file.fgb` comes from a server that compresses the parts of files it sends, so the FlatGeobuf reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "flatgeobuf cors #0",
+      "The browser couldn't read `https://example.test/data/file.fgb`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A FlatGeobuf file on another site needs that site to send `Access-Control-Allow-Origin` and to allow the `Range` header."
+    ],
+    [
+      "flatgeobuf not-format #0",
+      "`https://example.test/data/file.fgb` isn't a FlatGeobuf file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "flatgeobuf not-format #1",
+      "`https://example.test/data/file.fgb` isn't a FlatGeobuf file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "flatgeobuf not-format #2",
+      "`https://example.test/data/file.fgb` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "flatgeobuf compressed #0",
+      "`https://example.test/data/file.fgb` is compressed (Zstandard), and this version of maplibre-yaml reads only uncompressed FlatGeobuf files. Decompress it (`zstd -d file.fgb`) or write it without compression (`ogr2ogr -f FlatGeobuf` writes an uncompressed file)."
+    ],
+    [
+      "flatgeobuf http #0",
+      "`https://example.test/data/file.fgb` didn't load (HTTP error)."
+    ],
+    [
+      "flatgeobuf http #1",
+      "`https://example.test/data/file.fgb` didn't load (404 Not Found)."
+    ],
+    [
+      "flatgeobuf http #2",
+      "`https://example.test/data/file.fgb` didn't load (404 Gone Away)."
+    ],
+    [
+      "flatgeobuf http #3",
+      "`https://example.test/data/file.fgb` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "flatgeobuf http #4",
+      "`https://example.test/data/file.fgb` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "flatgeobuf http #5",
+      "`https://example.test/data/file.fgb` didn't load (HTTP error)."
+    ],
+    [
+      "flatgeobuf too-large #0",
+      "`https://example.test/data/file.fgb` is very large, too large to load whole in a browser. Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #1",
+      "`https://example.test/data/file.fgb` is 60 MB, more than a page loads whole (50 MB transferred). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #2",
+      "`https://example.test/data/file.fgb` is 60 MB, too large to load whole in a browser. Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #3",
+      "`https://example.test/data/file.fgb` has 856,687 features, more than a page loads whole (400,000 features). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #4",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #5",
+      "`https://example.test/data/file.fgb` has 856,687 features and is 60 MB, more than a page loads whole (400,000 features, 50 MB transferred). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #6",
+      "`https://example.test/data/file.fgb` reads columns that decode to 300 MB, more than a page loads whole (200 MB decoded). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #7",
+      "`https://example.test/data/file.fgb` is 60 MB, more than a page loads whole (50 MB transferred). Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #8",
+      "`https://example.test/data/file.fgb` is very large, too large to load whole in a browser. Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #9",
+      "`https://example.test/data/file.fgb` is very large, too large to load whole in a browser. Reading it by view needs a spatial index: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #10",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: it has no `bbox` covering column. Rewrite it with one, sorted: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.fgb file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #11",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: its rows aren't in spatially sorted row groups (each row group spans most of the file, so every view would read most of it). Sort it: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.fgb file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #12",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: it has no spatial index. Re-create it with one: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.fgb`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #13",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: this server doesn't support HTTP range requests. Host it where they work (GitHub Pages, Netlify, Cloudflare, S3, R2; preview locally with `npx serve`, not `python -m http.server`); it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf too-large #14",
+      "`https://example.test/data/file.fgb` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: the server doesn't let this page read the file's size. Have it send `Access-Control-Expose-Headers: Content-Range` (or answer `HEAD` with `Content-Length`); it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uvx --from geoparquet-io==1.7.0 gpio convert geoparquet file.fgb file.parquet`, then `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/flatgeobuf/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "flatgeobuf no-index #0",
+      "`https://example.test/data/file.fgb` has no spatial index, so it can't be read one part at a time (`load: viewport`). Re-create it with an index — `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES out.fgb file.fgb` — or use `load: all`."
+    ],
+    [
+      "flatgeobuf crs #0",
+      "`https://example.test/data/file.fgb` is in a CRS, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb file.fgb`."
+    ],
+    [
+      "flatgeobuf crs #1",
+      "`https://example.test/data/file.fgb` is in EPSG:2272, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb file.fgb`."
+    ],
+    [
+      "flatgeobuf crs #2",
+      "`https://example.test/data/file.fgb` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: `ogr2ogr -a_srs EPSG:xxxx out.fgb file.fgb`."
+    ],
+    [
+      "flatgeobuf crs #3",
+      "`https://example.test/data/file.fgb` is in EPSG:2272, which uses a projection method maplibre-yaml doesn't include (Cassini Soldner). Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb file.fgb`."
+    ],
+    [
+      "flatgeobuf crs #4",
+      "`https://example.test/data/file.fgb` is in user-defined, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.fgb file.fgb`."
+    ],
+    [
+      "flatgeobuf not-geoparquet #0",
+      "`https://example.test/data/file.fgb` is a Parquet file but not GeoParquet (it has no geometry metadata). Write it with GeoPandas `to_parquet`, `ogr2ogr -f Parquet`, or DuckDB's spatial extension."
+    ],
+    [
+      "flatgeobuf encoding #0",
+      "`https://example.test/data/file.fgb` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.fgb`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "flatgeobuf encoding #1",
+      "`https://example.test/data/file.fgb` stores its geometry as GeoArrow (`point`), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.fgb`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "flatgeobuf encoding #2",
+      "`https://example.test/data/file.fgb` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.fgb`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "flatgeobuf encoding #3",
+      "`https://example.test/data/file.fgb` stores its geometry as GeoArrow (`rg-uv`), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.fgb`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "flatgeobuf encoding #4",
+      "`https://example.test/data/file.fgb` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.fgb`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "flatgeobuf not-cloud-optimized #0",
+      "`https://example.test/data/file.fgb` couldn't be read as FlatGeobuf."
+    ],
+    [
+      "flatgeobuf unsupported #0",
+      "`https://example.test/data/file.fgb` is a FlatGeobuf file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "flatgeobuf decoder #0",
+      "The FlatGeobuf reader couldn't be set up, so `https://example.test/data/file.fgb` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "flatgeobuf decoder #1",
+      "The FlatGeobuf reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.fgb` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "flatgeobuf chunk #0",
+      "The FlatGeobuf reader (`https://example.test/data/file.fgb`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "flatgeobuf chunk #1",
+      "The FlatGeobuf reader (`https://example.test/data/file.fgb`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "flatgeobuf dimensions #0",
+      "`https://example.test/data/file.fgb` couldn't be read as FlatGeobuf."
+    ],
+    [
+      "flatgeobuf dimensions #1",
+      "`https://example.test/data/file.fgb` couldn't be read as FlatGeobuf."
+    ],
+    [
+      "flatgeobuf stac-fetch #0",
+      "`https://example.test/data/file.fgb` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "flatgeobuf stac-fetch #1",
+      "`https://example.test/data/file.fgb` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "flatgeobuf stac-collection #0",
+      "`https://example.test/data/file.fgb` is collection `?`, not `undefined`."
+    ],
+    [
+      "flatgeobuf stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "flatgeobuf stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "flatgeobuf stac-collection #3",
+      "`https://example.test/data/file.fgb` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "flatgeobuf stac-item #0",
+      "`https://example.test/data/file.fgb` has no item `undefined`; its items are: none."
+    ],
+    [
+      "flatgeobuf stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "flatgeobuf stac-item #2",
+      "`https://example.test/data/file.fgb` is item `i1`, not `x`."
+    ],
+    [
+      "flatgeobuf stac-asset #0",
+      "`https://example.test/data/file.fgb` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "flatgeobuf stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "flatgeobuf stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "flatgeobuf stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "flatgeobuf stac-asset #4",
+      "The collection at `https://example.test/data/file.fgb` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "flatgeobuf stac-version #0",
+      "`https://example.test/data/file.fgb` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "flatgeobuf stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "flatgeobuf stac-scheme #0",
+      "`https://example.test/data/file.fgb` links to `https://example.test/data/file.fgb`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "flatgeobuf stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "flatgeobuf stac-scheme #2",
+      "`https://example.test/data/file.fgb` links to `https://example.test/data/file.fgb`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "flatgeobuf stac-unreachable #0",
+      "`https://example.test/data/file.fgb` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "flatgeobuf stac-unreachable #1",
+      "`https://example.test/data/file.fgb` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "flatgeobuf stac-unreachable #2",
+      "`https://example.test/data/file.fgb` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "flatgeobuf read #0",
+      "`https://example.test/data/file.fgb` couldn't be read as FlatGeobuf."
+    ],
+    [
+      "flatgeobuf read #1",
+      "`https://example.test/data/file.fgb` couldn't be read as FlatGeobuf: Invalid header size."
+    ],
+    [
+      "geoparquet no-range #0",
+      "`https://example.test/data/file.parquet` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "geoparquet encoded-range #0",
+      "`https://example.test/data/file.parquet` comes from a server that compresses the parts of files it sends, so the GeoParquet reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "geoparquet cors #0",
+      "The browser couldn't read `https://example.test/data/file.parquet`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A GeoParquet file on another site needs that site to send `Access-Control-Allow-Origin` and to allow the `Range` header."
+    ],
+    [
+      "geoparquet not-format #0",
+      "`https://example.test/data/file.parquet` isn't a GeoParquet file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "geoparquet not-format #1",
+      "`https://example.test/data/file.parquet` isn't a GeoParquet file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "geoparquet not-format #2",
+      "`https://example.test/data/file.parquet` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "geoparquet compressed #0",
+      "`https://example.test/data/file.parquet` is compressed (Zstandard), and this version of maplibre-yaml reads only uncompressed GeoParquet files. Decompress it (`zstd -d file.parquet`) or write it without compression (`ogr2ogr -f FlatGeobuf` writes an uncompressed file)."
+    ],
+    [
+      "geoparquet http #0",
+      "`https://example.test/data/file.parquet` didn't load (HTTP error)."
+    ],
+    [
+      "geoparquet http #1",
+      "`https://example.test/data/file.parquet` didn't load (404 Not Found)."
+    ],
+    [
+      "geoparquet http #2",
+      "`https://example.test/data/file.parquet` didn't load (404 Gone Away)."
+    ],
+    [
+      "geoparquet http #3",
+      "`https://example.test/data/file.parquet` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "geoparquet http #4",
+      "`https://example.test/data/file.parquet` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "geoparquet http #5",
+      "`https://example.test/data/file.parquet` didn't load (HTTP error)."
+    ],
+    [
+      "geoparquet too-large #0",
+      "`https://example.test/data/file.parquet` is very large (the columns this map reads), too large to load whole in a browser. Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #1",
+      "`https://example.test/data/file.parquet` is 60 MB (the columns this map reads), more than a page loads whole (50 MB transferred). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #2",
+      "`https://example.test/data/file.parquet` is 60 MB (the columns this map reads), too large to load whole in a browser. Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #3",
+      "`https://example.test/data/file.parquet` has 856,687 features, more than a page loads whole (400,000 features). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #4",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #5",
+      "`https://example.test/data/file.parquet` has 856,687 features and is 60 MB (the columns this map reads), more than a page loads whole (400,000 features, 50 MB transferred). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #6",
+      "`https://example.test/data/file.parquet` reads columns that decode to 300 MB, more than a page loads whole (200 MB decoded). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or list fewer `columns:`. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #7",
+      "`https://example.test/data/file.parquet` is 60 MB, more than a page loads whole (50 MB transferred). Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #8",
+      "`https://example.test/data/file.parquet` is very large (the columns this map reads), too large to load whole in a browser. Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #9",
+      "`https://example.test/data/file.parquet` is very large (the columns this map reads), too large to load whole in a browser. Reading it by view needs a `bbox` column, sorted row groups and a server with range requests: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #10",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: it has no `bbox` covering column. Rewrite it with one, sorted: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #11",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: its rows aren't in spatially sorted row groups (each row group spans most of the file, so every view would read most of it). Sort it: `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #12",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: it has no spatial index. Re-create it with one: `ogr2ogr -f FlatGeobuf -lco SPATIAL_INDEX=YES file-indexed.fgb file.parquet`; it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #13",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: this server doesn't support HTTP range requests. Host it where they work (GitHub Pages, Netlify, Cloudflare, S3, R2; preview locally with `npx serve`, not `python -m http.server`); it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet too-large #14",
+      "`https://example.test/data/file.parquet` has 450,000 features, more than a page loads whole (400,000 features), and it can't be read by view: the server doesn't let this page read the file's size. Have it send `Access-Control-Expose-Headers: Content-Range` (or answer `HEAD` with `Content-Length`); it is then read by view. Or load it whole anyway with `load: { maxFeatures: 480000 }` (about 3.5 GB of browser memory for parcel-like polygons, less for points). To draw it at every zoom (a citywide view too), convert it to PMTiles: `uv run --with tylertoo==0.8.0 python -c \"import tylertoo as t; t.overview('file.parquet', 'file-ov.parquet', min_zoom=0, max_zoom=14, collapse_square=True); t.export_pmtiles('file-ov.parquet', 'file.pmtiles', layer_name='file', tile_size_limit=None)\"` (the parcel recipe; MapLibre draws zoom 14's tiles further in). More: https://docs.maplibre-yaml.org/guides/geoparquet/#large-files and https://docs.maplibre-yaml.org/guides/large-data/#which-format"
+    ],
+    [
+      "geoparquet no-index #0",
+      "`https://example.test/data/file.parquet` has no `bbox` covering column, so it can't be read one part at a time (`load: viewport`). Write it with one, sorted — `uvx --from geoparquet-io==1.7.0 gpio sort hilbert file.parquet file-hilbert.parquet --row-group-size 10000 --add-bbox`, or GeoPandas `to_parquet(..., write_covering_bbox=True)` after sorting by `geometry.hilbert_distance()` — or use `load: all`."
+    ],
+    [
+      "geoparquet crs #0",
+      "`https://example.test/data/file.parquet` is in a CRS, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.parquet file.parquet`."
+    ],
+    [
+      "geoparquet crs #1",
+      "`https://example.test/data/file.parquet` is in EPSG:2272, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.parquet file.parquet`."
+    ],
+    [
+      "geoparquet crs #2",
+      "`https://example.test/data/file.parquet` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: `ogr2ogr -a_srs EPSG:xxxx out.parquet file.parquet`."
+    ],
+    [
+      "geoparquet crs #3",
+      "`https://example.test/data/file.parquet` is in EPSG:2272, which uses a projection method maplibre-yaml doesn't include (Cassini Soldner). Reproject it: `ogr2ogr -t_srs EPSG:4326 out.parquet file.parquet`."
+    ],
+    [
+      "geoparquet crs #4",
+      "`https://example.test/data/file.parquet` is in user-defined, and maplibre-yaml has no definition for it. Reproject it: `ogr2ogr -t_srs EPSG:4326 out.parquet file.parquet`."
+    ],
+    [
+      "geoparquet not-geoparquet #0",
+      "`https://example.test/data/file.parquet` is a Parquet file but not GeoParquet (it has no geometry metadata). Write it with GeoPandas `to_parquet`, `ogr2ogr -f Parquet`, or DuckDB's spatial extension."
+    ],
+    [
+      "geoparquet encoding #0",
+      "`https://example.test/data/file.parquet` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "geoparquet encoding #1",
+      "`https://example.test/data/file.parquet` stores its geometry as GeoArrow (`point`), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "geoparquet encoding #2",
+      "`https://example.test/data/file.parquet` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "geoparquet encoding #3",
+      "`https://example.test/data/file.parquet` stores its geometry as GeoArrow (`rg-uv`), which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "geoparquet encoding #4",
+      "`https://example.test/data/file.parquet` stores its geometry as GeoArrow, which maplibre-yaml doesn't read yet: it reads GeoParquet with WKB geometry. Rewrite it with WKB: `ogr2ogr -f Parquet -lco GEOMETRY_ENCODING=WKB out.parquet file.parquet`, or GeoPandas `to_parquet(..., geometry_encoding=\"WKB\")`."
+    ],
+    [
+      "geoparquet not-cloud-optimized #0",
+      "`https://example.test/data/file.parquet` couldn't be read as GeoParquet."
+    ],
+    [
+      "geoparquet unsupported #0",
+      "`https://example.test/data/file.parquet` is a GeoParquet file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "geoparquet decoder #0",
+      "The GeoParquet reader couldn't be set up, so `https://example.test/data/file.parquet` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "geoparquet decoder #1",
+      "The GeoParquet reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.parquet` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "geoparquet chunk #0",
+      "The GeoParquet reader (`https://example.test/data/file.parquet`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "geoparquet chunk #1",
+      "The GeoParquet reader (`https://example.test/data/file.parquet`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "geoparquet dimensions #0",
+      "`https://example.test/data/file.parquet` couldn't be read as GeoParquet."
+    ],
+    [
+      "geoparquet dimensions #1",
+      "`https://example.test/data/file.parquet` couldn't be read as GeoParquet."
+    ],
+    [
+      "geoparquet stac-fetch #0",
+      "`https://example.test/data/file.parquet` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "geoparquet stac-fetch #1",
+      "`https://example.test/data/file.parquet` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "geoparquet stac-collection #0",
+      "`https://example.test/data/file.parquet` is collection `?`, not `undefined`."
+    ],
+    [
+      "geoparquet stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "geoparquet stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "geoparquet stac-collection #3",
+      "`https://example.test/data/file.parquet` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "geoparquet stac-item #0",
+      "`https://example.test/data/file.parquet` has no item `undefined`; its items are: none."
+    ],
+    [
+      "geoparquet stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "geoparquet stac-item #2",
+      "`https://example.test/data/file.parquet` is item `i1`, not `x`."
+    ],
+    [
+      "geoparquet stac-asset #0",
+      "`https://example.test/data/file.parquet` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "geoparquet stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "geoparquet stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "geoparquet stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "geoparquet stac-asset #4",
+      "The collection at `https://example.test/data/file.parquet` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "geoparquet stac-version #0",
+      "`https://example.test/data/file.parquet` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "geoparquet stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "geoparquet stac-scheme #0",
+      "`https://example.test/data/file.parquet` links to `https://example.test/data/file.parquet`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "geoparquet stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "geoparquet stac-scheme #2",
+      "`https://example.test/data/file.parquet` links to `https://example.test/data/file.parquet`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "geoparquet stac-unreachable #0",
+      "`https://example.test/data/file.parquet` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "geoparquet stac-unreachable #1",
+      "`https://example.test/data/file.parquet` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "geoparquet stac-unreachable #2",
+      "`https://example.test/data/file.parquet` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "geoparquet read #0",
+      "`https://example.test/data/file.parquet` couldn't be read as GeoParquet."
+    ],
+    [
+      "geoparquet read #1",
+      "`https://example.test/data/file.parquet` couldn't be read as GeoParquet: Invalid header size."
+    ],
+    [
+      "cog no-range #0",
+      "`https://example.test/data/file.tif` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "cog encoded-range #0",
+      "`https://example.test/data/file.tif` comes from a server that compresses the parts of files it sends, so the Cloud Optimized GeoTIFF (COG) reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "cog cors #0",
+      "The browser couldn't read `https://example.test/data/file.tif`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A Cloud Optimized GeoTIFF (COG) file on another site needs that site to send `Access-Control-Allow-Origin` and to allow the `Range` header."
+    ],
+    [
+      "cog not-format #0",
+      "`https://example.test/data/file.tif` isn't a Cloud Optimized GeoTIFF (COG) file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "cog not-format #1",
+      "`https://example.test/data/file.tif` isn't a Cloud Optimized GeoTIFF (COG) file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "cog not-format #2",
+      "`https://example.test/data/file.tif` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "cog compressed #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog http #0",
+      "`https://example.test/data/file.tif` didn't load (HTTP error)."
+    ],
+    [
+      "cog http #1",
+      "`https://example.test/data/file.tif` didn't load (404 Not Found)."
+    ],
+    [
+      "cog http #2",
+      "`https://example.test/data/file.tif` didn't load (404 Gone Away)."
+    ],
+    [
+      "cog http #3",
+      "`https://example.test/data/file.tif` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "cog http #4",
+      "`https://example.test/data/file.tif` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "cog http #5",
+      "`https://example.test/data/file.tif` didn't load (HTTP error)."
+    ],
+    [
+      "cog too-large #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #1",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #2",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #3",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #4",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #5",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #6",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #7",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #8",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #9",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #10",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #11",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #12",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #13",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog too-large #14",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog no-index #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog crs #0",
+      "`https://example.test/data/file.tif` has no map coordinates (a plain TIFF image, not a GeoTIFF), so it can't be placed on the map. Georeference it, then make a Web Mercator COG: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE file.tif out.tif` (GDAL 3.1 or later)."
+    ],
+    [
+      "cog crs #1",
+      "`https://example.test/data/file.tif` is in EPSG:2272, and maplibre-yaml has no definition for it. Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE file.tif out.tif` (GDAL 3.1 or later)."
+    ],
+    [
+      "cog crs #2",
+      "`https://example.test/data/file.tif` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: `gdal_edit.py -a_srs EPSG:xxxx file.tif`."
+    ],
+    [
+      "cog crs #3",
+      "`https://example.test/data/file.tif` is in EPSG:2272, which uses a projection method maplibre-yaml doesn't include (Cassini Soldner). Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE file.tif out.tif` (GDAL 3.1 or later)."
+    ],
+    [
+      "cog crs #4",
+      "`https://example.test/data/file.tif` is in user-defined, and maplibre-yaml has no definition for it. Reproject it: `gdalwarp -t_srs EPSG:3857 -of COG -co COMPRESS=DEFLATE file.tif out.tif` (GDAL 3.1 or later)."
+    ],
+    [
+      "cog not-geoparquet #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog encoding #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog encoding #1",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog encoding #2",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog encoding #3",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog encoding #4",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG): nodata: b."
+    ],
+    [
+      "cog not-cloud-optimized #0",
+      "`https://example.test/data/file.tif` is a GeoTIFF but not a Cloud Optimized one (it has no internal tiles or no overviews), so the browser may download most of the file to draw it. Convert it: `gdal_translate -of COG -co COMPRESS=DEFLATE file.tif out.tif`."
+    ],
+    [
+      "cog unsupported #0",
+      "`https://example.test/data/file.tif` is a Cloud Optimized GeoTIFF (COG) file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "cog decoder #0",
+      "The Cloud Optimized GeoTIFF (COG) reader couldn't be set up, so `https://example.test/data/file.tif` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "cog decoder #1",
+      "The Cloud Optimized GeoTIFF (COG) reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.tif` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "cog chunk #0",
+      "The Cloud Optimized GeoTIFF (COG) reader (`https://example.test/data/file.tif`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "cog chunk #1",
+      "The Cloud Optimized GeoTIFF (COG) reader (`https://example.test/data/file.tif`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "cog dimensions #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog dimensions #1",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog stac-fetch #0",
+      "`https://example.test/data/file.tif` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "cog stac-fetch #1",
+      "`https://example.test/data/file.tif` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "cog stac-collection #0",
+      "`https://example.test/data/file.tif` is collection `?`, not `undefined`."
+    ],
+    [
+      "cog stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "cog stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "cog stac-collection #3",
+      "`https://example.test/data/file.tif` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "cog stac-item #0",
+      "`https://example.test/data/file.tif` has no item `undefined`; its items are: none."
+    ],
+    [
+      "cog stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "cog stac-item #2",
+      "`https://example.test/data/file.tif` is item `i1`, not `x`."
+    ],
+    [
+      "cog stac-asset #0",
+      "`https://example.test/data/file.tif` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "cog stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "cog stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "cog stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "cog stac-asset #4",
+      "The collection at `https://example.test/data/file.tif` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "cog stac-version #0",
+      "`https://example.test/data/file.tif` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "cog stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "cog stac-scheme #0",
+      "`https://example.test/data/file.tif` links to `https://example.test/data/file.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "cog stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "cog stac-scheme #2",
+      "`https://example.test/data/file.tif` links to `https://example.test/data/file.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "cog stac-unreachable #0",
+      "`https://example.test/data/file.tif` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "cog stac-unreachable #1",
+      "`https://example.test/data/file.tif` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "cog stac-unreachable #2",
+      "`https://example.test/data/file.tif` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "cog read #0",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG)."
+    ],
+    [
+      "cog read #1",
+      "`https://example.test/data/file.tif` couldn't be read as Cloud Optimized GeoTIFF (COG): Invalid header size."
+    ],
+    [
+      "grid no-range #0",
+      "`https://example.test/data/file.png` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "grid encoded-range #0",
+      "`https://example.test/data/file.png` comes from a server that compresses the parts of files it sends, so the grid reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "grid cors #0",
+      "The browser couldn't read `https://example.test/data/file.png`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A grid file on another site needs that site to send `Access-Control-Allow-Origin`."
+    ],
+    [
+      "grid not-format #0",
+      "`https://example.test/data/file.png` isn't a grid file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "grid not-format #1",
+      "`https://example.test/data/file.png` isn't a grid file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "grid not-format #2",
+      "`https://example.test/data/file.png` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "grid compressed #0",
+      "`https://example.test/data/file.png` couldn't be read as a grid."
+    ],
+    [
+      "grid http #0",
+      "`https://example.test/data/file.png` didn't load (HTTP error)."
+    ],
+    [
+      "grid http #1",
+      "`https://example.test/data/file.png` didn't load (404 Not Found)."
+    ],
+    [
+      "grid http #2",
+      "`https://example.test/data/file.png` didn't load (404 Gone Away)."
+    ],
+    [
+      "grid http #3",
+      "`https://example.test/data/file.png` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "grid http #4",
+      "`https://example.test/data/file.png` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "grid http #5",
+      "`https://example.test/data/file.png` didn't load (HTTP error)."
+    ],
+    [
+      "grid too-large #0",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #1",
+      "`https://example.test/data/file.png` is 60 MB, more than a page loads whole (50 MB). Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #2",
+      "`https://example.test/data/file.png` is 60 MB, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #3",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #4",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #5",
+      "`https://example.test/data/file.png` is 60 MB, more than a page loads whole (50 MB). Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #6",
+      "`https://example.test/data/file.png` is 20 MB, more than a page loads whole (50 MB). Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #7",
+      "`https://example.test/data/file.png` is 60 MB, more than a page loads whole (50 MB). Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #8",
+      "`https://example.test/data/file.png` has 9,000,000 grid cells (nx × ny), more than a page decodes (4,000,000). Use a coarser grid or a smaller extent."
+    ],
+    [
+      "grid too-large #9",
+      "`https://example.test/data/file.png` has 9,000,000 grid cells (nx × ny), too many to decode in a browser. Use a coarser grid or a smaller extent."
+    ],
+    [
+      "grid too-large #10",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #11",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #12",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #13",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid too-large #14",
+      "`https://example.test/data/file.png` is very large, too large to load whole in a browser. Use a coarser grid, a smaller extent, or an 8-bit PNG (one byte per channel per cell)."
+    ],
+    [
+      "grid no-index #0",
+      "`https://example.test/data/file.png` couldn't be read as a grid."
+    ],
+    [
+      "grid crs #0",
+      "`https://example.test/data/file.png` has no map coordinates (a plain TIFF image, not a GeoTIFF), so its cells can't be placed. Georeference it in longitude/latitude: `gdal_translate -a_srs EPSG:4326 -a_ullr west north east south file.png out.tif`."
+    ],
+    [
+      "grid crs #1",
+      "`https://example.test/data/file.png` is in EPSG:2272; a grid must be in longitude/latitude (EPSG:4326). Reproject it: `gdalwarp -t_srs EPSG:4326 file.png out.tif`."
+    ],
+    [
+      "grid crs #2",
+      "`https://example.test/data/file.png` declares EPSG:4326, but its coordinates run past ±180/±90; set its real CRS: `ogr2ogr -a_srs EPSG:xxxx out.fgb file.png`."
+    ],
+    [
+      "grid crs #3",
+      "`https://example.test/data/file.png` is in EPSG:2272; a grid must be in longitude/latitude (EPSG:4326). Reproject it: `gdalwarp -t_srs EPSG:4326 file.png out.tif`."
+    ],
+    [
+      "grid crs #4",
+      "`https://example.test/data/file.png` is in a coordinate system it doesn't name (user-defined); a grid must be in longitude/latitude (EPSG:4326). If it already is, label it: `gdal_translate -a_srs EPSG:4326 file.png out.tif`; else reproject it with gdalwarp."
+    ],
+    [
+      "grid not-geoparquet #0",
+      "`https://example.test/data/file.png` couldn't be read as a grid."
+    ],
+    [
+      "grid encoding #0",
+      "`https://example.test/data/file.png` is a  PNG; a grid image must be an 8-bit PNG (grayscale, RGB or RGBA, not interlaced), so that each byte is one value. Write it that way (a palette image as RGB; a 16-bit image scaled to 8 bits, with `range:` to match)."
+    ],
+    [
+      "grid encoding #1",
+      "`https://example.test/data/file.png` is a  PNG; a grid image must be an 8-bit PNG (grayscale, RGB or RGBA, not interlaced), so that each byte is one value. Write it that way (a palette image as RGB; a 16-bit image scaled to 8 bits, with `range:` to match)."
+    ],
+    [
+      "grid encoding #2",
+      "`https://example.test/data/file.png` is an interlaced 16-bit palette PNG; a grid image must be an 8-bit PNG (grayscale, RGB or RGBA, not interlaced), so that each byte is one value. Write it that way (a palette image as RGB; a 16-bit image scaled to 8 bits, with `range:` to match)."
+    ],
+    [
+      "grid encoding #3",
+      "`https://example.test/data/file.png` has 1 channel; `encoding: rg-uv` reads u from red and v from green, so it needs an RGB or RGBA image. Use `encoding: scalar-r` for a one-channel image, or write the components into the red and green channels."
+    ],
+    [
+      "grid encoding #4",
+      "`https://example.test/data/file.png` has 2 channels, so `nodata: b` names one it doesn't have (grayscale has r; grayscale with alpha r and a; RGB r, g and b). Name a channel the image has, or write the image as RGBA."
+    ],
+    [
+      "grid not-cloud-optimized #0",
+      "`https://example.test/data/file.png` couldn't be read as a grid."
+    ],
+    [
+      "grid unsupported #0",
+      "`https://example.test/data/file.png` is a grid file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "grid decoder #0",
+      "The grid reader couldn't be set up, so `https://example.test/data/file.png` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "grid decoder #1",
+      "The grid reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.png` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "grid chunk #0",
+      "The grid reader (`https://example.test/data/file.png`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "grid chunk #1",
+      "The grid reader (`https://example.test/data/file.png`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "grid dimensions #0",
+      "`https://example.test/data/file.png` is another size in pixels, but `grid:` declares other counts. The declared grid must match the image: check `nx` and `ny`, or use `bounds: [west, south, east, north]`, which takes the counts from the image."
+    ],
+    [
+      "grid dimensions #1",
+      "`https://example.test/data/file.png` is 720 × 361 pixels, but `grid:` declares nx: 360, ny: 181. The declared grid must match the image: check `nx` and `ny`, or use `bounds: [west, south, east, north]`, which takes the counts from the image."
+    ],
+    [
+      "grid stac-fetch #0",
+      "`https://example.test/data/file.png` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "grid stac-fetch #1",
+      "`https://example.test/data/file.png` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "grid stac-collection #0",
+      "`https://example.test/data/file.png` is collection `?`, not `undefined`."
+    ],
+    [
+      "grid stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "grid stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "grid stac-collection #3",
+      "`https://example.test/data/file.png` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "grid stac-item #0",
+      "`https://example.test/data/file.png` has no item `undefined`; its items are: none."
+    ],
+    [
+      "grid stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "grid stac-item #2",
+      "`https://example.test/data/file.png` is item `i1`, not `x`."
+    ],
+    [
+      "grid stac-asset #0",
+      "`https://example.test/data/file.png` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "grid stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "grid stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "grid stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "grid stac-asset #4",
+      "The collection at `https://example.test/data/file.png` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "grid stac-version #0",
+      "`https://example.test/data/file.png` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "grid stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "grid stac-scheme #0",
+      "`https://example.test/data/file.png` links to `https://example.test/data/file.png`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "grid stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "grid stac-scheme #2",
+      "`https://example.test/data/file.png` links to `https://example.test/data/file.png`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "grid stac-unreachable #0",
+      "`https://example.test/data/file.png` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "grid stac-unreachable #1",
+      "`https://example.test/data/file.png` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "grid stac-unreachable #2",
+      "`https://example.test/data/file.png` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "grid read #0",
+      "`https://example.test/data/file.png` couldn't be read as a grid."
+    ],
+    [
+      "grid read #1",
+      "`https://example.test/data/file.png` couldn't be read as a grid: Invalid header size."
+    ],
+    [
+      "stac no-range #0",
+      "`https://example.test/data/file.json` was served without range-request support (the server sent the whole file instead of the part asked for). PMTiles, FlatGeobuf, GeoParquet and COG files need a web server that supports HTTP range requests: GitHub Pages, Netlify, Cloudflare, S3 and R2 do; `python -m http.server` does not — preview locally with `npx serve` instead."
+    ],
+    [
+      "stac encoded-range #0",
+      "`https://example.test/data/file.json` comes from a server that compresses the parts of files it sends, so the STAC reader can't read the file a part at a time. Put the file on your own site (GitHub Pages, Netlify and `npx serve` work); a file mirrored from GitHub works from fastly.jsdelivr.net, not cdn.jsdelivr.net."
+    ],
+    [
+      "stac cors #0",
+      "The browser couldn't read `https://example.test/data/file.json`: the server didn't allow this page to load it (CORS), or it couldn't be reached. A STAC file on another site needs that site to send `Access-Control-Allow-Origin`."
+    ],
+    [
+      "stac not-format #0",
+      "`https://example.test/data/file.json` isn't a STAC file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "stac not-format #1",
+      "`https://example.test/data/file.json` isn't a STAC file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "stac not-format #2",
+      "`https://example.test/data/file.json` isn't a PNG file. A wrong path often returns a web page instead — check the file name and folder."
+    ],
+    [
+      "stac compressed #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac http #0",
+      "`https://example.test/data/file.json` didn't load (HTTP error)."
+    ],
+    [
+      "stac http #1",
+      "`https://example.test/data/file.json` didn't load (404 Not Found)."
+    ],
+    [
+      "stac http #2",
+      "`https://example.test/data/file.json` didn't load (404 Gone Away)."
+    ],
+    [
+      "stac http #3",
+      "`https://example.test/data/file.json` didn't load (416 Range Not Satisfiable). The file was found, but the server refused the part of it that was asked for: the file may be incomplete (upload it again), or the server doesn't serve parts of files correctly."
+    ],
+    [
+      "stac http #4",
+      "`https://example.test/data/file.json` didn't load (503 Service Unavailable)."
+    ],
+    [
+      "stac http #5",
+      "`https://example.test/data/file.json` didn't load (HTTP error)."
+    ],
+    [
+      "stac too-large #0",
+      "`https://example.test/data/file.json` is very large, too large to load whole in a browser."
+    ],
+    [
+      "stac too-large #1",
+      "`https://example.test/data/file.json` is 60 MB, more than a page loads whole (50 MB transferred)."
+    ],
+    [
+      "stac too-large #2",
+      "`https://example.test/data/file.json` is 60 MB, too large to load whole in a browser."
+    ],
+    [
+      "stac too-large #3",
+      "`https://example.test/data/file.json` has 856,687 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #4",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #5",
+      "`https://example.test/data/file.json` has 856,687 features and is 60 MB, more than a page loads whole (400,000 features, 50 MB transferred)."
+    ],
+    [
+      "stac too-large #6",
+      "`https://example.test/data/file.json` reads columns that decode to 300 MB, more than a page loads whole (200 MB decoded)."
+    ],
+    [
+      "stac too-large #7",
+      "`https://example.test/data/file.json` is 60 MB, more than a page loads whole (50 MB transferred)."
+    ],
+    [
+      "stac too-large #8",
+      "`https://example.test/data/file.json` is very large, too large to load whole in a browser."
+    ],
+    [
+      "stac too-large #9",
+      "`https://example.test/data/file.json` is very large, too large to load whole in a browser."
+    ],
+    [
+      "stac too-large #10",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #11",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #12",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #13",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac too-large #14",
+      "`https://example.test/data/file.json` has 450,000 features, more than a page loads whole (400,000 features)."
+    ],
+    [
+      "stac no-index #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac crs #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac crs #1",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac crs #2",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac crs #3",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac crs #4",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac not-geoparquet #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac encoding #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac encoding #1",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac encoding #2",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac encoding #3",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac encoding #4",
+      "`https://example.test/data/file.json` couldn't be read as STAC: nodata: b."
+    ],
+    [
+      "stac not-cloud-optimized #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac unsupported #0",
+      "`https://example.test/data/file.json` is a STAC file, which this version of maplibre-yaml can't read. Update maplibre-yaml, or convert the file to a format this version reads."
+    ],
+    [
+      "stac decoder #0",
+      "The STAC reader couldn't be set up, so `https://example.test/data/file.json` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "stac decoder #1",
+      "The STAC reader couldn't be set up (it needs maplibre-gl 4.5 or later), so `https://example.test/data/file.json` wasn't read. Other layers are unaffected."
+    ],
+    [
+      "stac chunk #0",
+      "The STAC reader (`https://example.test/data/file.json`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "stac chunk #1",
+      "The STAC reader (`https://example.test/data/file.json`) couldn't be downloaded. maplibre-yaml loads its file-format readers on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it. Other layers are unaffected."
+    ],
+    [
+      "stac dimensions #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac dimensions #1",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac stac-fetch #0",
+      "`https://example.test/data/file.json` couldn't be read as a STAC catalog, collection or item. `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "stac stac-fetch #1",
+      "`https://example.test/data/file.json` couldn't be read as a STAC catalog, collection or item (not JSON). `stac:` takes the URL of a `catalog.json`, `collection.json` or item JSON."
+    ],
+    [
+      "stac stac-collection #0",
+      "`https://example.test/data/file.json` is collection `?`, not `undefined`."
+    ],
+    [
+      "stac stac-collection #1",
+      "Catalog `root` is a catalog: add `collection:` naming one of its collections (a, b)."
+    ],
+    [
+      "stac stac-collection #2",
+      "Catalog `root` has no collection `c`; it has: a, b. Did you mean `a`?"
+    ],
+    [
+      "stac stac-collection #3",
+      "`https://example.test/data/file.json` is an item of collection `coll`, not `x`."
+    ],
+    [
+      "stac stac-item #0",
+      "`https://example.test/data/file.json` has no item `undefined`; its items are: none."
+    ],
+    [
+      "stac stac-item #1",
+      "Collection `c` has no item `x`; its items are: a, b."
+    ],
+    [
+      "stac stac-item #2",
+      "`https://example.test/data/file.json` is item `i1`, not `x`."
+    ],
+    [
+      "stac stac-asset #0",
+      "`https://example.test/data/file.json` has no asset for a undefined source; it has: none."
+    ],
+    [
+      "stac stac-asset #1",
+      "Item `i1` has several assets with role `data`: a (cog, data), b (data); name one by key."
+    ],
+    [
+      "stac stac-asset #2",
+      "Item `i1`: asset `data` is a Zarr store, which a raster source cannot read; it has: data ()."
+    ],
+    [
+      "stac stac-asset #3",
+      "Item `i1` has no asset `dat` (as a key or a role); it has: data (cog, data). Did you mean `data`?"
+    ],
+    [
+      "stac stac-asset #4",
+      "The collection at `https://example.test/data/file.json` has no asset for a vector source; it has: none. Its 3 items hold the data: name one with `item:`."
+    ],
+    [
+      "stac stac-version #0",
+      "`https://example.test/data/file.json` has no `version-undefined` asset; its versions are: none."
+    ],
+    [
+      "stac stac-version #1",
+      "Collection `c` has no `version-3` asset; its versions are: 1, 2."
+    ],
+    [
+      "stac stac-scheme #0",
+      "`https://example.test/data/file.json` links to `https://example.test/data/file.json`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "stac stac-scheme #1",
+      "Item `i1` keeps asset `data` at `s3://bucket/x.tif`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "stac stac-scheme #2",
+      "`https://example.test/data/file.json` links to `https://example.test/data/file.json`, which browsers cannot fetch; publish it over https."
+    ],
+    [
+      "stac stac-unreachable #0",
+      "`https://example.test/data/file.json` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "stac stac-unreachable #1",
+      "`https://example.test/data/file.json` couldn't be reached (ECONNREFUSED). Check the address, and that the catalog's host is up."
+    ],
+    [
+      "stac stac-unreachable #2",
+      "`https://example.test/data/file.json` couldn't be reached. Check the address, and that the catalog's host is up."
+    ],
+    [
+      "stac read #0",
+      "`https://example.test/data/file.json` couldn't be read as STAC."
+    ],
+    [
+      "stac read #1",
+      "`https://example.test/data/file.json` couldn't be read as STAC: Invalid header size."
+    ],
+    [
+      "live chunk",
+      "The live-update code (`chunks/live.js`) couldn't be downloaded, so live updates are off. maplibre-yaml loads it on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it."
+    ],
+    [
+      "flow chunk",
+      "The flow and field layers' code (`chunks/flow.js`) couldn't be downloaded, so they aren't drawn. maplibre-yaml loads it on demand from the folder its script came from: if you copied maplibre-yaml to your own site, copy the whole `dist/` folder (not just `register.js`), or load it from the CDN. Offline or a content blocker can also stop it."
+    ]
+  ]
+}

@@ -28,14 +28,23 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { FORMAT_FAILURE_CODES } from "../../src/formats/reader";
+import { FORMAT_FAILURE_CODES, READER_NOTE_CODES } from "../../src/formats/reader";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "formats");
 
-/** The wording sources: the entry's own and every reader's. */
+/** The notes' wording (reader U5): its `switch (note.code)` branches on note codes, not failure codes. */
+const NOTES = join(SRC, "wording", "notes.ts");
+
+/** The failure wording sources: the entry's own and every reader's (the notes' apart). */
 function wordingFiles(): string[] {
   const dir = join(SRC, "wording");
-  return [join(SRC, "describe-failure.ts"), ...readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => join(dir, f))];
+  return [
+    join(SRC, "describe-failure.ts"),
+    ...readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => join(dir, f))
+      .filter((f) => f !== NOTES),
+  ];
 }
 
 /** Whether `node` is `<something>.code`. */
@@ -121,5 +130,20 @@ describe("FORMAT_FAILURE_CODES and the wording agree", () => {
 
   it("lists each code once", () => {
     expect(new Set(FORMAT_FAILURE_CODES).size).toBe(FORMAT_FAILURE_CODES.length);
+  });
+});
+
+describe("READER_NOTE_CODES and the notes' wording agree (reader U5)", () => {
+  let branched: Set<string>;
+  beforeAll(() => {
+    branched = codesBranchedOn(readFileSync(NOTES, "utf8"), NOTES);
+  });
+
+  it("every note code the wording branches on is in the list, and every listed code is worded", () => {
+    expect([...branched].sort()).toEqual([...READER_NOTE_CODES].sort());
+  });
+
+  it("lists each code once", () => {
+    expect(new Set(READER_NOTE_CODES).size).toBe(READER_NOTE_CODES.length);
   });
 });

@@ -30,7 +30,8 @@
  * Imports core as types only; what it needs from core — the plain-language
  * failure, the seam, the size guards — comes in as a {@link GridHost}
  * (renderer/grid-host.ts). Every failure is a `FormatFailure` of format
- * `grid`, worded by this chunk (formats/wording/grid.ts).
+ * `grid`, a code the document side words (formats/wording/grid.ts; reader
+ * U5: the chunk ships no words).
  */
 
 import type { GridSource } from "../../schemas/source.schema";
@@ -46,11 +47,10 @@ import type {
   VectorSample,
 } from "../grid-host";
 import { decodePng, PngError, readPngHeader } from "./png";
-import { BRAND_NAME } from "../../brand";
 
 export type { GridField, GridGeometry, GridHost, GridLoadHost, GridPosition, ScalarGridField, VectorGridField, VectorSample };
-// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
-export { describeGridReaderFailure as describeFailure } from "../wording/grid";
+// The reader-chunk contract the seam checks as this chunk loads (reader U5).
+export { chunkProtocol } from "./chunk-protocol";
 
 /**
  * Cells (`nx * ny`) above which a grid isn't decoded: a 0.25° global grid is
@@ -223,7 +223,8 @@ function makeField(d: Decoded, units: string | undefined, range: readonly [numbe
       return lngLat !== undefined && columnOf(lngLat[0]) >= 0;
     },
     rescale(next: readonly [number, number]): GridField {
-      if (!bytes) throw new Error(`${BRAND_NAME}: this grid carries physical values, so it has no range: to change`);
+      // A developer's error, not a reader's message: the plugin's own name, as formats/document-side.ts spells it.
+      if (!bytes) throw new Error("maplibre-yaml: this grid carries physical values, so it has no range: to change");
       return makeField(d, units, next);
     },
   };

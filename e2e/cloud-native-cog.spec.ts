@@ -303,6 +303,8 @@ test.describe("COG with no page JavaScript", () => {
     expect(scripts.filter((p) => /\/chunks\/cog-/.test(p))).toEqual([]);
     expect([...new Set(scripts.filter((p) => p.startsWith("/cdn/")))].sort()).toEqual([
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/cog.js",
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/reader-words.js",
       // The source checks the document is read with (ml-7qa.5 U2).
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/source-checks.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/register.browser.js",
@@ -332,6 +334,8 @@ test.describe("COG with no page JavaScript", () => {
     expect(tif.length).toBeGreaterThan(0);
     expect([...new Set(scripts.filter((p) => p.startsWith("/cdn/")))].sort()).toEqual([
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/cog.js",
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/reader-words.js",
       // The source checks the document is read with (ml-7qa.5 U2).
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/source-checks.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/register.browser.js",

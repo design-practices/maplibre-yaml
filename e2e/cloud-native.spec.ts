@@ -420,11 +420,15 @@ test.describe("cloud-native data: PMTiles and FlatGeobuf with no page JavaScript
     // readers this document needs, on demand from dist/chunks/ next to the
     // bundle (ml-7qa.5), with the source checks it is read with — nothing else.
     const fromPackage = [...new Set(scripts.filter((p) => p.startsWith("/cdn/")))].sort();
+    // Three readers on the page, one download of their words (reader U5).
+    expect(scripts.filter((p) => p.endsWith("/chunks/reader-words.js"))).toHaveLength(1);
     // GeoParquet's reader, but not its brotli codec: this file is zstd.
     expect(fromPackage).toEqual([
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/flatgeobuf.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/geoparquet.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/pmtiles.js",
+      // The readers' words (reader U5), loaded beside the first reader chunk.
+      "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/reader-words.js",
       // The source checks the document is read with (ml-7qa.5 U2).
       "/cdn/@maplibre-yaml/core@0.9.0/dist/chunks/source-checks.js",
       "/cdn/@maplibre-yaml/core@0.9.0/dist/register.browser.js",

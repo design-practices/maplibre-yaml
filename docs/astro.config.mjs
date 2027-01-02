@@ -342,6 +342,7 @@ export default defineConfig({
               label: "<ml-map> & <ml-scrollytelling> reference",
               link: "/reference/elements/",
             },
+            { label: "Where the chrome sits", link: "/reference/chrome-layout/" },
             { label: "CLI commands", link: "/cli/reference/" },
             // Module landing pages only. starlight-typedoc's own sidebar group
             // lists every class/function/type (~330 links) and Starlight

@@ -41,10 +41,8 @@ import type { FormatFailure } from "../formats/errors";
 import type { GridLimits, Probe, Reader, StacLimits } from "../formats/reader";
 import { describeCogFailure } from "../formats/wording/cog";
 import { MLT_TILES_DOCS } from "../formats/wording/mlt-docs";
-// The map's MLT notice, worded in the reader chunk (formats/lib/pmtiles) and loaded from it, as the
-// map loads it: the one formats import here (a tracked boundary warning), until reader U5 (ml-0vdf.9)
-// moves the reader wording to the document side.
-import { mltNotice } from "../formats/pmtiles";
+// The map's MLT notice, word for word: the document side's since reader U5 (ml-0vdf.9).
+import { describeReaderNote } from "../formats/wording/notes";
 import { sourcesOf } from "./sources-of";
 import type { ValidationWarning } from "./validation-utils";
 import type { ParseError } from "./yaml-parser";
@@ -268,9 +266,8 @@ function targetsOf(document: unknown, options: CheckRemoteOptions): Target[] {
           const { maplibreVersion } = options;
           if (encoding !== "mlt" || maplibreVersion === undefined) return [];
           if (!meetsVersion(maplibreVersion, "6.0.0")) {
-            // The chunk loaded for the probe; its notice is the map's, word for word.
-            const notice = await mltNotice(file, maplibreVersion);
-            return [{ warning: notice ?? `\`${file}\` holds MLT tiles, which maplibre-gl ${maplibreVersion} can't draw.` }];
+            // The map's notice, word for word.
+            return [{ warning: describeReaderNote({ code: "mlt", url: file, runtime: maplibreVersion }) }];
           }
           if (!meetsVersion(maplibreVersion, MLT_INT64_RUNTIME_FLOOR)) return [{ warning: mltInt64Note(file, maplibreVersion), note: true }];
           return [];

@@ -56,15 +56,13 @@ import type { FlatGeobufCallbacks, SizeLimits, StartedOpen } from "../cloud-host
 import type { WholeFileTooLarge } from "../whole-file";
 import type { Projection, resolveDefinition, projectionFor, missingMethod } from "./proj";
 import { isLonLatCrs } from "../crs";
-// The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
-import * as messages from "../wording/large-data";
 import {
+  consoleNote,
   costLimits,
   droppedNote,
   host,
   isAbortError,
   isFormatError,
-  mb,
   noRangeNote,
   reprojectNote,
   shareInView,
@@ -73,12 +71,12 @@ import {
   type BBox,
 } from "./cloud-reader";
 import { decodeWorker, needsInline, serve, type DecodeClient, type JobContext, type PortLike } from "./decode-worker";
-import { consoleWarn } from "../../brand";
 
 export { deserialize };
 export { useHost, viewAround, VIEWPORT_DEBOUNCE_MS } from "./cloud-reader";
-// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
-export { describeCloudReaderFailure as describeFailure } from "../wording/large-data";
+// It ships no words (reader U5): its failures and notes are codes the document side words.
+// The reader-chunk contract the seam checks as this chunk loads:
+export { chunkProtocol } from "./chunk-protocol";
 
 // ---------------------------------------------------------------------------
 // The spatial index, one level of it
@@ -1115,16 +1113,7 @@ export async function loadFlatGeobufWhole(
           throw Error();
         }
         if (noteSize !== undefined) {
-          const byView = header.indexed
-            ? `To read only the part in view, add \`load: viewport\` (it has a spatial index${ranges ? "" : "; it needs a host with HTTP range requests"})`
-            : `To read only the part in view, give it a spatial index (${messages.indexedFlatGeobufCommand(url)}) and add \`load: viewport\``;
-          consoleWarn(
-            `` +
-              host().consoleText(
-              `${url} is ${mb(noteSize)}; loading it whole may take a few seconds. ${byView}; to draw it at ` +
-                `every zoom, convert it to PMTiles. ${messages.largeDataLinks("flatgeobuf")}`
-            )
-          );
+          consoleNote("warn", { code: "slow-whole", url, size: noteSize, indexed: header.indexed, ranges });
         }
         options.onHeader?.(header);
       },
@@ -1222,7 +1211,7 @@ export class FlatGeobufLoader extends ViewLoader<StartedOpen> {
     const total = probed.size ?? tooLarge?.size;
     if (!probed.ranges) {
       if (!auto && (total === undefined || total <= this.limits.max)) {
-        console.warn(noRangeNote(this.url, "`load: viewport` reads the whole file instead"));
+        noRangeNote(this.url, "viewport");
         await this.readWhole();
         return;
       }

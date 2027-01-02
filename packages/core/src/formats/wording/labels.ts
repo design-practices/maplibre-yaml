@@ -4,7 +4,7 @@
  *
  * @description
  * A leaf: the entry's first-line failure wording (formats/describe-failure.ts)
- * and the reader chunks' own wording (formats/wording/) both name the
+ * and the readers' wording (formats/wording/, the `reader-words` chunk) both name the
  * format, so each carries a copy of this table.
  */
 

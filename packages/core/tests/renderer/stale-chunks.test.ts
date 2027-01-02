@@ -30,17 +30,19 @@ const STALE = /another maplibre-yaml version/;
 /** A 0.9-shaped chunk: the library's own exports, no adapter, no `useHost`. */
 function staleChunk(lib: string, exports: Record<string, unknown>) {
   vi.resetModules();
-  // `useHost: undefined` (and `describeFailure`, the wording the seam
-  // registers, ml-7qa.5 U4) stand for the missing exports: vitest's
+  // `useHost: undefined` (and `describeFailure`, the wording a chunk
+  // carried from ml-7qa.5 U4 to reader U4, and `chunkProtocol`, the contract
+  // the seam checks from reader U5) stand for the missing exports: vitest's
   // module-mock proxy throws on a key the factory didn't return, a
   // browser's namespace object reads it as undefined.
-  vi.doMock(lib, () => ({ useHost: undefined, describeFailure: undefined, ...exports }));
+  vi.doMock(lib, () => ({ useHost: undefined, describeFailure: undefined, chunkProtocol: undefined, ...exports }));
 }
 
 const serve = (bytes: Uint8Array) =>
   vi.stubGlobal("fetch", vi.fn(async () => new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } })));
 
 afterEach(() => {
+  vi.doUnmock("../../src/formats/wording/reader-words");
   vi.doUnmock(FGB_LIB);
   vi.doUnmock(GP_LIB);
   vi.doUnmock(COG_LIB);
@@ -160,6 +162,44 @@ describe("a reader chunk from before U4 (useHost, no describeFailure)", () => {
       const { getDecoder } = await import("../../src/formats/decoders");
       const error = await getDecoder(name).catch((e: unknown) => e);
       await expectStaleNotice(error, name);
+      vi.doUnmock(lib);
+    });
+  }
+});
+
+/**
+ * A reader chunk from ml-7qa.5 U4 up to reader U4: it has the adapter
+ * (`useHost`) and words its own failures (`describeFailure`), but declares
+ * no reader-chunk contract (`chunkProtocol`, reader U5), and would expect a
+ * host without `describe` and `log`. The seam treats it as another
+ * version's, the chunk notice, and never registers its wording.
+ */
+describe("a reader chunk that words itself, from before reader U5 (useHost, describeFailure, no chunkProtocol)", () => {
+  it("a chunks/ folder from before U5 has no reader-words.js: still the other-version notice, not a missing file", async () => {
+    staleChunk(FGB_LIB, { useHost: vi.fn(), describeFailure: () => "its own words" });
+    vi.doMock("../../src/formats/wording/reader-words", () => {
+      throw new TypeError("Failed to fetch dynamically imported module: https://h.org/dist/chunks/reader-words.js");
+    });
+    const { getDecoder } = await import("../../src/formats/decoders");
+    const error = await getDecoder("flatgeobuf").catch((e: unknown) => e);
+    await expectStaleNotice(error, "flatgeobuf");
+  });
+
+  for (const [name, lib] of [
+    ["flatgeobuf", FGB_LIB],
+    ["geoparquet", GP_LIB],
+    ["pmtiles", "../../src/formats/lib/pmtiles"],
+    ["grid", "../../src/formats/lib/grid"],
+    ["stac", "../../src/formats/lib/stac"],
+    ["cog", COG_LIB],
+  ] as const) {
+    it(`${name}: the seam rejects it with the chunk notice`, async () => {
+      const useHost = vi.fn();
+      staleChunk(lib, { useHost, describeFailure: () => "its own words" });
+      const { getDecoder } = await import("../../src/formats/decoders");
+      const error = await getDecoder(name).catch((e: unknown) => e);
+      await expectStaleNotice(error, name);
+      expect(useHost).not.toHaveBeenCalled();
       vi.doUnmock(lib);
     });
   }
