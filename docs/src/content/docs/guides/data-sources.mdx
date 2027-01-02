@@ -207,6 +207,14 @@ groups, their counts and the single points:
   magnitude in it. Every clustering key is in the
   [sources reference](/reference/yaml/sources/#geojson-cluster).
 
+Points with identical coordinates can still overlap above `clusterMaxZoom`.
+In Dublin City Council's [cycle parking GeoJSON export](https://spreadsheettoapp.ai/case-studies/dublin-cycle-parking#verify-a-geojson-export),
+Drury Street Car Park has a cargo bike stand and an indoor cycle parking
+record at the same coordinates. Both features are drawn at the same spot
+after clustering stops. To check what survived an import, compare the
+feature count with the source table and inspect the properties of the
+features that overlap.
+
 To zoom into a cluster when it's clicked, see the gallery's
 [Create and style clusters](/examples/gallery/create-and-style-clusters/).
 

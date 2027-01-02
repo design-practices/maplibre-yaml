@@ -10,7 +10,7 @@ sources:
     url: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson"
     cluster: true
     clusterRadius: 50     # pixels: points this close are grouped
-    clusterMaxZoom: 14    # from zoom 15, every point is drawn alone
+    clusterMaxZoom: 14    # from zoom 15, points are no longer clustered
 layers:
   - id: clusters
     type: circle
