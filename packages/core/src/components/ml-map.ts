@@ -49,7 +49,8 @@ import {
   type ValidationWarning,
 } from "../parser/yaml-parser.js";
 import type { MapBlockV2 } from "../schemas/map-v2.schema.js";
-import { loadExtensions, prefetchExtensions, withExtensions } from "../parser/extension-needs.js";
+import { loadExtensions, withExtensions } from "../parser/extension-needs.js";
+import { prefetchRuntimeExtensions } from "../runtime-extensions.js";
 import { extrasNeededBy } from "../renderer/extras-needs.js";
 import { requireExtension } from "../extension-slots.js";
 import { BaseElement, watchTheme, type ChromeTheme } from "./base-element.js";
@@ -2007,7 +2008,7 @@ export class MLMap extends BaseElement {
     // download starts with the basemap's, before the DOM-ready wait below.
     // (A slotted legend is the host's: no builder to fetch for it.)
     const legendSlot = this.querySelector(':scope > [slot="legend"]') !== null;
-    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) }, { legendSlot })) prefetchExtensions(["extras"]);
+    if (model && extrasNeededBy({ layers: applied!.layers, options: denormalizeOptions(model) }, { legendSlot })) prefetchRuntimeExtensions(["extras"]);
     if (applied && hasStacSources(applied)) {
       const controller = new AbortController();
       this.cancelDeferredRender = () => {

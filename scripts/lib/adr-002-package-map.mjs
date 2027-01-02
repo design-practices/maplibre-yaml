@@ -40,6 +40,9 @@ export const FILE_RULES = [
   // the document side's own seam table (decoders split step 3): `toml` and `convert`; in formats/
   // because the build resolves a chunk spec relative to that directory
   [/^formats\/document-loaders\.ts$/, "D"],
+  // the runtime's extension slots (`extras`, `messages`; decoders split step 4): their loader over
+  // the runtime seam and their eager registration, split from extension-slots/extensions-eager
+  [/^runtime-extensions(-eager)?\.ts$/, "R"],
   // runtime-side files inside formats
   [/^formats\/(cog-runtime|decoders)\.ts$/, "R"],
   [/^formats\/lib\/flow\//, "R"],
@@ -66,6 +69,19 @@ export const FILE_RULES = [
   // the runtime's Transport (ml-0vdf.9 U2, 2027-01-01): fetch plus the capabilities policy; the
   // host's half of the reader interface, so it stays with the runtime when the formats plugin leaves
   [/^renderer\/transport\.ts$/, "R"],
+  // the formats reader (ml-0vdf.9 U3, 2027-01-01): core's `reader` plugin and its registration, and
+  // the cloud reader chunks' host, loader, size guards and first requests, moved out of the renderer
+  [/^formats\/(reader-plugin|cloud-readers|document-side)\.ts$/, "F"],
+  // core's reader registration (ml-0vdf.9 U3): the formats side's one file with value imports from
+  // the document side (the slot's registerPlugin, and the values bundle it hands the rest of the
+  // formats side through formats/document-side.ts); at extraction the plugin keeps a copy of that contract
+  [/^formats\/register-reader\.ts$/, "F"],
+  // the document-side values the formats side is handed (ml-0vdf.9 U3): failure factory, detection,
+  // the URL check, console wording, the property-name record; document code gathered in one object
+  [/^formats\/document-side-values\.ts$/, "D"],
+  // the checked phase of validation (ml-0vdf.9 U4, 2027-01-01): `checkRemote(document, reader)`
+  // compares the document with what a Reader reads; it knows the document and the words, not the network
+  [/^parser\/check-remote\.ts$/, "D"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */

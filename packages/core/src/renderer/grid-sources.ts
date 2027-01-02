@@ -6,9 +6,10 @@
  * A `type: grid` source never reaches MapLibre. `LayerManager` hands it to
  * this manager instead, which keeps one entry per source id — the spec, the
  * field once decoded, the failure if the load failed, and the waiters on
- * `gridReady` — and delegates the work to the chunk through the seam: fetch,
- * cache and decode are `loadGrid` (formats/lib/grid.ts), so a page without a
- * grid pays nothing for them. What stays here is what has to be answered
+ * `gridReady` — and delegates the work to the registered reader's
+ * `decodeGrid` (core's reader from the plugin slot, formats/register-reader.ts; ml-0vdf.9 U3) on the runtime's
+ * transport: fetch, cache and decode are the `grid` chunk's `loadGrid`
+ * (formats/lib/grid.ts), so a page without a grid pays nothing for them. What stays here is what has to be answered
  * synchronously (`getGrid`) or outlive a single load (generations, waiters).
  *
  * Lifecycle (R14, R16, R17): a field page code holds is never changed — a
@@ -24,22 +25,26 @@
  */
 
 import type { GridSource } from "../schemas/source.schema";
-import type { GridField, GridLoadHost } from "./grid-host";
+import type { GridField } from "./grid-host";
+import type { Reader, Transport } from "../formats/reader";
 import { getDecoder, type Decoders } from "../formats/decoders";
-import { formatError } from "../formats/errors";
-import { fetchWhole } from "../formats/http";
-import { safeUrl } from "../utils/html";
-import { absoluteUrl, WHOLE_FILE_MAX_BYTES } from "./cloud-sources";
+import { hostReader } from "../formats/register-reader";
+import { createRuntimeTransport } from "./transport";
+import { WHOLE_FILE_MAX_BYTES } from "./cloud-sources";
 
-/** What the grid chunk uses from core (see renderer/grid-host). @internal */
-export const gridHost: GridLoadHost = {
-  formatError,
-  getDecoder,
-  fetchWhole,
-  absoluteUrl,
-  safeUrl,
-  limits: { bytes: WHOLE_FILE_MAX_BYTES },
-};
+/**
+ * The transport a map's grid files are read through (ml-0vdf.9 U3). No
+ * policy here: the layer manager asks the map's policy about a grid
+ * source's URLs before the source reaches this manager.
+ *
+ * @internal
+ */
+export const gridTransport: Transport = createRuntimeTransport();
+
+/** The reader grid files are decoded with: the registered one, on `transport`, under the whole-file byte cap. @internal */
+export function gridReader(transport: Transport = gridTransport): Reader {
+  return hostReader(transport, { limits: { grid: { bytes: WHOLE_FILE_MAX_BYTES } } });
+}
 
 /**
  * The keys whose change means another fetch and decode: `url` and the
@@ -118,7 +123,7 @@ export class GridSourceManager {
 
   constructor(
     private readonly callbacks: GridSourceCallbacks,
-    private readonly host: GridLoadHost = gridHost
+    private readonly reader: Reader = gridReader()
   ) {}
 
   has(sourceId: string): boolean {
@@ -178,7 +183,7 @@ export class GridSourceManager {
         // to fetch for (ml-vuqw). A cached load carries no signal, so this
         // check is all that stops its download; the load settles as dropped.
         if (this.destroyed || this.entries.get(sourceId) !== current) throw new Error(`Grid source "${sourceId}" is gone.`);
-        return chunk.loadGrid(spec, this.host, controller.signal).then((field) => chunk.refitGrid(field, current.spec));
+        return this.reader.decodeGrid(spec.url, { spec, signal: controller.signal }).then((field) => chunk.refitGrid(field, current.spec));
       })
       .then(
         (field) => {
@@ -212,7 +217,7 @@ export class GridSourceManager {
   prefetch(spec: GridSource): void {
     if (this.destroyed || spec.cache?.enabled === false) return;
     getDecoder("grid")
-      .then((chunk) => (this.destroyed ? undefined : chunk.loadGrid(spec, this.host)))
+      .then(() => (this.destroyed ? undefined : this.reader.decodeGrid(spec.url, { spec })))
       .catch(() => undefined);
   }
 

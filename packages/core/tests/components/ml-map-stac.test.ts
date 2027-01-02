@@ -111,6 +111,8 @@ vi.mock("../../src/formats/decoders", async (importOriginal) => {
 import { getDecoder } from "../../src/formats/decoders";
 // The slots filled again, on the modules this file's mocks reach.
 import "../../src/extensions-eager";
+// …and the runtime's own (`extras`, `messages`), split off in the ADR-002 decoders split step 4.
+import "../../src/runtime-extensions-eager";
 import { FormatError } from "../../src/formats/errors";
 import { MLMap } from "../../src/components/ml-map";
 import { clearStacMemo } from "../../src/formats/lib/stac";

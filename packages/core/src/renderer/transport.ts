@@ -4,10 +4,10 @@
  *
  * @description
  * The host half of the reader interface (RFC 2026-12-28-003 §4a, as the
- * implementation plan amends it): what the formats plugin's readers will
- * reach the network through once U3 builds the hosts from a transport. No
- * caller yet, and not exported from the entry, so it adds nothing to the
- * CDN bundle until then.
+ * implementation plan amends it): what the formats reader
+ * (formats/reader-plugin.ts) reaches the network through when
+ * `resolveStacSources` and the grid sources build their reader (U3). Not
+ * exported from the entry.
  *
  * Built from what the runtime already does, not a new path:
  *
@@ -24,7 +24,7 @@
  */
 
 import { originRefusal, type CapabilityPolicy } from "../capabilities";
-import { BodyTooLarge, discardBody, fetchTail, fetchWhole, httpError, isEncodedRange } from "../formats/http";
+import { BodyTooLarge, discardBody, fetchTail, fetchWhole, httpError, isEncodedRange, rangeRepliesUnreadable } from "../formats/http";
 import type { AsyncBuffer, BoundedTransportOptions, Transport, TransportOptions } from "../formats/reader";
 
 /**
@@ -78,7 +78,9 @@ export function createRuntimeTransport(options: RuntimeTransportOptions = {}): T
 
   const whole = async (url: string, { maxBytes, signal }: BoundedTransportOptions): Promise<ArrayBuffer> => {
     guard(url);
-    return (await fetchWhole(url, { ...(signal ? { signal } : {}), maxWholeBytes: maxBytes })).bytes;
+    // No finite cap is no cap: the body is read as one buffer, as `formats/http` does without one.
+    const cap = Number.isFinite(maxBytes) ? { maxWholeBytes: maxBytes } : {};
+    return (await fetchWhole(url, { ...(signal ? { signal } : {}), ...cap })).bytes;
   };
 
   return {
@@ -139,10 +141,13 @@ export function createRuntimeTransport(options: RuntimeTransportOptions = {}): T
       try {
         return new URL(href, base ?? options.baseUrl ?? (typeof document === "undefined" ? undefined : document.baseURI)).href;
       } catch {
-        throw new Error(`\`${href}\` is relative and no baseUrl was given`);
+        throw new Error(`\`${href}\` is relative, and there is no base URL to resolve it against`);
       }
     },
 
     allowsUrl,
+
+    // The `HEAD` today's GeoParquet reader asks before its whole-file retry; a refused URL can't tell.
+    rangesUnreadable: (url: string) => (allowsUrl(url) ? Promise.resolve(false) : rangeRepliesUnreadable(url)),
   };
 }
