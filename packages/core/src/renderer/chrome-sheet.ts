@@ -8,14 +8,15 @@
  * now lives in one stylesheet per document, adopted once
  * (`document.adoptedStyleSheets`, or a `<style>` where constructable sheets
  * are missing, as in jsdom) and created on the first rules added: the
- * legend's, the params panel's and playback's (extras chunk), and the
- * notice's (messages chunk). Each on-demand chunk is bundled whole, so each
- * carries its own copy of this module: the sheet and its text live on the
- * realm (`Symbol.for`), not in module variables, so every copy adds to the
- * one sheet instead of adopting a second. The chrome corners keep inline
- * styles that read `var(--nolli-corner-gap,10px)`: moving them here costs
- * the CDN entry about 300 B gzip, and can come with the first visible
- * redesign of the corners (chrome-layout.ts).
+ * legend's, the params panel's and playback's (extras chunk), the
+ * notice's (messages chunk) and the loading label's (the entry,
+ * ml-djax.16). The entry and each on-demand chunk are bundled whole, so
+ * each carries its own copy of this module: the sheet and its text live on
+ * the realm (`Symbol.for`), not in module variables, so every copy adds to
+ * the one sheet instead of adopting a second. The chrome corners keep
+ * inline styles that read `var(--nolli-corner-gap,10px)`: this module is in
+ * the CDN entry now, so moving them costs only their rules, and can come
+ * with the first visible redesign of the corners (chrome-layout.ts).
  *
  * Each rule is added twice (brainstorm §4c, spike §11):
  * - its declarations in `@layer nolli.base`, with today's values, so a page
