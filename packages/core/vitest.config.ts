@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
 import { workerSourceStub } from "./scripts/worker-source";
 
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+
 export default defineConfig({
+  // The build's version define (tsup.config.ts `versionDefine`, ml-0vdf.12).
+  define: { __MAPLIBRE_YAML_CORE_VERSION__: JSON.stringify(version) },
   // The tiler worker's inlined script (ml-37r.18): the suites test its code directly.
   plugins: [workerSourceStub],
   test: {
