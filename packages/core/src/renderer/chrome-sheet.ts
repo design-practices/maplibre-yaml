@@ -10,10 +10,12 @@
  * are missing, as in jsdom) and created on the first rules added: the
  * legend's, the params panel's and playback's (extras chunk), the
  * notice's (messages chunk) and the loading label's (the entry,
- * ml-djax.16). The entry and each on-demand chunk are bundled whole, so
- * each carries its own copy of this module: the sheet and its text live on
- * the realm (`Symbol.for`), not in module variables, so every copy adds to
- * the one sheet instead of adopting a second. The chrome corners keep
+ * ml-djax.16). Since the entry imports this module, the CDN's core chunks
+ * read the entry's copy through the host link (scripts/host-link.ts) and
+ * the npm build shares it by code splitting. The sheet and its text still
+ * live on the realm (`Symbol.for`), not in module variables, so any second
+ * copy of this module on a page (a second bundle, a chunk built before the
+ * entry imported it) adds to the one sheet instead of adopting a second. The chrome corners keep
  * inline styles that read `var(--nolli-corner-gap,10px)`: this module is in
  * the CDN entry now, so moving them costs only their rules, and can come
  * with the first visible redesign of the corners (chrome-layout.ts).

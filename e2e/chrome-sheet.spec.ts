@@ -550,8 +550,8 @@ test("a token host: the notice takes the token type and keeps its amber", async 
 
 /**
  * The loading label (ml-djax.16): "Loading map…" moved from inline styles
- * into the sheet. It is the one piece of chrome the entry draws, so its
- * copy of the sheet module must share the chunks' sheet. The page holds the
+ * into the sheet. It is the one piece of chrome the entry draws, so the
+ * entry's sheet must be the one the chunks' chrome adds to. The page holds the
  * basemap style until the test releases it, so the label stays up.
  */
 const LOADING_PROPS = ["position", "top", "left", "transform", "z-index", "padding", "border-radius", "background-color",
@@ -564,7 +564,8 @@ const readLoading = (page: Page) =>
     return {
       ...Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)])),
       // Centred on the map, whatever the page's rules.
-      centre: [Math.round(r.x + r.width / 2 - map.x - map.width / 2), Math.round(r.y + r.height / 2 - map.y - map.height / 2)],
+      // `|| 0`: Math.round gives -0 for a centre a hair left of the map's, and toEqual tells -0 from 0.
+      centre: [Math.round(r.x + r.width / 2 - map.x - map.width / 2) || 0, Math.round(r.y + r.height / 2 - map.y - map.height / 2) || 0],
     };
   }, LOADING_PROPS);
 
@@ -596,7 +597,7 @@ test("the loading label: one part, no inline style, its rules in the one sheet t
   release();
   await expect(page.locator(".maplibre-legend")).toBeVisible({ timeout: 60_000 });
   await expect(label).toHaveCount(0);
-  // The entry's copy of the sheet module adopted first; the chunks' copies added to the same sheet.
+  // The entry adopted the sheet first; the chunks (linked to the entry's sheet module) added to the same sheet.
   const sheets = await page.evaluate(() =>
     document.adoptedStyleSheets
       .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
@@ -611,14 +612,17 @@ test("a hostile page stylesheet and bare page rules change none of the loading l
   await openLoading(page);
   const clean = await readLoading(page);
   await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
+  // Bare element rules on exactly what was inline. The label is a div, as the map container and its
+  // ancestors are, and it is centred on the container: so the div rule's padding is 0 (the ancestors'
+  // own), which leaves their box alone while still differing from the label's 4px 10px.
   await page.addStyleTag({
     content:
-      "div { position: static; top: 3px; left: 3px; transform: rotate(3deg); z-index: 9; padding: 13px; border-radius: 0;" +
-      " background: red; color: red; font: 20px/3 serif; pointer-events: auto; white-space: normal; letter-spacing: 3px; }",
+      "div { position: static; top: 3px; left: 3px; transform: rotate(3deg); z-index: 9; padding: 0; border-radius: 0;" +
+      " background: red; color: red; font: 20px/3 serif; pointer-events: auto; white-space: normal; opacity: 0.5; }",
   });
   await page.waitForTimeout(200);
-  // Positive control: a property that was never inline still reaches it, as on main.
-  expect(await page.locator(".ml-map-loading").evaluate((el) => getComputedStyle(el).letterSpacing)).toBe("3px");
+  // Positive control: a property that was never inline still reaches it, as on main (opacity: it moves nothing).
+  expect(await page.locator(".ml-map-loading").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.5");
   expect(await readLoading(page)).toEqual(clean);
 });
 

@@ -23,8 +23,8 @@
  * Its look is in the chrome sheet (renderer/chrome-sheet.ts, ml-djax.16), as
  * the legend's, the panels' and the notice's are, so a rule one step more
  * specific restyles it. It is the one piece of chrome the entry draws itself
- * (the others are in on-demand chunks): the sheet module comes with it, and
- * every copy of that module shares one sheet.
+ * (the others are in on-demand chunks), so the sheet module joins the entry,
+ * and the chunks that draw the rest read the entry's copy (the host link).
  */
 
 import { addChromeRules, type ChromeRule } from "../renderer/chrome-sheet.js";
