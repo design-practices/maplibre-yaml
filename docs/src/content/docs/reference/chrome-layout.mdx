@@ -83,7 +83,7 @@ The same corner under each mode, with the values that change.
 | Google attribution | bottom-left, fixed | −1 | not yet (classes `ml-map-google-attribution`, `-credits`) |  | `renderer/tiles-layers.ts` | not yet (inline) |
 | MapLibre attribution | bottom-right (`controls.attribution.position`), MapLibre's corner | not chrome | MapLibre's classes |  | `renderer/attribution-control.ts` | MapLibre's CSS |
 | Map notice | top centre, not a corner; z-index 2 | n/a | `root`, `title`, `details`, `summary`, `list`, `item`, `more`, `dismiss` | `failure`, `hint` | `components/map-notice.ts` | [#372](https://github.com/design-practices/maplibre-yaml/pull/372) (open draft) |
-| Loading label | centre; z-index 4 | n/a | `root` (class `ml-map-loading`) |  | `components/loading-indicator.ts` | PRLINK |
+| Loading label | centre; z-index 4 | n/a | `root` (class `ml-map-loading`) |  | `components/loading-indicator.ts` | [#377](https://github.com/design-practices/maplibre-yaml/pull/377) |
 | Error card | replaces the map container | n/a | not yet (classes `ml-map-error`, `ml-map-error-hint`) |  | `components/error-card.ts` | not yet (inline) |
 | Chunk cards | error-card content | n/a | as the error card |  | `components/chunk-cards.ts` | not yet |
 | Story pinned legend | top-left, or top-right (`storyLegendPlacement()`) | own layer | items only: `group`, `item`, `swatch`, `label`, `range`; the wrapper has classes (`scrolly-legend`, `-toggle`, `-panel`) | as the legend | `scrollytelling/story-legend.ts` | [#359](https://github.com/design-practices/maplibre-yaml/pull/359) (gap); items via `LEGEND_RULES` |
