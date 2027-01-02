@@ -1,5 +1,5 @@
 /**
- * The chrome sheet (ml-djax.5; the params panel .9 and .11, playback .10): the legend's box and swatch geometry moved
+ * The chrome sheet (ml-djax.5; the params panel .9 and .11, playback .10, the notice .12): the legend's box and swatch geometry moved
  * from inline styles into one stylesheet per document (the corners keep inline styles reading --nolli-corner-gap),
  * in `@layer nolli` plus an unlayered `revert-layer` of the same properties.
  *
@@ -426,4 +426,124 @@ test("the override path reaches playback: a rule one compound stronger restyles 
   expect(s.buttons.map((b) => b["width"])).toEqual(["40px", "40px", "40px"]);
   expect(s.label["font-weight"]).toBe("300");
   expect(s.row["gap"]).toBe("12px");
+});
+
+/**
+ * What the map notice's parts compute (ml-djax.12): the properties that were
+ * inline on its root, title, disclosure, list, items and dismiss button,
+ * which the sheet now carries and its revert-layer half shields.
+ * chrome-look.html's notice is one missing data file: one item, open details.
+ */
+const NOTICE_PROPS = {
+  root: ["position", "top", "left", "transform", "z-index", "box-sizing", "width", "max-width", "max-height", "overflow",
+    "padding", "background-color", "color", "border", "border-radius", "box-shadow", "font", "text-align", "overflow-wrap"],
+  title: ["display", "margin-bottom"],
+  details: ["font-size", "line-height"],
+  summary: ["cursor", "opacity"],
+  list: ["margin", "padding-left"],
+  item: ["margin"],
+  dismiss: ["position", "top", "right", "width", "height", "border", "border-radius", "background-color", "color", "font", "cursor"],
+};
+const readNoticeParts = (page: Page) =>
+  page.evaluate((props) => {
+    const root = document.querySelector<HTMLElement>('.ml-map-notice[data-part="root"]')!;
+    const pick = (el: Element, names: string[]) => {
+      const s = getComputedStyle(el);
+      return Object.fromEntries(names.map((p) => [p, s.getPropertyValue(p)]));
+    };
+    return Object.fromEntries(
+      Object.entries(props).map(([part, names]) => [part, pick(part === "root" ? root : root.querySelector(`[data-part="${part}"]`)!, names)])
+    );
+  }, NOTICE_PROPS);
+
+async function openNotice(page: Page): Promise<void> {
+  await openMap(page);
+  await expect(page.locator('.ml-map-notice [data-part="item"]')).toHaveCount(1);
+  // Its placement follows ResizeObservers: let it settle.
+  await page.waitForTimeout(300);
+}
+
+test("the notice: its anatomy, in the legend's sheet, with no inline style but its placement (ml-djax.12)", async ({ page }) => {
+  await openNotice(page);
+  const root = page.locator(".ml-map-notice");
+  await expect(root).toHaveAttribute("data-part", "root");
+  await expect(root).toHaveAttribute("data-kind", "failure");
+  for (const name of ["title", "details", "summary", "list", "item", "dismiss"]) {
+    await expect(root.locator(`[data-part="${name}"]`)).toHaveCount(1);
+  }
+  // Only the placement the notice computes (place()) is inline: custom properties, no geometry.
+  expect(await root.getAttribute("style") ?? "").not.toMatch(/(^|;\s*)(?!--)[a-z-]+:/);
+  // The code spans inside a line are the entry's (appendMessage, shared with the bare notice): they stay inline.
+  expect(await root.locator("[style]").evaluateAll((els) => [...new Set(els.map((el) => el.tagName))])).toEqual(["CODE"]);
+  // One sheet: the notice's rules (messages chunk) join the legend's (extras chunk); each chunk's copy of the sheet module shares it.
+  const sheets = await page.evaluate(() =>
+    document.adoptedStyleSheets
+      .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
+      .filter((text) => text.includes(".ml-map-notice-dismiss"))
+  );
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0]).toContain(".maplibre-legend");
+  expect(sheets[0]).toContain(".ml-map-playback-row");
+  const s = await readNoticeParts(page);
+  // What the inline styles drew, for a mouse (chrome-look.spec.ts checks the look at four sizes).
+  expect(s.root).toMatchObject({ padding: "8px 32px 8px 12px", "background-color": "rgb(255, 251, 235)", "border-radius": "4px", "z-index": "2" });
+  expect(s.dismiss).toMatchObject({ width: "24px", height: "24px", top: "4px", right: "4px" });
+});
+
+test("the notice on a touch screen: the 44 px close target (ml-djax.12)", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await openNotice(page);
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  const s = await readNoticeParts(page);
+  expect(s.root["padding"]).toBe("8px 44px 8px 12px");
+  expect(s.dismiss).toMatchObject({ width: "44px", height: "44px", top: "0px", right: "0px" });
+  await context.close();
+});
+
+test("bare page rules change none of the notice's formerly-inline properties", async ({ page }) => {
+  await openNotice(page);
+  const clean = await readNoticeParts(page);
+  // Bare element rules on exactly what was inline on the notice's parts. hostile.css is left out here: its
+  // `button { min-width; min-height }` were never inline and size the dismiss button on main too (the
+  // computed-style comparison in the PR, with hostile.css, covers it). The root is a div, as the map container
+  // is, and the notice's placement reads the map's size, so the div rule leaves size and position alone.
+  await page.addStyleTag({
+    content:
+      "div { padding: 0; background: red; color: red; border: 5px dotted blue; border-radius: 0; box-shadow: none;" +
+      " font: 20px/3 serif; text-align: right; overflow-wrap: normal; box-sizing: content-box; max-height: none; z-index: 9; letter-spacing: 3px; }" +
+      " strong { display: inline; margin-bottom: 9px; } details { font-size: 22px; line-height: 2; } summary { cursor: wait; opacity: 0.3; }" +
+      " ul { margin: 9px; padding-left: 40px; } li { margin: 9px; }" +
+      " button { position: static; top: 9px; right: 9px; width: 9px; height: 9px; border: 3px solid red; border-radius: 0;" +
+      " background: red; color: blue; font: 30px serif; cursor: wait; }",
+  });
+  await page.waitForTimeout(200);
+  // Positive control: a property that was never inline still reaches the notice, as on main.
+  expect(await page.locator(".ml-map-notice").evaluate((el) => getComputedStyle(el).letterSpacing)).toBe("3px");
+  expect(await readNoticeParts(page)).toEqual(clean);
+});
+
+test("the override path reaches the notice: a rule one compound stronger restyles its parts", async ({ page }) => {
+  await openNotice(page);
+  await page.addStyleTag({
+    content:
+      "body .ml-map-notice { background: rgb(1, 2, 3); } body .ml-map-notice-title { margin-bottom: 7px; }" +
+      " body .ml-map-notice-dismiss { width: 30px; }",
+  });
+  const s = await readNoticeParts(page);
+  expect(s.root["background-color"]).toBe("rgb(1, 2, 3)");
+  expect(s.title["margin-bottom"]).toBe("7px");
+  expect(s.dismiss["width"]).toBe("30px");
+});
+
+test("a token host: the notice takes the token type and keeps its amber", async ({ page }) => {
+  await openNotice(page);
+  const before = await readNoticeParts(page);
+  await page.addStyleTag({ url: "/packages/tokens/dist/nolli.css" });
+  await page.locator("ml-map").evaluate((el) => el.setAttribute("data-nolli", ""));
+  await page.waitForTimeout(100);
+  const after = await readNoticeParts(page);
+  expect(after.root["font"]).toMatch(/^12px \/ 16px system-ui/); // --nolli-type-leading-s, --nolli-font
+  expect({ ...after.root, font: "", top: "", left: "", "max-width": "" }).toEqual({ ...before.root, font: "", top: "", left: "", "max-width": "" });
+  expect(after.dismiss).toEqual(before.dismiss);
 });

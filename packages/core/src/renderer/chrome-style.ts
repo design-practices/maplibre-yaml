@@ -9,10 +9,11 @@
  * values instead, which follow MapLibre's own control group (its 4px radius
  * and 2px ring), so the map's chrome and MapLibre's controls read as one set.
  *
- * Internal; nothing here is a theming API (see ml-8dmi). The notice writes
- * the box inline; the legend's, the params panel's and playback's box is the
- * same declarations in the chrome sheet (chrome-sheet.ts, ml-djax.5, .9 and
- * .10), with CHROME_TOKENS after it. Imported only by on-demand chunks, so the CDN entry carries none. The story legend's
+ * Internal; nothing here is a theming API (see ml-8dmi). The legend's, the
+ * params panel's and playback's box is the same declarations in the chrome
+ * sheet (chrome-sheet.ts, ml-djax.5, .9 and .10), with CHROME_TOKENS after
+ * it; the notice's keeps its amber and takes the radius, ring and type
+ * (map-notice.ts, ml-djax.12). Imported only by on-demand chunks, so the CDN entry carries none. The story legend's
  * stylesheet (scrollytelling/styles.ts) writes the same values as CSS.
  */
 
@@ -28,6 +29,9 @@ export const CHROME_BOX =
   `background:rgba(255,255,255,0.95);border-radius:${CHROME_RADIUS};box-shadow:${CHROME_SHADOW};` +
   `padding:8px 12px;font:${CHROME_FONT};color:#333;box-sizing:border-box;`;
 
+/** The box's type as tokens, alone: for a box that keeps its own colours (the notice's amber, ml-djax.12). */
+export const CHROME_TOKEN_FONT = "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif)";
+
 /**
  * The box's surface, text and type as tokens, for a chrome-sheet rule after
  * CHROME_BOX's declarations (ml-djax.5, .9). The tokens exist only under a
@@ -35,8 +39,7 @@ export const CHROME_BOX =
  * fallback is the box's own value, so elsewhere they compute what it did.
  */
 export const CHROME_TOKENS =
-  "font:12px/var(--nolli-type-leading-s,18px) var(--nolli-font,system-ui,sans-serif);" +
-  "color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))";
+  `${CHROME_TOKEN_FONT};color:var(--nolli-text,#333);background:var(--nolli-surface,rgba(255,255,255,0.95))`;
 
 /**
  * The box of the params panel and of playback, on the class both wear

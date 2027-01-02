@@ -8,7 +8,11 @@
  * now lives in one stylesheet per document, adopted once
  * (`document.adoptedStyleSheets`, or a `<style>` where constructable sheets
  * are missing, as in jsdom) and created on the first rules added: the
- * legend's, the params panel's and playback's (extras chunk). The chrome corners keep inline
+ * legend's, the params panel's and playback's (extras chunk), and the
+ * notice's (messages chunk). Each on-demand chunk is bundled whole, so each
+ * carries its own copy of this module: the sheet and its text live on the
+ * realm (`Symbol.for`), not in module variables, so every copy adds to the
+ * one sheet instead of adopting a second. The chrome corners keep inline
  * styles that read `var(--nolli-corner-gap,10px)`: moving them here costs
  * the CDN entry about 300 B gzip, and can come with the first visible
  * redesign of the corners (chrome-layout.ts).
@@ -46,24 +50,35 @@
  */
 export type ChromeRule = [selector: string, declarations: string];
 
-let css = "";
-let sheet: CSSStyleSheet | undefined;
-let style: HTMLStyleElement | undefined;
+/** The sheet's text and where it is adopted: one per realm, whichever chunk's copy of this module adds first. */
+type SheetState = { css: string; added: Set<string>; sheet?: CSSStyleSheet; style?: HTMLStyleElement };
+const realm = globalThis as { [key: symbol]: SheetState | undefined };
+const KEY = Symbol.for("maplibre-yaml.chrome-sheet");
 
-/** Add rules to the document's chrome sheet, once: each layered, and unlayered as `revert-layer`. */
-export function addChromeRules(rules: ChromeRule[]): void {
-  const text =
+/**
+ * Add rules to the document's chrome sheet, once: each layered, and unlayered
+ * as `revert-layer`; both halves inside `@media media` when it is given.
+ */
+export function addChromeRules(rules: ChromeRule[], media?: string): void {
+  const state = (realm[KEY] ??= { css: "", added: new Set() });
+  let text =
     `@layer nolli.base{${rules.map(([s, d]) => `${s}{${d}}`).join("")}}` +
     rules.map(([s, d]) => `${s}{${d.replace(/:[^;]+/g, ":revert-layer")}}`).join("");
-  const fresh = !css.includes(text);
-  if (fresh) css += text;
+  if (media) text = `@media ${media}{${text}}`;
+  // Each call's text once, by identity: a substring test would skip plain rules
+  // already added inside an @media block.
+  const fresh = !state.added.has(text);
+  if (fresh) {
+    state.added.add(text);
+    state.css += text;
+  }
   // Constructable sheets where the browser has them; jsdom (which has CSSStyleSheet but no replaceSync) gets a <style>.
   if (document.adoptedStyleSheets && "replaceSync" in CSSStyleSheet.prototype) {
-    sheet ??= new CSSStyleSheet();
+    const sheet = (state.sheet ??= new CSSStyleSheet());
     if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    if (fresh) sheet.replaceSync(css);
+    if (fresh) sheet.replaceSync(state.css);
   } else {
-    if (!style?.isConnected) style = document.head.appendChild(document.createElement("style"));
-    if (fresh || !style.textContent) style.textContent = css;
+    if (!state.style?.isConnected) state.style = document.head.appendChild(document.createElement("style"));
+    if (fresh || !state.style.textContent) state.style.textContent = state.css;
   }
 }

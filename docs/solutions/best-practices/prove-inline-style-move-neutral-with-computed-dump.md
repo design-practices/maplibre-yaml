@@ -1,14 +1,14 @@
 ---
 title: Moving chrome from inline styles to a stylesheet; prove neutrality with a full computed-style dump, not spec assertions
 date: 2027-01-01
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 category: best-practices
 module: packages/core renderer (chrome stylesheet)
 problem_type: best_practice
 component: frontend_stimulus
 severity: medium
 applies_when:
-  - "Moving any chrome component's inline style=\"\" into the adopted chrome sheet (renderer/chrome-sheet.ts): legend (#352), params panel (ml-djax.9), playback (ml-djax.10), next the notice"
+  - "Moving any chrome component's inline style=\"\" into the adopted chrome sheet (renderer/chrome-sheet.ts): legend (#352), params panel (ml-djax.9), playback (ml-djax.10), the notice (ml-djax.12), next popups"
   - "Writing a selector for a component that shares a class with another component (the params panel and playback both wear .ml-map-params)"
   - "Folding a declaration into a broader rule to save bytes, or writing a hostile-page e2e for a component whose inline styles were conditional"
 tags: [chrome-design-system, computed-style, neutrality, revert-layer, specificity, where-selector, playwright, size-budget]
@@ -97,3 +97,13 @@ a grid item; no box moved.
 
 The ml-djax.9 dump: 17 elements per size on `live-update.html` and the params panel plus
 playback on `chrome-look.html`, four sizes each, 0 property differences after the review fixes.
+
+The ml-djax.12 dump (the map notice, stacked on #369): `chrome-look.html`,
+`student-errors/data-kinds.html` and `cloud-native/errors.html`, four sizes, clean and with
+hostile.css plus bare element rules on every formerly inline property, and a touch context
+(`browser.newContext({ isMobile: true, hasTouch: true })`, where `pointer: coarse` matches).
+The touch context is what checks a `matchMedia` read that was moved into an `@media` rule.
+That is 26 scenarios and 0 differences. One trap: `errors.html` lists its async failures
+in arrival order, which differs between runs, so a positional key pairs the wrong lines.
+Compare the fixed parts (root, title, details, list, button) by position, and the items,
+code spans and links as a sorted multiset of their size-independent properties.
