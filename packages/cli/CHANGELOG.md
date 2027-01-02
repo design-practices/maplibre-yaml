@@ -1,5 +1,27 @@
 # @maplibre-yaml/cli
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [7f360b7]
+- Updated dependencies [769ddcd]
+- Updated dependencies [dd9f6ad]
+- Updated dependencies [d8d0f1b]
+- Updated dependencies [1bd5f6a]
+- Updated dependencies [8c6a6b2]
+- Updated dependencies [26537ef]
+- Updated dependencies [f09e8c2]
+- Updated dependencies [932ea59]
+- Updated dependencies [25729ef]
+- Updated dependencies [86e287f]
+- Updated dependencies [24d3b55]
+- Updated dependencies [90a2cc4]
+- Updated dependencies [87ed3f3]
+- Updated dependencies [f4779ac]
+- Updated dependencies [321b31b]
+  - @maplibre-yaml/core@0.13.0
+
 ## 0.9.0
 
 ### Minor Changes
