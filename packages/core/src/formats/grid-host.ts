@@ -12,12 +12,16 @@
  * (formats/decoders.ts). What the chunk needs from core — the
  * plain-language error, the seam itself, the size guards — is handed in as
  * one {@link GridHost}, as the cloud readers are given theirs
- * (renderer/cloud-host.ts). The chunk imports core as types only.
+ * (formats/cloud-host.ts). The chunk imports core as types only.
  *
  * On the formats side since 2026-12-31 (ADR-002, "host interfaces
  * inverted"): the reader declares what it needs and what it hands back, the
- * runtime implements the host. renderer/grid-host.ts re-exports these types
- * for runtime code and the public surface.
+ * runtime implements the host. Runtime code and the public surface
+ * (index.ts) import these types from here; the renderer's re-export shim
+ * is gone (reader U6, ml-0vdf.16). The field types are also declared on the
+ * document side (formats/reader.ts, pinned equal by a type test), marked
+ * `@experimental` with the rest of the reader contract, so stable
+ * declarations name this file's.
  *
  * Types only: importing this module never brings code with it.
  */

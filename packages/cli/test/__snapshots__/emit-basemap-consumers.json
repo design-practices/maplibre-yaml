@@ -1,0 +1,104 @@
+{
+  "basemap URL, merged": {
+    "style": {
+      "version": 8,
+      "glyphs": "https://t.test/{fontstack}/{range}.pbf",
+      "name": "Base",
+      "center": [
+        -73.98,
+        40.75
+      ],
+      "zoom": 12,
+      "pitch": 0,
+      "bearing": 0,
+      "sources": {
+        "base": {
+          "type": "vector",
+          "url": "https://t.test/v.json"
+        },
+        "parcels": {
+          "type": "geojson",
+          "data": {
+            "type": "FeatureCollection",
+            "features": []
+          }
+        }
+      },
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background",
+          "paint": {
+            "background-color": "#eee"
+          }
+        },
+        {
+          "id": "fill",
+          "source": "parcels",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#8899aa"
+          }
+        }
+      ]
+    },
+    "warnings": [],
+    "requests": [
+      "GET /style.json"
+    ]
+  },
+  "basemap URL, strict": {
+    "style": {
+      "version": 8,
+      "glyphs": "https://t.test/{fontstack}/{range}.pbf",
+      "name": "Base",
+      "center": [
+        -73.98,
+        40.75
+      ],
+      "zoom": 12,
+      "pitch": 0,
+      "bearing": 0,
+      "sources": {
+        "base": {
+          "type": "vector",
+          "url": "https://t.test/v.json"
+        },
+        "parcels": {
+          "type": "geojson",
+          "data": {
+            "type": "FeatureCollection",
+            "features": []
+          }
+        }
+      },
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background",
+          "paint": {
+            "background-color": "#eee"
+          }
+        },
+        {
+          "id": "fill",
+          "source": "parcels",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#8899aa"
+          }
+        }
+      ]
+    },
+    "warnings": [],
+    "requests": [
+      "GET /style.json"
+    ]
+  },
+  "basemap URL, 404": {
+    "error": "EmitError: Could not fetch the basemap at <server>/gone.json: 404 Not Found. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /gone.json"
+    ]
+  }
+}

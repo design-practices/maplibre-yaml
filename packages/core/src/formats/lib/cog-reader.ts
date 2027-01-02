@@ -50,7 +50,7 @@ import { lonLatBounds, renderWarped, tileBitmap, warpSource, warpTileJson, WarpT
 import type { Projection } from "./proj";
 
 // ---------------------------------------------------------------------------
-// The host (renderer/cloud-host)
+// The host (formats/cloud-host)
 // ---------------------------------------------------------------------------
 
 let bound: CogHost | undefined;

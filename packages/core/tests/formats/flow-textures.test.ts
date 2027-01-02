@@ -13,7 +13,7 @@
 
 import { describe, it, expect } from "vitest";
 import { MISSING_SENTINEL, packField } from "../../src/formats/lib/flow/textures";
-import type { GridField, GridGeometry } from "../../src/renderer/grid-host";
+import type { GridField, GridGeometry } from "../../src/formats/grid-host";
 
 /** The sentinel as a float32 holds it. */
 const S = Math.fround(MISSING_SENTINEL);

@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { StacHost, StacLimits } from "../../src/renderer/stac-host";
+import type { StacHost, StacLimits } from "../../src/formats/stac-host";
 import { formatError, isFormatError, type FormatFailure } from "../../src/formats/errors";
 import { BodyTooLarge } from "../../src/formats/http";
 import {

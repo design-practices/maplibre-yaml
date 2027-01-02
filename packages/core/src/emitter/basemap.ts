@@ -14,14 +14,16 @@
  * Resolution and merging are separate on purpose. {@link mergeBasemap} is pure:
  * two style objects in, one out, no IO, so every ordering and collision rule is
  * testable without a network. {@link resolveBasemap} is the only part that
- * touches the outside world, and it takes its fetcher as an argument so a build
- * can supply a cache, an offline mirror, or a vendored file.
+ * touches the outside world, and it reads through a {@link Transport}'s
+ * `fetchJson` given as an argument, so a build can supply a cache, an offline
+ * mirror, or a vendored file (reader U6, ml-0vdf.9).
  */
 
 import type { EmitResult, EmitWarning } from "./project";
 import { EmitError, sanitizeEmittedAttribution } from "./project";
 import { PROTOMAPS_KEY_PLACEHOLDER, protomapsBasemapOf } from "../schemas/basemap.schema";
 import { protomapsStyle } from "../formats/protomaps-style";
+import type { Transport } from "../formats/reader";
 
 /**
  * Root properties inherited from the base style.
@@ -269,15 +271,38 @@ export function mergeBasemap(base: unknown, projected: EmitResult): EmitResult {
   return { ...projected, style, warnings };
 }
 
-/** Injectable so a build can supply a cache, an offline mirror, or a file. */
+/**
+ * What {@link resolveBasemap} reads a basemap URL with: the `fetchJson` of a
+ * {@link Transport} (the runtime's, the CLI's, or a build's own cache, offline
+ * mirror or vendored file). A whole `Transport` fits.
+ */
+export type BasemapTransport = Pick<Transport, "fetchJson">;
+
+/**
+ * The function {@link resolveBasemap} took before it read through a
+ * {@link BasemapTransport}: called with the URL, it resolves to the style.
+ *
+ * @deprecated Since 0.13.0: pass a {@link BasemapTransport} (`{ fetchJson }`,
+ * or a whole `Transport`). Still accepted through 0.13.x; removed in 0.14.0.
+ */
 export type BasemapFetcher = (url: string) => Promise<unknown>;
 
-const defaultFetcher: BasemapFetcher = async (url) => {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`);
-  }
-  return response.json();
+/**
+ * A basemap style is read whole, with no cap, as it always has been: a cap
+ * would refuse a style that emits today. A transport that wants one applies
+ * its own.
+ */
+const BASEMAP_READ = { maxBytes: Number.POSITIVE_INFINITY } as const;
+
+/** No transport given: one plain `fetch`, its status line as the reason (unchanged by U6). */
+const defaultTransport: BasemapTransport = {
+  async fetchJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`${response.status} ${response.statusText}`);
+    }
+    return response.json();
+  },
 };
 
 /** How {@link resolveBasemap} writes what it resolves. */
@@ -296,17 +321,21 @@ export interface ResolveBasemapOptions {
  *
  * @remarks
  * A basemap may be given inline as an object, in which case there is nothing to
- * resolve. A URL is fetched. A Protomaps basemap shorthand is generated.
+ * resolve. A URL is read through `transport.fetchJson` (a plain `fetch` when
+ * none is given). A Protomaps basemap shorthand is generated.
  *
  * Failure is an error rather than a degradation, in both modes. Every other
  * unrepresentable thing has a sane fallback — live data becomes a snapshot,
  * chrome becomes absence — but a map with no basemap is not a degraded map, it
  * is a blank screen. Emitting one silently would hand someone an artifact that
  * looks like it worked.
+ *
+ * @param transport - What a URL is read with. A {@link BasemapFetcher}
+ * function is still accepted (deprecated; removed in 0.14.0).
  */
 export async function resolveBasemap(
   basemap: unknown,
-  fetcher: BasemapFetcher = defaultFetcher,
+  transport: BasemapTransport | BasemapFetcher = defaultTransport,
   options: ResolveBasemapOptions = {}
 ): Promise<unknown> {
   // A Protomaps basemap (`{ pmtiles, flavor, lang }`, ml-cnv.7) is generated,
@@ -343,7 +372,9 @@ export async function resolveBasemap(
   }
 
   try {
-    return await fetcher(basemap);
+    return typeof transport === "function"
+      ? await transport(basemap)
+      : await transport.fetchJson(basemap, BASEMAP_READ);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     throw new EmitError(

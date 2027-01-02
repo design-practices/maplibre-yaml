@@ -25,7 +25,7 @@
  */
 
 import type { GridSource } from "../schemas/source.schema";
-import type { GridField } from "./grid-host";
+import type { GridField } from "../formats/grid-host";
 import type { Reader, Transport } from "../formats/reader";
 import { getDecoder, type Decoders } from "../formats/decoders";
 import { hostReader } from "../formats/register-reader";
