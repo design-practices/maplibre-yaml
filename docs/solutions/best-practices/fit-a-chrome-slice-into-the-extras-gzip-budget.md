@@ -1,6 +1,7 @@
 ---
 title: Fitting a chrome slice into the extras.js gzip budget without raising it
 date: 2027-01-01
+last_updated: 2027-01-01
 category: best-practices
 module: packages/core renderer (extras chunk)
 problem_type: best_practice
@@ -14,12 +15,23 @@ tags: [size-budget, gzip, extras-chunk, chrome-design-system, css-in-js, minific
 
 # Fitting a chrome slice into the extras.js gzip budget without raising it
 
+> **Superseded in part (maintainer, 2027-01-01).** During the package-map refactor, size
+> budgets are recorded rather than designed around (`docs/plans/2026-12-28-002-package-map-and-upstream.md`
+> §8, "Size budgets during the refactor"). No unit drops a part, reshapes a design or API, or
+> bends code to fit a budget; a correct unit that exceeds one raises its record in
+> `packages/core/size-budgets.json` to the measured value and records which budget, the old and
+> new numbers and what the bytes are, in the PR body and the bead. ml-djax.11 did exactly that:
+> it restored the two hooks #364 had cut to fit (the notice's `data-part="notice"`, a layer row's
+> `data-kind="layer"`) and raised the extras record from 8,465 to 9,000. What still holds below:
+> measure rather than guess, and take the byte wins that are also code improvements. What no
+> longer holds: "never raise", "fit, not raise", and trading hooks or design for bytes.
+
 ## Context
 
 `packages/core/size-budgets.json` caps each chunk at its recorded size plus
 `max(3%, 512 B)` gzip-9 (`packages/core/tests/size-budgets.test.ts`). The built `packages/core/dist/chunks/extras.js` was recorded at 8,465
 B, so its limit is 8,977. After the legend (#352) and the params panel (#364) it sat at 8,965.
-Chrome PRs never raise a budget (ml-djax epic notes). Moving playback's inline styles into the
+At the time, chrome PRs never raised a budget (ml-djax epic notes; superseded, see above). Moving playback's inline styles into the
 sheet (ml-djax.10) first built at 9,055, 78 B over. Rule arrays add novel bytes: selectors,
 `:where()` qualifiers, `data-part` assignments and class names. Removing the inline `cssText`
 strings barely offsets them, because the declarations move rather than disappear.
@@ -57,8 +69,8 @@ because the order otherwise looks arbitrary.
 
 ## Why This Matters
 
-The budget is the guard against the chrome work growing the on-demand chunks, and the rule is
-to fit, not raise. gzip makes intuition unreliable. Deduplicating a string saves almost nothing,
+The budget is the guard against the chrome work growing the on-demand chunks. The rule was
+to fit, not raise; since 2027-01-01 it is to get the code right and record the measured size. gzip makes intuition unreliable. Deduplicating a string saves almost nothing,
 while removing redundant runtime work and dead code saves real bytes, and so does reusing a
 token sequence the chunk already contains. Most of these fits are also code improvements (a
 named helper, one icon draw, a dead style gone), so they pass review on their own merits.
@@ -66,9 +78,9 @@ named helper, one icon draw, a dead style gone), so they pass review on their ow
 ## When to Apply
 
 Every remaining ml-djax slice that adds rules to the extras chunk (the notice, popups), and any
-extras change near the limit. If a slice still does not fit after this, stop and put the
-trade-off in the PR body rather than raising the budget. Before trading away hooks (for example
-replacing the shipped `data-playback` attribute with `data-part`, about 8 B), ask the maintainer.
+extras change near the limit, as tidying that also improves the code. If the correct slice
+still does not fit, raise the record to the measured value in the same PR and record the numbers
+(see the note at the top); never trade away a hook or a design decision for bytes.
 
 ## Examples
 

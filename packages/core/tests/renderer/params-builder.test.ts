@@ -190,7 +190,7 @@ describe("ParamsBuilder anatomy and the chrome sheet (ml-djax.9)", () => {
       ["Dot", "toggle"],
       ["Odd", "readonly"],
       ["Loose", "readonly"],
-      ["Roads", "toggle"],
+      ["Roads", "layer"],
     ]);
     expect(fields[0].querySelector('input[type=range][data-part="control"]')).not.toBeNull();
     expect(fields[0].querySelector('[data-part="value"]')!.textContent).toBe("5");
@@ -204,9 +204,12 @@ describe("ParamsBuilder anatomy and the chrome sheet (ml-djax.9)", () => {
     expect(container.querySelectorAll("[style]")).toHaveLength(0);
   });
 
-  it("the declared-absence notice is styled by the sheet, not inline", () => {
+  it("the declared-absence notice is a part of its own, styled by the sheet, not inline (ml-djax.11)", () => {
     const container = build({ stateSupported: false, parameters: { a: { type: "range", min: 0, max: 1 } } });
-    expect(container.querySelector(".ml-map-params-notice")!.getAttribute("style")).toBeNull();
+    const notice = container.querySelector<HTMLElement>(".ml-map-params-notice")!;
+    expect(notice.dataset.part).toBe("notice");
+    expect(notice.getAttribute("style")).toBeNull();
+    expect(container.querySelectorAll('[data-part="notice"]')).toHaveLength(1);
   });
 
   it("adds the panel's rules to the chrome sheet: the box shared with playback, the min-width the panel's own", () => {
@@ -219,7 +222,11 @@ describe("ParamsBuilder anatomy and the chrome sheet (ml-djax.9)", () => {
     // The unlayered half reverts exactly the formerly-inline properties.
     expect(text).toContain(".ml-map-params-row{display:revert-layer;margin:revert-layer}");
     expect(text).toContain(
-      ".ml-map-params-row:where([data-kind=toggle]){display:flex;gap:6px;align-items:center;min-height:24px;margin:0}"
+      ".ml-map-params-row:where([data-kind=toggle],[data-kind=layer]){display:flex;gap:6px;align-items:center;min-height:24px;margin:0}"
+    );
+    // Beside either kind of checkbox the caption stays unstyled (ml-djax.11).
+    expect(text).toContain(
+      ".ml-map-params-row:where(:not([data-kind=toggle],[data-kind=layer]))>.ml-map-params-label{display:block;font-weight:600}"
     );
     // Only the shared box and its token-host rule (each layered and reverted) key on the bare shared class.
     expect(text.match(/(^|[{}\s,])\.ml-map-params\{/g)).toHaveLength(4);
