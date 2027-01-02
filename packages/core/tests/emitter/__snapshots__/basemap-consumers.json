@@ -104,7 +104,7 @@
     ]
   },
   "default, nothing listening": {
-    "error": "Error: Could not fetch the basemap at http://127.0.0.1:<port>/style.json: fetch failed. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "error": "EmitError: Could not fetch the basemap at http://127.0.0.1:<port>/style.json: fetch failed. Emit needs the base style to inline it; a style that only references it is not self-contained.",
     "requests": []
   },
   "function, resolves": {

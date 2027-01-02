@@ -70,14 +70,21 @@ beforeAll(async () => {
 
 afterAll(() => new Promise<void>((done) => server.close(() => done())));
 
-/** The error's class and words, with the server's port and Node's JSON words made stable. */
+/**
+ * The error's class and words, with the fixture servers' ports and Node's
+ * JSON words made stable. Only a reason that is a JSON parse error's is
+ * replaced, so any other reason on those two cases reaches the snapshot.
+ */
 function describeError(e: unknown): string {
   const name = e instanceof Error ? e.constructor.name : typeof e;
   const message = e instanceof Error ? e.message : String(e);
   const stable = message
     .split(base)
     .join("<server>")
-    .replace(/(<server>\/(?:broken|empty)\.json: )(.*?)(\. Emit needs)/, "$1<JSON parse reason>$3");
+    .replace(/http:\/\/127\.0\.0\.1:\d+\//g, "http://127.0.0.1:<port>/")
+    .replace(/(<server>\/(?:broken|empty)\.json: )(.*?)(\. Emit needs)/, (whole, head: string, reason: string, tail: string) =>
+      /JSON/.test(reason) ? `${head}<JSON parse reason>${tail}` : whole
+    );
   return `${name}: ${stable}`;
 }
 
@@ -124,11 +131,7 @@ describe("resolveBasemap, as a consumer sees it (U6 neutrality pin)", () => {
         await new Promise<void>((done) => closed.listen(0, "127.0.0.1", done));
         const port = (closed.address() as AddressInfo).port;
         await new Promise<void>((done) => closed.close(() => done()));
-        try {
-          return await resolveBasemap(`http://127.0.0.1:${port}/style.json`);
-        } catch (e) {
-          throw new Error((e as Error).message.split(String(port)).join("<port>"));
-        }
+        return resolveBasemap(`http://127.0.0.1:${port}/style.json`);
       }),
       // The function form (the alias after U6).
       "function, resolves": await outcome(async () => {

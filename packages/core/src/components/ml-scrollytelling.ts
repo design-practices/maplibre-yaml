@@ -78,7 +78,7 @@ import { messagesNow } from "./messages-slot.js";
 import { getDecoder, type Decoders } from "../formats/decoders.js";
 import { registerMLMap, type MLMap } from "./ml-map.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { GridField } from "../formats/reader.js";
+import type { GridField } from "../formats/grid-host.js";
 import type { ParseError, ScrollytellingBlock, ValidationWarning } from "../parser/yaml-parser.js";
 import type { ChapterAction } from "../schemas/scrollytelling.schema";
 import type { StoryElement } from "./story-element.js";

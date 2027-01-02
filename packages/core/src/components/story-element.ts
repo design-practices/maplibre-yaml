@@ -24,7 +24,7 @@ import { documentChunkCard } from "./chunk-cards.js";
 import { withExtensions } from "../parser/extension-needs.js";
 import { EVENT_PREFIX_STORY } from "../brand.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { GridField } from "../formats/reader.js";
+import type { GridField } from "../formats/grid-host.js";
 import {
   YAMLParser,
   type ParseError,

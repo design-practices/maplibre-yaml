@@ -126,7 +126,7 @@ import { cogUrl } from "../formats/cog-spec.js";
 import { fileUrlOf } from "../formats/cog.js";
 import { readCogHeaderAhead } from "../formats/cog-protocol.js";
 import { absoluteUrl } from "../renderer/cloud-sources.js";
-import type { GridField } from "../formats/reader.js";
+import type { GridField } from "../formats/grid-host.js";
 import { CHROME_CORNERS, type ChromeCorner } from "../renderer/chrome-layout.js";
 import { displayPath } from "../parser/validation-utils.js";
 import { isOriginEntry, originOf, originRefusal, type CapabilityPolicy } from "../capabilities.js";

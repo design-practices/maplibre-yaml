@@ -95,7 +95,7 @@ import { archiveTileType, mltNotice } from '../formats/pmtiles';
 import { fallbackBasemapStyle, prefetchProtomapsBasemap, PROTOMAPS_SOURCE_ID } from '../formats/protomaps-style';
 import { geoParquetColumns } from '../formats/columns';
 import { namedSourcesNeedingIds } from './highlight-paint';
-import type { GridField } from '../formats/reader';
+import type { GridField } from '../formats/grid-host';
 
 /** The document's source ids (named, and `<layer>-source` for inline ones) that read `format`. */
 function sourceIdsReading(

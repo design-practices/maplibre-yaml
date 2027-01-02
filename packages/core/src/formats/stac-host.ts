@@ -16,9 +16,8 @@
  *
  * On the formats side since 2026-12-31 (ADR-002, "host interfaces
  * inverted"): the resolver declares what it needs, its hosts implement it.
- * index.ts exports `StacHost` from here and `StacLimits` from its
- * document-side copy (formats/reader.ts); the renderer's re-export shim is
- * gone (reader U6, ml-0vdf.16).
+ * index.ts exports `StacHost` and `StacLimits` from here; the renderer's
+ * re-export shim is gone (reader U6, ml-0vdf.16).
  *
  * Types only: importing this module never brings code with it.
  */
