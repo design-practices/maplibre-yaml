@@ -13,6 +13,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import type { FileMetaData } from "hyparquet";
 import "../helpers/cloud-host";
 import type { GeoParquetFile } from "../../src/formats/lib/geoparquet";
+import type { ReaderNote } from "../../src/formats/errors";
+import { describeReaderNote } from "../../src/formats/describe-failure";
 import {
   projectedSize,
   rowsInView,
@@ -203,15 +205,16 @@ describe("the GeoParquet whole-file guard, from a synthetic footer", () => {
 });
 
 describe("the row-group decode hint names the right fix (PR #206 verification)", () => {
-  /** The hint for a view over `footer`'s whole extent, holding `estimate` features. */
+  /** The hint for a view over `footer`'s whole extent, holding `estimate` features (the note, worded as the host words it). */
   function hint(url: string, opened: GeoParquetFile, estimate: number): string | undefined {
     const loader = new GeoParquetLoader({} as never, url, loadModeOf({ load: "viewport" }), "all", {
       onData: vi.fn(),
       onError: vi.fn(),
     });
     (loader as unknown as { opened: GeoParquetFile }).opened = opened;
-    const decode = (loader as unknown as { decodeTooCostly(v: number[], e: number): string | undefined }).decodeTooCostly;
-    return decode.call(loader, [-75, 40, -73, 41], estimate);
+    const decode = (loader as unknown as { decodeTooCostly(v: number[], e: number): ReaderNote | undefined }).decodeTooCostly;
+    const note = decode.call(loader, [-75, 40, -73, 41], estimate);
+    return note && describeReaderNote(note);
   }
 
   it("decodes up to 3 × maxFeatures: a GDAL-sorted 10,000-row view (449,120 rows) is read", () => {

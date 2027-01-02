@@ -1,17 +1,16 @@
 /**
- * @file What every reader chunk says about a file it couldn't read (ml-7qa.5 U4)
+ * @file What core says about a file any reader couldn't read (ml-7qa.5 U4; reader U5)
  * @module @maplibre-yaml/core/formats/wording/reader
  *
  * @description
  * The failures only a reader raises — a server without range requests, a
  * compressed range reply, bytes that aren't the format, an HTTP status, a
- * file in a coordinate system it can't draw — worded by the chunk that
- * raises them (`describeFailure`, registered by the seam as the chunk
- * loads: formats/describe-failure.ts). The entry words only the failures it
- * raises itself (a chunk that didn't download, a reader that couldn't be
- * set up, CORS on a read it started).
- *
- * Every reader chunk carries a copy (no core code: labels only).
+ * file in a coordinate system it can't draw. The reader chunks raise them as
+ * codes; these words reach a page in the `reader-words` chunk
+ * (formats/wording/reader-words.ts), registered by the seam as a reader
+ * chunk loads (formats/describe-failure.ts). The entry words only the
+ * failures it raises itself (a chunk that didn't download, a reader that
+ * couldn't be set up, CORS on a read it started).
  */
 
 import type { FormatFailure } from "../errors";

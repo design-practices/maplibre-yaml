@@ -39,8 +39,8 @@
  * (formats/detect for the extension table, utils/suggest for did-you-mean);
  * what it needs from core — the fetch, URL resolution, the plain-language
  * failure — comes in as a {@link StacHost} (renderer/stac-host.ts). Every
- * failure is a `FormatFailure` of format `stac`, worded by the message
- * catalogue in the main bundle.
+ * failure is a `FormatFailure` of format `stac`, a code the document side
+ * words (formats/wording/stac.ts; reader U5: the chunk ships no words).
  */
 
 import type { CloudFormat } from "../detect";
@@ -50,8 +50,8 @@ import { formatFromUrl, schemeFormat, stripScheme } from "../detect";
 import { suggest } from "../../utils/suggest";
 
 export type { StacHost, StacLimits };
-// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
-export { describeStacReaderFailure as describeFailure } from "../wording/stac";
+// The reader-chunk contract the seam checks as this chunk loads (reader U5).
+export { chunkProtocol } from "./chunk-protocol";
 
 /** The normalized `stac:` of a source: a string `stac:` is `{ href }`. */
 export interface StacSpec {

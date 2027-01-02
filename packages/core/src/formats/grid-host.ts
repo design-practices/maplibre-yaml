@@ -133,8 +133,8 @@ export interface GridLimits {
 export interface GridHost {
   /**
    * The plain-language error for a failure. A factory, not the class (one
-   * class on the page, so `instanceof` holds); this chunk words the message
-   * (its `describeFailure`, formats/describe-failure.ts).
+   * class on the page, so `instanceof` holds); the document side words the
+   * message (formats/describe-failure.ts, reader U5).
    */
   formatError(failure: FormatFailure): FormatError;
   /**

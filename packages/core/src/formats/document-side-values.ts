@@ -4,7 +4,8 @@
  *
  * @description
  * Classified on the document side (scripts/lib/adr-002-package-map.mjs). The failure factory, format detection, the
- * URL scheme check, the console wording and the property-name record, as
+ * URL scheme check, the console wording (and, from reader U5, the readers'
+ * notes in words and the prefixed console line) and the property-name record, as
  * one {@link DocumentSide} object that the runtime (renderer/cloud-sources)
  * and core's reader registration (formats/register-reader) hand the formats
  * side through formats/document-side.ts, so the formats files import the
@@ -12,7 +13,9 @@
  */
 
 import { FormatError, formatError, isAbortError } from "./errors";
-import type { FormatFailure } from "./errors";
+import type { FormatFailure, ReaderNote } from "./errors";
+import { describeReaderNote } from "./describe-failure";
+import { CONSOLE_PREFIX } from "../brand";
 import { formatOfSource, type CloudFormat } from "./detect";
 import { safeUrl } from "../utils/html";
 import { consoleText } from "../utils/console-text";
@@ -34,6 +37,10 @@ export interface DocumentSide {
   consoleText(message: string): string;
   /** Record a file's own column names against the data read from it (data/property-names). */
   recordPropertyNames(data: object, names: readonly string[]): void;
+  /** A reader's note in words (formats/describe-failure `describeReaderNote`; reader U5). */
+  describeNote(note: ReaderNote): string;
+  /** Write `message` to the console under the library's prefix (brand `CONSOLE_PREFIX`; reader U5). */
+  consoleLog(level: "warn" | "info", message: string): void;
 }
 
 /** This bundle's document-side values. */
@@ -45,4 +52,6 @@ export const documentSideValues: DocumentSide = {
   safeUrl,
   consoleText,
   recordPropertyNames,
+  describeNote: describeReaderNote,
+  consoleLog: (level, message) => console[level](`${CONSOLE_PREFIX} ${message}`),
 };

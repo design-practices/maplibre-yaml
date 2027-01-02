@@ -4,24 +4,24 @@
  *
  * @description
  * The `pmtiles` library (the protocol reader and the archive class), and
- * what core says when it fails on an archive: the library's raw strings put
- * in plain words, and the compressed-host check (a host whose range replies
- * are cut from a compressed copy). The main bundle keeps the `pmtiles://`
- * registration and the metadata reads (formats/pmtiles.ts); a request that
- * fails is handed to {@link tileFailure}, which reaches core through the
- * {@link PmtilesHost} given at load ({@link useHost}). A TileJSON reply
- * passes through {@link withEncoding} (an MLT archive's `encoding`), and the
- * MLT notices are worded here ({@link mltNotice}). This module imports core
- * as types only (see the seam, formats/decoders.ts).
+ * how core classifies what it throws on an archive: the library's raw
+ * strings as failure codes, and the compressed-host check (a host whose
+ * range replies are cut from a compressed copy). The main bundle keeps the
+ * `pmtiles://` registration, the metadata reads and the MLT notices
+ * (formats/pmtiles.ts); a request that fails is handed to
+ * {@link tileFailure}, which reaches core through the {@link PmtilesHost}
+ * given at load ({@link useHost}). A TileJSON reply passes through
+ * {@link withEncoding} (an MLT archive's `encoding`). This module ships no
+ * words (reader U5: the document side words the codes) and imports core as
+ * types only (see the seam, formats/decoders.ts).
  */
 
 import type { Protocol } from "pmtiles";
 import type { PmtilesHost } from "../cloud-host";
-import { BRAND_NAME } from "../../brand";
 
 export { PMTiles, Protocol } from "pmtiles";
-// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
-export { describeReaderFailure as describeFailure } from "../wording/reader";
+// The reader-chunk contract the seam checks as this chunk loads (reader U5).
+export { chunkProtocol } from "./chunk-protocol";
 
 let bound: PmtilesHost | undefined;
 
@@ -31,7 +31,8 @@ export function useHost(host: PmtilesHost): void {
 }
 
 function host(): PmtilesHost {
-  if (!bound) throw new Error(`${BRAND_NAME}: the PMTiles reader ran before core gave it its host (useHost)`);
+  // (An invariant, never a reader's message: the plugin's own name, as formats/document-side.ts spells it.)
+  if (!bound) throw new Error("maplibre-yaml: the PMTiles reader ran before core gave it its host (useHost)");
   return bound;
 }
 
@@ -166,27 +167,4 @@ export async function withEncoding<T extends { data?: unknown }>(
   // The library's own key for the archive (`url.substr(10)`).
   const header = await protocol.tiles.get(url.slice("pmtiles://".length))?.getHeader().catch(() => undefined);
   return header?.tileType === MLT ? { ...reply, data: { ...data, encoding: "mlt" } } : reply;
-}
-
-/**
- * What core says about an archive's MLT tiles (0.10, U4; design §8.3), shown
- * by the main bundle: with `runtime`, the running maplibre-gl draws no MLT
- * (KTD11, an author hint); without, the tiles failed on 64-bit integer
- * columns, which MapLibre's worker can't pass on before 6.21 (KTD10, the
- * source's notice; MLT_INT64_RUNTIME_FLOOR in ../../capabilities).
- *
- * @param archive - The archive URL (`pmtiles://` scheme or not).
- * @param runtime - The running maplibre-gl version, when it is below 6.
- */
-export function mltNotice(archive: string, runtime?: string): string {
-  const file = `\`${displayUrl(archive.replace(/^pmtiles:\/\//i, ""))}\``;
-  return (
-    (runtime
-      ? `${file} holds MLT tiles, which maplibre-gl draws from version 6; this page runs ${runtime}. ` +
-        "Use maplibre-gl 6 or later, or build the archive with MVT tiles."
-      : `${file} holds MLT tiles with 64-bit integer columns, which this MapLibre version can't draw. ` +
-        "Use maplibre-gl 6.21 or later, write those columns as doubles or strings, or build MVT tiles.") +
-    // The Large data guide's MLT section (core's LARGE_DATA_DOCS.mlt, through the host).
-    ` More: ${host().mltDocs}`
-  );
 }

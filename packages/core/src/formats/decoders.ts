@@ -115,8 +115,8 @@ interface CogLibrary {
   // grid reads with, so one copy of geotiff.js serves the COG protocol and
   // the grid chunk (which reaches it through its host's `getDecoder`).
   readBands: typeof import("./lib/geotiff-bands").readBands;
-  // Its failures' wording (ml-7qa.5 U4), registered by the seam as it loads.
-  describeFailure: typeof import("./wording/cog").describeCogReaderFailure;
+  // The reader-chunk contract the seam checks as it loads (reader U5).
+  chunkProtocol: number;
 }
 
 /**
@@ -152,6 +152,10 @@ const CORE_LOADERS = {
   // host, the fallback and its notice, the Google attribution block. The
   // layer manager loads it for the first `3d-tiles` layer on a page.
   "3d-tiles": () => import("../renderer/tiles-layers"),
+  // The readers' words (reader U5): every reader chunk's failures and notes,
+  // the document side's (formats/wording/). The seam loads it beside the
+  // first reader chunk a page asks for (see `READERS` below).
+  "reader-words": () => import("./wording/reader-words"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /**
@@ -210,11 +214,19 @@ export type Decoders = SeamModules<typeof LOADERS> & DocumentDecoders;
 /** The names {@link getDecoder} can load. */
 export type DecodedFormat = keyof Decoders;
 
-/** The reader chunks that word their own failures (`describeFailure`, ml-7qa.5 U4): one without it is another version's. */
-const WORDED_READERS: ReadonlySet<DecodedFormat> = new Set(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]);
+/**
+ * The reader chunks (reader U5): they raise codes and ship no words, so the
+ * seam loads `reader-words` beside each and registers it first, and refuses
+ * one that doesn't declare this version's `chunkProtocol` (another
+ * version's chunk, formats/host-link.ts).
+ */
+const READERS = {
+  names: new Set<DecodedFormat>(["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]),
+  words: "reader-words",
+} as const;
 
 /** This table's loader (formats/seam.ts, where each function is documented). */
-const seam = createSeam(LOADERS, WORDED_READERS);
+const seam = createSeam(LOADERS, READERS);
 
 /**
  * The seam that answers for `name`: the document side's own

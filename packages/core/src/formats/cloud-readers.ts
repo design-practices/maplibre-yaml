@@ -138,6 +138,9 @@ export const cloudHost: CloudHost = {
   http: { fetchTail, fetchWhole, httpError, isEncodedRange, rangeRepliesUnreadable },
   consoleText: (message) => documentSide().consoleText(message),
   recordPropertyNames: (data, names) => documentSide().recordPropertyNames(data, names),
+  // The chunks ship no words (reader U5): their notes, worded by the document side.
+  describe: (note) => documentSide().describeNote(note),
+  log: (level, message) => documentSide().consoleLog(level, message),
 };
 
 /** The reader chunks already loaded and given the host, by format. */

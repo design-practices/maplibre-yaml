@@ -69,13 +69,10 @@ import type { ColumnChoice, FlatGeobufCallbacks, SizeLimits, StartedTail } from 
 import type { WholeFileTooLarge } from "../whole-file";
 import type { Projection, ProjInput } from "./proj";
 import { isGeographicCode, isLonLatCrs } from "../crs";
-import { VIEWPORT_DEFAULT_MAX_FEATURES } from "../detect";
 import { TAIL_BYTES } from "../geoparquet";
-import { roundedRaise, SAFE_VIEW_FEATURES } from "../large-data";
-// The large-data wording, a copy in each reader chunk (ml-7qa.5 U4).
-import * as messages from "../wording/large-data";
 import { decodeWorker, serve, type JobContext, type PortLike } from "./decode-worker";
 import {
+  consoleNote,
   costLimits,
   host,
   isAbortError,
@@ -87,13 +84,14 @@ import {
   shareInView,
   ViewLoader,
   type BBox,
+  type ReaderNote,
 } from "./cloud-reader";
-import { CONSOLE_PREFIX, consoleWarn } from "../../brand";
 
 export { parquetMetadataAsync, parquetReadObjects, TAIL_BYTES };
 export { shareInView, useHost, type BBox } from "./cloud-reader";
-// This chunk words the failures it raises (ml-7qa.5 U4): the seam registers it as the chunk loads.
-export { describeCloudReaderFailure as describeFailure } from "../wording/large-data";
+// It ships no words (reader U5): its failures and notes are codes the document side words.
+// The reader-chunk contract the seam checks as this chunk loads:
+export { chunkProtocol } from "./chunk-protocol";
 export type { ColumnChoice };
 
 // ---------------------------------------------------------------------------
@@ -1603,28 +1601,11 @@ export async function loadGeoParquetWhole(
   }
   const [size] = projectedSize(source, columns);
   if (size > limits.warn) {
-    // What reading by view would take, from the footer (ml-cnv.35): nothing
-    // when the file is ready for it, the sort when it isn't, and nothing at
-    // all from a host without range requests (its own note follows).
-    const blocker = byViewBlocker(source);
-    const byView =
-      blocker === "no-range"
-        ? ""
-        : blocker
-          ? `To read only the part in view, sort it (${messages.sortedParquetCommand(url)}) and add \`load: viewport\`; or `
-          : "To read only the part in view, add `load: viewport` (it has a `bbox` column and sorted row groups); or ";
-    consoleWarn(
-      `` +
-        host().consoleText(
-        `${url}: the columns this map reads are ${mb(size)}; loading them whole may take a few seconds. ` +
-          `${byView}list fewer \`columns:\`; or, to draw it at every zoom, convert it to PMTiles. ` +
-          messages.largeDataLinks("geoparquet")
-      )
-    );
+    // What reading by view would take, from the footer (ml-cnv.35): the note
+    // names what the file lacks for it, if anything.
+    consoleNote("warn", { code: "slow-columns", url, size, blocker: byViewBlocker(source) });
   }
-  if (!source.ranges && source.byteLength > TAIL_BYTES) {
-    console.warn(noRangeNote(url, "the whole file was downloaded, not just the columns this map reads"));
-  }
+  if (!source.ranges && source.byteLength > TAIL_BYTES) noRangeNote(url, "columns");
   const data = await readAll(source, {
     columns,
     ...(options.isCurrent ? { isCurrent: options.isCurrent } : {}),
@@ -1711,37 +1692,15 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
     // `load: { overviews: false }` already says the levels aren't wanted.
     if (!overviews || overviews.known || this.overviewsNoted || !this.load.overviews) return;
     this.overviewsNoted = true;
-    const rebuild = this.rebuild();
     this.hint(
-      `\`${this.url}\` has overviews in a newer format (geo:overviews ${overviews.version || "?"}) than this ` +
-        `version of maplibre-yaml reads: ${overviews.canonical ? "drawing its full-detail level only" : "reading every row"}. ` +
-        `Update maplibre-yaml, or rebuild the overviews with tylertoo 0.8.0 from the data they were made from ` +
-        `(\`${rebuild.input}\` here): ${messages.overviewsCommand(rebuild.input)}. To read it at full detail ` +
-        `without this note, add \`overviews: false\` under \`load:\`. ${messages.largeDataLinks("geoparquet", "overviews")}`,
+      { code: "overviews-newer", url: this.url, version: overviews.version, canonical: Boolean(overviews.canonical) },
       "overviews"
     );
   }
 
-  /**
-   * The file an overview file was built from, for a rebuild command: the
-   * name without the `-ov` the guide's command adds (`lots-ov.parquet` →
-   * `lots.parquet`), else a placeholder.
-   */
-  private rebuild(): { input: string } {
-    const stem = messages.commandStem(this.url, "parquet");
-    const base = stem.replace(/[-_]ov(erviews?)?$/, "");
-    return { input: base && base !== stem ? `${base}.parquet` : "source.parquet" };
-  }
-
-  /** GeoParquet's routes: PMTiles, and an overview file — unless the file is one already. */
-  protected everyZoom(): string {
-    return (
-      super.everyZoom() +
-      (this.opened?.info.overviews
-        ? ""
-        : "Or, for points and lines, or to keep one GeoParquet file, write an overview file (experimental), read at " +
-          `the level that fits the zoom: ${messages.overviewsCommand(this.url)}. `)
-    );
+  /** Whether this file is an overview file: its hints don't offer writing one. */
+  protected get isOverviewFile(): boolean {
+    return Boolean(this.opened?.info.overviews);
   }
 
   protected get readsLevels(): boolean {
@@ -1776,12 +1735,7 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
     const overviews = this.opened?.info.overviews;
     if (!overviews || this.bandAt(0)?.fallback !== "no-zoom") return;
     const missing = overviews.levels.findIndex((level) => levelZoom(level) === undefined);
-    this.hint(
-      `\`${this.url}\` has overviews, but its level ${missing} declares neither \`zoom\` nor \`gsd\`, so the ` +
-        `level for a zoom can't be chosen: drawing it at full detail only, from zoom ${this.minzoom}. Rebuild the ` +
-        "overviews with a zoom on every level (tylertoo writes one), or add `overviews: false` under `load:` to say so.",
-      "no-zoom"
-    );
+    this.hint({ code: "overviews-no-zoom", url: this.url, level: missing, minzoom: this.minzoom }, "no-zoom");
   }
 
   /**
@@ -1869,16 +1823,8 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
         });
       }
       if (blocker === "no-bbox") throw host().formatError({ code: "no-index", format: "geoparquet", url: this.url });
-      console.warn(
-        blocker === "no-range"
-          ? noRangeNote(this.url, "`load: viewport` reads the whole file instead")
-          : `${CONSOLE_PREFIX} ` +
-              host().consoleText(
-                `${this.url} isn't spatially sorted (each row group spans most of the file), so reading by view ` +
-                  `would read almost all of it: reading it whole instead. Sort it to make \`load: viewport\` pay ` +
-                  `off: ${messages.sortedParquetCommand(this.url)}.`
-              )
-      );
+      if (blocker === "no-range") noRangeNote(this.url, "viewport");
+      else consoleNote("warn", { code: "unsorted", url: this.url });
       await this.readWhole();
       return;
     }
@@ -1898,40 +1844,28 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
 
   /**
    * An overview file whose level for this zoom is still over `maxFeatures`
-   * (KTD6): no coarser level is drawn instead, so the hint says what the
+   * (KTD6): no coarser level is drawn instead, so the note says what the
    * coarsest one holds here and how to rebuild the file.
    */
-  protected denseHint(view: BBox, estimate: number, zoom: number): string | undefined {
+  protected denseHint(view: BBox, estimate: number, zoom: number): ReaderNote | undefined {
     const band = this.bandAt(zoom);
     const overviews = this.opened?.info.overviews;
     if (!band || band.fallback || !overviews) return undefined;
-    const n = messages.formatCount;
     const zoomOf = (index: number) => Math.round(levelZoom(overviews.levels[index]!)!);
     const coarsest = overviewBand(overviews, 0)!;
     const lowest = zoomOf(coarsest.level);
-    // A map below every level: levels from its zoom too.
-    const from = Math.max(0, Math.min(Math.floor(zoom), lowest));
-    const { input } = this.rebuild();
-    const raise = roundedRaise(estimate);
-    return (
-      `\`${this.url}\` is an overview file, and its zoom-${zoomOf(band.level)} level` +
-      (band.level === coarsest.level ? ", its coarsest," : "") +
-      ` still has about ${n(estimate)} features in view, more than one read takes ` +
-      `(\`maxFeatures\`: ${n(this.load.maxFeatures)}), so nothing of it is drawn until the map is zoomed in` +
-      (band.level === coarsest.level
-        ? ". "
-        : `; a coarser level isn't drawn instead (its coarsest, zoom ${lowest}, has about ${n(Math.round(rowsInView(this.opened!, view, coarsest)))} here). `) +
-      `To draw this view, rebuild the overviews from the data they were made from (\`${input}\` here) with fewer ` +
-      "features per level — a higher `drop_rate` (tylertoo's default is 1.65)" +
-      (from < lowest ? `, and levels from zoom 0 (its own start at zoom ${lowest})` : "") +
-      `: ${messages.overviewsCommand(input, "geoparquet", "drop_rate=2.5")}. ` +
-      (raise <= SAFE_VIEW_FEATURES
-        ? `Or raise \`maxFeatures\` to ${raise} under \`load:\` (${messages.raiseCost(raise, true)}). `
-        : "") +
-      // A dense polygon fabric seen citywide: the guide's PMTiles route.
-      `To draw it at every zoom, convert it to PMTiles: ${messages.pmtilesCommand(input, "geoparquet")}. ` +
-      messages.largeDataLinks("geoparquet", "overviews")
-    );
+    return {
+      code: "dense-level",
+      url: this.url,
+      estimate,
+      max: this.load.maxFeatures,
+      zoom: zoomOf(band.level),
+      coarsest: band.level === coarsest.level,
+      lowest,
+      coarsestInView: Math.round(rowsInView(this.opened!, view, coarsest)),
+      // A map below every level: levels from its zoom too.
+      from: Math.max(0, Math.min(Math.floor(zoom), lowest)),
+    };
   }
 
   /**
@@ -1939,38 +1873,24 @@ export class GeoParquetLoader extends ViewLoader<StartedTail> {
    * {@link VIEW_DECODE_FACTOR} × `maxFeatures`: each is decoded whole, so
    * large row groups cost far more than the features in view.
    */
-  protected decodeTooCostly(view: BBox, estimate: number, zoom: number): string | undefined {
+  protected decodeTooCostly(view: BBox, estimate: number, zoom: number): ReaderNote | undefined {
     if (!this.opened) return undefined;
     const touched = rowGroupsInView(this.opened, view, this.bandAt(zoom));
     const budget = Math.round(this.load.maxFeatures * VIEW_DECODE_FACTOR);
     if (touched.rows <= budget) return undefined;
-    const n = messages.formatCount;
-    // A raise only when the author lowered maxFeatures below the default:
-    // the default's decode limit is already the most a view should decode.
-    const raise = roundedRaise(touched.rows / VIEW_DECODE_FACTOR);
-    const offer = touched.rows <= VIEWPORT_DEFAULT_MAX_FEATURES * VIEW_DECODE_FACTOR;
-    // What to rewrite, if anything (PR #206 verification): large row groups
-    // → 10,000-row groups; small ones loosely packed (GDAL's SORT_BY_BBOX
-    // packs 1.5–2 × looser than a Hilbert sort) → a Hilbert sort; a file
-    // already Hilbert-sorted by the hint's own command → nothing to rewrite.
-    const stem = messages.commandStem(this.url, "parquet");
-    const rewrite =
-      touched.largest > SMALL_ROW_GROUP
-        ? `To fix it, rewrite the file with about 10,000-row groups, sorted along a Hilbert curve: ${messages.sortedParquetCommand(this.url)}. `
-        : /-hilbert$/.test(stem)
-          ? ""
-          : "Its row groups are already small, but loosely packed (each spans a wide area): sort it along a Hilbert " +
-            `curve, which packs nearby rows tightly: ${messages.sortedParquetCommand(this.url)}. `;
-    return (
-      `\`${this.url}\` has row groups of up to ${n(touched.largest)} rows, and each row group a view touches ` +
-      `is decoded whole: this view holds about ${n(estimate)} features but touches ${touched.groups} row group${touched.groups === 1 ? "" : "s"}, ` +
-      `${n(touched.rows)} rows, over this map's decode limit of ${n(budget)} rows (${VIEW_DECODE_FACTOR} × \`maxFeatures\`), ` +
-      "so nothing is read until the map is zoomed in. " +
-      rewrite +
-      this.everyZoom() +
-      (offer ? `Or raise \`maxFeatures\` to ${raise} under \`load:\` (${messages.raiseCost(raise, true)}). ` : "") +
-      messages.largeDataLinks("geoparquet")
-    );
+    return {
+      code: "decode-cost",
+      url: this.url,
+      largest: touched.largest,
+      estimate,
+      groups: touched.groups,
+      rows: touched.rows,
+      budget,
+      factor: VIEW_DECODE_FACTOR,
+      // Small row groups, loosely packed, want a sort rather than another rewrite (PR #206 verification).
+      smallGroups: touched.largest <= SMALL_ROW_GROUP,
+      overviews: this.isOverviewFile,
+    };
   }
 
   /**

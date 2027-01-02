@@ -28,6 +28,10 @@ const LIB = "../../src/formats/lib/cog";
 type Handler = (p: { url: string; type?: string }, a: AbortController) => Promise<unknown>;
 
 async function registered() {
+  // The document side's values, handed over as the map's renderer does at load
+  // (renderer/cloud-sources): the host's console line is the document side's (reader U5).
+  const { useDocumentSide } = await import("../../src/formats/document-side");
+  useDocumentSide((await import("../../src/formats/document-side-values")).documentSideValues);
   const protocol = await import("../../src/formats/cog-protocol");
   const added: Record<string, Handler> = {};
   protocol.install({

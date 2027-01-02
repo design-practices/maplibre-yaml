@@ -25,18 +25,19 @@
  * at once, and the handler awaits the reader on the first TileJSON or tile
  * request. MapLibre's protocol handlers are async, so a basemap style's first
  * requests can never race the registration — they just wait for the reader.
- * What a failed request says (the library's errors in plain words, the
- * compressed-host check) travels in that chunk too (formats/lib/pmtiles.ts,
- * bundle headroom U5), handed core's error and range check as a
- * {@link PmtilesHost}.
+ * How a failed request is classified (the library's errors as failure
+ * codes, the compressed-host check) travels in that chunk too
+ * (formats/lib/pmtiles.ts, bundle headroom U5), handed core's error and
+ * range check as a {@link PmtilesHost}; the words are the document side's
+ * (reader U5).
  */
 
 import type { Protocol } from "pmtiles";
 import type { PmtilesHost } from "./cloud-host";
 import { getDecoder, type Decoders } from "./decoders";
+import { documentSide } from "./document-side";
 import { FormatError, formatError, isAbortError, isFormatError } from "./errors";
 import { rangeRepliesUnreadable } from "./http";
-import { MLT_TILES_DOCS } from "./wording/mlt-docs";
 
 /** The slice of the maplibre-gl module this decoder needs (injected). */
 export interface ProtocolHost {
@@ -107,15 +108,16 @@ export async function archiveTileType(url: string): Promise<number | undefined> 
 }
 
 /**
- * What core says about an archive's MLT tiles, worded in the reader chunk
- * (0.10, U4): their 64-bit integer columns failed (KTD10), or, given the
- * running version, this maplibre-gl draws no MLT (KTD11).
+ * What core says about an archive's MLT tiles (0.10, U4): their 64-bit
+ * integer columns failed (KTD10), or, given the running version, this
+ * maplibre-gl draws no MLT (KTD11). Worded by the document side
+ * (formats/wording/notes.ts, reader U5), whose words load with the reader.
  *
  * @returns `undefined` when the reader can't be loaded.
  */
 export function mltNotice(url: string, runtime?: string): Promise<string | undefined> {
   return pmtilesReader().then(
-    (lib) => lib.mltNotice?.(url, runtime),
+    () => documentSide().describeNote({ code: "mlt", url, runtime }),
     () => undefined
   );
 }
@@ -128,7 +130,6 @@ export function mltNotice(url: string, runtime?: string): Promise<string | undef
 export const pmtilesHost: PmtilesHost = {
   formatError,
   rangeRepliesUnreadable,
-  mltDocs: MLT_TILES_DOCS,
 };
 
 /** The reader chunk once it has loaded and been given the host. */
@@ -186,7 +187,7 @@ export function install(host: ProtocolHost): InstallResult {
   // vector_layers, bounds, min/max zoom and attribution.
   // A reader that failed to download is dropped, so a later request retries.
   let reader: Promise<Protocol> | undefined;
-  /** The chunk the reader came from: its failure path words a failed request. */
+  /** The chunk the reader came from: its failure path classifies a failed request. */
   let lib: Decoders["pmtiles"] | undefined;
   /** Per archive: whether its range replies can't be read (asked on a failure). */
   const encoded: Record<string, Promise<boolean>> = {};
@@ -206,7 +207,7 @@ export function install(host: ProtocolHost): InstallResult {
       return params.type === "json" && lib?.withEncoding ? await lib.withEncoding(protocol, params.url, reply, drawsMlt) : reply;
     } catch (error) {
       // The reader's own download failed (the seam's notice), or a superseded
-      // request: as is. Anything the library threw: in plain words, by the chunk.
+      // request: as is. Anything the library threw: classified by the chunk.
       if (!lib?.tileFailure || isFormatError(error) || isAbortError(error)) throw error;
       throw await lib.tileFailure(error, params.url, encoded);
     }

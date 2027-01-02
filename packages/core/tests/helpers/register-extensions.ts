@@ -24,11 +24,8 @@ import * as sourceChecks from "../../src/parser/source-checks";
 import * as messages from "../../src/components/messages";
 import * as sun from "../../src/sun/extension";
 import { registerExtension } from "../../src/extension-slots";
-import { registerFailureWording } from "../../src/formats/describe-failure";
-import { describeCloudReaderFailure } from "../../src/formats/wording/large-data";
-import { describeCogReaderFailure } from "../../src/formats/wording/cog";
-import { describeGridReaderFailure } from "../../src/formats/wording/grid";
-import { describeStacReaderFailure } from "../../src/formats/wording/stac";
+import { registerFailureWording, registerNoteWording } from "../../src/formats/describe-failure";
+import { describeFailure, describeNote } from "../../src/formats/wording/reader-words";
 
 registerExtension("classify", classify);
 registerExtension("source-checks", sourceChecks);
@@ -36,10 +33,10 @@ registerExtension("source-checks", sourceChecks);
 registerExtension("messages", messages);
 // `light.sun` (ml-3mwb U3): resolved and checked in the same turn.
 registerExtension("sun", sun);
-// The reader chunks' wording (ml-7qa.5 U4), as the npm root entry registers it.
-for (const wording of [describeCloudReaderFailure, describeCogReaderFailure, describeGridReaderFailure, describeStacReaderFailure]) {
-  registerFailureWording(wording);
-}
+// The readers' words, failures and notes (ml-7qa.5 U4; reader U5), as the npm root entry registers them:
+// a test that runs a reader chunk's code directly reads what a page does.
+registerFailureWording(describeFailure);
+registerNoteWording(describeNote);
 
 const objectUrls = globalThis.URL as unknown as { createObjectURL?: () => string; revokeObjectURL?: () => void };
 objectUrls.createObjectURL ??= () => "blob:vitest-setup";
