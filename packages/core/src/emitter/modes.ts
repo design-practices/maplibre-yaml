@@ -36,7 +36,7 @@ import {
 import type { EmitResult, EmitWarning } from "./project";
 import type { MapModel } from "../model/types";
 import { fillTemplates, templateKeys, timeParameters } from "../renderer/time-sources";
-import { stateDefault } from "../renderer/map-options";
+import { stateDefault } from "../utils/state-default";
 import { fillSun, SUN_WORD } from "../sun/light";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

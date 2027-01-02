@@ -1,5 +1,5 @@
 {
-  "total": 100,
+  "total": 99,
   "crossings": {
     "document → formats": {
       "static": 1,
@@ -7,7 +7,7 @@
       "dynamic": 0
     },
     "document → runtime": {
-      "static": 8,
+      "static": 7,
       "type": 3,
       "dynamic": 0
     },
@@ -43,7 +43,6 @@
     "packages/core/src/data/resolve-stac.ts → formats/reader.ts (type)  [formats → document]",
     "packages/core/src/data/resolve-stac.ts → renderer/transport.ts  [formats → runtime]",
     "packages/core/src/data/stac-sites.ts → formats/lib/stac.ts (type)  [document → formats]",
-    "packages/core/src/emitter/modes.ts → renderer/map-options.ts  [document → runtime]",
     "packages/core/src/emitter/modes.ts → renderer/time-sources.ts  [document → runtime]",
     "packages/core/src/extension-slots.ts → components/messages.ts (type)  [document → runtime]",
     "packages/core/src/extension-slots.ts → renderer/extras.ts (type)  [document → runtime]",
