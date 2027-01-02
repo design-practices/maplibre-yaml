@@ -27,7 +27,8 @@
 import { DEFAULT_STRINGS, defaultStrings, type Strings } from "../i18n/strings";
 import { appendMessage, dismissible, NOTICE_CLASS, type NoticeKind } from "./first-line.js";
 import { isLocalPage } from "./local-page.js";
-import { CHROME_FONT, CHROME_RADIUS, CHROME_SHADOW } from "../renderer/chrome-style.js";
+import { CHROME_FONT, CHROME_RADIUS, CHROME_SHADOW, CHROME_TOKEN_FONT } from "../renderer/chrome-style.js";
+import { addChromeRules, type ChromeRule } from "../renderer/chrome-sheet.js";
 
 // The notice's class, its line kinds and its text rendering are the entry's
 // (first-line.ts: the bare notice shows a missing chunk's line with no
@@ -59,6 +60,64 @@ export interface MapNoticeOptions {
 
 /** More than this many items collapse into "and N more". */
 const MAX_ITEMS = 6;
+
+/**
+ * The root's rules key on its part as well as the class: the entry's bare
+ * notice (first-line.ts) wears the class too, with no parts, and keeps its
+ * own inline look even when this sheet is in the document.
+ */
+const ROOT = `.${NOTICE_CLASS}:where([data-part=root])`;
+const PART = `.${NOTICE_CLASS}-`;
+
+/**
+ * The notice's box and parts (ml-djax.12), in the chrome sheet
+ * (renderer/chrome-sheet.ts) rather than inline, as the legend's, the params
+ * panel's and playback's are: the declarations the inline styles carried, so
+ * a page without the token stylesheet computes what it did. Every rule is one
+ * class in specificity (qualifiers in `:where()`). The anatomy (brainstorm
+ * §4a) is on the elements: `data-part` root, title, details, summary, list,
+ * item, more and dismiss, and `data-kind` on the root (`failure` once any
+ * line failed, else `hint`). The "and N more" line had no inline style and
+ * gets no rule. Left inline: the placement the notice computes
+ * (`--ml-notice-*`, place()) and the code spans and links inside a line,
+ * which the entry draws for both notices (`appendMessage`).
+ */
+const NOTICE_RULES: ChromeRule[] = [
+  [
+    ROOT,
+    // A host can move the notice clear of its own chrome (a story's pinned
+    // legend on a phone, ml-aot.108) through --ml-map-notice-*; else the
+    // notice's own placement clear of the top corners (place()). z-index:
+    // above the chrome corners (1), level with MapLibre's controls (2, which
+    // it keeps clear of), below popups (3): a popup the reader opened is never
+    // covered by it (UI review W5). A status message keeps its amber; the
+    // chrome's radius, ring and type (ui-review L6).
+    "position:absolute;top:var(--ml-map-notice-top,var(--ml-notice-top,10px));" +
+      "left:var(--ml-map-notice-left,var(--ml-notice-left,50%));" +
+      "transform:var(--ml-map-notice-transform,translateX(-50%));z-index:2;box-sizing:border-box;width:max-content;" +
+      "max-width:var(--ml-map-notice-max-width,var(--ml-notice-max-width,min(480px,calc(100% - 20px))));" +
+      "max-height:45%;overflow:auto;padding:8px 32px 8px 12px;background:#fffbeb;color:#78350f;border:1px solid #f59e0b;" +
+      `border-radius:${CHROME_RADIUS};box-shadow:${CHROME_SHADOW};font:${CHROME_FONT};text-align:left;overflow-wrap:anywhere`,
+  ],
+  // On a token host: the type tokens, as the other panels take them; the amber stays.
+  [`:where(.nolli,[data-nolli]) ${ROOT}`, CHROME_TOKEN_FONT],
+  [`${PART}title`, "display:block;margin-bottom:2px"],
+  [`${PART}details`, "font-size:12px;line-height:1.4"],
+  [`${PART}summary`, "cursor:pointer;opacity:0.85"],
+  [`${PART}list`, "margin:2px 0 0;padding-left:18px"],
+  [`${PART}list>:where([data-part=item])`, "margin:2px 0"],
+  [
+    `${PART}dismiss`,
+    "position:absolute;top:4px;right:4px;width:24px;height:24px;border:0;border-radius:4px;" +
+      "background:transparent;color:inherit;font:18px/1 system-ui,sans-serif;cursor:pointer",
+  ],
+];
+
+/** A finger needs a 44 px close target (WCAG 2.5.5); a mouse keeps 24 px. */
+const NOTICE_COARSE_RULES: ChromeRule[] = [
+  [ROOT, "padding-right:44px"],
+  [`${PART}dismiss`, "top:0;right:0;width:44px;height:44px"],
+];
 
 /**
  * A dismissible list of non-fatal document problems, shown over the map.
@@ -114,25 +173,31 @@ export class MapNotice {
     const doc = this.host.ownerDocument;
     if (!this.root || !this.list) this.mount(doc);
     if (!this.root || !this.list) return;
+    // On every line, as the legend does on every draw: a page that reassigned
+    // document.adoptedStyleSheets since gets the sheet back.
+    addChromeRules(NOTICE_RULES);
+    addChromeRules(NOTICE_COARSE_RULES, "(pointer:coarse)");
     if (!this.root.isConnected) this.host.appendChild(this.root);
     this.watch();
+    // The kind and the lead line both turn on whether anything failed.
+    const failing = this.failures > 0;
+    this.root.dataset["kind"] = failing ? "failure" : "hint";
     if (this.title) {
-      this.title.textContent = this.t(
-        this.failures > 0 ? "maplibre-yaml.Notice.Title" : "maplibre-yaml.Notice.HintsTitle"
-      );
+      this.title.textContent = this.t(failing ? "maplibre-yaml.Notice.Title" : "maplibre-yaml.Notice.HintsTitle");
     }
 
     if (this.seen.size > MAX_ITEMS) {
       this.hidden += 1;
       if (!this.more) {
         this.more = doc.createElement("li");
+        this.more.dataset["part"] = "more";
         this.list.appendChild(this.more);
       }
       this.more.textContent = this.t("maplibre-yaml.Notice.More", { count: this.hidden });
       return;
     }
     const item = doc.createElement("li");
-    item.style.cssText = "margin: 2px 0;";
+    item.dataset["part"] = "item";
     appendMessage(doc, item, message);
     if (this.more) this.list.insertBefore(item, this.more);
     else this.list.appendChild(item);
@@ -223,74 +288,35 @@ export class MapNotice {
   }
 
   private mount(doc: Document): void {
-    // A finger needs a 44 px close target (WCAG 2.5.5); a mouse keeps 24 px.
-    const coarse = doc.defaultView?.matchMedia?.("(pointer: coarse)").matches ?? false;
+    /** An element of the notice: its tag, its class (`ml-map-notice-<part>`) and `data-part`. */
+    const part = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string): HTMLElementTagNameMap[K] => {
+      const el = doc.createElement(tag);
+      el.className = `${NOTICE_CLASS}-${name}`;
+      el.dataset["part"] = name;
+      return el;
+    };
     const root = doc.createElement("div");
     root.className = NOTICE_CLASS;
+    root.dataset["part"] = "root";
     root.setAttribute("role", "status");
     root.setAttribute("aria-live", "polite");
-    root.style.cssText = [
-      "position: absolute",
-      // A host can move the notice clear of its own chrome (a story's
-      // pinned legend on a phone, ml-aot.108) through these properties.
-      // Else the notice's own placement clear of the top corners (place()).
-      "top: var(--ml-map-notice-top, var(--ml-notice-top, 10px))",
-      "left: var(--ml-map-notice-left, var(--ml-notice-left, 50%))",
-      "transform: var(--ml-map-notice-transform, translateX(-50%))",
-      // Above the chrome corners (1), level with MapLibre's controls (2,
-      // which it keeps clear of), below popups (3): a popup the reader
-      // opened is never covered by it (UI review W5).
-      "z-index: 2",
-      "box-sizing: border-box",
-      "width: max-content",
-      "max-width: var(--ml-map-notice-max-width, var(--ml-notice-max-width, min(480px, calc(100% - 20px))))",
-      "max-height: 45%",
-      "overflow: auto",
-      `padding: 8px ${coarse ? 44 : 32}px 8px 12px`,
-      "background: #fffbeb",
-      "color: #78350f",
-      "border: 1px solid #f59e0b",
-      // A status message keeps its amber; the chrome's radius, ring and type (ui-review L6).
-      `border-radius: ${CHROME_RADIUS}`,
-      `box-shadow: ${CHROME_SHADOW}`,
-      `font: ${CHROME_FONT}`,
-      "text-align: left",
-      "overflow-wrap: anywhere",
-    ].join("; ");
 
-    const title = doc.createElement("strong");
+    const title = part("strong", "title");
     title.textContent = this.t("maplibre-yaml.Notice.Title");
-    title.style.cssText = "display: block; margin-bottom: 2px;";
 
     // The author's fix, one click away for a visitor (see the file header).
-    const details = doc.createElement("details");
+    const details = part("details", "details");
     details.open = this.options.openDetails ?? isLocalPage(doc);
-    details.style.cssText = "font-size: 12px; line-height: 1.4;";
-    const summary = doc.createElement("summary");
+    const summary = part("summary", "summary");
     summary.textContent = this.t("maplibre-yaml.Notice.AuthorDetails");
-    summary.style.cssText = "cursor: pointer; opacity: 0.85;";
-    const list = doc.createElement("ul");
-    list.style.cssText = "margin: 2px 0 0; padding-left: 18px;";
+    const list = part("ul", "list");
     details.append(summary, list);
 
-    const close = doc.createElement("button");
+    const close = part("button", "dismiss");
     close.type = "button";
     close.textContent = "×";
     close.setAttribute("aria-label", this.t("maplibre-yaml.Notice.Dismiss"));
     close.title = this.t("maplibre-yaml.Notice.Dismiss");
-    close.style.cssText = [
-      "position: absolute",
-      `top: ${coarse ? 0 : 4}px`,
-      `right: ${coarse ? 0 : 4}px`,
-      `width: ${coarse ? 44 : 24}px`,
-      `height: ${coarse ? 44 : 24}px`,
-      "border: 0",
-      "border-radius: 4px",
-      "background: transparent",
-      "color: inherit",
-      "font: 18px/1 system-ui, sans-serif",
-      "cursor: pointer",
-    ].join("; ");
     // Dismissing hides what is listed; a NEW problem brings the panel back.
     dismissible(root, close, this.host);
 
