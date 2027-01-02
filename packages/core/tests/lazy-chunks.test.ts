@@ -74,24 +74,6 @@ const CORE_NAMES = SEAM_FILES.flatMap((file) =>
 /** The registry key the CDN entry publishes its modules under, for this version. */
 const HOST_LINK_KEY = `maplibre-yaml/core@${(JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")) as { version: string }).version}`;
 
-/**
- * The reader chunks' own failures' wording (ml-7qa.5 U4), among their
- * markers below: the npm root entry registers it at import (as it registers
- * `classify:`), so the modules only it reaches carry it too.
- */
-const READER_WORDING = new Set([
-  "is compressed (Zstandard)",
-  "can't be read by view: ",
-  "is a Parquet file but not GeoParquet",
-  "stores its geometry as GeoArrow",
-  "but not a Cloud Optimized one",
-  "Georeference it, then make a Web Mercator COG",
-  "a grid image must be an 8-bit PNG",
-  "The declared grid must match the",
-  "couldn't be read as a STAC catalog",
-  "which browsers cannot fetch; publish it over https",
-]);
-
 /** Strings only the libraries contain (their own error messages). */
 const LIBRARY_MARKERS: Record<string, string[]> = {
   // `3d-tiles` layers (ml-3mwb.7.17): the host hand-off's notices and the
@@ -101,28 +83,21 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "ml-map-google-attribution-credits",
     "https://tile.googleapis.com/v1/3dtiles/root.json",
   ],
-  // The library's own errors, and (bundle headroom U5) the failure path's
-  // wording, which moved into the chunk with it.
+  // The library's own errors, and (bundle headroom U5) the failure path: its
+  // classification and the one detail it knows (the words are reader-words').
   pmtiles: [
     "Wrong magic number for PMTiles archive",
     "Server returned no content-length header",
     "missing content-length on 416",
     "didn't let this page read the file size",
-    // The MLT notices (0.10, U4): shown by the main bundle, worded in the chunk.
-    "holds MLT tiles with 64-bit integer columns",
-    "which maplibre-gl draws from version 6",
   ],
   // The library's own errors, and (bundle headroom U5) the adapter's and its
-  // data provider's wording, which moved into the chunk with them.
+  // data provider's one detail (the words are reader-words', reader U5).
   flatgeobuf: [
     "Not a FlatGeobuf file",
     "Invalid header size",
     "FlatBuffers: ",
-    "give it a spatial index",
     "its spatial index is malformed",
-    // Its own failures' wording (ml-7qa.5 U4): the entry carries none of it.
-    "is compressed (Zstandard)",
-    "can't be read by view: ",
   ],
   // @protomaps/basemaps (ml-cnv.7): its error and one of its layer ids; and
   // (ml-7qa.5 U3) the style code that moved in with it: the file checks,
@@ -136,18 +111,13 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "right-to-left text plugin",
     "https://openstreetmap.org/copyright",
   ],
-  // hyparquet, plus fzstd (zstd), and (bundle headroom U5) the adapter's and
-  // its data provider's wording — the main bundle names none of these.
+  // hyparquet, plus fzstd (zstd) — the main bundle names none of these (the
+  // adapter's words are reader-words', reader U5).
   geoparquet: [
     'parquet filter requires rowFormat: "object"',
     "parquet requires metadata",
     "invalid zstd data",
-    "has overviews in a newer format",
-    "is decoded whole: this view holds about",
-    "the columns this map reads are",
-    // Its own failures' wording (ml-7qa.5 U4).
-    "is a Parquet file but not GeoParquet",
-    "stores its geometry as GeoArrow",
+    " read for breaks",
   ],
   "geoparquet-brotli": ["copyUncompressedBlockToOutput: not enough bytes", "Invalid size nibble"],
   // The plugin's and geotiff.js's own, and (bundle headroom U5) the
@@ -158,9 +128,6 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "GDAL_NODATA",
     "doesn't allow the background workers COG images are",
     "postMessage(1)",
-    // Its own failures' wording (ml-7qa.5 U4): a TIFF with no coordinates, a CRS it can't warp.
-    "but not a Cloud Optimized one",
-    "Georeference it, then make a Web Mercator COG",
   ],
   // The update engine (renderer/update): its own wording, which the entry —
   // which decides fallback and runs the queue — never carries.
@@ -183,9 +150,6 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "is shorter than its scanlines need",
     "parameterNumber",
     "has no header with lo1, la1, dx, dy, nx and ny",
-    // Its own failures' wording (ml-7qa.5 U4): the entry words none of it.
-    "a grid image must be an 8-bit PNG",
-    "The declared grid must match the",
   ],
   // The flow and field layers' GL core (formats/lib/flow; flow and field
   // layers U2): the shared field sampler's GLSL, the ramp's named-colour
@@ -210,9 +174,38 @@ const LIBRARY_MARKERS: Record<string, string[]> = {
     "application/vnd.flatgeobuf",
     "profile=cloud-optimized",
     "pmtiles:layers",
-    // Its own failures' wording (ml-7qa.5 U4).
+  ],
+  // The readers' words (reader U5; in each reader chunk from ml-7qa.5 U4):
+  // every reader's failures and notes, the document side's. The seam loads
+  // this chunk beside the first reader chunk a page asks for; no reader chunk
+  // and no entry carries them, but the npm root entry registers them at import
+  // (as it registers `classify:`), so the modules only it reaches carry them too.
+  "reader-words": [
+    // What any reader raises.
+    "A wrong path often returns a web page instead",
+    "(the server sent the whole file instead of the part asked for)",
+    // FlatGeobuf and GeoParquet: their failures and notes.
+    "is compressed (Zstandard)",
+    "can't be read by view: ",
+    "is a Parquet file but not GeoParquet",
+    "stores its geometry as GeoArrow",
+    "give it a spatial index",
+    "has overviews in a newer format",
+    "is decoded whole: this view holds about",
+    "the columns this map reads are",
+    "decoded on the page, not in a background worker",
+    // COG: a TIFF with no coordinates, a file that isn't cloud-optimized.
+    "but not a Cloud Optimized one",
+    "Georeference it, then make a Web Mercator COG",
+    // Grid sources.
+    "a grid image must be an 8-bit PNG",
+    "The declared grid must match the",
+    // STAC sources.
     "couldn't be read as a STAC catalog",
     "which browsers cannot fetch; publish it over https",
+    // The MLT notices (0.10, U4): shown by the main bundle, worded here.
+    "holds MLT tiles with 64-bit integer columns",
+    "which maplibre-gl draws from version 6",
   ],
   // The story element's implementation (ml-7qa.5 U1): the minified story
   // stylesheet's selectors, the engine's wording, the element's own.
@@ -324,6 +317,7 @@ describe("the seam", () => {
         "pmtiles",
         "proj",
         "protomaps-basemap",
+        "reader-words",
         "source-checks",
         "stac",
         "story",
@@ -422,22 +416,12 @@ describe("the seam", () => {
       "formats/lib/cloud-reader.ts",
       // The decode worker's two halves (ml-37r.18 U4): the worker is the chunk itself.
       "formats/lib/decode-worker.ts",
-      // Their own failures' and hints' wording (ml-7qa.5 U4), a copy in each.
-      "formats/wording/large-data.ts",
-      "formats/wording/reader.ts",
-      "formats/wording/docs.ts",
+      // The contract the seam checks (reader U5). No wording and no brand: the
+      // readers' words are the reader-words chunk's (formats/wording/).
+      "formats/lib/chunk-protocol.ts",
     ];
     // Leaf modules each CDN chunk carries a copy of (checked below: they import nothing).
-    const leaves = [
-      BRAND_LEAF,
-      "formats/crs.ts",
-      "formats/detect.ts",
-      "formats/geoparquet.ts",
-      "formats/large-data.ts",
-      "formats/wording/labels.ts",
-      "formats/wording/http.ts",
-      "formats/wording/mlt-docs.ts",
-    ];
+    const leaves = ["formats/crs.ts", "formats/detect.ts", "formats/geoparquet.ts"];
     // The libraries themselves.
     const libraries = [
       "flatgeobuf/geojson",
@@ -482,12 +466,11 @@ describe("the seam", () => {
       "formats/lib/pmtiles.ts",
       // It reads the lon/lat rule (formats/crs, a leaf) for a COG's CRS.
       "formats/cog-header.ts",
-      // Their own failures' wording (ml-7qa.5 U4).
-      "formats/wording/cog.ts",
-      "formats/wording/reader.ts",
+      // The contract the seam checks (reader U5); no wording, no brand.
+      "formats/lib/chunk-protocol.ts",
     ];
     // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
-    const leaves = [BRAND_LEAF, "formats/cog.ts", "formats/crs.ts", "formats/wording/labels.ts", "formats/wording/http.ts"];
+    const leaves = ["formats/cog.ts", "formats/crs.ts"];
     // geotiff: the plugin's own reader, which the grid source's band reader
     // (lib/geotiff-bands, grid source U2) shares — one copy in the chunk.
     const libraries = ["@geomatico/maplibre-cog-protocol", "geotiff", "pmtiles"];
@@ -513,16 +496,9 @@ describe("the seam", () => {
   });
 
   it("the grid chunk's sources import core as types only, and reach the COG chunk only through the host (grid source U2)", () => {
-    // Everything formats/lib/grid.ts reaches, by path from src/.
-    // With its own failures' wording (ml-7qa.5 U4).
-    const chunkFiles = [
-      "formats/lib/grid.ts",
-      "formats/lib/png.ts",
-      "formats/wording/grid.ts",
-      "formats/wording/reader.ts",
-      "formats/wording/labels.ts",
-      "formats/wording/http.ts",
-    ];
+    // Everything formats/lib/grid.ts reaches, by path from src/: no wording
+    // and no brand (reader U5), the contract the seam checks.
+    const chunkFiles = ["formats/lib/grid.ts", "formats/lib/png.ts", "formats/lib/chunk-protocol.ts"];
     const libraries = ["fflate"];
     const valueImports = (file: string): string[] => {
       const code = readFileSync(join(PKG_ROOT, "src", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -532,7 +508,7 @@ describe("the seam", () => {
       const reached = valueImports(file)
         .filter((spec) => !libraries.includes(spec))
         .map((spec) => relative(join(PKG_ROOT, "src"), resolve(PKG_ROOT, "src", dirname(file), spec)).split(sep).join("/") + ".ts");
-      expect(reached.filter((f) => !chunkFiles.includes(f) && f !== BRAND_LEAF), file).toEqual([]);
+      expect(reached.filter((f) => !chunkFiles.includes(f)), file).toEqual([]);
     }
     // No `import()` of its own: the GeoTIFF band reader comes through host.getDecoder("cog").
     for (const file of chunkFiles) expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", file), "utf8")), file).toEqual([]);
@@ -597,18 +573,10 @@ describe("the seam", () => {
   });
 
   it("the STAC chunk's sources import core as types only, plus their leaves (STAC sources U2)", () => {
-    // With its own failures' wording (ml-7qa.5 U4): a catalog too large to read is worded as a large file is.
-    const chunkFiles = ["formats/lib/stac.ts", "formats/wording/stac.ts", "formats/wording/large-data.ts", "formats/wording/reader.ts", "formats/wording/docs.ts"];
+    // No wording (reader U5: the readers' words are the reader-words chunk's); the contract the seam checks.
+    const chunkFiles = ["formats/lib/stac.ts", "formats/lib/chunk-protocol.ts"];
     // Leaf modules the CDN chunk carries a copy of (checked below: they import nothing).
-    const leaves = [
-      BRAND_LEAF,
-      "formats/detect.ts",
-      "utils/suggest.ts",
-      "formats/wording/labels.ts",
-      "formats/wording/http.ts",
-      "formats/wording/mlt-docs.ts",
-      "formats/large-data.ts",
-    ];
+    const leaves = ["formats/detect.ts", "utils/suggest.ts"];
     const valueImports = (file: string): string[] => {
       const code = readFileSync(join(PKG_ROOT, "src", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       return [...code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
@@ -632,7 +600,7 @@ describe("the seam", () => {
     // Every core-code chunk is a seam name too (one table read by tsup.config.ts).
     for (const name of CORE_NAMES) expect(SEAM_NAMES).toContain(name);
     // Across both seam files: the document slots are formats/document-loaders.ts's (decoders split step 4).
-    expect([...CORE_NAMES].sort()).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap", "3d-tiles"].sort());
+    expect([...CORE_NAMES].sort()).toEqual(["story", "classify", "source-checks", "extras", "messages", "sun", "protomaps-basemap", "3d-tiles", "reader-words"].sort());
   });
 
   it("the story element's shell imports none of the story code: the engine, renderers, stylesheet and legend are the chunk's (ml-7qa.5 U1)", () => {
@@ -714,24 +682,25 @@ describe.skipIf(!built)("CDN build: register.browser.js + chunks/", () => {
     }
   });
 
-  it("each reader chunk words the failures it raises; the entry words only its own (ml-7qa.5 U4)", () => {
-    // What every reader raises (a wrong path, a server without range requests, an HTTP status): in each reader, not the entry.
-    const reader = ["A wrong path often returns a web page instead", "(the server sent the whole file instead of the part asked for)"];
+  it("no reader chunk carries the readers' words, nor the entry: the reader-words chunk does (reader U5)", () => {
+    const words = read("chunks/reader-words.js");
     for (const name of ["flatgeobuf", "geoparquet", "cog", "pmtiles", "grid", "stac"]) {
       const code = read(`chunks/${name}.js`);
-      for (const marker of reader) expect(code.includes(marker), `chunks/${name}.js lacks ${marker}`).toBe(true);
-      // Registered by the seam as the chunk loads: its `describeFailure` export.
-      expect(code, `chunks/${name}.js`).toMatch(/\bdescribeFailure\b/);
+      for (const marker of LIBRARY_MARKERS["reader-words"]!) expect(code.includes(marker), `chunks/${name}.js has ${marker}`).toBe(false);
+      // No wording of its own to register: it declares the contract the seam checks instead.
+      expect(code, `chunks/${name}.js`).not.toMatch(/\bdescribeFailure\b/);
+      expect(code, `chunks/${name}.js`).toMatch(/\bchunkProtocol\b/);
     }
-    for (const marker of reader) expect(main.includes(marker), `register.browser.js has ${marker}`).toBe(false);
-    // The large-data commands go with FlatGeobuf and GeoParquet (and STAC's size cause), not the entry.
-    for (const marker of ["gpio sort hilbert", "tylertoo==0.8.0", "SPATIAL_INDEX=YES"]) {
+    // The large-data commands are the words', not the entry's nor the readers'.
+    for (const marker of ["gpio sort hilbert", "tylertoo==0.8.0"]) {
+      expect(words.includes(marker), `chunks/reader-words.js lacks ${marker}`).toBe(true);
       expect(main.includes(marker), `register.browser.js has ${marker}`).toBe(false);
-      for (const name of ["flatgeobuf", "geoparquet"]) expect(read(`chunks/${name}.js`).includes(marker), `chunks/${name}.js lacks ${marker}`).toBe(true);
+      for (const name of ["flatgeobuf", "geoparquet"]) expect(read(`chunks/${name}.js`).includes(marker), `chunks/${name}.js has ${marker}`).toBe(false);
     }
     // What the entry raises itself reads with no chunk at all: a chunk that didn't download, a reader that couldn't start, CORS.
     for (const marker of ["file-format readers on demand from the folder its script came from", "reader couldn't be set up", "which this version of maplibre-yaml can't read", "and to allow the "]) {
       expect(main.includes(marker), `register.browser.js lacks ${marker}`).toBe(true);
+      expect(words.includes(marker), `chunks/reader-words.js has the entry's ${marker}`).toBe(false);
     }
   });
 
@@ -1066,11 +1035,12 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
       for (const [name, markers] of Object.entries(LIBRARY_MARKERS)) {
         if (name === "live" && indexOnly.has(file)) continue;
         if (name === "story" && storyOnly.has(file)) continue;
-        if ((name === "classify" || name === "source-checks" || name === "extras" || name === "messages" || name === "sun") && eagerOnly.has(file)) continue;
-        for (const marker of markers) {
-          if (READER_WORDING.has(marker) && eagerOnly.has(file)) continue;
-          expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
-        }
+        if (
+          (name === "classify" || name === "source-checks" || name === "extras" || name === "messages" || name === "sun" || name === "reader-words") &&
+          eagerOnly.has(file)
+        )
+          continue;
+        for (const marker of markers) expect(code.includes(marker), `${file} has ${name}: ${marker}`).toBe(false);
       }
       for (const marker of CODEC_MARKERS) expect(code.includes(marker), `${file} has a cog codec: ${marker}`).toBe(false);
       const statics = staticImports(code).filter((s) => /\/formats\//.test(s));
@@ -1104,6 +1074,18 @@ describe.skipIf(!built)("npm build: readers in dist/formats/, reached by import(
     // Not vacuous: the public index carries it (registered at import: every card and notice in the same turn).
     const index = staticClosure(["index.js"]);
     for (const marker of LIBRARY_MARKERS.messages!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks messages: ${marker}`).toBe(true);
+  });
+
+  it("the readers' words reach register.js only through formats/reader-words.js; index.js carries them statically (reader U5)", () => {
+    expect(existsSync(join(DIST, "formats/reader-words.js"))).toBe(true);
+    const register = staticClosure(["register.js", "components/index.js", "scrollytelling/index.js"]);
+    expect(register.flatMap((f) => dynamicImports(read(f)))).toContain("../formats/reader-words.js");
+    for (const file of register) {
+      for (const marker of LIBRARY_MARKERS["reader-words"]!) expect(read(file).includes(marker), `${file} has reader-words: ${marker}`).toBe(false);
+    }
+    // Not vacuous: the public index carries them (registered at import: a FormatError built by a script reads as a reader's).
+    const index = staticClosure(["index.js"]);
+    for (const marker of LIBRARY_MARKERS["reader-words"]!) expect(index.some((f) => read(f).includes(marker)), `index.js lacks reader-words: ${marker}`).toBe(true);
   });
 
   it("the map's extras reach register.js only through formats/extras.js; index.js carries them statically (ml-7qa.5 U3)", () => {

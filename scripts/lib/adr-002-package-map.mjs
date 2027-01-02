@@ -82,6 +82,11 @@ export const FILE_RULES = [
   // the checked phase of validation (ml-0vdf.9 U4, 2027-01-01): `checkRemote(document, reader)`
   // compares the document with what a Reader reads; it knows the document and the words, not the network
   [/^parser\/check-remote\.ts$/, "D"],
+  // the reader-chunk contract every reader chunk declares to the seam (ml-0vdf.9 U5, 2027-01-01): the
+  // formats plugin's copy of host-link.ts's READER_CHUNK_PROTOCOL. (U5's other new files, the readers'
+  // words formats/wording/notes.ts and formats/wording/reader-words.ts, are document-side by the
+  // formats/wording/ rule above.)
+  [/^formats\/lib\/chunk-protocol\.ts$/, "F"],
 ];
 
 /** Directory-level fallback: top-level directory under src → destination. */

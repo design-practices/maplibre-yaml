@@ -3,10 +3,11 @@
  * @module @maplibre-yaml/core/formats/wording/mlt-docs
  *
  * @description
- * A leaf of its own: the entry's MLT notice links the one section, and the
- * chunks that link the rest (formats/wording/docs.ts) read it from here, so
- * the entry carries no other docs link. Its one import is the brand leaf
- * (`DOCS_BASE_URL`), which every chunk carries a copy of too.
+ * A leaf of its own: the MLT notices (formats/wording/notes.ts, and the
+ * checked phase's int64 note, parser/check-remote.ts) link the one section,
+ * and the readers' words that link the rest (formats/wording/docs.ts) read it
+ * from here. Its one import is the brand leaf (`DOCS_BASE_URL`), which every
+ * chunk carries a copy of too.
  */
 
 import { DOCS_BASE_URL } from "../../brand";

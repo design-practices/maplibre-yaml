@@ -31,3 +31,22 @@ export const HOST_LINK_ERROR = "HostLinkError";
  * wording).
  */
 export const FOREIGN_CHUNK_DETAIL = "this chunks/ folder is from another maplibre-yaml version; copy the whole dist/";
+
+/**
+ * The contract a reader chunk (`pmtiles`, `flatgeobuf`, `geoparquet`, `cog`,
+ * `grid`, `stac`) declares by exporting `chunkProtocol`, which the seam
+ * checks as the chunk loads (reader U5, ml-0vdf.9): chunk names carry no
+ * version, so a cached or half-copied `chunks/` folder from another
+ * maplibre-yaml version is told apart by this, and rejects with the
+ * foreign-chunk notice ({@link FOREIGN_CHUNK_DETAIL}).
+ *
+ * - 1: the chunks that worded their own failures (ml-7qa.5 U4 to reader U4),
+ *   recognised then by their `describeFailure` export; never written as a number.
+ * - 2: the chunks that ship no words (reader U5): codes and notes, worded by
+ *   the document side's `reader-words` chunk.
+ *
+ * The formats side carries its own copy (formats/lib/chunk-protocol.ts),
+ * pinned equal by tests/formats/chunk-protocol.test.ts: the reader plugin
+ * imports nothing from the document side.
+ */
+export const READER_CHUNK_PROTOCOL = 2;

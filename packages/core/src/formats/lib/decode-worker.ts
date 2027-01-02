@@ -68,7 +68,8 @@
  * parity runs).
  */
 
-import { consoleWarn } from "../../brand";
+// The host the page half writes its one console warning through (reader U5: no words, no brand here).
+import { host } from "./cloud-reader";
 
 /** Something messages go through: a `Worker`, the worker's own scope, or a `MessagePort`. */
 export interface PortLike {
@@ -559,10 +560,7 @@ function readersFor(chunkUrl: string, how: WorkerStart): { readers: string[]; ca
  * or a broken deployment never takes the worker away silently.
  */
 function readsOnThePage(format: string, why: string): void {
-  consoleWarn(
-    `${format} files are decoded on the page, not in a background worker, ` +
-      `so a large one can freeze the page while it loads: ${why}.`
-  );
+  host().log("warn", host().describe({ code: "decoded-on-page", format, why }));
 }
 
 /**

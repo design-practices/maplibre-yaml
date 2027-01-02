@@ -5,15 +5,16 @@
  * @description
  * Every size notice and author hint names its cause, then the pathways that
  * apply, each with a command to run — written once here so they agree. The
- * FlatGeobuf and GeoParquet chunks word their own failures and hints with
- * it (a copy each: no core code), `mlym prepare` prints the same commands
- * (the npm root re-exports them), and `classify:` names `mlym breaks`.
+ * FlatGeobuf and GeoParquet chunks raise their failures and notes as codes
+ * (reader U5), worded with it here and in formats/wording/notes.ts, which
+ * reach a page in the `reader-words` chunk; `mlym prepare` prints the same
+ * commands (the npm root re-exports them), and `classify:` names `mlym breaks`.
  */
 
 import type { FormatFailure } from "../errors";
 import { BRAND_NAME } from "../../brand";
 import { memoryEstimateGB, roundedRaise, SAFE_WHOLE_FILE_FEATURES } from "../large-data";
-import { describeCrs, describeReaderFailure, fileNameOf, megabytes, vectorCrsCommands } from "./reader";
+import { describeCrs, fileNameOf, megabytes, vectorCrsCommands } from "./reader";
 import { FORMAT_LABELS } from "./labels";
 import { LARGE_DATA_DOCS } from "./docs";
 
@@ -303,9 +304,4 @@ export function describeCloudFailure(failure: FormatFailure): string | undefined
     default:
       return undefined;
   }
-}
-
-/** The FlatGeobuf and GeoParquet chunks' wording (their `describeFailure`, registered by the seam). */
-export function describeCloudReaderFailure(failure: FormatFailure): string | undefined {
-  return describeCloudFailure(failure) ?? describeReaderFailure(failure);
 }

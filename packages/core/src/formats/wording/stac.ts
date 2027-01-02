@@ -1,17 +1,16 @@
 /**
- * @file What the STAC chunk says about a catalog that doesn't hold what a source asked for (ml-7qa.5 U4)
+ * @file What core says about a catalog that doesn't hold what a source asked for (ml-7qa.5 U4; reader U5)
  * @module @maplibre-yaml/core/formats/wording/stac
  *
  * @description
  * The `stac-*` failures (STAC sources U2): what the resolver found in the
  * catalog instead of what the source asked for, listing what is there
- * (R9) — worded in the `stac` chunk that raises them
- * (formats/wording/reader.ts).
+ * (R9). The `stac` chunk raises them as codes; these words reach a page in
+ * the `reader-words` chunk (formats/wording/reader-words.ts).
  */
 
 import type { FormatFailure } from "../errors";
 import { wholeFileCause } from "./large-data";
-import { describeReaderFailure } from "./reader";
 
 /** The `stac-*` codes' sentences, about "Collection `boundaries/districts`" (else the document's URL). */
 function describeStacFailure(f: FormatFailure): string {
@@ -57,9 +56,4 @@ export function describeStacSourceFailure(failure: FormatFailure): string | unde
   // A catalog's JSON is read whole and is small by nature: the cause, nothing to tune.
   if (failure.format === "stac" && failure.code === "too-large") return `\`${failure.url}\` ${wholeFileCause(failure).text}.`;
   return undefined;
-}
-
-/** The STAC chunk's wording (its `describeFailure`, registered by the seam). */
-export function describeStacReaderFailure(failure: FormatFailure): string | undefined {
-  return describeStacSourceFailure(failure) ?? describeReaderFailure(failure);
 }

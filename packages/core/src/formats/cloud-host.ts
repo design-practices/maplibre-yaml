@@ -23,7 +23,7 @@
  */
 
 import type { FeatureCollection } from "geojson";
-import type { FormatError, FormatFailure } from "./errors";
+import type { FormatError, FormatFailure, ReaderNote } from "./errors";
 import type { Decoders } from "./decoders";
 import type { OpenedFile } from "./flatgeobuf";
 import type * as http from "./http";
@@ -144,10 +144,17 @@ export type CloudHttp = Pick<
 export interface CloudHost {
   /**
    * The plain-language error for a failure. A factory, not the class (one
-   * class on the page, so `instanceof` holds); this chunk words the message
-   * (its `describeFailure`, formats/describe-failure.ts).
+   * class on the page, so `instanceof` holds); the document side words the
+   * message (formats/describe-failure.ts, reader U5).
    */
   formatError(failure: FormatFailure): FormatError;
+  /**
+   * A note in words: the hint or console line for what the reader noticed
+   * (reader U5: the chunk ships no words; formats/wording/notes.ts).
+   */
+  describe(note: ReaderNote): string;
+  /** Write `message` to the console under the library's prefix (`[maplibre-yaml] …`). */
+  log(level: "warn" | "info", message: string): void;
   /**
    * The seam, for what a reader chunk loads on demand itself: the GeoParquet
    * chunk's brotli codec (`geoparquet-brotli`), and reprojection (`proj`,
@@ -181,6 +188,8 @@ export interface CogHost {
   formatError(failure: FormatFailure): FormatError;
   /** A message with its `` `code` `` spans quoted for the console. */
   consoleText(message: string): string;
+  /** Write `message` to the console under the library's prefix (reader U5). */
+  log(level: "warn" | "info", message: string): void;
   /**
    * The file's first-64-KB read the main bundle started while the chunk
    * downloaded, if it did — handed over once (the preflight reads it
@@ -204,6 +213,4 @@ export interface PmtilesHost {
   formatError(failure: FormatFailure): FormatError;
   /** Whether an archive's host serves its range replies from a compressed copy (asked once per archive). */
   rangeRepliesUnreadable: typeof http.rangeRepliesUnreadable;
-  /** The Large data guide's MLT section, which the MLT notices link (LARGE_DATA_DOCS.mlt). */
-  mltDocs: string;
 }

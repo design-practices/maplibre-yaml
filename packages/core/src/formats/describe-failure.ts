@@ -1,16 +1,18 @@
 /**
- * @file One cloud-native failure in plain language: the reader chunk's words, else the entry's (ml-7qa.5 U4)
+ * @file One cloud-native failure in plain language: the readers' words, else the entry's (ml-7qa.5 U4; reader U5)
  * @module @maplibre-yaml/core/formats/describe-failure
  *
  * @description
  * A {@link FormatError}'s message, built as the error is. Most failures are
  * raised by a reader chunk (`chunks/flatgeobuf.js`, `cog.js`, `grid.js`,
- * `stac.js`…), which words them itself: each exports `describeFailure`,
- * which the seam registers here as the chunk loads (formats/decoders.ts),
- * before the reader can raise anything — so the message is whole and
- * synchronous, as it always was, and the entry carries none of that
- * wording. The npm root entry registers every reader's wording at import
- * (extensions-eager.ts).
+ * `stac.js`…) as a code and its facts; the words are the document side's
+ * (formats/wording/, RFC 2026-12-28-003 §4b), in the `reader-words` chunk,
+ * which the seam loads beside the reader chunk and registers here before
+ * the reader can raise anything (formats/seam.ts) — so the message is whole
+ * and synchronous, as it always was, and the entry carries none of that
+ * wording. The readers' notes (hints, console lines) are worded the same
+ * way ({@link describeReaderNote}). The npm root entry registers every
+ * reader's wording at import (extensions-eager.ts).
  *
  * The entry words what it raises itself, which must read without any chunk:
  * a chunk that couldn't be downloaded (offline, a self-hosted copy without
@@ -19,18 +21,40 @@
  * reads as "couldn't be read".
  */
 
-import type { FormatFailure } from "./errors";
+import type { FormatFailure, ReaderNote } from "./errors";
 import { FORMAT_LABELS } from "./wording/labels";
 
 /** One reader's wording: its sentence for a failure it raises, `undefined` for the rest. */
 export type FailureWording = (failure: FormatFailure) => string | undefined;
 
+/** The readers' notes in words (formats/wording/notes.ts). */
+export type NoteWording = (note: ReaderNote) => string;
+
 /** The registered readers' wording, in registration order. */
 const wordings: FailureWording[] = [];
 
-/** Register a reader's wording (the seam does, as its chunk loads). Registering it again is a no-op. */
+/** The registered notes' wording: the latest (one module, registered by the seam and the npm root entry). */
+let noteWording: NoteWording | undefined;
+
+/** Register the readers' failure wording (the seam does, as the `reader-words` chunk loads). Registering it again is a no-op. */
 export function registerFailureWording(wording: FailureWording): void {
   if (!wordings.includes(wording)) wordings.push(wording);
+}
+
+/** Register the readers' note wording (the seam, as the `reader-words` chunk loads; the npm root entry at import). */
+export function registerNoteWording(wording: NoteWording): void {
+  noteWording = wording;
+}
+
+/**
+ * A reader's note in words: the hint or console line a reader chunk gives
+ * (through its host's `describe`). The seam registers the words before a
+ * reader chunk can run, so a note is never unworded on a page; outside one
+ * (a test that runs a chunk's code with no words registered) it reads as its
+ * code and file.
+ */
+export function describeReaderNote(note: ReaderNote): string {
+  return noteWording ? noteWording(note) : `${"url" in note ? `${note.url}: ` : ""}${note.code}`;
 }
 
 /** What stops an on-demand file downloading, and what to do: shared by the reader and live-update notices. */

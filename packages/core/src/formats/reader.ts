@@ -46,7 +46,7 @@
 
 import type { FeatureCollection } from "geojson";
 import type { CloudFormat, LoadMode } from "./detect";
-import type { FormatFailureCode } from "./errors";
+import type { FormatFailureCode, ReaderNoteCode } from "./errors";
 import type { GridSource } from "../schemas/sources/grid";
 import type { VectorSource } from "../schemas/sources/vector";
 
@@ -90,6 +90,34 @@ export const FORMAT_FAILURE_CODES = [
   "stac-unreachable",
   "read",
 ] as const satisfies readonly FormatFailureCode[];
+
+/**
+ * Every note a reader may give while it reads (reader U5: hints and console
+ * lines cross as codes too, worded by the document side's
+ * formats/wording/notes.ts) — the `ReaderNoteCode` union as a value, pinned
+ * by `satisfies` and by tests/formats/reader-codes.test.ts against the
+ * wording's branches. Not on the package entry: the notes are between core's
+ * reader and its host until the formats plugin is extracted.
+ *
+ * @internal
+ */
+export const READER_NOTE_CODES = [
+  "no-range",
+  "reprojecting",
+  "dropped",
+  "read-by-view",
+  "below-minzoom",
+  "too-dense",
+  "slow-whole",
+  "slow-columns",
+  "unsorted",
+  "overviews-newer",
+  "overviews-no-zoom",
+  "dense-level",
+  "decode-cost",
+  "decoded-on-page",
+  "mlt",
+] as const satisfies readonly ReaderNoteCode[];
 
 // ---------------------------------------------------------------------------
 // Transport: the host's layer (RFC §4a, amended)

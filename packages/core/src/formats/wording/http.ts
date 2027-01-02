@@ -3,7 +3,7 @@
  * @module @maplibre-yaml/core/formats/wording/http
  *
  * @description
- * A leaf: the reader chunks' wording (formats/wording/reader.ts) and the
+ * A leaf: the readers' wording (formats/wording/reader.ts) and the
  * message catalogue (components/student-messages.ts) both name a status.
  */
 
