@@ -3,15 +3,15 @@ title: "ADR-002: Split core into a document package and a browser runtime, with 
 type: adr
 date: 2026-12-06
 revised: 2026-12-31
-status: proposed
+status: accepted
 ---
 
 # ADR-002: Split `core` into a document package and a browser runtime, with formats and effects as standalone plugins, and rename the framework
 
-- **Status:** Proposed. Nothing in this record is decided until the maintainer marks it accepted; the open questions at the end are real.
+- **Status:** Accepted (maintainer, 2027-01-02). The design questions are decided; the items still open at the end are tracked work, not open design. The next release carries the rename.
 - **Dates:** drafted 2026-12-06; revised 2026-12-23 (effects as a standalone plugin); revised 2026-12-28 (facts re-measured on `main` at `fce47ca6`, structural decisions sharpened, naming reopened, Python deferred); revised 2026-12-31 (section 4 rewritten against `@maplibre-yaml/effects` 0.2.0 and core 0.12.0 as shipped).
 - **Deciders:** Mario.
-- **Applies after:** 0.12. Only the upstream offers start before then. The 0.12 effects work (`docs/plans/2026-12-24-001-feat-effects-gallery-sun-shadows-plan.md`, `docs/plans/2026-12-27-001-feat-unified-effects-contract-plan.md`) ships first and is not reshaped by this record.
+- **Applies after:** 0.12 (shipped). The next release is the rename release. The 0.12 effects work (`docs/plans/2026-12-24-001-feat-effects-gallery-sun-shadows-plan.md`, `docs/plans/2026-12-27-001-feat-unified-effects-contract-plan.md`) ships first and is not reshaped by this record.
 - **Companions:** `docs/plans/2026-12-28-002-package-map-and-upstream.md` (package map and upstream list). ADR-001 (`docs/brainstorms/2026-07-15-tangram-style-replication.md`) remains the governing rule for *what goes where*: the erasability test (sugar compiles away; deviations ship runtime JavaScript; products need a server). This record decides *how the packages are cut and named* along that line.
 
 ## Why this matters
@@ -374,6 +374,6 @@ Effects lead the visuals, not the product framing. A hatched or blueprint Lower 
 6. ~~The plugin slot protocol: shape, versioning, and whether a plugin can declare which document version range it understands.~~ Resolved by the same RFC: one slot, integer protocol per kind, a list per kind, and a declared document version range.
 7. **JSON Schema fragments from plugins**: published by each plugin, or generated into the document package's schema from a registry.
 8. **Upstreaming**: whether `@geomatico/maplibre-cog-protocol` accepts the reprojection work, and what remains for the plugin if it does.
-9. **Timing**: the exact release that carries the split and rename. The course term starts January 2027 (ml-zob); either rename after it ends, or teach the new name from the start, which would need the rename ready before students begin.
+9. ~~Timing.~~ Decided 2027-01-02: **the next release carries the split and the rename.** No course-term constraint is applied; students stay on the pinned 0.12 line and the alias period covers them. The pending version PR under the old scope (#346, "0.13.0") is superseded by the rename release and should not publish as-is.
 10. **MapLibre trademark policy**: confirm what descriptive use the policy allows before leaning on positioning as the argument.
 11. **Python**: deferred; revisit once the names are settled.
