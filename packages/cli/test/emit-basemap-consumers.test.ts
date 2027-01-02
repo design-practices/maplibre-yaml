@@ -66,7 +66,8 @@ async function emitted(mapStyle: string, mode: 'with-fallbacks' | 'strict' = 'wi
     return { style, warnings, requests: [...requests] };
   } catch (e) {
     const name = e instanceof Error ? e.constructor.name : typeof e;
-    return { error: `${name}: ${(e as Error).message.split(base).join('<server>')}`, requests: [...requests] };
+    const message = e instanceof Error ? e.message : String(e);
+    return { error: `${name}: ${message.split(base).join('<server>')}`, requests: [...requests] };
   }
 }
 
