@@ -10,10 +10,10 @@
  * (`resolveStacSources`, one implementation with `<ml-map>`); this module
  * is the Node side of it — reads through the CLI's transport (a `fetch`
  * with the export timeout, `file:` documents from disk), the document's
- * own location as the base for a relative `stac:` — and the two things
- * the CLI says about a failure: where it is (`sources.<id>.stac`, or the
- * layer's path for an inline source) and what it is, in the resolver's
- * words.
+ * own location as the base for a relative `stac:`, the local-file guard —
+ * and the line `mlym emit` prints for a failure, in the resolver's words.
+ * `mlym validate --resolve` walks through core's `checkRemote` instead
+ * (reader U4, lib/validator.ts), which also says where each failure is.
  */
 
 import { dirname, relative, resolve, sep } from 'node:path';
@@ -148,24 +148,3 @@ export function stacFailureLine(failure: StacResolveFailure): string {
 
 type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/**
- * Where a `stac:` sits in the document, as a validation path: the named
- * source's `sources.<id>.stac`, or the inline source's
- * `layers.<i>.source.stac` when the failure names a layer; in format v2,
- * `style.sources.<id>.runtime.stac`. Falls back to the named form when the
- * layer isn't found.
- */
-export function stacSourcePath(document: unknown, failure: { sourceId: string; layerId?: string | undefined }): string {
-  // Format v2 keeps sources and layers under `style:`; v1 at the root.
-  const [root, prefix] = rootOf(document);
-  const stacKey = (source: unknown): string =>
-    isObject(source) && isObject(source['runtime']) && source['runtime']['stac'] !== undefined ? 'runtime.stac' : 'stac';
-  if (failure.layerId !== undefined && Array.isArray(root['layers'])) {
-    const index = root['layers'].findIndex((layer) => isObject(layer) && layer['id'] === failure.layerId);
-    const layer = index >= 0 ? (root['layers'][index] as Obj) : undefined;
-    if (layer && isObject(layer['source'])) return `${prefix}layers.${index}.source.${stacKey(layer['source'])}`;
-  }
-  const sources = isObject(root['sources']) ? root['sources'] : {};
-  return `${prefix}sources.${failure.sourceId}.${stacKey(sources[failure.sourceId])}`;
-}

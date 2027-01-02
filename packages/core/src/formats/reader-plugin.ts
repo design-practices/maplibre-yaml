@@ -128,7 +128,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
     return { header: facts, ...(facts.crs ? { crs: facts.crs } : {}), columns: facts.columns };
   },
   async cog(buffer, url) {
-    const { readCogHeaderParts } = await getDecoder("cog");
+    const { readCogHeaderParts, isCloudOptimized } = await getDecoder("cog");
     const read = async (offset: number, length: number) => ({
       start: offset,
       bytes: new Uint8Array(await buffer.slice(offset, Math.min(offset + length, buffer.byteLength))),
@@ -138,7 +138,7 @@ const HEADERS: Record<CloudFormat, (buffer: AsyncBuffer, url: string) => Promise
     for (let reads = 0; reads < 4; reads++) {
       const header = readCogHeaderParts(parts);
       if (header === "not-tiff") break;
-      if (!("missing" in header)) return { header, ...(header.crs ? { crs: header.crs } : {}) };
+      if (!("missing" in header)) return { header, ...(header.crs ? { crs: header.crs } : {}), cloudOptimized: isCloudOptimized(header) };
       parts.push(await read(header.missing.offset, header.missing.length));
     }
     throw formatError({ code: "not-format", format: "cog", url });
@@ -185,8 +185,18 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
     classified(() => transport.fetchWhole(url, { maxBytes, ...(signal ? { signal } : {}) }), format, url, { bytes: maxBytes });
 
   return {
-    async probe(url, hint) {
-      const format = formatOf(url, hint);
+    async probe(href, hint) {
+      const format = formatOf(href, hint);
+      // A relative URL against the transport's base, as the grid host resolves one (reader U4).
+      const absolute = (given: string) => {
+        try {
+          return transport.absoluteUrl(given);
+        } catch {
+          return given;
+        }
+      };
+      const url = absolute(href);
+      const signal = hint?.signal;
       /**
        * The header from one whole read under the read cap, when ranges can't
        * serve it (`why`): a host that ignores them, or one that answers them
@@ -196,7 +206,7 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
       const fromWhole = async (why: "no-range" | "encoded-range") => {
         let bytes: ArrayBuffer;
         try {
-          bytes = await whole(url, format, readLimits().max);
+          bytes = await whole(url, format, readLimits().max, signal);
         } catch (error) {
           const failure = failureOf(error);
           if (failure?.code !== "too-large") throw error;
@@ -206,7 +216,7 @@ function createFormatsReader(transport: Transport, options: ReaderOptions = {}):
       };
       let buffer: AsyncBuffer;
       try {
-        buffer = classifiedBuffer(await classified(() => transport.open(url), format, url), format, url);
+        buffer = classifiedBuffer(await classified(() => transport.open(url, signal ? { signal } : {}), format, url), format, url);
       } catch (error) {
         if (failureOf(error)?.code === "no-range") return fromWhole("no-range");
         throw error;
