@@ -1,5 +1,7 @@
 {
   "$comment": "tests/size-budgets.test.ts (ml-7qa.1). Budget = recorded + max(pct%, minBytes). Growing past it means raising a recorded number here (reviewed); SIZE_BUDGETS_RECORD=1 re-records from the current build. The CDN entry is gated in size-baseline.json.",
+  "enforce": false,
+  "enforceNote": "2027-01-02, maintainer: report, do not fail, during the ADR-002 split (see size-baseline.json enforceNote; audit ml-0vdf.21 re-enables).",
   "recordedAt": "75e30fc0",
   "measuredWith": "node:zlib gzipSync level 9 (chunks, tooling); raw bytes (dts)",
   "allowance": {

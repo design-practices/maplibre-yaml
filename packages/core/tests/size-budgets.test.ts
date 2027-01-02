@@ -42,6 +42,9 @@ const BUDGETS_FILE = join(PKG_ROOT, "size-budgets.json");
 
 interface Budgets {
   $comment?: string;
+  /** false while the ADR-002 split is open: over-budget is reported, not failed (ml-0vdf.21 re-enables). */
+  enforce?: boolean;
+  enforceNote?: string;
   recordedAt: string;
   measuredWith: string;
   allowance: { pct: number; minBytes: number };
@@ -55,6 +58,19 @@ interface Budgets {
 }
 
 const budgets = JSON.parse(readFileSync(BUDGETS_FILE, "utf8")) as Budgets;
+
+/** Enforce unless the file says report-only (the ADR-002 split, 2027-01-02). */
+const ENFORCE = budgets.enforce !== false;
+
+/** Fail on `over` when enforcing; otherwise print it and pass. Bookkeeping checks (unbudgeted or stale chunks) always fail. */
+function assertNoneOver(over: string[], message: string): void {
+  if (ENFORCE) {
+    expect(over, message).toEqual([]);
+    return;
+  }
+  if (over.length > 0) console.warn(`[size-budgets] OVER BUDGET, reported not enforced (ADR-002 split, ml-0vdf.21): ${message}`);
+}
+
 const built = existsSync(join(DIST, "chunks")) && existsSync(join(DIST, "index.js")) && existsSync(join(DIST, "index.d.ts"));
 
 if (process.env.CI && !built) {
@@ -181,10 +197,10 @@ describe.skipIf(!built)("size budgets (size-budgets.json, ml-7qa.1)", () => {
       report(chunk, actual, recorded, "bytes gzip-9", BROTLI ? brotli11(chunk) : undefined);
       if (actual > budgetFor(recorded)) over.push(`${chunk}: ${actual} > ${budgetFor(recorded)} (recorded ${recorded}, ${sign(actual - recorded)})`);
     }
-    expect(
+    assertNoneOver(
       over,
       `Chunk(s) over budget. Move the addition out of the chunk, or raise its recorded size in size-budgets.json (reviewed):\n  ${over.join("\n  ")}`
-    ).toEqual([]);
+    );
   });
 
   it("the npm build's entry closures and the tooling bundle stay within their gzip-9 budgets", () => {
@@ -196,20 +212,20 @@ describe.skipIf(!built)("size budgets (size-budgets.json, ml-7qa.1)", () => {
       report(`${label} (${now.files[label]!.length} files)`, actual, recorded, "bytes gzip-9", brotli);
       if (actual > budgetFor(recorded)) over.push(`${label}: ${actual} > ${budgetFor(recorded)} (recorded ${recorded}, ${sign(actual - recorded)})`);
     }
-    expect(
+    assertNoneOver(
       over,
       `Over budget: a static import pulled more into the bundler build (look in dist/shared/), or raise the recorded size in size-budgets.json (reviewed):\n  ${over.join("\n  ")}`
-    ).toEqual([]);
+    );
   });
 
   it("the published .d.ts files stay within their total-size budget", () => {
     report("dist/**/*.d.ts total", now.dts, budgets.dts.total, "bytes raw");
-    expect(
-      now.dts,
+    assertNoneOver(
+      now.dts > budgetFor(budgets.dts.total) ? [`.d.ts total ${now.dts} > ${budgetFor(budgets.dts.total)}`] : [],
       `The declarations total ${now.dts} bytes, over the budget of ${budgetFor(budgets.dts.total)} (recorded ${budgets.dts.total}). ` +
         `A type is likely being inlined where it used to be referenced (a z.infer of a big schema, a re-exported union): find the .d.ts that grew, ` +
         `or raise the record in size-budgets.json (reviewed).`
-    ).toBeLessThanOrEqual(budgetFor(budgets.dts.total));
+    );
   });
 });
 
