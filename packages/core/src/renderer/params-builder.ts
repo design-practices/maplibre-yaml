@@ -29,7 +29,7 @@
 
 import { defaultStrings, type Strings } from "../i18n/strings";
 import { formatNumber } from "../i18n/number-format";
-import { stateDefault } from "./map-options";
+import { stateDefault } from "../utils/state-default";
 import { CHROME_PARAMS_BOX } from "./chrome-style";
 import { addChromeRules, type ChromeRule } from "./chrome-sheet";
 
