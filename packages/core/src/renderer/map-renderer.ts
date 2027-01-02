@@ -28,7 +28,7 @@ import { ExtensionPending, extensionSlot, requireExtension, type ExtrasExtension
 import { loadExtensions, renderExtensionsLoading } from '../parser/extension-needs';
 import { loadRuntimeExtensions } from '../runtime-extensions';
 import { extrasFailureMessage, extrasNeededBy, hasExtrasControls, hasPanelContent, isToggleableLayer, parameterSeed, paramsPanelCorner, playbackParameter } from './extras-needs';
-import { timeParameters } from './time-sources';
+import { timeParameters } from '../utils/time-templates';
 import { classifyRecordOf, effectiveLegend, type ClassifyRecord } from '../classify/record';
 
 /** The legend a classified map gets when it declares none: the schema's defaults. */

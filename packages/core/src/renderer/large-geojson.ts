@@ -29,7 +29,7 @@
  */
 
 import { formatOfSource } from "../formats/detect";
-import { templateKeys } from "./time-sources";
+import { templateKeys } from "../utils/time-templates";
 
 /** How a page's large GeoJSON loads: tiled in a worker (the default), or on the main thread as before 0.12. */
 export type LargeGeoJSONMode = "tile" | "main";
