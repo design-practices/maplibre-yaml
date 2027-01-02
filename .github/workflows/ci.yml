@@ -83,6 +83,12 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
 
+            # ADR-002 ratchet (ml-0vdf.4): fails when any boundary crossing
+            # count rises above scripts/boundaries-baseline.json. Syntax-only
+            # parse, no build needed, so it runs first and takes seconds.
+            - name: Boundary ratchet
+              run: pnpm lint:boundaries
+
             - name: Build
               run: pnpm build
 
