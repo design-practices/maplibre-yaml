@@ -1,5 +1,5 @@
 {
-  "total": 100,
+  "total": 98,
   "crossings": {
     "document → formats": {
       "static": 1,
@@ -7,7 +7,7 @@
       "dynamic": 0
     },
     "document → runtime": {
-      "static": 8,
+      "static": 6,
       "type": 3,
       "dynamic": 0
     },
@@ -44,7 +44,6 @@
     "packages/core/src/data/resolve-stac.ts → renderer/transport.ts  [formats → runtime]",
     "packages/core/src/data/stac-sites.ts → formats/lib/stac.ts (type)  [document → formats]",
     "packages/core/src/emitter/modes.ts → renderer/map-options.ts  [document → runtime]",
-    "packages/core/src/emitter/modes.ts → renderer/time-sources.ts  [document → runtime]",
     "packages/core/src/extension-slots.ts → components/messages.ts (type)  [document → runtime]",
     "packages/core/src/extension-slots.ts → renderer/extras.ts (type)  [document → runtime]",
     "packages/core/src/formats/cloud-host.ts → formats/decoders.ts (type)  [formats → runtime]",
@@ -110,7 +109,6 @@
     "packages/core/src/index.ts → formats/register-reader.ts  [runtime → formats]",
     "packages/core/src/index.ts → formats/stac-host.ts (type)  [runtime → formats]",
     "packages/core/src/parser/source-checks.ts → data/resolve-stac.ts  [document → formats]",
-    "packages/core/src/parser/time-checks.ts → renderer/time-sources.ts  [document → runtime]",
     "packages/core/src/renderer/cloud-protocols.ts → formats/cog-protocol.ts  [runtime → formats]",
     "packages/core/src/renderer/cloud-protocols.ts → formats/pmtiles.ts  [runtime → formats]",
     "packages/core/src/renderer/cloud-sources.ts → formats/cloud-host.ts (type)  [runtime → formats]",

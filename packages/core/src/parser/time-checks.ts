@@ -31,7 +31,7 @@
  */
 
 import type { Document, LineCounter } from "yaml";
-import { templateKeys } from "../renderer/time-sources";
+import { templateKeys } from "../utils/time-templates";
 import { sourcesOf } from "./sources-of";
 import { positionForKey, positionForPath, type ValidationWarning } from "./validation-utils";
 

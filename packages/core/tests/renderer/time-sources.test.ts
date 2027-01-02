@@ -122,7 +122,7 @@ vi.mock("../../src/renderer/update/index", async (importOriginal) => {
 
 import { MapRenderer, type MapRendererOptions } from "../../src/renderer/map-renderer";
 import { GridSourceManager } from "../../src/renderer/grid-sources";
-import { fillTemplates, templateKeys } from "../../src/renderer/time-sources";
+import { fillTemplates, templateKeys } from "../../src/utils/time-templates";
 import type { AppliedDocument } from "../../src/renderer/update/types";
 import type { Layer } from "../../src/schemas/layer.schema";
 

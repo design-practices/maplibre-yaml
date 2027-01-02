@@ -35,7 +35,7 @@ import {
 } from "../capabilities";
 import type { EmitResult, EmitWarning } from "./project";
 import type { MapModel } from "../model/types";
-import { fillTemplates, templateKeys, timeParameters } from "../renderer/time-sources";
+import { fillTemplates, templateKeys, timeParameters } from "../utils/time-templates";
 import { stateDefault } from "../renderer/map-options";
 import { fillSun, SUN_WORD } from "../sun/light";
 

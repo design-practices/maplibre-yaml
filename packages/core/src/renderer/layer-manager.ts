@@ -63,7 +63,8 @@ import type { TilesPageOptions } from "./tiles-layers";
 // The `flow` and `field` layers are the `flow` chunk's (flow and field layers
 // U5, KTD1), kept by their own manager.
 import { FlowLayerManager } from "./flow-layers";
-import { timeSources, fillTemplates, type TimeSources } from "./time-sources";
+import { timeSources, type TimeSources } from "./time-sources";
+import { fillTemplates } from "../utils/time-templates";
 import { isFlowLayerType, type FlowLayerType } from "./flow-needs";
 // Runtime floors for keys MapLibre refuses as unknown below a release
 // (maplibre-gl free: the version is read off the map instance).
