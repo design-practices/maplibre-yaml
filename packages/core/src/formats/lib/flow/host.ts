@@ -14,7 +14,7 @@
  * Types only: importing this module never brings code with it.
  */
 
-import type { GridField } from "../../../renderer/grid-host";
+import type { GridField } from "../../grid-host";
 import type { FieldLayer, FlowLayer } from "../../../schemas/layer.schema";
 
 export type { GridField };

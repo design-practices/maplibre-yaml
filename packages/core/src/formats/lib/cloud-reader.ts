@@ -34,7 +34,7 @@ export type ReaderNote = Parameters<CloudHost["describe"]>[0];
 type WholeFileCost = Extract<ReaderNote, { code: "read-by-view" }>["cost"];
 
 // ---------------------------------------------------------------------------
-// The host (renderer/cloud-host)
+// The host (formats/cloud-host)
 // ---------------------------------------------------------------------------
 
 let bound: CloudHost | undefined;

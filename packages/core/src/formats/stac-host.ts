@@ -11,12 +11,13 @@
  * (formats/decoders.ts). What the chunk needs from core — one JSON fetch
  * with a size cap and a signal, URL resolution against the page, the
  * plain-language error, the caps — is handed in as one {@link StacHost}, as
- * the grid chunk is given its `GridHost` (renderer/grid-host.ts). The chunk
+ * the grid chunk is given its `GridHost` (formats/grid-host.ts). The chunk
  * imports core as types only.
  *
  * On the formats side since 2026-12-31 (ADR-002, "host interfaces
  * inverted"): the resolver declares what it needs, its hosts implement it.
- * renderer/stac-host.ts re-exports these types for the public surface.
+ * index.ts exports `StacHost` and `StacLimits` from here; the renderer's
+ * re-export shim is gone (reader U6, ml-0vdf.16).
  *
  * Types only: importing this module never brings code with it.
  */

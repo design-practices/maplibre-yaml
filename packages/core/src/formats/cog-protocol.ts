@@ -85,7 +85,7 @@ function startHeaderRead(fileUrl: string): void {
 }
 
 /**
- * What the reader chunk uses of core (see ../renderer/cloud-host).
+ * What the reader chunk uses of core (see ./cloud-host).
  *
  * @internal
  */

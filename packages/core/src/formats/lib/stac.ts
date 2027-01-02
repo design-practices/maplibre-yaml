@@ -38,7 +38,7 @@
  * Imports core as types only, plus two leaves it carries a copy of
  * (formats/detect for the extension table, utils/suggest for did-you-mean);
  * what it needs from core — the fetch, URL resolution, the plain-language
- * failure — comes in as a {@link StacHost} (renderer/stac-host.ts). Every
+ * failure — comes in as a {@link StacHost} (formats/stac-host.ts). Every
  * failure is a `FormatFailure` of format `stac`, a code the document side
  * words (formats/wording/stac.ts; reader U5: the chunk ships no words).
  */

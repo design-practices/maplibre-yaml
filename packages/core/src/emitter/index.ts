@@ -41,7 +41,7 @@ export type { EmitDataRef } from "./lower-formats";
 export { lowerGridSource, GRID_SOURCES_METADATA_KEY } from "./lower-grid";
 export type { GridLowering } from "./lower-grid";
 export type { PinOptions } from "./assets";
-export type { BasemapFetcher, ResolveBasemapOptions } from "./basemap";
+export type { BasemapFetcher, BasemapTransport, ResolveBasemapOptions } from "./basemap";
 export type { EmitMode, EmitWarning, EmitWarningKind, EmitResult, LayerPlacement, ProjectStyleOptions } from "./project";
 export type {
   EmitAsset,

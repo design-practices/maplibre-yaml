@@ -27,15 +27,16 @@
  * Ranged reads are `file-buffer.ts`'s buffers, with its `FileBufferError`
  * codes.
  *
- * The declared type is structural: core doesn't export `Transport` yet, and
- * core's `tests/fixtures/reader-types/contract.ts` proves this satisfies it
+ * The declared type extends core's exported `Transport` (reader U6; before,
+ * core didn't export it and this was declared structurally), and core's
+ * `tests/fixtures/reader-types/contract.ts` proves the built object is one
  * without a cast.
  */
 
 import { readFile, stat } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { AsyncBuffer } from '@maplibre-yaml/core';
+import type { AsyncBuffer, Transport } from '@maplibre-yaml/core';
 import { openUrlBuffer, requestSignal, withFileBuffer } from './file-buffer.js';
 
 /** How long one request (its reply and its body) may take at export. */
@@ -54,8 +55,8 @@ export interface NodeBoundedOptions extends NodeTransportCallOptions {
   maxBytes: number;
 }
 
-/** The CLI's transport: core's `Transport`, declared structurally (see the file note). */
-export interface NodeTransport {
+/** The CLI's transport: core's `Transport`, plus `fetchHead` (see the file note). */
+export interface NodeTransport extends Transport {
   /** Ranged reads: a `file:` URL by positional reads, an http(s) URL by `Range:` requests (`openUrlBuffer`). */
   open(url: string, options?: NodeTransportCallOptions): Promise<AsyncBuffer>;
   /** The whole body, not read past `maxBytes`. */

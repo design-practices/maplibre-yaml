@@ -513,7 +513,7 @@ describe("the seam", () => {
     // No `import()` of its own: the GeoTIFF band reader comes through host.getDecoder("cog").
     for (const file of chunkFiles) expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", file), "utf8")), file).toEqual([]);
     // The host's module is types only.
-    expect(valueImports("renderer/grid-host.ts")).toEqual([]);
+    expect(valueImports("formats/grid-host.ts")).toEqual([]);
     // The package entry's `decodeGrid` (formats/grid.ts, U4) reaches the chunk through the seam only: no static or dynamic import of lib/grid.
     expect(valueImports("formats/grid.ts")).not.toContain("./lib/grid");
     expect(dynamicImports(readFileSync(join(PKG_ROOT, "src", "formats/grid.ts"), "utf8"))).toEqual([]);
@@ -569,7 +569,7 @@ describe("the seam", () => {
     }
     for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // The host's module (what reader chunks reach `getDecoder("proj")` through) is types only.
-    expect(valueImports("renderer/cloud-host.ts")).toEqual([]);
+    expect(valueImports("formats/cloud-host.ts")).toEqual([]);
   });
 
   it("the STAC chunk's sources import core as types only, plus their leaves (STAC sources U2)", () => {
@@ -589,7 +589,7 @@ describe("the seam", () => {
     }
     for (const leaf of leaves) expect(valueImports(leaf).filter((s) => !isBrandImport(s)), `${leaf} is no longer a leaf`).toEqual([]);
     // The host's module is types only.
-    expect(valueImports("renderer/stac-host.ts")).toEqual([]);
+    expect(valueImports("formats/stac-host.ts")).toEqual([]);
   });
 
   it("states the host-link rule: format chunks keep hosts, core-code chunks import core only through the link (ml-7qa.5 U0)", () => {

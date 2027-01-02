@@ -29,7 +29,7 @@
  *
  * Imports core as types only; what it needs from core — the plain-language
  * failure, the seam, the size guards — comes in as a {@link GridHost}
- * (renderer/grid-host.ts). Every failure is a `FormatFailure` of format
+ * (formats/grid-host.ts). Every failure is a `FormatFailure` of format
  * `grid`, a code the document side words (formats/wording/grid.ts; reader
  * U5: the chunk ships no words).
  */
@@ -497,7 +497,7 @@ async function decodeGeoTiff(bytes: Uint8Array, buffer: ArrayBuffer, spec: GridS
  *
  * @param bytes - The whole file (already under the whole-file byte cap).
  * @param spec - The source as the document declares it (validated by the parser).
- * @param host - What the chunk uses from core (renderer/grid-host).
+ * @param host - What the chunk uses from core (formats/grid-host).
  * @throws {FormatError} (through `host.formatError`, format `grid`): `not-format`
  *   for bytes of another kind, `encoding` for a PNG shape this reader doesn't
  *   decode or with too few channels, `dimensions` for a `grid:` that doesn't

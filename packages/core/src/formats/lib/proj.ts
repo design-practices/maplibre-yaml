@@ -15,7 +15,7 @@
  *
  * Reached through the seam as `getDecoder("proj")` (formats/decoders), or,
  * from inside a reader chunk, through its host's `getDecoder("proj")`
- * (renderer/cloud-host): one copy on a page. A leaf of core: it imports
+ * (formats/cloud-host): one copy on a page. A leaf of core: it imports
  * nothing from core but the pure lon/lat rule (formats/crs).
  *
  * Axis order is always x = easting/longitude, y = northing/latitude (R4):

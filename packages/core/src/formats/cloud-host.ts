@@ -16,8 +16,9 @@
  *
  * On the formats side since 2026-12-31 (ADR-002, "host interfaces
  * inverted"): the reader declares what it needs, the runtime implements it.
- * renderer/cloud-host.ts re-exports these types for runtime code and the
- * public surface.
+ * Runtime code imports them from here, mostly through
+ * renderer/cloud-sources.ts; the renderer's re-export shim is gone (reader
+ * U6, ml-0vdf.16).
  *
  * Types only: importing this module never brings code with it.
  */

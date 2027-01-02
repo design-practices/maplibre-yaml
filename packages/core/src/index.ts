@@ -151,6 +151,7 @@ export type {
   EmitResult,
   LayerPlacement,
   BasemapFetcher,
+  BasemapTransport,
   ResolveBasemapOptions,
   ProjectStyleOptions,
 } from "./emitter";
@@ -261,14 +262,14 @@ export type { CogHeader } from "./formats/cog-header";
 // Grid sources (grid source, U4): the field page code samples, and
 // `decodeGrid` for tooling — a thin async wrapper over the `grid` on-demand
 // module, so the entry never imports the chunk (formats/grid.ts).
-export type { GridField, ScalarGridField, VectorGridField, GridPosition, VectorSample, GridGeometry } from "./renderer/grid-host";
+export type { GridField, ScalarGridField, VectorGridField, GridPosition, VectorSample, GridGeometry } from "./formats/grid-host";
 export { decodeGrid } from "./formats/grid";
 // STAC sources (ml-37r.10, U3): the one resolver every host shares — a
 // document's `stac:` sources become `url` before its renderer is built. The
 // chunk is loaded only when a document has one (formats/decoders.ts).
 export { hasStacSources, resolveStacSources } from "./data/resolve-stac";
 export type { StacResolveOptions, StacResolveResult, StacResolvedSource, StacResolveFailure } from "./data/resolve-stac";
-export type { StacHost, StacLimits } from "./renderer/stac-host";
+export type { StacHost, StacLimits } from "./formats/stac-host";
 export type { StacResolution, StacSpec, StacSourceType, StacFormat } from "./formats/lib/stac";
 // The producer commands the browser's large-file hints name, so `mlym prepare`
 // prints the same command per route (large data round 2 U7).

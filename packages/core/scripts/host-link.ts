@@ -6,7 +6,7 @@
  * The CDN build makes every on-demand chunk a self-contained file, so a
  * chunk that value-imports a core module would carry a second copy of it:
  * a second `MLMap` class, a second decoder cache. Format chunks avoid that
- * with hand-written hosts (renderer/cloud-host.ts). A **core-code chunk**
+ * with hand-written hosts (formats/cloud-host.ts). A **core-code chunk**
  * (`CORE_LOADERS` in src/formats/decoders.ts) keeps ordinary imports
  * instead, and these two esbuild plugins link it to the entry at build time:
  *

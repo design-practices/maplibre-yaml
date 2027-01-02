@@ -14,7 +14,7 @@ import { PNG } from "pngjs";
 import { writeArrayBuffer } from "geotiff";
 import { buildPng, plainScanlines } from "../helpers/png-bytes";
 import type { GridSource } from "../../src/schemas/source.schema";
-import type { GridField, GridHost, ScalarGridField, VectorGridField } from "../../src/renderer/grid-host";
+import type { GridField, GridHost, ScalarGridField, VectorGridField } from "../../src/formats/grid-host";
 import { formatError, isFormatError } from "../../src/formats/errors";
 import { getDecoder } from "../../src/formats/decoders";
 import { decodeGrid, GRID_MAX_CELLS } from "../../src/formats/lib/grid";
