@@ -1,5 +1,11 @@
 # @maplibre-yaml/effects
 
+## 0.2.1
+
+### Patch Changes
+
+- 24d3b55: Optional packages now plug into core through one **plugin slot** (experimental; RFC 2026-12-28-003 §3): a realm-global registry under `globalThis[Symbol.for("@maplibre-yaml/plugins")]` with a list of registrations per kind and an integer protocol per kind that core actually checks. Core exports `registerPlugin`, `plugin`, `onPlugin`, the `Registered` type and the protocol constants `EFFECTS_PROTOCOL` and `TILES_PROTOCOL` (both 1). A registration at a protocol core does not accept is refused with one console error naming both packages and both numbers, and the document renders as it does without the plugin (static layers, one warning) rather than breaking. Each registration declares the document `version:`s it understands; for a document outside that range core warns once and treats the plugin as absent. A second plugin of a kind is kept in the list and reported once, and the first stays in use (it no longer throws). The existing `registerEffectsHost`/`getEffectsHost`/`onEffectsHost` and `registerTilesHost`/`getTilesHost`/`onTilesHost` keep working as the slot's kind-shaped faces, and `getEffectsHost`/`getTilesHost` take an optional document version. For one minor core also reads the old `@maplibre-yaml/effects-host` and `@maplibre-yaml/3d-tiles-host` keys as a fallback, so an effects or 3D Tiles package from 0.12 still attaches. `@maplibre-yaml/effects` now registers through the slot only (kind `effects`, protocol 1, document versions 1 to 2) and **requires `@maplibre-yaml/core` 0.13 or later**, declared as an optional peer dependency (`>=0.13.0`): a core before 0.13 never sees the registration, so update the two together. The slot's console wording (refused protocol, second plugin, document version) loads with the message catalogue, not in the CDN entry.
+
 ## 0.2.0
 
 ### Minor Changes
