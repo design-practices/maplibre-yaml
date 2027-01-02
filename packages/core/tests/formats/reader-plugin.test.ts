@@ -21,7 +21,7 @@ import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
-import { CORE_READER, formatsReader, hostReader } from "../../src/formats/register-reader";
+import { CORE_READER, CORE_VERSION, formatsReader, hostReader } from "../../src/formats/register-reader";
 import { gridHostFrom } from "../../src/formats/cloud-readers";
 import * as entry from "../../src/index";
 import { plugin, registerPlugin, resetPluginsForTests, READER_PROTOCOL, type Registered } from "../../src/plugins";
@@ -125,6 +125,12 @@ describe("core's reader in the plugin slot", () => {
     expect(registered?.impl).toBe(formatsReader);
   });
 
+  it("carries core's package.json version (the build's define, ml-0vdf.12)", () => {
+    const { version } = JSON.parse(readFileSync(join(HERE, "../../package.json"), "utf8")) as { version: string };
+    expect(CORE_VERSION).toBe(version);
+    expect(plugin("reader")?.version).toBe(version);
+  });
+
   describe("with the slot emptied", () => {
     let error: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
@@ -134,7 +140,7 @@ describe("core's reader in the plugin slot", () => {
     afterEach(() => {
       error.mockRestore();
       resetPluginsForTests();
-      registerPlugin({ kind: "reader", protocol: READER_PROTOCOL, name: CORE_READER, version: "built-in", documentVersions: { min: 1 }, impl: formatsReader });
+      registerPlugin({ kind: "reader", protocol: READER_PROTOCOL, name: CORE_READER, version: CORE_VERSION, documentVersions: { min: 1 }, impl: formatsReader });
     });
 
     const foreign = (name: string, protocol = READER_PROTOCOL) => {

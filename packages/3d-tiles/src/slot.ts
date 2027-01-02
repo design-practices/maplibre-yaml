@@ -23,6 +23,9 @@ import type { Registered, TilesHost } from "@maplibre-yaml/core";
 /** The `"tiles"` protocol this package speaks: core's `TILES_PROTOCOL`. */
 export const TILES_PLUGIN_PROTOCOL = 1;
 
+/** For messages only: package.json's `version`, defined at build time (build-flags.d.ts). */
+export const PLUGIN_VERSION: string = typeof __MAPLIBRE_YAML_3D_TILES_VERSION__ === "string" ? __MAPLIBRE_YAML_3D_TILES_VERSION__ : "unbuilt";
+
 /** The slot object (core's `PluginSlot`, the fields this package touches). */
 interface PluginSlot {
   protocol: 1;
@@ -50,7 +53,7 @@ export function registerHost(host: TilesHost): void {
     kind: "tiles",
     protocol: TILES_PLUGIN_PROTOCOL,
     name: "@maplibre-yaml/3d-tiles",
-    version: "0.1.0",
+    version: PLUGIN_VERSION,
     documentVersions: { min: 1, max: 2 },
     impl: host,
   };
