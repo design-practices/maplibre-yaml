@@ -1,4 +1,12 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
+
+/**
+ * This package's version as source reads it (src/build-flags.d.ts): the
+ * plugin-slot registration names it (ml-0vdf.12), as core's build reads its
+ * own package.json for the host link. vitest.config.ts defines the same.
+ */
+const define = { __MAPLIBRE_YAML_EFFECTS_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) };
 
 /**
  * Three outputs, mirroring core's split:
@@ -103,6 +111,7 @@ export default defineConfig([
       "backends/tiles": "src/backends/tiles/impl.ts",
     },
     format: ["esm"],
+    define,
     // Declarations for the public entries only: the lazy backends' types
     // are internal (their stubs are the API). contract-inputs-doc's are
     // emitted here, where `clean` runs, though its code is the last build's.
@@ -129,6 +138,7 @@ export default defineConfig([
       "extrusions-worker": "src/backends/extrusions/worker.ts",
     },
     format: ["esm"],
+    define,
     platform: "browser",
     dts: false,
     clean: false,
@@ -153,6 +163,7 @@ export default defineConfig([
       "backends/tiles.browser": "src/backends/tiles/impl.ts",
     },
     format: ["esm"],
+    define,
     platform: "browser",
     dts: false,
     clean: false,
@@ -171,6 +182,7 @@ export default defineConfig([
   {
     entry: { "backends/globe": "src/backends/shared/globe.ts" },
     format: ["esm"],
+    define,
     platform: "browser",
     dts: false,
     clean: false,
@@ -185,6 +197,7 @@ export default defineConfig([
   {
     entry: { portable: "src/portable.ts" },
     format: ["esm"],
+    define,
     platform: "browser",
     dts: false,
     clean: false,
@@ -199,6 +212,7 @@ export default defineConfig([
   {
     entry: { "contract-inputs-doc": "src/contract-inputs-doc.ts" },
     format: ["esm"],
+    define,
     // its declarations come from the first build (a dts build here races
     // that build's `clean`)
     dts: false,

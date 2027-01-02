@@ -1,4 +1,12 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
+
+/**
+ * This package's version as source reads it (src/build-flags.d.ts): the
+ * plugin-slot registration names it (ml-0vdf.12), as core's build reads its
+ * own package.json for the host link. vitest.config.ts defines the same.
+ */
+const define = { __MAPLIBRE_YAML_3D_TILES_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) };
 
 /**
  * Two builds of the same three entries, mirroring the effects package:
@@ -23,6 +31,7 @@ export default defineConfig([
   {
     entry: { index: "src/index.ts", register: "src/register.ts", scene: "src/scene.ts" },
     format: ["esm"],
+    define,
     dts: { entry: { index: "src/index.ts", register: "src/register.ts" } },
     clean: true,
     sourcemap: true,
@@ -36,6 +45,7 @@ export default defineConfig([
   {
     entry: { "index.browser": "src/index.ts", "register.browser": "src/register.ts", "scene.browser": "src/scene.ts" },
     format: ["esm"],
+    define,
     platform: "browser",
     dts: false,
     clean: false,
