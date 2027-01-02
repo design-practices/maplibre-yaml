@@ -93,8 +93,8 @@ export const EFFECTS_PLUGIN_PROTOCOL = 1;
 
 /** This package, as the slot names it in messages. */
 const PLUGIN_NAME = "@maplibre-yaml/effects";
-/** For messages only; the published version is package.json's. */
-const PLUGIN_VERSION = "0.2.0";
+/** For messages only: package.json's `version`, defined at build time (build-flags.d.ts). */
+const PLUGIN_VERSION: string = typeof __MAPLIBRE_YAML_EFFECTS_VERSION__ === "string" ? __MAPLIBRE_YAML_EFFECTS_VERSION__ : "unbuilt";
 
 /** Mirrors core's `PluginKind`. */
 type PluginKind = "effects" | "tiles" | "reader" | (string & {});

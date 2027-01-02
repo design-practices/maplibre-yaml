@@ -343,6 +343,7 @@ export default defineConfig({
               link: "/reference/elements/",
             },
             { label: "Where the chrome sits", link: "/reference/chrome-layout/" },
+            { label: "The plugin slot (for package authors)", link: "/reference/plugin-slot/" },
             { label: "CLI commands", link: "/cli/reference/" },
             // Module landing pages only. starlight-typedoc's own sidebar group
             // lists every class/function/type (~330 links) and Starlight

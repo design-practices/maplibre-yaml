@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTilesHost, installTilesHost, meetsFloor, tilesetUrl, attributionId, GOOGLE_TILES_ROOT, TilesCustomLayer } from "../src/host";
-import { registerHost, registeredHost } from "../src/slot";
+import { PLUGIN_VERSION, registerHost, registeredHost } from "../src/slot";
+import { readFileSync } from "node:fs";
 import type { Registered, TilesLayerContext, TilesLayerSpec, TilesHost } from "@maplibre-yaml/core";
 
 const SLOT = Symbol.for("@maplibre-yaml/3d-tiles-host");
@@ -205,6 +206,14 @@ describe("core's slot", () => {
     expect(entry).toMatchObject({ kind: "tiles", protocol: 1, name: "@maplibre-yaml/3d-tiles", documentVersions: { min: 1, max: 2 }, impl: host });
     expect(listener).toHaveBeenCalledWith(entry);
     expect(registeredHost()).toBe(host);
+  });
+
+  it("the registration carries package.json's version (the build's define, ml-0vdf.12)", () => {
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(PLUGIN_VERSION).toBe(version);
+    const host = installTilesHost();
+    const slot = (globalThis as Record<symbol, { kinds: Map<string, Registered[]> }>)[PLUGINS]!;
+    expect(slot.kinds.get("tiles")!.find((r) => r.impl === host)?.version).toBe(version);
   });
 
   it("a slot object another bundle made first (without the fields this version knows) is joined, not replaced", () => {

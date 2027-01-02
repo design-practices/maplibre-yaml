@@ -1,0 +1,311 @@
+---
+title: The plugin slot
+description: "How an optional package plugs into @maplibre-yaml/core: the realm-global slot, the kinds and their protocol numbers, the registration shape, what core does on a protocol or document-version mismatch, late registration, and the pre-slot keys core still reads for one minor."
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Core owns the `effect:` key and the `3d-tiles` layer type, but it never
+imports the packages that draw them. Each of those packages registers a
+**plugin** in core's plugin slot instead, and core reads the slot when a
+document needs one. This page is for the author of such a package: what the
+slot is, what a registration looks like, and what core does with it. To use
+the packages that already plug in, see [Effects](/guides/effects/) and
+[3D Tiles](/guides/3d-tiles/).
+
+<Aside type="caution" title="Experimental">
+The plugin slot arrives in core 0.13 and is experimental: `registerPlugin`,
+`plugin`, `onPlugin` and the `Registered` shape may change in a minor
+release. A change that a registered plugin must follow comes with a new
+protocol number for its kind, so an older plugin is refused plainly rather
+than misread.
+</Aside>
+
+## One slot per page
+
+The slot is one object on `globalThis`, under a registry symbol:
+
+```ts
+globalThis[Symbol.for("@maplibre-yaml/plugins")]
+```
+
+It is not a module variable because core ships several bundles (`index.js`
+for bundlers, `register.browser.js` and `index.browser.js` for CDN pages),
+and a page can load two of them. A module-level registry would then exist
+twice, and a plugin registered through one copy would be invisible to the
+`<ml-map>` built from the other. `Symbol.for` returns the same symbol in
+every bundle in the realm, so there is one slot per page whatever the
+bundling, and a plugin finds it without importing core at all.
+
+The slot holds a list of registrations per kind, and the listeners waiting
+for each kind:
+
+```ts
+interface PluginSlot {
+  protocol: 1; // the slot object's own protocol
+  kinds: Map<PluginKind, Registered[]>;
+  listeners: Map<PluginKind, Set<(p: Registered) => void>>;
+}
+```
+
+Whichever side runs first, core or the plugin, creates the object in this
+shape; the other joins it.
+
+## Kinds and protocols
+
+Each kind has an integer protocol: the version of the contract between core
+and the plugin's `impl`. Core declares the protocol it speaks per kind and
+accepts registrations from 1 up to it. A new optional method on a kind's
+interface keeps the protocol; a new required method is a new protocol
+number.
+
+| Kind | Protocol | `impl` | Registered by |
+| --- | --- | --- | --- |
+| `effects` | 1 (`EFFECTS_PROTOCOL`) | an `EffectsHost` with `apiVersion: 1` | `@maplibre-yaml/effects` |
+| `tiles` | 1 (`TILES_PROTOCOL`) | a `TilesHost` with `apiVersion: 1` | `@maplibre-yaml/3d-tiles` |
+| `reader` | 1 (`READER_PROTOCOL`) | a `ReaderPlugin`: `createReader(transport, options)` | core itself, for its own formats reader |
+
+All three constants are exported from `@maplibre-yaml/core`. A kind core
+does not list is stored at any protocol: core has no contract for it and
+never reads it, but packages can use the slot to find each other.
+
+The `reader` kind is how core reads cloud-native files (PMTiles, COG,
+FlatGeobuf, GeoParquet, STAC) through a transport it is handed. Core
+registers its own reader there as `@maplibre-yaml/core`; a different reader
+plugin registered before core loads is used in its place.
+
+## The registration
+
+A registration is one object of this shape (`Registered`, exported as a type
+from `@maplibre-yaml/core`):
+
+```ts
+interface Registered<I = unknown> {
+  kind: PluginKind; // "effects" | "tiles" | "reader" | any other string
+  protocol: number; // the kind's protocol this plugin speaks, an integer
+  name: string; // the package name, for messages
+  version: string; // the package version, for messages
+  documentVersions: { min: number; max?: number };
+  impl: I;
+  paramSchemas?: Record<string, ZodTypeAny>;
+  jsonSchema?: Record<string, Record<string, unknown>>;
+}
+```
+
+- `name` and `version` appear only in console messages. Take them from your
+  package's `package.json` at build time (a bundler `define`) rather than
+  keeping a constant by hand, so messages never name a stale version.
+- `documentVersions` is the range of document `version:`s the plugin
+  understands. A document that states no `version:` is version 1. `max`
+  left out means every later version too. For a document outside the range,
+  core warns once and treats the plugin as absent for that document.
+- `paramSchemas` and `jsonSchema` are optional and keyed by type name (an
+  effect type, for example). `paramSchemas` holds the zod schema of each
+  type's parameters, for validating them in core's own diagnostics;
+  `jsonSchema` holds a JSON Schema fragment per type, for the published
+  schemas and editors. Core at protocol 1 does not read either yet, so a
+  plugin that sets them loses nothing and one that leaves them out is
+  still complete. Validation at protocol 1 goes through the kind's `impl`
+  (for effects, `EffectsHost.validate`).
+
+### Registering
+
+A package that may import core calls `registerPlugin`:
+
+```ts
+import { registerPlugin, TILES_PROTOCOL } from "@maplibre-yaml/core";
+
+registerPlugin({
+  kind: "tiles",
+  protocol: TILES_PROTOCOL,
+  name: "my-tiles-renderer",
+  version: "1.0.0",
+  documentVersions: { min: 1, max: 2 },
+  impl: myTilesHost,
+});
+```
+
+`registerPlugin` returns `false` when it refuses the registration (see
+below) and `true` otherwise, including for a second plugin of a kind, which
+is kept but not used. Registering the same `impl` again refreshes its
+entry instead of adding a second one.
+
+`@maplibre-yaml/effects` and `@maplibre-yaml/3d-tiles` import nothing from
+core at run time, so they work with whichever core bundle the page loaded.
+They write the slot directly, as `registerPlugin` would, and a test in each
+package diffs its copy of the declarations against core's. A package that
+does the same writes:
+
+```js
+const KEY = Symbol.for("@maplibre-yaml/plugins");
+const slot = (globalThis[KEY] ??= { protocol: 1, kinds: new Map(), listeners: new Map() });
+
+if (!slot.kinds.get("tiles")?.length) {
+  const entry = {
+    kind: "tiles",
+    protocol: 1,
+    name: "my-tiles-renderer",
+    version: "1.0.0",
+    documentVersions: { min: 1, max: 2 },
+    impl: myTilesHost,
+  };
+  slot.kinds.set("tiles", [entry]);
+  slot.listeners.get("tiles")?.forEach((listener) => listener(entry));
+}
+```
+
+Writing the slot directly skips core's protocol check at registration time.
+Register at a protocol the core you support speaks.
+
+## One plugin per kind
+
+The slot stores a list per kind, but core uses one plugin per kind: the
+first registered. A second, different registration of a kind stays in the
+list, is not used, and is reported once:
+
+```text
+[maplibre-yaml] a second effects plugin (other-effects@2.0.0) is not used: @maplibre-yaml/effects@0.2.0 registered first.
+```
+
+So a package that adds effect types does not register an `effects` plugin of
+its own: it adds them to the registry of `@maplibre-yaml/effects`, the plugin
+that is already there (see [the example](#example-a-package-that-adds-an-effect-type)).
+
+## When core refuses a plugin
+
+A registration whose protocol is outside the range core accepts for its
+kind is refused, with one console error that names both packages and both
+numbers and says which one to update:
+
+```text
+[maplibre-yaml] other-effects@2.0.0 speaks effects protocol 2; @maplibre-yaml/core accepts 1 to 1. Not used: update @maplibre-yaml/core.
+```
+
+A plugin refused at registration, or treated as absent because it does not
+understand the document's version, leaves the map as it would be without
+the package, never broken:
+
+- `effects`: each `effect:` layer draws as its own static layer (the
+  effect's fallback, by construction), and validation reports one
+  `unimplemented` warning.
+- `tiles`: each `3d-tiles` layer draws its `fallback:`.
+- `reader`: core reads with its own formats reader.
+
+The document-version message looks like this:
+
+```text
+[maplibre-yaml] my-tiles-renderer@1.0.0 understands document version 1 to 2; this document is version 3: tiles plugin not used.
+```
+
+Each message is printed once per page. The words load with core's message
+catalogue on the first problem, as every other notice does.
+
+## Late registration and `onPlugin`
+
+Pages may load a plugin before core or after it, and after an `<ml-map>` has
+already drawn: order does not matter. An `<ml-map>` whose document has
+`effect:` or `3d-tiles` layers and finds no plugin for them yet waits, and
+attaches when the plugin registers.
+
+Your own code can wait the same way with `onPlugin`:
+
+```ts
+import { onPlugin } from "@maplibre-yaml/core";
+
+const stop = onPlugin("effects", (registered) => {
+  console.log(`effects from ${registered.name}@${registered.version}`);
+});
+```
+
+The listener runs at once if a plugin of the kind is already registered,
+and otherwise when the first one is. It runs once: a second registration of
+the kind does not call it, since the first plugin stays in use. The
+returned function removes a listener that has not run yet. `plugin(kind)`
+returns the registration in use now, or `undefined`; with a document
+version as its second argument, it also applies `documentVersions`.
+
+## The pre-slot keys (until 0.14)
+
+Before the slot, each package wrote a key of its own, holding
+`{ host, listeners }`:
+
+- `Symbol.for("@maplibre-yaml/effects-host")`, for `@maplibre-yaml/effects`;
+- `Symbol.for("@maplibre-yaml/3d-tiles-host")`, for `@maplibre-yaml/3d-tiles`.
+
+Core 0.13 still reads both for one minor, so an effects package or 3D Tiles
+renderer from before the slot keeps working on a new core. When the slot
+has no plugin of the kind, core adopts a host found under the old key, now
+or later, as a registration with the package's name, version `pre-0.13`,
+and document versions from 1. Core before 0.13 reads only the old keys and
+does not see a slot registration, so update core together with the
+packages.
+
+Core 0.14 removes the fallback. A new package writes the slot only.
+
+Core also keeps `registerEffectsHost` and `registerTilesHost`, which
+register a host in the slot under its kind. They are the kind-shaped face of
+`registerPlugin`, kept for existing callers; a new package calls
+`registerPlugin`, where it can state its own name, version and document
+versions.
+
+## Example: a package that adds an effect type
+
+A package `acme-effects` ships one effect, `acme-stripes`. It depends on
+`@maplibre-yaml/effects` (a peer dependency, so the page has one copy) and
+registers through it:
+
+```js
+// acme-effects/index.js
+import { registerEffect, z } from "@maplibre-yaml/effects";
+
+registerEffect({
+  type: "acme-stripes",
+  params: z.object({
+    ink: z.string().default("#1d3557"),
+    paper: z.string().default("#f1faee"),
+    period: z.number().positive().default(8),
+  }).strict(),
+  uniforms: (p) => ({ u_ink: p.ink, u_paper: p.paper, u_period: p.period }),
+  fragment: `vec4 effect_color(EffectInput i) {
+  float band = step(0.5, fract((i.world.x + i.world.y) / u_period));
+  return vec4(mix(u_paper, u_ink, band), 1.0);
+}`,
+  fallback: (_params, layer) => layer,
+});
+```
+
+Importing `@maplibre-yaml/effects` hooks its registry to the slot, and the
+first `registerEffect` registers the `effects` plugin if no copy of the
+package has yet. A page loads core, the effects package and the new package,
+in any order:
+
+```js
+import "@maplibre-yaml/core/register";
+import "@maplibre-yaml/effects/register";
+import "acme-effects";
+```
+
+and a document names the type on a layer:
+
+```yaml
+- id: parcels
+  type: fill
+  source: parcels
+  paint:
+    fill-color: "#a8dadc"
+  effect:
+    type: acme-stripes
+    period: 12
+```
+
+Without `acme-effects` on the page, the effects package reports
+`Unknown effect "acme-stripes"` and the layer draws as a plain fill; without
+`@maplibre-yaml/effects`, it draws as a plain fill with one `unimplemented`
+warning.
+
+How to write the shader body, and every input it can read, is in
+[Writing effects](/guides/writing-effects/).
+
+## Sources
+
+<details><summary>Files this page was checked against</summary><ul><li><code>packages/core/src/plugins.ts</code>, <code>packages/core/src/plugin-messages.ts</code></li><li><code>packages/core/src/effects-host.ts</code>, <code>packages/core/src/tiles-host.ts</code></li><li><code>packages/core/src/formats/register-reader.ts</code></li><li><code>packages/effects/src/host.ts</code>, <code>packages/effects/src/registry.ts</code></li><li><code>packages/3d-tiles/src/slot.ts</code></li><li><code>docs/plans/2026-12-28-003-rfc-plugin-slot-and-reader.md</code> (§3, §5, §8)</li></ul></details>

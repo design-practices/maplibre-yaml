@@ -28,6 +28,9 @@ useDocumentSide(documentSideValues);
 /** The name core's own reader registers under. */
 export const CORE_READER = "@maplibre-yaml/core";
 
+/** The version it registers at: core's package.json `version`, defined at build time (build-flags.d.ts). */
+export const CORE_VERSION: string = typeof __MAPLIBRE_YAML_CORE_VERSION__ === "string" ? __MAPLIBRE_YAML_CORE_VERSION__ : "unbuilt";
+
 // Register once per page: a second core bundle finds a core reader there
 // and adds none (a second registration would be reported as a conflict).
 if (!plugin("reader")) {
@@ -35,7 +38,7 @@ if (!plugin("reader")) {
     kind: "reader",
     protocol: READER_PROTOCOL,
     name: CORE_READER,
-    version: "built-in",
+    version: CORE_VERSION,
     documentVersions: { min: 1 },
     impl: formatsReader,
   });

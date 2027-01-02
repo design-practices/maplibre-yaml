@@ -6,3 +6,11 @@
  * The decode worker reads it (formats/lib/decode-worker, ml-xe2c).
  */
 declare const __MAPLIBRE_YAML_NPM__: boolean | undefined;
+
+/**
+ * This package's `version` from package.json, in every build and under
+ * vitest: tsup's and vitest's `define` (ml-0vdf.12). Read it as
+ * `typeof __MAPLIBRE_YAML_CORE_VERSION__ === "string" ? … : …`, so a
+ * bundle of the source without the define still runs.
+ */
+declare const __MAPLIBRE_YAML_CORE_VERSION__: string | undefined;

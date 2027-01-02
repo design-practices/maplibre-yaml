@@ -148,6 +148,12 @@ const coreChunks: Set<string> = new Set(
 const entryFor = (spec: string) => (spec.startsWith(".") ? resolve("src/formats", spec) : spec);
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string; dependencies?: Record<string, string> };
+/**
+ * This package's version as source reads it (`__MAPLIBRE_YAML_CORE_VERSION__`,
+ * src/formats/build-flags.d.ts): the reader's plugin-slot registration names
+ * it (ml-0vdf.12). vitest.config.ts defines the same from the same file.
+ */
+const versionDefine = { __MAPLIBRE_YAML_CORE_VERSION__: JSON.stringify(pkg.version) };
 const isDependency = (spec: string) =>
   Object.keys(pkg.dependencies ?? {}).some((d) => spec === d || spec.startsWith(`${d}/`));
 
@@ -353,7 +359,7 @@ export default defineConfig([
       // hand their worker the CDN build's self-contained chunk instead, by a
       // `new URL("../chunks/<reader>.js", import.meta.url)` bundlers emit
       // (src/formats/lib/decode-worker.ts).
-      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "true" };
+      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "true", ...versionDefine };
     },
   },
   // Browser/CDN build of `register` — what `register.js` (the unpkg root
@@ -447,7 +453,7 @@ function browserBuild(entry: Record<string, string>, kind: "entry" | "core-chunk
       // that fails plainly (ml-aot.109); bundler builds keep the dependency.
       options.alias = { ...(options.alias ?? {}), ...BROWSER_ALIAS };
       // A CDN chunk is self-contained: its decode worker imports the chunk itself.
-      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "false" };
+      options.define = { ...(options.define ?? {}), __MAPLIBRE_YAML_NPM__: "false", ...versionDefine };
       // The format chunks; the core-code chunks are their own build (host link).
       if (chunks) addEntries(options, { ...seamEntries("chunks", (_spec, name) => !coreChunks.has(name)), ...cogCodecEntries() });
     },
