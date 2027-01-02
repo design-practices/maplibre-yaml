@@ -17,6 +17,8 @@ const LEGACY = Symbol.for("@maplibre-yaml/effects-host");
 
 const coreSource = readFileSync(new URL("../../core/src/plugins.ts", import.meta.url), "utf8");
 const ownSource = readFileSync(new URL("../src/host.ts", import.meta.url), "utf8");
+/** The registration's version is package.json's (the build's define, ml-0vdf.12). */
+const OWN_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 /** The body of the `{ ... }` block that follows `head`, without comments, whitespace-normalised. */
 function block(source: string, head: string): string {
@@ -92,7 +94,7 @@ describe("installEffectsHost registers through the slot", () => {
       documentVersions: { min: 1, max: 2 },
       impl: host,
     });
-    expect(typeof entries[0]!.version).toBe("string");
+    expect(entries[0]!.version).toBe(OWN_VERSION);
     expect(fromCore).toHaveBeenCalledWith(entries[0]);
     expect((g[LEGACY] as Legacy).host).toBeUndefined();
     expect(fromOldCore).not.toHaveBeenCalled();
