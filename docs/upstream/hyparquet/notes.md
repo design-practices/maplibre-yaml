@@ -1,0 +1,9 @@
+# hyparquet: does a GeoParquet reader belong with them? (lowest priority)
+
+Read 2026-12-28: `hyparam/hyparquet` 1.35.3 (`src/`, README), the `hyparam` org's 33 repositories.
+
+**Most of it is already there.** hyparquet core has `src/geoparquet.js` (`markGeoColumns`: the `geo` metadata key, GEOMETRY/GEOGRAPHY logical types) and `src/wkb.js` (`wkbToGeojson`), merged from the earlier `hyparam/geoparquet` repo ("Convert geoparquet to geojson in javascript", 30 stars, last push 2025-10-22; their issue #124 closed 2025-10-16 when it was folded in; #127 covers Parquet-native GEOMETRY statistics). Codecs live in `hyparquet-compressors` (brotli, zstd and the rest). Remote reads are `asyncBufferFromUrl`: a `HEAD` for `Content-Length` (falling back to a `bytes=0-0` GET), then explicit ranges; no suffix ranges, so none of our range workarounds apply there either. There is no `examples/` folder; demos live in `hyparam/demos`.
+
+**What of ours is left to offer:** the footer-plus-bbox-column prefetch in one suffix read (our `fetchTail`, one request where hyparquet makes two), the bbox-covering and row-group-statistics viewport filter, and the overview-level selection. The first is a reader-level optimisation they may or may not want (it trades their simple `HEAD`-first contract for host-specific handling); the other two are query strategy, which sits above a parser.
+
+**Recommendation:** no sibling package and no reader of ours. If anything, one small issue later asking whether a one-request footer read (suffix range with the 416 fallback) is welcome in `asyncBufferFromUrl`, with our `http.ts` as the reference, and a pointer from their README's GeoParquet section to a worked viewport example in `hyparam/demos`. Neither is worth filing before the formats plugin exists, since the document-driven column selection that makes our reader interesting stays with us by design (package map section 5a).
