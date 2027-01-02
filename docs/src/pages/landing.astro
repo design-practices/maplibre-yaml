@@ -1,0 +1,853 @@
+---
+/**
+ * /landing/: the nolli landing page, in review at this URL until the rename
+ * (ADR-002) moves it to the site root, with the docs on their own host.
+ *
+ * One sticky stage, driven by the page's scroll over a track five screens
+ * tall. A field of horizontal lines folds into the look's YAML document; the
+ * document's rows open back into lines, which a front hatches into a
+ * figure-ground plan of Lower Manhattan (thin over water, pale over ground,
+ * thick over buildings); the look's real map fades in under the hatching at
+ * the same camera, pitch 0; then the camera eases to the document's own
+ * camera while the buildings rise, and the map is handed to the reader.
+ *
+ * The map is `<ml-map>` running the look's document from public/looks/ with
+ * its shaders registered, as the effects gallery does (ClassicViewer). The
+ * hero patches two things into the document before the element sees it:
+ * the camera starts at the plan camera, and every fill-extrusion height is
+ * wrapped in a zoom interpolation from 0 at the plan zoom to its own value
+ * at the document's zoom, so scrolling the zoom raises the city on the GPU.
+ * The effects package evaluates that expression as MapLibre does (tile zoom
+ * and zoom + 1, blended on the main thread), so the shaders rise with it.
+ *
+ * The hatching lines up with the map because the plan mask is built from
+ * the map itself: once the map's tiles have loaded at the plan camera, the
+ * water and building features are read back (`querySourceFeatures`),
+ * projected with the map's own `project()`, and drawn to an offscreen mask;
+ * each line's pixel row is then cut into runs of water, ground or building.
+ *
+ * A look sets every colour on the page (`--paper`, `--ink`, `--mute`,
+ * `--rule`, `--wash`, `--a1`..`--a4`), the YAML syntax, the hatching and the
+ * map. Choosing a look mounts that look's document in a fresh element.
+ *
+ * Prototype notes, to resolve before this page replaces the front page:
+ * page tokens are hand-copied from the look documents (generate them, with
+ * a contrast test); the look cards show palette stripes, not the maps; the
+ * three other gallery looks are not in; the embed shows the decided
+ * `<map-doc>` tag while the element on this page is still `<ml-map>`.
+ */
+import "@fontsource/dm-serif-display/400.css";
+import "@fontsource/dm-serif-display/400-italic.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+
+/** Where "Docs" goes. The docs host after the rename; this site's root until then. */
+const DOCS = "/";
+const GALLERY = "/examples/effects-gallery/";
+const REPO = "https://github.com/design-practices/maplibre-yaml";
+
+const LOOKS = [
+  { id: "watercolour", label: "Watercolour", a: "#a9c6d3", b: "#cf7f55", blurb: "Lower Manhattan in washes on paper, lit by the sun at any hour of a midsummer day." },
+  { id: "kodachrome", label: "Kodachrome", a: "#030716", b: "#ff7a3a", blurb: "The city at night in deep blue, with warm windows and red light trails." },
+  { id: "metropolis", label: "Metropolis", a: "#060606", b: "#f2efe8", blurb: "The same night and the same shader file as a black-and-white film still." },
+];
+---
+
+<!doctype html>
+<html lang="en" data-look="watercolour">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>nolli: write a map as a document</title>
+    <meta
+      name="description"
+      content="nolli runs a YAML map document on MapLibre GL: the camera, the data, the layers and the effects on them, in one file. Formerly maplibre-yaml."
+    />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <section id="track" class="track">
+      <div id="stage" class="stage">
+        <canvas id="c" aria-hidden="true"></canvas>
+        <div id="map" class="map"></div>
+
+        <header class="nav">
+          <a class="nav-mark plate" id="navmark" href="#top">nolli</a>
+          <div class="nav-right">
+            <div class="lookpick plate" role="group" aria-label="Look for this page">
+              {LOOKS.map((l, i) => (
+                <button type="button" data-look={l.id} aria-pressed={i === 0 ? "true" : "false"} aria-label={`${l.label} look`}>
+                  <i class="sw" style={`--a:${l.a};--b:${l.b}`}></i><span>{l.label}</span>
+                </button>
+              ))}
+            </div>
+            <nav class="nav-links plate" aria-label="Site">
+              <a href={DOCS}>Docs</a>
+              <a href={GALLERY}>Looks</a>
+              <a href={REPO}>GitHub</a>
+            </nav>
+          </div>
+        </header>
+
+        <div class="hero" id="hero">
+          <h1 class="wordmark">nolli</h1>
+          <p class="tag plate">
+            <b>Write a map as a document.</b>
+            <span>One YAML file holds the camera, the data, the layers and the effects on them. nolli runs it on MapLibre GL. Formerly maplibre-yaml.</span>
+          </p>
+          <div class="cta">
+            <a class="btn solid" href={DOCS}>Read the docs</a>
+            <a class="btn line" href={GALLERY}>See the looks</a>
+          </div>
+        </div>
+        <div class="hint plate" id="hint">
+          Scroll
+          <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 1v11M1 7l5 5 5-5" /></svg>
+        </div>
+        <p class="cap plate" id="cap"></p>
+        <p class="status plate" id="status" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section class="sec wash">
+      <h2>Four principles</h2>
+      <ol class="principles">
+        <li style="--c:var(--a1)">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 12h30M16 22h36M16 32h26M6 42h24M16 52h40" /></svg>
+          <h3>Ergonomic</h3>
+          <p>The camera, sources, layers and controls sit in one YAML document. You don't write load handlers or keep add-source and add-layer calls in order.</p>
+        </li>
+        <li style="--c:var(--a2)">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 10h14M24 10h36M4 20h26M36 20h24M4 30h38M48 30h12M4 40h20M30 40h30M4 50h32M42 50h18" /></svg>
+          <h3>Efficient</h3>
+          <p>nolli manages the parts that are easy to get wrong: source and layer lifecycles, tile protocols, and work that belongs on a worker thread.</p>
+        </li>
+        <li style="--c:var(--a3)">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 10h26M14 24h26M24 38h26M34 52h26" /></svg>
+          <h3>Extensible</h3>
+          <p>A layer takes an <code>effect:</code> block, and you can register shaders of your own. Past that, the MapLibre map is there to script directly.</p>
+        </li>
+        <li style="--c:var(--a4)">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 8h20M12.4 16h39.2M8 24h48M6 32h52M8 40h48M12.4 48h39.2M22 56h20" /></svg>
+          <h3>For everyone</h3>
+          <p>Open source. Use it, read it, change it, and send your changes back.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="sec">
+      <h2>Looks</h2>
+      <p>An effect is a shader attached to a layer. Each look is one YAML document and the shaders it registers. Pick one and this page takes its palette.</p>
+      <div class="lookgrid">
+        {LOOKS.map((l, i) => (
+          <button type="button" class="look" data-look={l.id} aria-pressed={i === 0 ? "true" : "false"}>
+            <span class="look-swatch" aria-hidden="true" data-swatch={l.id}></span>
+            <h3>{l.label}</h3>
+            <p>{l.blurb}</p>
+            <span class="state"></span>
+          </button>
+        ))}
+      </div>
+      <a class="more" href={GALLERY}>All six looks, with their documents and shaders</a>
+    </section>
+
+    <section class="sec wash">
+      <h2>Put it on a page</h2>
+      <p>Save the document, then point a <code>&lt;map-doc&gt;</code> element at it.</p>
+      <div class="code" id="embed">&lt;map-doc src="watercolour.yaml"&gt;&lt;/map-doc&gt;</div>
+      <p class="note">Review note: the element running on this page is still <code>&lt;ml-map&gt;</code>; <code>&lt;map-doc&gt;</code> is its name after the rename.</p>
+    </section>
+
+    <aside class="proto" aria-label="Review control, not part of the design">
+      <button type="button" id="play">Play</button>
+    </aside>
+  </body>
+</html>
+
+<style is:global>
+  /* The page wears whichever look is selected. Every colour below is a token
+     the look sets; nothing is coloured outside them. Watercolour is the
+     default, so the first paint is complete before any script runs. */
+  :root {
+    color-scheme: light;
+    --paper: #f6efe0;
+    --ink: #3a2a33;
+    --mute: #6f5f68;
+    --rule: #d8cbb2;
+    --wash: #e7dabf;
+    --a1: #b8623a;
+    --a2: #806e98;
+    --a3: #4f7f9f;
+    --a4: #688c52;
+    --display: "DM Serif Display", Georgia, "Times New Roman", serif;
+    --body: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+    --gut: clamp(16px, 5vw, 72px);
+    --pitch: 14px;
+    --sh: 100vh;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: auto; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  code { font-family: var(--mono); font-size: 0.92em; }
+  :focus-visible { outline: 3px solid var(--a2); outline-offset: 3px; }
+
+  .track { height: calc(5 * var(--sh)); position: relative; }
+  .stage {
+    position: sticky;
+    top: 0;
+    height: var(--sh);
+    overflow: hidden;
+    background: repeating-linear-gradient(to bottom, var(--paper) 0 6px, var(--ink) 6px 8px, var(--paper) 8px var(--pitch));
+  }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .map { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; }
+  .map ml-map { position: absolute; inset: 0; display: block; }
+  .plate { background: var(--paper); color: var(--ink); }
+
+  .nav {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 3;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px 12px; flex-wrap: wrap;
+    padding: 20px var(--gut); pointer-events: none;
+  }
+  .nav > * { pointer-events: auto; }
+  .nav-mark { font-family: var(--display); font-style: italic; font-size: 28px; line-height: 1; padding: 4px 12px 6px; opacity: 0; text-decoration: none; }
+  .nav-right { display: flex; align-items: center; gap: 0; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  .nav-links { display: flex; }
+  .nav-links a { font-size: 14px; font-weight: 500; padding: 9px 12px; text-decoration: none; }
+  .nav-links a:hover { background: var(--ink); color: var(--paper); }
+  .lookpick { display: flex; padding: 3px; gap: 2px; }
+  .lookpick button {
+    font: 500 13px/1 var(--body); color: var(--ink); background: transparent; border: 1px solid transparent;
+    min-height: 30px; padding: 0 9px 0 7px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  }
+  .lookpick button:hover { border-color: var(--rule); }
+  .lookpick button[aria-pressed="true"] { border-color: var(--ink); }
+  .sw { width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--mute); background: linear-gradient(90deg, var(--a) 50%, var(--b) 50%); flex: none; }
+
+  .hero {
+    position: absolute; left: var(--gut); right: var(--gut); top: 50%; transform: translateY(-50%); z-index: 2;
+    display: flex; flex-direction: column; align-items: flex-start; gap: clamp(14px, 2.4vh, 28px); will-change: opacity, transform;
+  }
+  .wordmark {
+    margin: 0; font-family: var(--display); font-style: italic; font-weight: 400; line-height: 0.86; letter-spacing: -0.01em;
+    font-size: clamp(104px, min(27vw, 44vh), 420px); color: var(--paper);
+    -webkit-text-stroke: 0.014em var(--ink); paint-order: stroke fill; text-shadow: 0.013em 0.013em 0 var(--ink); padding-right: 0.08em;
+  }
+  .tag { margin: 0; padding: 10px 16px 12px; max-width: min(100%, 34em); }
+  .tag b { display: block; font-size: clamp(20px, 2.2vw, 30px); font-weight: 500; line-height: 1.2; text-wrap: balance; }
+  .tag span { display: block; font-size: clamp(15px, 1.25vw, 17px); line-height: 1.45; color: var(--mute); margin-top: 6px; }
+  .cta { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { font: 500 15px/1 var(--body); padding: 14px 18px; text-decoration: none; border: 2px solid var(--ink); display: inline-flex; align-items: center; gap: 8px; }
+  .btn.solid { background: var(--ink); color: var(--paper); }
+  .btn.line { background: var(--paper); color: var(--ink); }
+  .btn.line:hover { background: var(--wash); }
+  .hint { position: absolute; left: var(--gut); bottom: 28px; z-index: 2; font: 500 14px/1 var(--body); padding: 9px 12px; display: inline-flex; gap: 8px; align-items: center; }
+  .cap {
+    position: absolute; left: var(--gut); bottom: 28px; z-index: 2; margin: 0; opacity: 0;
+    font-size: clamp(16px, 1.45vw, 20px); font-weight: 500; line-height: 1.35; padding: 10px 14px;
+    max-width: min(calc(100% - 2 * var(--gut) - 90px), 31em); text-wrap: pretty;
+  }
+  .status { position: absolute; right: var(--gut); bottom: 28px; z-index: 2; margin: 0; font-size: 14px; padding: 8px 12px; max-width: 28em; }
+
+  .sec { padding: clamp(56px, 10vh, 112px) var(--gut); display: flex; flex-direction: column; gap: 24px; align-items: flex-start; background: var(--paper); color: var(--ink); }
+  .sec.wash { background: var(--wash); }
+  .sec h2 { font-family: var(--display); font-weight: 400; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.04; margin: 0; text-wrap: balance; }
+  .sec > p { margin: 0; max-width: 60ch; font-size: 18px; line-height: 1.55; }
+  .sec .note { font-size: 14px; line-height: 1.5; color: var(--mute); max-width: 70ch; }
+  .principles { list-style: none; margin: 14px 0 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(24px, 3vw, 48px); }
+  .principles li { display: flex; flex-direction: column; gap: 12px; border-top: 3px solid var(--c); padding-top: 20px; }
+  .principles svg { width: 56px; height: 56px; stroke: var(--c); stroke-width: 3.5; fill: none; }
+  .principles h3 { margin: 8px 0 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(28px, 2.6vw, 38px); line-height: 1; }
+  .principles p { margin: 0; font-size: 16px; line-height: 1.55; }
+
+  .lookgrid { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2.4vw, 32px); margin-top: 10px; }
+  .look { display: flex; flex-direction: column; gap: 12px; text-align: left; font: inherit; color: inherit; background: transparent; border: 2px solid var(--rule); padding: 12px 12px 18px; cursor: pointer; }
+  .look:hover { border-color: var(--mute); }
+  .look[aria-pressed="true"] { border-color: var(--ink); }
+  .look-swatch { display: block; width: 100%; aspect-ratio: 8 / 5; background: var(--swatch, var(--wash)); }
+  .look h3 { margin: 6px 0 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(26px, 2.4vw, 34px); line-height: 1; }
+  .look p { margin: 0; font-size: 16px; line-height: 1.5; max-width: 40ch; }
+  .look .state { font-size: 14px; font-weight: 500; color: var(--mute); }
+  .look[aria-pressed="true"] .state::before { content: "On this page now"; }
+  .look[aria-pressed="false"] .state::before { content: "Wear this look"; }
+  .more { font-size: 17px; font-weight: 500; text-underline-offset: 4px; }
+  .sec .code { max-width: 100%; overflow-x: auto; border: 2px solid currentColor; padding: 16px 18px; font: 400 clamp(14px, 1.6vw, 19px) / 1.4 var(--mono); white-space: pre; }
+
+  .proto { position: fixed; right: 14px; bottom: 48px; z-index: 10; display: flex; gap: 6px; align-items: center; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); padding: 6px; font: 500 13px/1 var(--body); }
+  .proto button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--ink); min-height: 36px; padding: 0 14px; cursor: pointer; }
+  .proto button:hover { background: var(--wash); }
+
+  @media (max-width: 1100px) { .principles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 820px) {
+    .nav-links { display: none; }
+    .lookpick span { display: none; }
+    .lookpick button { min-width: 40px; min-height: 40px; justify-content: center; padding: 0; }
+    .lookgrid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) { .principles { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    /* No scroll-driven sequence: one screen, the finished map, the hero on top. */
+    .track { height: var(--sh); }
+    .hint { display: none; }
+  }
+
+  /* MapLibre's own chrome on the live map, in the look's colours. */
+  .map .maplibregl-ctrl-attrib { background: var(--paper); color: var(--mute); font-family: var(--body); }
+  .map .maplibregl-ctrl-attrib a { color: var(--ink); }
+  .map .maplibregl-cooperative-gesture-screen { font-family: var(--body); }
+</style>
+
+<script>
+  import "../components/maplibre-worker"; // first: maplibre-gl 6's worker URL
+  import "maplibre-gl/dist/maplibre-gl.css";
+  import "@maplibre-yaml/core/register";
+  import { registerEffect, backends, z, getAttachedEffects } from "@maplibre-yaml/effects/register";
+  import { parse } from "yaml";
+  import type { Map as MLMap } from "maplibre-gl";
+
+  type Doc = Record<string, any>;
+  type MLMapElement = HTMLElement & { config: Doc | null; mapReady(): Promise<MLMap>; getMap(): MLMap | null };
+  type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
+  type Look = {
+    file: string;
+    paper: string; ink: string; mute: string; rule: string; wash: string; scheme: "light" | "dark";
+    acc: string[]; key: string; str: string; num: string;
+    /** The hatching's paint: water, land, and the four building tones. */
+    plan: { water: string; land: string; fig: string[] };
+    /** The abridged document shown on the stage. */
+    doc: string[];
+    /**
+     * The camera the stage hands over, over the document's own: an integer
+     * zoom (a zoom-dependent height is evaluated at the tile's integer zoom
+     * and the next and blended, so only an integer zoom gives every tile its
+     * full height) and a pitch that keeps the view inside the tiles that are
+     * warm.
+     */
+    demo: Partial<Camera>;
+  };
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const root = document.documentElement;
+  const track = $("track"), stage = $("stage"), cv = $("c") as HTMLCanvasElement, ctx = cv.getContext("2d")!;
+  const mapHost = $("map"), hero = $("hero"), navmark = $("navmark"), hint = $("hint"), cap = $("cap"), embed = $("embed"), statusEl = $("status");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const coarse = matchMedia("(pointer: coarse)").matches;
+
+  /* ---------- maths ---------- */
+  const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const seg = (p: number, a: number, b: number) => clamp((p - a) / (b - a));
+  const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const stag = (m: number, d: number) => ease(clamp(m * 1.7 - d * 0.7)); // staggered local progress, d in 0..1
+  const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mixHex = (a: string, b: string, t: number) => {
+    const x = hex(a), y = hex(b);
+    return `rgb(${x.map((v, i) => Math.round(lerp(v, y[i]!, t))).join(",")})`;
+  };
+
+  /* ---------- looks: page tokens, syntax, hatching; the map paints itself ----------
+     Values come from the look documents in public/looks/; a few text shades are
+     darkened or lightened from them for contrast (a generated, tested table
+     replaces this before the page goes live). */
+  const LOOKS: Record<string, Look> = {
+    watercolour: {
+      file: "watercolour.yaml",
+      paper: "#f6efe0", ink: "#3a2a33", mute: "#6f5f68", rule: "#d8cbb2", wash: "#e7dabf", scheme: "light",
+      acc: ["#b8623a", "#806e98", "#4f7f9f", "#688c52"], key: "#5d4a7e", str: "#9c4f2c", num: "#3f6f8f",
+      plan: { water: "#7fa8c4", land: "#d8cbb2", fig: ["#3a2a33", "#dca447", "#cf7f55", "#806e98"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 10 },
+      doc: [
+        "# watercolour.yaml (abridged)", "type: map", "id: watercolour", "config:",
+        "  center: [-74.0145, 40.7045]", "  zoom: 15.7", "  pitch: 72", "  bearing: 10",
+        "light:", "  sun: { date: 2026-06-21, time: \"{hour}\" }",
+        "layers:",
+        "  - id: water", "    type: fill", "    paint: { fill-color: \"#a9c6d3\" }", "    effect: { type: watercolour-wash }",
+        "  - id: buildings", "    type: fill-extrusion", "    paint: { fill-extrusion-color: \"#d8b07a\" }", "    effect: { type: watercolour-facade }",
+        "screen:", "  - type: watercolour-paper", "  - type: grain",
+      ],
+    },
+    kodachrome: {
+      file: "night-kodachrome.yaml",
+      paper: "#030716", ink: "#ffd9a0", mute: "#8ea2d8", rule: "#15296a", wash: "#0d1630", scheme: "dark",
+      acc: ["#ff7a3a", "#ffbe5c", "#9fd0ff", "#ff2a12"], key: "#9fd0ff", str: "#ffbe5c", num: "#ff7a3a",
+      plan: { water: "#13204a", land: "#15296a", fig: ["#3c5a9e", "#ffbe5c", "#ff7a3a", "#9fd0ff"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
+      doc: [
+        "# night-kodachrome.yaml (abridged)", "type: map", "id: night-kodachrome", "config:",
+        "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
+        "layers:",
+        "  - id: avenues-glow", "    type: line", "    paint: { line-color: \"#ff7a3a\" }", "    effect: { type: night-streaks }",
+        "  - id: buildings", "    type: fill-extrusion", "    paint: { fill-extrusion-color: \"#0d1630\" }", "    effect: { type: night-windows }",
+        "screen:", "  - { type: night-film, mono: 0 }", "  - type: grain", "  - type: vignette",
+      ],
+    },
+    metropolis: {
+      file: "night.yaml",
+      paper: "#060606", ink: "#f2efe8", mute: "#9a9a9a", rule: "#3a3a3a", wash: "#161616", scheme: "dark",
+      acc: ["#ffffff", "#d8d8d8", "#9a9a9a", "#5a5a5a"], key: "#ffffff", str: "#d8d8d8", num: "#9a9a9a",
+      plan: { water: "#262626", land: "#3a3a3a", fig: ["#9a9a9a", "#f2efe8", "#d8d8d8", "#5a5a5a"] },
+      demo: { center: [-74.0128, 40.7075], zoom: 15, pitch: 58, bearing: 30 },
+      doc: [
+        "# night.yaml (abridged)", "type: map", "id: night", "config:",
+        "  center: [-74.0125, 40.7065]", "  zoom: 15.8", "  pitch: 60", "  bearing: 30",
+        "layers:",
+        "  - id: avenues-glow", "    type: line", "    paint: { line-color: \"#d8d8d8\" }", "    effect: { type: night-streaks }",
+        "  - id: buildings", "    type: fill-extrusion", "    paint: { fill-extrusion-color: \"#161616\" }", "    effect: { type: night-windows }",
+        "screen:", "  - { type: night-film, mono: 1 }", "  - type: grain", "  - type: vignette",
+      ],
+    },
+  };
+  let look = "watercolour", L = LOOKS[look]!, colors: Record<string, string> = {}, TAB: string[][] = [];
+
+  /* ---------- the document on the stage ---------- */
+  type Row = { s: string; indent: number; len: number; runs: [number, number][]; comment: boolean; toks: { t: string; col: number; cls: string }[]; swatch: string | null };
+  const TOK = /("[^"]*")|(-?\d+(?:\.\d+)?)(?![\w.])|([A-Za-z_][\w-]*:)|([A-Za-z_][\w.-]*)|(\s+)|(.)/g;
+  let ROWS: Row[] = [], NR = 0, MAXLEN = 0;
+  function buildRows(src: string[]) {
+    ROWS = src.map((s) => {
+      const indent = s.length - s.trimStart().length, runs: [number, number][] = [], toks: Row["toks"] = [];
+      const re = /\S+/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(s))) runs.push([m.index, m.index + m[0].length]);
+      const comment = s.trimStart().startsWith("#");
+      let swatch: string | null = null;
+      if (!comment) {
+        TOK.lastIndex = 0;
+        while ((m = TOK.exec(s))) {
+          if (m[5]) continue;
+          toks.push({ t: m[0], col: m.index, cls: m[1] ? "str" : m[2] ? "num" : m[3] ? "key" : m[4] ? "str" : "mute" });
+          if (m[1] && /^"#[0-9a-f]{6}"$/i.test(m[1])) swatch = m[1].slice(1, -1);
+        }
+      }
+      return { s, indent, len: s.length, runs, comment, toks, swatch };
+    });
+    NR = ROWS.length;
+    MAXLEN = Math.max(...ROWS.map((r) => r.len)) + 3;
+  }
+
+  /* ---------- timeline: scroll progress -> parameters ----------
+     Five screens. The text goes straight to the hatching: its rows become
+     bars, the bars open into lines, and the front follows at once. */
+  function timeline(p: number) {
+    if (reduced) return { hero: 1, fy: 0, gap: 0, tx: 0, plan: 1, mapA: 1, rise: 1, live: true };
+    return {
+      hero: 1 - ease(seg(p, 0.015, 0.08)),
+      fy: seg(p, 0.05, 0.22) * (1 - seg(p, 0.44, 0.54)),   // lines fold into the document, then open back out
+      gap: ease(seg(p, 0.16, 0.235)) * (1 - ease(seg(p, 0.42, 0.46))),
+      tx: ease(seg(p, 0.23, 0.28)) * (1 - ease(seg(p, 0.40, 0.44))),
+      plan: seg(p, 0.54, 0.70),                             // a front sweeps left to right, hatching the plan
+      mapA: ease(seg(p, 0.70, 0.76)),                        // the real map fades in over the hatching, top-down
+      rise: ease(seg(p, 0.76, 0.95)),                        // then pitches and zooms to the document's camera
+      live: p >= 0.965,
+    };
+  }
+  const captions = (): [number, number, string][] => [
+    [0.235, 0.42, "A nolli document is one YAML file: the camera, the layers, and the effects on them."],
+    [0.56, 0.76, "MapLibre GL turns the layers into geometry. This is Lower Manhattan in plan: buildings against ground and water."],
+    [0.78, 1.1, "Then the camera pitches and the city stands up. The map is live, so drag it."],
+  ];
+
+  /* ---------- layout ---------- */
+  const PLAN_C: [number, number] = [-74.0098, 40.7062];
+  let END: Camera = { center: [-74.0145, 40.7045], zoom: 15.7, pitch: 72, bearing: 10 };
+  let W = 0, H = 0, dpr = 1, P = 14, base = 2, N = 0, mid = 0, Y0 = 0, zPlan = 14.7;
+  let fs = 16, cw = 9.6, rowH = 28, barH = 8, docX = 0, iStart = 0, rowOf: number[] = [], rowMid = 0, maxDi = 1;
+  const monoFont = (px: number) => `${px}px "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace`;
+  const lineY = (i: number) => Y0 + (i - mid) * P;
+
+  function layout() {
+    const sh = window.innerHeight;
+    root.style.setProperty("--sh", sh + "px");
+    W = stage.clientWidth; H = sh;
+    if (!W || !H) return;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const narrow = W < 820;
+    const zBefore = zPlan;
+    zPlan = narrow ? 14.1 : 14.7;
+
+    const top = 76, reserve = narrow ? 176 : 112; // keep the document clear of nav, caption and controls
+    P = clamp(Math.floor(Math.min(H / 52, (H - top - reserve) / (2 * NR))), 7, 14);
+    root.style.setProperty("--pitch", P + "px");
+    base = Math.max(1.25, Math.round(P * 0.14 * 4) / 4);
+    N = Math.ceil(H / P) + 4; mid = Math.floor(N / 2); Y0 = Math.round(H / 2);
+
+    rowH = 2 * P; fs = Math.round(rowH * 0.56);
+    ctx.font = monoFont(fs); cw = ctx.measureText("0000000000").width / 10;
+    if (MAXLEN * cw > W - 40) {
+      fs = Math.max(9, Math.floor((fs * (W - 40)) / (MAXLEN * cw)));
+      ctx.font = monoFont(fs); cw = ctx.measureText("0000000000").width / 10;
+    }
+    barH = Math.max(3, Math.round(fs * 0.5));
+    docX = Math.round((W - MAXLEN * cw) / 2);
+
+    iStart = Math.round(mid + ((top + H - reserve) / 2 + P - Y0) / P) - (NR - 1);
+    rowOf = new Array(N).fill(-1);
+    for (let r = 0; r < NR; r++) { const i = iStart + 2 * r; if (i >= 0 && i < N) rowOf[i] = r; }
+    rowMid = iStart + (NR - 1);
+    maxDi = Math.max(rowMid, N - rowMid);
+
+    if (zBefore !== zPlan && map) mountMap(); // the height interpolation starts at the plan zoom
+    else { maskStale = true; map?.resize(); }
+    dirty = true;
+  }
+
+  /* ---------- the plan: the same lines, hatched by what they cross ----------
+     The mask is drawn from the map's own loaded features with the map's own
+     projection at the plan camera, so the hatching sits where the map will
+     appear. Each line is then cut into runs: water, ground, or a building. */
+  let RUNS: number[][] = [], maskStale = true, secondPass = false;
+  function hashRing(ring: number[][]) {
+    const a = ring[0] ?? [0, 0];
+    let h = Math.round((a[0]! + 180) * 1e5) * 31 + Math.round((a[1]! + 90) * 1e5);
+    h = (h ^ (h >>> 13)) * 0x5bd1e995; h ^= h >>> 15;
+    return (h >>> 0) % 4;
+  }
+  function buildPlanFromMap(m: MLMap, doc: Doc) {
+    const mask = document.createElement("canvas"); mask.width = W; mask.height = H;
+    const g = mask.getContext("2d", { willReadFrequently: true })!;
+    const ring = (r: number[][]) => {
+      r.forEach((pt, k) => { const q = m.project(pt as [number, number]); if (k) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); });
+      g.closePath();
+    };
+    const polys = (f: any): number[][][][] => {
+      const gm = f.geometry;
+      return gm.type === "Polygon" ? [gm.coordinates] : gm.type === "MultiPolygon" ? gm.coordinates : [];
+    };
+    g.fillStyle = "rgb(255,0,0)"; g.fillRect(0, 0, W, H); // ground
+    const layers: any[] = doc.layers ?? [];
+    for (const l of layers) {
+      if (l.type === "fill" && l["source-layer"] === "water") {
+        g.fillStyle = "#000";
+        for (const f of m.querySourceFeatures(l.source, { sourceLayer: l["source-layer"], filter: l.filter })) {
+          for (const poly of polys(f)) { g.beginPath(); poly.forEach(ring); g.fill("evenodd"); }
+        }
+      }
+    }
+    let buildings = 0;
+    for (const l of layers) {
+      if (l.type !== "fill-extrusion") continue;
+      for (const f of m.querySourceFeatures(l.source, { sourceLayer: l["source-layer"], filter: l.filter })) {
+        buildings++;
+        for (const poly of polys(f)) {
+          g.fillStyle = `rgb(255,255,${40 + hashRing(poly[0]!) * 60})`;
+          g.beginPath(); poly.forEach(ring); g.fill("evenodd");
+        }
+      }
+    }
+    if (!buildings) return; // no tile yet: try again on the next render
+    const d = g.getImageData(0, 0, W, H).data;
+    RUNS = new Array(N);
+    for (let i = 0; i < N; i++) {
+      const y = lineY(i), out: number[] = [];
+      if (y >= 0 && y < H) {
+        let o = y * W * 4, x0 = 0, cur = -1;
+        for (let x = 0; x <= W; x++, o += 4) {
+          let c = -2;
+          if (x < W) {
+            const G = d[o + 1]!;
+            c = G > 127 ? 2 + clamp(Math.round((d[o + 2]! * 255 / G - 40) / 60), 0, 3) : d[o]! > 127 ? 1 : 0;
+          }
+          if (c !== cur || x - x0 >= 96) { if (cur >= 0 && x > x0) out.push(x0, x, cur); x0 = x; cur = c; }
+        }
+      } else out.push(0, W, 1);
+      RUNS[i] = out;
+    }
+    if (!RUNS.some((r) => { for (let k = 2; k < r.length; k += 3) if (r[k]! >= 2) return true; return false; })) return; // tiles not in yet
+    maskStale = false; dirty = true;
+    // One more pass a moment later: the first success can come from the
+    // first tiles alone, before the whole viewport is covered.
+    if (!secondPass) { secondPass = true; setTimeout(() => { maskStale = true; }, 2500); }
+  }
+  function buildTab() { // colour ramps from ink to each class's paint, 16 steps
+    const to = [L.plan.water, L.plan.land, ...L.plan.fig];
+    TAB = to.map((c) => Array.from({ length: 16 }, (_, q) => mixHex(L.ink, c, q / 15)));
+  }
+  function drawPlan(T: { plan: number }) {
+    const soft = Math.max(160, W * 0.2), front = T.plan * (W + soft), thick = P * 0.72;
+    for (let i = 0; i < N; i++) {
+      const y = lineY(i); if (y < -P || y > H + P) continue;
+      const r = RUNS[i] ?? [0, W, 1];
+      for (let k = 0; k < r.length; k += 3) {
+        const x0 = r[k]!, x1 = r[k + 1]!, c = r[k + 2]!, q = clamp((front - (x0 + x1) / 2) / soft);
+        const w = c >= 2 ? lerp(base, thick, q) : base;
+        ctx.fillStyle = TAB[c]![Math.round(q * 15)]!;
+        ctx.fillRect(x0, y - w / 2, x1 - x0, w);
+      }
+    }
+  }
+
+  /* ---------- the live map: the look's document in <ml-map>, its shaders registered ---------- */
+  let el: MLMapElement | null = null, map: MLMap | null = null, mapReady = false, arrived = false, mounting = 0;
+  /** The map is warm: tiles and effect meshes are built at the demo camera, and it has been moved to the plan. */
+  let warm = false;
+  /** Tiles and effects are in at the camera the reader is handed. */
+  let handoffReady = false;
+  /** Resolves once the map's tiles are loaded and every attached effect has built its visible tiles (or given up), within a bound. */
+  function settled(m: MLMap, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      let done = false;
+      const finish = () => { if (!done) { done = true; m.off("render", check); m.off("idle", check); resolve(); } };
+      const check = () => {
+        if (performance.now() - t0 > ms) return finish();
+        if (!m.loaded() || !m.areTilesLoaded()) return;
+        const fx = getAttachedEffects(m);
+        if (fx.length === 0) return; // the element attaches once the map has loaded
+        Promise.all(fx.map((e) => e.handle?.ready())).then(finish);
+      };
+      m.on("render", check);
+      m.on("idle", check);
+      setTimeout(finish, ms);
+      check();
+    });
+  }
+  const docs = new Map<string, Promise<Doc>>();
+  const loadDoc = (file: string) => {
+    let p = docs.get(file);
+    if (!p) { p = fetch(`/looks/${file}`).then((r) => r.text()).then((t) => parse(t) as Doc); docs.set(file, p); }
+    return p;
+  };
+  const registered = new Set<string>();
+  async function registerLook(dir: string) {
+    if (registered.has(dir)) return;
+    const mod = await import(/* @vite-ignore */ `/looks/${dir}/effect.js`);
+    mod.register({ registerEffect, backends, z });
+    registered.add(dir);
+  }
+  /**
+   * The look's document as the hero runs it: the demo camera over the
+   * document's (the map starts there, warm, and is moved to the plan once
+   * its tiles and effects are in), no panel or playback, and heights that
+   * rise with the zoom from 0 at the plan zoom to their own value at the
+   * integer zoom at or below the demo zoom, so every tile ends at full
+   * height whatever its overscale.
+   */
+  function heroDocument(doc: Doc): { hero: Doc; end: Camera } {
+    const d = structuredClone(doc);
+    const c = d.config ?? {};
+    const end: Camera = { center: c.center, zoom: c.zoom, pitch: c.pitch ?? 0, bearing: c.bearing ?? 0, ...L.demo };
+    const zEnd = Math.min(Math.floor(end.zoom), end.zoom);
+    d.config = { ...c, ...end, scrollZoom: false, doubleClickZoom: false, keyboard: false };
+    d.controls = { parameters: false, attribution: c.attribution ?? d.controls?.attribution };
+    for (const layer of d.layers ?? []) {
+      if (layer.type !== "fill-extrusion") continue;
+      const rise = (v: unknown) => ["interpolate", ["linear"], ["zoom"], zPlan, 0, zEnd, v ?? 0];
+      layer.paint = { ...layer.paint, "fill-extrusion-height": rise(layer.paint?.["fill-extrusion-height"]), "fill-extrusion-base": rise(layer.paint?.["fill-extrusion-base"]) };
+    }
+    return { hero: d, end };
+  }
+  const atPlan = (m: MLMap) => m.getPitch() === 0 && Math.abs(m.getZoom() - zPlan) < 1e-6;
+  function status(text: string) { statusEl.textContent = text; statusEl.hidden = !text; }
+  async function mountMap() {
+    const n = ++mounting;
+    map = null; mapReady = false; arrived = false; warm = false; handoffReady = false; maskStale = true; secondPass = false; RUNS = [];
+    el?.remove(); el = null;
+    status("");
+    try {
+      const file = L.file, dir = file.replace(/(-kodachrome)?\.yaml$/, "");
+      const [doc] = await Promise.all([loadDoc(file), registerLook(dir)]);
+      if (n !== mounting) return;
+      const { hero: heroDoc, end } = heroDocument(doc);
+      END = end;
+      const e = document.createElement("ml-map") as MLMapElement;
+      e.setAttribute("quiet", "");
+      e.setAttribute("camera", "host");
+      e.setAttribute("aria-label", "Live map of Lower Manhattan. Drag to move it.");
+      mapHost.append(e);
+      el = e;
+      e.config = heroDoc;
+      const m = await e.mapReady();
+      if (n !== mounting) return;
+      map = m;
+      if (coarse) m.cooperativeGestures.enable(); // one finger scrolls the page; two move the map
+      // Warm up where the reader will be handed the map, then go to the plan.
+      await settled(m, 12000);
+      if (n !== mounting) return;
+      m.jumpTo({ center: PLAN_C, zoom: zPlan, pitch: 0, bearing: END.bearing });
+      warm = true; mapReady = true;
+      // The mask needs the plan camera and the tiles. `areTilesLoaded()` is
+      // vacuously true before any tile is requested, so wait for `loaded()`
+      // too, and keep trying until the query returns buildings. An idle map
+      // stops rendering, so listen for idle as well as render.
+      const tryMask = () => {
+        if (n === mounting && maskStale && atPlan(m) && m.loaded() && m.areTilesLoaded()) buildPlanFromMap(m, heroDoc);
+      };
+      m.on("render", tryMask);
+      m.on("idle", tryMask);
+      dirty = true;
+    } catch (err) {
+      console.warn("[landing] the map could not load; the hatched plan stays", err);
+      if (n === mounting) status("The live map couldn't load. The plan above is the hatching alone.");
+    }
+  }
+  function driveMap(T: { mapA: number; rise: number; live: boolean }) {
+    if (!map || !mapReady || !warm) return;
+    const on = T.mapA > 0.001;
+    mapHost.style.opacity = String(T.mapA);
+    // Scroll holds the camera until the end, then lets go. Once the reader has
+    // the map, a small scroll back does not take it away again; scrolling up
+    // into the rise does.
+    const hold = !arrived || T.rise < 0.6;
+    if (hold) map.jumpTo({
+      center: [lerp(PLAN_C[0], END.center[0], T.rise), lerp(PLAN_C[1], END.center[1], T.rise)],
+      zoom: lerp(zPlan, END.zoom, T.rise), pitch: END.pitch * T.rise, bearing: END.bearing,
+    });
+    if (T.live && on && !arrived) {
+      arrived = true;
+      handoffReady = false;
+      const m = map;
+      settled(m, 8000).then(() => { if (m === map && arrived) { handoffReady = true; dirty = true; } });
+    }
+    if (!T.live) { arrived = false; handoffReady = false; }
+    mapHost.style.pointerEvents = T.live && handoffReady ? "auto" : "none";
+  }
+
+  /* ---------- looks ---------- */
+  const lookBtns = [...document.querySelectorAll<HTMLElement>("[data-look]")];
+  function setLook(n: string, fromHash = false) {
+    look = LOOKS[n] ? n : "watercolour"; L = LOOKS[look]!;
+    const s = root.style;
+    s.setProperty("--paper", L.paper); s.setProperty("--ink", L.ink); s.setProperty("--mute", L.mute); s.setProperty("--rule", L.rule); s.setProperty("--wash", L.wash);
+    L.acc.forEach((c, i) => s.setProperty("--a" + (i + 1), c));
+    s.setProperty("color-scheme", L.scheme); root.dataset.look = look;
+    colors = { ink: L.ink, paper: L.paper, mute: L.mute, key: L.key, str: L.str, num: L.num };
+    lookBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.look === look)));
+    embed.textContent = `<map-doc src="${L.file}"></map-doc>`;
+    if (!fromHash) { try { history.replaceState(null, "", "#" + look); } catch {} }
+    buildRows(L.doc); buildTab(); layout(); mountMap();
+  }
+  lookBtns.forEach((b) => b.addEventListener("click", () => setLook(b.dataset.look!)));
+  const hashLook = () => { const h = location.hash.slice(1); return LOOKS[h] ? h : "watercolour"; };
+  addEventListener("hashchange", () => { const h = hashLook(); if (h !== look) setLook(h, true); });
+  // The look cards' swatches: the look's own stripes, from its tokens.
+  for (const sw of document.querySelectorAll<HTMLElement>("[data-swatch]")) {
+    const k = LOOKS[sw.dataset.swatch!]!;
+    const stripes = [k.plan.water, k.plan.land, ...k.plan.fig, k.ink, ...k.acc];
+    const step = 100 / stripes.length;
+    sw.style.setProperty("--swatch", `repeating-linear-gradient(to bottom, ${k.paper} 0 3px, transparent 3px 7px), linear-gradient(to bottom, ${stripes.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(",")})`);
+  }
+
+  /* ---------- flat lines, bars and text ---------- */
+  function drawRuns(row: Row, x0: number, x1: number, y: number, w: number, g: number) {
+    const span = row.len - row.indent, f = (c: number) => x0 + ((c - row.indent) / span) * (x1 - x0), rs = row.runs;
+    for (let q = 0; q < rs.length; q++) {
+      const a = rs[q]![0], b = rs[q]![1];
+      const pa = q > 0 ? (rs[q - 1]![1] + a) / 2 : a, nb = q < rs.length - 1 ? (b + rs[q + 1]![0]) / 2 : b;
+      const xa = f(lerp(pa, a, g)), xb = f(lerp(nb, b, g));
+      ctx.fillRect(xa, y - w / 2, xb - xa, w);
+    }
+  }
+  function drawLines(T: { fy: number; gap: number; tx: number }) {
+    ctx.fillStyle = colors.ink!;
+    for (let i = 0; i < N; i++) {
+      const y = lineY(i); if (y < -P || y > H + P) continue;
+      const r = rowOf[i]!, t = stag(T.fy, 1 - Math.abs(i - rowMid) / maxDi);
+      let yx0 = docX, yx1 = docX, yw = base;
+      if (r >= 0) { yx0 = docX + ROWS[r]!.indent * cw; yx1 = docX + ROWS[r]!.len * cw; yw = barH; }
+      const x0 = lerp(-2, yx0, t), x1 = lerp(W + 2, yx1, t), w = lerp(base, yw, t);
+      const a = r >= 0 ? 1 - T.tx : 1, g = r >= 0 ? T.gap * t : 0;
+      if (x1 - x0 < 0.5 || a <= 0.01) continue;
+      ctx.globalAlpha = a;
+      if (r >= 0 && g > 0.001) drawRuns(ROWS[r]!, x0, x1, y, w, g); else ctx.fillRect(x0, y - w / 2, x1 - x0, w);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawText(T: { tx: number }) {
+    if (T.tx <= 0.01) return;
+    ctx.textBaseline = "middle"; ctx.globalAlpha = T.tx; ctx.font = monoFont(fs);
+    const sw = Math.round(fs * 0.72);
+    for (let r = 0; r < NR; r++) {
+      const row = ROWS[r]!, y = lineY(iStart + 2 * r) + 1;
+      if (row.comment) { ctx.fillStyle = colors.mute!; ctx.fillText(row.s, docX, y); continue; }
+      for (const k of row.toks) { ctx.fillStyle = colors[k.cls]!; ctx.fillText(k.t, docX + k.col * cw, y); }
+      if (row.swatch) {
+        const x = Math.round(docX + (row.len + 1) * cw);
+        ctx.fillStyle = row.swatch; ctx.fillRect(x, y - sw / 2 - 1, sw, sw);
+        ctx.strokeStyle = colors.mute!; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y - sw / 2 - 0.5, sw - 1, sw - 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- frame ---------- */
+  let dirty = true, p = 0, lastCap = "";
+  function progress() {
+    const max = track.offsetHeight - window.innerHeight;
+    return reduced ? 1 : max > 0 ? clamp(window.scrollY / max) : 0;
+  }
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!dirty || !W) return;
+    dirty = false;
+    const T = timeline(p);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1; ctx.fillStyle = colors.paper!; ctx.fillRect(0, 0, W, H);
+    if (T.mapA < 1 || !mapReady) { if (T.plan > 0) drawPlan(T); else { drawLines(T); drawText(T); } }
+    driveMap(T);
+
+    hero.style.opacity = String(T.hero); hero.style.transform = `translateY(calc(-50% - ${(1 - T.hero) * 36}px))`;
+    hero.style.visibility = T.hero < 0.01 ? "hidden" : "visible";
+    hint.style.opacity = String(T.hero); hint.style.visibility = hero.style.visibility;
+    navmark.style.opacity = String(1 - T.hero);
+    let text = "", alpha = 0;
+    if (!reduced) for (const [a, b, s] of captions()) if (p >= a && p < b) { text = s; alpha = Math.min(seg(p, a, a + 0.022), b > 1 ? 1 : 1 - seg(p, b - 0.022, b)); }
+    if (text && text !== lastCap) { cap.textContent = text; lastCap = text; }
+    cap.style.opacity = String(alpha); cap.style.visibility = alpha < 0.01 ? "hidden" : "visible";
+  }
+
+  /* ---------- review control: play the scroll ---------- */
+  const playBtn = $("play") as HTMLButtonElement;
+  let playRAF = 0;
+  function stopPlay() { if (playRAF) cancelAnimationFrame(playRAF); playRAF = 0; playBtn.textContent = "Play"; }
+  playBtn.addEventListener("click", () => {
+    if (playRAF) return stopPlay();
+    const max = track.offsetHeight - window.innerHeight, dur = 14000, t0 = performance.now();
+    playBtn.textContent = "Stop";
+    const tick = (now: number) => {
+      const k = clamp((now - t0) / dur);
+      window.scrollTo(0, k * max);
+      playRAF = k < 1 ? requestAnimationFrame(tick) : 0;
+      if (!playRAF) playBtn.textContent = "Play";
+    };
+    playRAF = requestAnimationFrame(tick);
+  });
+  for (const ev of ["wheel", "touchstart", "keydown"] as const) addEventListener(ev, () => { if (playRAF) stopPlay(); }, { passive: true });
+
+  /* A handle for the review capture and the browser test (not an API). */
+  (window as any).__landing = {
+    get p() { return p; }, get mapReady() { return mapReady; }, get maskStale() { return maskStale; },
+    get runs() { return RUNS.length; }, get figure() { return RUNS.reduce((n, r) => { for (let k = 2; k < r.length; k += 3) if (r[k]! >= 2) n++; return n; }, 0); },
+    get map() { return map; }, get end() { return END; }, get warm() { return warm; }, get handoffReady() { return handoffReady; },
+    rebuild() { if (map && el?.config) { maskStale = true; buildPlanFromMap(map, el.config); } return { stale: maskStale, runs: RUNS.length, figure: this.figure }; },
+    probe() {
+      if (!map || !el?.config) return null;
+      const l = (el.config.layers as any[]).find((x) => x.type === "fill-extrusion");
+      const f = map.querySourceFeatures(l.source, { sourceLayer: l["source-layer"], filter: l.filter })[0] as any;
+      const ring = f?.geometry?.type === "Polygon" ? f.geometry.coordinates[0] : f?.geometry?.coordinates?.[0]?.[0];
+      return { type: f?.geometry?.type, first: ring?.slice(0, 2), projected: ring?.slice(0, 2).map((pt: [number, number]) => { const q = map!.project(pt); return [q.x, q.y]; }), W, H, N, sample: RUNS[Math.floor(N / 2)]?.slice(0, 12) };
+    },
+  };
+
+  /* ---------- boot ---------- */
+  addEventListener("scroll", () => { p = progress(); dirty = true; }, { passive: true });
+  addEventListener("resize", () => { layout(); p = progress(); });
+  setLook(hashLook(), true);
+  p = progress();
+  if (document.fonts) {
+    document.fonts.load(monoFont(16)).then(layout, () => {});
+    document.fonts.ready.then(layout);
+  }
+  requestAnimationFrame(frame);
+</script>

@@ -77,6 +77,15 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.15
         version: 6.43.15
+      '@fontsource-variable/geist':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource-variable/geist-mono':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource/dm-serif-display':
+        specifier: 6.0.0
+        version: 6.0.0
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -1736,6 +1745,15 @@ packages:
 
   '@expressive-code/plugin-text-markers@0.41.5':
     resolution: {integrity: sha512-0DSiTsjWFEz6/iuLOGNNy2GaeCW41OwnVJMKx1tS+XKeQxAL89UkZP3egWNzxjWNHNMzEv3ZWWWYqbonEQlv/Q==}
+
+  '@fontsource-variable/geist-mono@6.0.1':
+    resolution: {integrity: sha512-Co7agl6kVwqt2vxr8w+FNJ00PeGAwctARJOR4zEVJfQwRxIl88ZZ65CmnUhDABkdnWKF3JLh1hLUYXQCiBc8JA==}
+
+  '@fontsource-variable/geist@6.0.1':
+    resolution: {integrity: sha512-4/ativG71vj54y7bqfHT6PvSzTmKAIQSg8h9ESi0PeSIdCzwrlrcGW/H9P3yE9UkJ3V1ef6U5XSqrZyKzYzgYw==}
+
+  '@fontsource/dm-serif-display@6.0.0':
+    resolution: {integrity: sha512-FCD8QZ3yBwDiQLBWAHHm0lwkYCa5zsK4C9xI8SWfWTFPKn1hkMuTfYryQhQOABJYSYxwx9xfsPfy9niGy/B3zg==}
 
   '@geomatico/maplibre-cog-protocol@0.10.0':
     resolution: {integrity: sha512-6E0VdMJdozai6hbTIKcfaJAlUmYkKPVaiXvEZ8e6BH0tP9dy86p2zDiehExsG4eivzfBY+t196ThBhkYkDAwXA==}
@@ -7445,6 +7463,12 @@ snapshots:
   '@expressive-code/plugin-text-markers@0.41.5':
     dependencies:
       '@expressive-code/core': 0.41.5
+
+  '@fontsource-variable/geist-mono@6.0.1': {}
+
+  '@fontsource-variable/geist@6.0.1': {}
+
+  '@fontsource/dm-serif-display@6.0.0': {}
 
   '@geomatico/maplibre-cog-protocol@0.10.0(maplibre-gl@6.12.0)':
     dependencies:
