@@ -1,5 +1,5 @@
 /**
- * The chrome sheet (ml-djax.5; the params panel .9 and .11, playback .10, the notice .12): the legend's box and swatch geometry moved
+ * The chrome sheet (ml-djax.5; the params panel .9 and .11, playback .10, the notice .12, the loading label .16): the legend's box and swatch geometry moved
  * from inline styles into one stylesheet per document (the corners keep inline styles reading --nolli-corner-gap),
  * in `@layer nolli` plus an unlayered `revert-layer` of the same properties.
  *
@@ -546,4 +546,106 @@ test("a token host: the notice takes the token type and keeps its amber", async 
   expect(after.root["font"]).toMatch(/^12px \/ 16px system-ui/); // --nolli-type-leading-s, --nolli-font
   expect({ ...after.root, font: "", top: "", left: "", "max-width": "" }).toEqual({ ...before.root, font: "", top: "", left: "", "max-width": "" });
   expect(after.dismiss).toEqual(before.dismiss);
+});
+
+/**
+ * The loading label (ml-djax.16): "Loading map…" moved from inline styles
+ * into the sheet. It is the one piece of chrome the entry draws, so the
+ * entry's sheet must be the one the chunks' chrome adds to. The page holds the
+ * basemap style until the test releases it, so the label stays up.
+ */
+const LOADING_PROPS = ["position", "top", "left", "transform", "z-index", "padding", "border-radius", "background-color",
+  "color", "font", "pointer-events", "white-space"];
+const readLoading = (page: Page) =>
+  page.locator(".ml-map-loading").evaluate((el, props) => {
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const map = el.parentElement!.getBoundingClientRect();
+    return {
+      ...Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)])),
+      // Centred on the map, whatever the page's rules.
+      // `|| 0`: Math.round gives -0 for a centre a hair left of the map's, and toEqual tells -0 from 0.
+      centre: [Math.round(r.x + r.width / 2 - map.x - map.width / 2) || 0, Math.round(r.y + r.height / 2 - map.y - map.height / 2) || 0],
+    };
+  }, LOADING_PROPS);
+
+/** Open chrome-look.html with its basemap style held; returns the release. */
+async function openLoading(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await open(page, PAGE, (p) =>
+    p.route("**/examples/verification/configs/local-style.json", async (route) => {
+      await held;
+      await route.continue();
+    })
+  );
+  await expect(page.locator(".ml-map-loading")).toBeVisible({ timeout: 20_000 });
+  return release;
+}
+
+test("the loading label: one part, no inline style, its rules in the one sheet the chunks share (ml-djax.16)", async ({ page }) => {
+  const release = await openLoading(page);
+  const label = page.locator(".ml-map-loading");
+  await expect(label).toHaveAttribute("data-part", "root");
+  await expect(label).toHaveAttribute("role", "status");
+  expect(await label.getAttribute("style")).toBeNull();
+  // What the inline style drew (chrome-look.spec.ts checks the rest of the chrome at four sizes).
+  expect(await readLoading(page)).toMatchObject({
+    position: "absolute", "z-index": "4", padding: "4px 10px", "border-radius": "999px",
+    "background-color": "rgba(255, 255, 255, 0.85)", color: "rgb(75, 85, 99)", "pointer-events": "none", centre: [0, 0],
+  });
+  release();
+  await expect(page.locator(".maplibre-legend")).toBeVisible({ timeout: 60_000 });
+  await expect(label).toHaveCount(0);
+  // The entry adopted the sheet first; the chunks (linked to the entry's sheet module) added to the same sheet.
+  const sheets = await page.evaluate(() =>
+    document.adoptedStyleSheets
+      .map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n"))
+      .filter((text) => text.includes(".ml-map-loading") || text.includes(".maplibre-legend"))
+  );
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0]).toContain(".ml-map-loading");
+  expect(sheets[0]).toContain(".maplibre-legend");
+});
+
+test("a hostile page stylesheet and bare page rules change none of the loading label's formerly-inline properties", async ({ page }) => {
+  await openLoading(page);
+  const clean = await readLoading(page);
+  await page.addStyleTag({ url: "/examples/verification/chrome-spike/hostile.css" });
+  // Bare element rules on exactly what was inline. The label is a div, as the map container and its
+  // ancestors are, and it is centred on the container: so the div rule's padding is 0 (the ancestors'
+  // own), which leaves their box alone while still differing from the label's 4px 10px.
+  await page.addStyleTag({
+    content:
+      "div { position: static; top: 3px; left: 3px; transform: rotate(3deg); z-index: 9; padding: 0; border-radius: 0;" +
+      " background: red; color: red; font: 20px/3 serif; pointer-events: auto; white-space: normal; opacity: 0.5; }",
+  });
+  await page.waitForTimeout(200);
+  // Positive control: a property that was never inline still reaches it, as on main (opacity: it moves nothing).
+  expect(await page.locator(".ml-map-loading").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.5");
+  expect(await readLoading(page)).toEqual(clean);
+});
+
+test("the override path reaches the loading label: a stronger rule restyles it, and the documented hook hides it", async ({ page }) => {
+  await openLoading(page);
+  await page.addStyleTag({ content: "body .ml-map-loading { background: rgb(1, 2, 3); border-radius: 4px; }" });
+  const s = await readLoading(page);
+  expect(s["background-color"]).toBe("rgb(1, 2, 3)");
+  expect(s["border-radius"]).toBe("4px");
+  // elements.mdx: a page with its own loading UI hides it.
+  await page.addStyleTag({ content: "ml-map .ml-map-loading { display: none; }" });
+  await expect(page.locator(".ml-map-loading")).toBeHidden();
+});
+
+test("a token host: the loading label takes the muted text, the surface and the font, and keeps its size", async ({ page }) => {
+  await openLoading(page);
+  const before = await readLoading(page);
+  await page.addStyleTag({ url: "/packages/tokens/dist/nolli.css" });
+  await page.locator("ml-map").evaluate((el) => el.setAttribute("data-nolli", ""));
+  await page.waitForTimeout(100);
+  const after = await readLoading(page);
+  expect(after.color).toBe("rgb(96, 96, 96)"); // --nolli-text-muted (light)
+  expect(after["background-color"]).toBe("rgb(255, 255, 255)"); // --nolli-surface (light), opaque
+  expect(after.font).toMatch(/^13px \/ 18\.2px system-ui, -apple-system, "Segoe UI"/); // --nolli-font; 13 px kept
+  expect({ ...after, color: "", "background-color": "", font: "" }).toEqual({ ...before, color: "", "background-color": "", font: "" });
 });

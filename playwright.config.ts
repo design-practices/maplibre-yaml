@@ -36,6 +36,9 @@ export default defineConfig({
   // Software rendering (SwiftShader) is CPU-bound; generous but bounded.
   timeout: 90_000,
   expect: { timeout: 20_000 },
+  // CI splits the suite across runners with --shard=N/4 instead of adding
+  // workers (.github/workflows/ci.yml, ml-7qa.15): the perf specs need a quiet
+  // machine. fullyParallel off makes Playwright shard by file.
   fullyParallel: false,
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "e2e/report", open: "never" }]],
