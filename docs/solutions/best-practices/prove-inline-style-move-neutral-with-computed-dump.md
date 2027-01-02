@@ -107,3 +107,13 @@ That is 26 scenarios and 0 differences. One trap: `errors.html` lists its async 
 in arrival order, which differs between runs, so a positional key pairs the wrong lines.
 Compare the fixed parts (root, title, details, list, button) by position, and the items,
 code spans and links as a sorted multiset of their size-independent properties.
+
+The ml-djax.16 dump (the loading label, on main at 04e3f169): `cloud-native/fit-framed.html`,
+`cloud-native/story.html` and `chrome-look.html`, four sizes, clean, with hostile.css, and with
+bare `div` rules on every formerly inline property. That is 36 scenarios, the label's rect plus
+every computed property, and 0 differences. The label shows only while the map loads, so the
+dump holds the basemap style (`page.route` on `configs/local-style.json`) until it is read. A
+trap in the hostile e2e: the label is a div centred on a div, so a bare `div { padding }` or a
+`letter-spacing` positive control moves it through its ancestors or its own width, not through
+the guard. Set the bare padding to the ancestors' own (0), and use a positive control that
+moves nothing (`opacity`).

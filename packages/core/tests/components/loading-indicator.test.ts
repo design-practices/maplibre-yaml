@@ -60,4 +60,23 @@ describe("LoadingIndicator", () => {
     vi.advanceTimersByTime(LOADING_DELAY_MS);
     expect(container.querySelectorAll(`.${LOADING_CLASS}`)).toHaveLength(1);
   });
+
+  it("the label is one part on the chrome sheet, with no inline style (ml-djax.16)", () => {
+    vi.useFakeTimers();
+    const { container, indicator } = setup();
+    indicator.start();
+    vi.advanceTimersByTime(LOADING_DELAY_MS);
+    const label = container.querySelector<HTMLElement>(`.${LOADING_CLASS}`)!;
+    expect(label.dataset["part"]).toBe("root");
+    expect(label.getAttribute("style")).toBeNull();
+    // jsdom has no constructable sheets: the chrome sheet is a <style>.
+    const css = [...document.head.querySelectorAll("style")].map((s) => s.textContent).join("");
+    expect(css).toContain(
+      "@layer nolli.base{.ml-map-loading{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;"
+    );
+    // The unlayered guard: bare page rules (`div {}`) cannot reach what was inline.
+    expect(css).toContain(".ml-map-loading{position:revert-layer;top:revert-layer;");
+    expect(css).toContain(":where(.nolli,[data-nolli]) .ml-map-loading{color:var(--nolli-text-muted,#4b5563);");
+    indicator.stop();
+  });
 });

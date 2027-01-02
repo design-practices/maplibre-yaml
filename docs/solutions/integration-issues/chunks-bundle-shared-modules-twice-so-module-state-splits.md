@@ -93,3 +93,12 @@ adopted once. The copy is still shipped twice: the module costs the messages chu
 Related: `docs/solutions/best-practices/prove-inline-style-move-neutral-with-computed-dump.md`
 (the neutrality method used on the same unit),
 `docs/solutions/architecture-patterns/css-layer-own-rules-outrank-sub-layers.md`.
+
+## Update: once the entry imports the module, the chunks stop carrying it (ml-djax.16)
+
+Moving the loading label (drawn by the CDN entry) onto the sheet put `renderer/chrome-sheet.ts`
+in `register.browser.js`. The core chunks then read the entry's copy through the host link
+(`scripts/host-link.ts`: a core chunk imports an entry-owned module from the registry the entry
+publishes), so the module left `chunks/extras.js` (-268 B) and `chunks/messages.js` (-266 B),
+and the entry grew +364 B. "Each chunk bundles its own copy" holds only for modules the entry
+does not own. The `Symbol.for` slot stays as a safeguard for any second copy on one page.
