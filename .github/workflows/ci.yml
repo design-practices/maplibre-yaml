@@ -5,6 +5,22 @@ on:
         branches: [main, "release/**"]
     pull_request:
         branches: [main, "release/**"]
+        # The defaults plus ready_for_review: a draft runs one browser leg, so
+        # leaving draft has to trigger the full matrix (see browser-verification).
+        types: [opened, synchronize, reopened, ready_for_review]
+    # Nightly full matrix against main, so a maplibre-gl release that resolves
+    # under a caret (the ^6.19.0 leg) turns red without waiting for a push.
+    schedule:
+        - cron: "0 6 * * *"
+
+# A new push to a PR supersedes its running CI, so cancel it. Pushes to main and
+# release/**, and the nightly run, get a group of their own (run_id), so they are
+# never cancelled and never queue behind one another: every commit there keeps a
+# complete record. (A shared group without cancel-in-progress would still drop a
+# *pending* run when a newer one queues behind it.)
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     test:
@@ -170,12 +186,30 @@ jobs:
     # with a notice. The assert only checks the major — both legs are 6 —
     # so the 6.19 leg's value is the resolution itself: a caret on 6.19
     # cannot resolve to 6.12.
+    #
+    # Which legs run (ml-7qa.15):
+    #   - draft PR: ^6.19.0 only (the newest release, the likeliest to break);
+    #   - non-draft PR (including the ready_for_review event when a draft is
+    #     marked ready), push to main / release/**, nightly schedule: all four.
+    # Each leg is split across 4 runners with `playwright --shard=N/4`; the job
+    # name carries both, e.g. `browser-verification (^6.19.0, 1/4)`. workers
+    # stays 1 on every shard (playwright.config.ts): SwiftShader is CPU-bound
+    # and the perf specs (effects-perf, flow-perf, perf-baselines) need a quiet
+    # machine. With fullyParallel off, Playwright shards by spec FILE, so a spec
+    # never straddles two runners. Unsharded, a leg took 65-67 min and set the
+    # run's ~95 min wall clock.
+    #
+    # Not built once and shared: docs/dist (served by e2e/server.mjs) bundles
+    # maplibre-gl (docs/src/components/ClassicViewer.astro), so the build output
+    # depends on the leg's version; each shard builds its own.
     browser-verification:
+        name: browser-verification (${{ matrix.maplibre-version }}, ${{ matrix.shard }}/4)
         runs-on: ubuntu-latest
         strategy:
             fail-fast: false
             matrix:
-                maplibre-version: ["^4.7.1", "^5.24.0", "^6.12.0", "^6.19.0"]
+                maplibre-version: ${{ fromJSON(github.event.pull_request.draft && '["^6.19.0"]' || '["^4.7.1", "^5.24.0", "^6.12.0", "^6.19.0"]') }}
+                shard: [1, 2, 3, 4]
         steps:
             - name: Checkout
               uses: actions/checkout@v4
@@ -255,22 +289,25 @@ jobs:
             - name: Build
               run: pnpm build
 
+            # Once per leg, not per shard: the unit suite does not shard.
             - name: Run core unit tests against the matrix version
+              if: matrix.shard == 1
               run: pnpm --filter @maplibre-yaml/core test
 
             # examples/react has its own job below, one leg per React major,
             # on the maplibre-gl it declares (its demo reads `global-state`,
             # a >=5.6 expression the v4 leg cannot run).
-            - name: Run browser verification
+            - name: Run browser verification (shard ${{ matrix.shard }}/4)
               env:
                   REACT_MAJORS: none
-              run: pnpm verify:browser
+              run: pnpm verify:browser --shard=${{ matrix.shard }}/4
 
+            # One HTML report per shard (`/` is not legal in an artifact name).
             - name: Upload report on failure
               uses: actions/upload-artifact@v4
               if: failure()
               with:
-                  name: browser-verification-report-${{ strategy.job-index }}
+                  name: browser-verification-report-${{ matrix.maplibre-version }}-shard${{ matrix.shard }}of4
                   path: |
                       e2e/report
                       e2e/results
@@ -282,6 +319,9 @@ jobs:
             # e2e/perf-baselines/flow-swiftshader.json is recorded from this
             # artifact: gh run download <run-id> -n 'flow-perf-^6.12.0'.
             # (`^` is legal in artifact names; the 4.x leg skips and writes none.)
+            # The name stays per leg, not per shard, because the spec and the
+            # baseline cite it: flow-perf.spec.ts is one file, so exactly one
+            # shard writes the JSON and the other three upload nothing.
             - name: Upload flow perf measurement
               uses: actions/upload-artifact@v4
               if: always()
