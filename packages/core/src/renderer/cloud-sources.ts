@@ -56,7 +56,7 @@ import {
   type ReaderFormat,
 } from "../formats/cloud-readers";
 import { registerSourceDataLoader, type SourceDataLoader } from "../data/source-data";
-import type { ColumnChoice } from "./cloud-host";
+import type { ColumnChoice } from "../formats/reader";
 import type { AsyncBuffer } from "../formats/lib/cloud-reader";
 import type { FlatGeobufFacts } from "../formats/lib/flatgeobuf";
 import type { GeoParquetFacts, GeoParquetLevelFacts } from "../formats/lib/geoparquet";
@@ -64,7 +64,7 @@ import type { GeoParquetFacts, GeoParquetLevelFacts } from "../formats/lib/geopa
 // without maplibre-gl (types only). Protocol registration, which needs the
 // module, lives in ./cloud-protocols (MapRenderer only).
 
-export type { ColumnChoice, FlatGeobufCallbacks, FormatLoader, SizeLimits } from "./cloud-host";
+export type { ColumnChoice, FlatGeobufCallbacks, FormatLoader, SizeLimits, StartedOpen, StartedTail } from "../formats/cloud-host";
 export type { AsyncBuffer, FlatGeobufFacts, GeoParquetFacts, GeoParquetLevelFacts };
 
 // The formats side's hosts reach the document side through a hand-over

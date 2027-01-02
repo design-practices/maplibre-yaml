@@ -157,4 +157,38 @@ describe("resolveBasemap", () => {
   it("rejects a basemap that is neither a URL nor an object", async () => {
     await expect(resolveBasemap(42)).rejects.toThrow(EmitError);
   });
+
+  // Reader U6: the second argument is a Transport's `fetchJson`; the function form above is its deprecated alias.
+  it("reads a URL through a transport's fetchJson, whole and uncapped", async () => {
+    const calls: unknown[][] = [];
+    const transport = {
+      fetchJson: async (...args: unknown[]) => {
+        calls.push(args);
+        return BASE_STYLE;
+      },
+    };
+    await expect(resolveBasemap("https://tiles.test/style.json", transport)).resolves.toBe(BASE_STYLE);
+    expect(calls).toEqual([["https://tiles.test/style.json", { maxBytes: Number.POSITIVE_INFINITY }]]);
+  });
+
+  it("names the URL when the transport's read fails, as the function form does", async () => {
+    const transport = {
+      fetchJson: async () => {
+        throw new Error("the server answered 404 Not Found");
+      },
+    };
+    await expect(resolveBasemap("https://tiles.test/gone.json", transport)).rejects.toThrow(
+      /^Could not fetch the basemap at https:\/\/tiles\.test\/gone\.json: the server answered 404 Not Found\. Emit needs/
+    );
+  });
+
+  it("never asks the transport for an inline style or a Protomaps shorthand", async () => {
+    const transport = {
+      fetchJson: async () => {
+        throw new Error("not called");
+      },
+    };
+    await expect(resolveBasemap(BASE_STYLE, transport)).resolves.toBe(BASE_STYLE);
+    await expect(resolveBasemap({ pmtiles: "https://tiles.test/world.pmtiles" }, transport)).resolves.toHaveProperty("layers");
+  });
 });

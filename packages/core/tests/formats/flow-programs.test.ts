@@ -18,7 +18,7 @@ import { describe, it, expect, vi } from "vitest";
 import { ProgramCache, fragmentSource, setProjectionUniforms, vertexSource } from "../../src/formats/lib/flow/programs";
 import { GridGlLayer, createFieldLayer, createFlowLayer, visibleWorldCopies } from "../../src/formats/lib/flow/index";
 import type { FlowHost, ProjectionData, RenderArgs, ShaderData } from "../../src/formats/lib/flow/host";
-import type { GridField } from "../../src/renderer/grid-host";
+import type { GridField } from "../../src/formats/grid-host";
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 

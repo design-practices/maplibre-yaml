@@ -6,7 +6,7 @@
  * A field becomes one float texture: `R32F` for a scalar field, `RG32F`
  * (u, v) for a vector one, one texel per node, row-major from the north-west
  * node — texel (col, row) is node (col, row), row 0 the northern row, as
- * `GridField.values()` lays them out (renderer/grid-host.ts). A missing node,
+ * `GridField.values()` lays them out (formats/grid-host.ts). A missing node,
  * and any non-finite value, carries {@link MISSING_SENTINEL} in every
  * component: the missing mask travels in the data, so one fetch answers
  * both. The sentinel is a large negative number, not NaN, which a driver may

@@ -1,0 +1,190 @@
+{
+  "default, 200 JSON": {
+    "value": {
+      "version": 8,
+      "name": "Fixture",
+      "sources": {},
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background"
+        }
+      ]
+    },
+    "requests": [
+      "GET /style.json accept=*/* range=-"
+    ]
+  },
+  "default, 200 without a content type": {
+    "value": {
+      "version": 8,
+      "name": "Fixture",
+      "sources": {},
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background"
+        }
+      ]
+    },
+    "requests": [
+      "GET /no-type.json accept=*/* range=-"
+    ]
+  },
+  "default, redirect": {
+    "value": {
+      "version": 8,
+      "name": "Fixture",
+      "sources": {},
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background"
+        }
+      ]
+    },
+    "requests": [
+      "GET /moved.json accept=*/* range=-",
+      "GET /style.json accept=*/* range=-"
+    ]
+  },
+  "default, 404": {
+    "error": "EmitError: Could not fetch the basemap at <server>/gone.json: 404 Not Found. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /gone.json accept=*/* range=-"
+    ]
+  },
+  "default, 418 with a status text": {
+    "error": "EmitError: Could not fetch the basemap at <server>/teapot.json: 418 I'm a teapot. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /teapot.json accept=*/* range=-"
+    ]
+  },
+  "default, 500 with a JSON body": {
+    "error": "EmitError: Could not fetch the basemap at <server>/error.json: 500 Internal Server Error. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /error.json accept=*/* range=-"
+    ]
+  },
+  "default, not JSON": {
+    "error": "EmitError: Could not fetch the basemap at <server>/broken.json: <JSON parse reason>. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /broken.json accept=*/* range=-"
+    ]
+  },
+  "default, empty body": {
+    "error": "EmitError: Could not fetch the basemap at <server>/empty.json: <JSON parse reason>. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": [
+      "GET /empty.json accept=*/* range=-"
+    ]
+  },
+  "default, JSON that is not a style": {
+    "value": [
+      1,
+      2
+    ],
+    "requests": [
+      "GET /array.json accept=*/* range=-"
+    ]
+  },
+  "default, undefined then options": {
+    "value": {
+      "version": 8,
+      "name": "Fixture",
+      "sources": {},
+      "layers": [
+        {
+          "id": "bg",
+          "type": "background"
+        }
+      ]
+    },
+    "requests": [
+      "GET /style.json accept=*/* range=-"
+    ]
+  },
+  "default, nothing listening": {
+    "error": "Error: Could not fetch the basemap at http://127.0.0.1:<port>/style.json: fetch failed. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": []
+  },
+  "function, resolves": {
+    "value": {
+      "same": true,
+      "calledWith": [
+        [
+          "https://tiles.test/style.json"
+        ]
+      ]
+    },
+    "requests": []
+  },
+  "function, resolves a non-object": {
+    "value": "a string",
+    "requests": []
+  },
+  "function, throws an Error": {
+    "error": "EmitError: Could not fetch the basemap at https://tiles.test/gone.json: 404 Not Found. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": []
+  },
+  "function, throws a string": {
+    "error": "EmitError: Could not fetch the basemap at https://tiles.test/gone.json: offline. Emit needs the base style to inline it; a style that only references it is not self-contained.",
+    "requests": []
+  },
+  "function, not called for an inline style": {
+    "value": {
+      "same": true,
+      "called": false
+    },
+    "requests": []
+  },
+  "inline style": {
+    "value": {
+      "same": true
+    },
+    "requests": []
+  },
+  "protomaps, own file, dark": {
+    "value": {
+      "layers": 71,
+      "bytes": 65667,
+      "sha256": "4bd8d3e9b7b395d28da0417c394a70de5ec6cc46d6d1d9544331a9deac394319"
+    },
+    "requests": []
+  },
+  "protomaps, hosted, key left out": {
+    "value": {
+      "layers": 71,
+      "bytes": 65709,
+      "sha256": "84ac50468e194d36dad5a1b53f29503a7541132798eca28874fea5f11b8e9509"
+    },
+    "requests": []
+  },
+  "protomaps, hosted, key included": {
+    "value": {
+      "layers": 71,
+      "bytes": 65692,
+      "sha256": "85065cec0ed18d4a63be5ee76048a82e550f68c33584768d6e42f9df7d4dfcee"
+    },
+    "requests": []
+  },
+  "protomaps, hosted, no key to include": {
+    "error": "EmitError: The Protomaps basemap has no key: to include (--include-key): its key comes from the page (protomaps-key). Add key: to the document, or emit without --include-key to write the placeholder YOUR_PROTOMAPS_KEY in its place.",
+    "requests": []
+  },
+  "a number": {
+    "error": "EmitError: `basemap` must be a URL or an inline style object; got number.",
+    "requests": []
+  },
+  "null": {
+    "error": "EmitError: `basemap` must be a URL or an inline style object; got object.",
+    "requests": []
+  },
+  "undefined": {
+    "error": "EmitError: `basemap` must be a URL or an inline style object; got undefined.",
+    "requests": []
+  },
+  "an array": {
+    "error": "EmitError: `basemap` must be a URL or an inline style object; got object.",
+    "requests": []
+  }
+}

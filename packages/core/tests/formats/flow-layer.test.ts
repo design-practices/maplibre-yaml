@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { createFlowLayer } from "../../src/formats/lib/flow/index";
 import type { FlowHost, ProjectionData, RenderArgs, ShaderData } from "../../src/formats/lib/flow/host";
-import type { GridField } from "../../src/renderer/grid-host";
+import type { GridField } from "../../src/formats/grid-host";
 import { MAX_SUB_STEPS } from "../../src/formats/lib/flow/step-policy";
 
 const W = 640;

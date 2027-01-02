@@ -53,10 +53,11 @@ import {
   type FlatGeobufCallbacks,
   type FormatLoader,
   type ReaderFormat,
+  type StartedOpen,
+  type StartedTail,
 } from "./cloud-sources";
-import type { StartedOpen, StartedTail } from "./cloud-host";
 import { GridSourceManager } from "./grid-sources";
-import type { GridField } from "./grid-host";
+import type { GridField } from "../formats/reader";
 import { isGridSource } from "../schemas/source.schema";
 import type { TilesPageOptions } from "./tiles-layers";
 // The `flow` and `field` layers are the `flow` chunk's (flow and field layers

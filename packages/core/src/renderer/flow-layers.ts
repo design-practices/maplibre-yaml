@@ -22,7 +22,7 @@ import type { z } from "zod/v3";
 import type { LayerSchema } from "../schemas";
 import { getDecoder, type Decoders } from "../formats/decoders";
 import type { FlowHost, FlowMap, GridGlCustomLayer } from "../formats/lib/flow/host";
-import type { GridField } from "./grid-host";
+import type { GridField } from "../formats/reader";
 import type { FlowLayerType } from "./flow-needs";
 
 type Layer = z.infer<typeof LayerSchema>;

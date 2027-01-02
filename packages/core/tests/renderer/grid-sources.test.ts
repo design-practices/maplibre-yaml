@@ -71,7 +71,7 @@ import { prepareProtocols } from "../../src/renderer/cloud-protocols";
 import { isFormatError, type FormatError } from "../../src/formats/errors";
 import type { GridSource, LayerSource } from "../../src/schemas/source.schema";
 import type { AppliedDocument, DiffHints } from "../../src/renderer/update/types";
-import type { GridField, VectorGridField } from "../../src/renderer/grid-host";
+import type { GridField, VectorGridField } from "../../src/formats/grid-host";
 import { WHOLE_FILE_MAX_BYTES } from "../../src/renderer/cloud-sources";
 import { FETCH_KEYS } from "../../src/renderer/grid-sources";
 import { clearGridCache, GRID_CACHE_MAX_BYTES, GRID_DECODE_KEYS, refitGrid, setGridCacheLimits } from "../../src/formats/lib/grid";

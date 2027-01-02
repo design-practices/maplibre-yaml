@@ -15,8 +15,11 @@
  *  4. A `reader` registration fits the plugin slot at `READER_PROTOCOL`.
  *  5. The two transports (U2) are `Transport`s without a cast: the
  *     runtime's (renderer/transport.ts) and the CLI's (lib/transport.ts),
- *     which declares its type structurally because core doesn't export
- *     `Transport` yet.
+ *     which declares its type as an extension of core's exported
+ *     `Transport` (structurally, before U6).
+ *  6. A basemap is read through a Transport's `fetchJson` (U6): both
+ *     transports are `BasemapTransport`s, and `resolveBasemap` still takes
+ *     the deprecated `BasemapFetcher` function.
  */
 import { expectTypeOf } from "vitest";
 import type { AsyncBuffer as HyparquetAsyncBuffer } from "hyparquet";
@@ -48,6 +51,7 @@ import { READER_PROTOCOL, type Registered } from "../../../src/plugins";
 import { openFileBuffer, openUrlBuffer, type FileBuffer } from "../../../../cli/src/lib/file-buffer";
 import { createNodeTransport, nodeTransport } from "../../../../cli/src/lib/transport";
 import { createRuntimeTransport } from "../../../src/renderer/transport";
+import { resolveBasemap, type BasemapFetcher, type BasemapTransport } from "../../../src/emitter/basemap";
 import {
   FORMAT_FAILURE_CODES,
   type AsyncBuffer,
@@ -133,3 +137,18 @@ void cliShared;
 // @ts-expect-error allowsUrl is required
 const partial: Transport = { ...createRuntimeTransport(), allowsUrl: undefined };
 void partial;
+
+// 6. A basemap is read through a Transport's `fetchJson` (U6): both transports
+// fit `resolveBasemap`'s parameter as they stand, and the function form it
+// took before (`BasemapFetcher`, deprecated) still does.
+const runtimeBasemap: BasemapTransport = runtimeTransport;
+const cliBasemap: BasemapTransport = cliTransport;
+void runtimeBasemap;
+void cliBasemap;
+expectTypeOf<BasemapTransport>().toEqualTypeOf<Pick<Transport, "fetchJson">>();
+expectTypeOf<BasemapFetcher>().toMatchTypeOf<Parameters<typeof resolveBasemap>[1]>();
+expectTypeOf<BasemapTransport>().toMatchTypeOf<Parameters<typeof resolveBasemap>[1]>();
+// The checker is live: a transport without `fetchJson` is not one.
+// @ts-expect-error fetchJson is required
+const noJson: BasemapTransport = { fetchWhole: runtimeTransport.fetchWhole };
+void noJson;

@@ -123,7 +123,7 @@ export function mltNotice(url: string, runtime?: string): Promise<string | undef
 }
 
 /**
- * What the reader chunk's failure path uses of core (see ../renderer/cloud-host).
+ * What the reader chunk's failure path uses of core (see ./cloud-host).
  *
  * @internal
  */
