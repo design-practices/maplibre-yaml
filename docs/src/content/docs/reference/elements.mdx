@@ -264,6 +264,21 @@ other child is left where it is.
 | `--ml-map-notice-top`, `--ml-map-notice-left`, `--ml-map-notice-transform`, `--ml-map-notice-max-width` | Custom properties that place the notice (defaults `10px`, `50%`, `translateX(-50%)`, `min(480px, calc(100% - 20px))`). A story sets them to keep the notice clear of its pinned legend |
 | `.ml-map-height-hint` | The note shown while the element has no height |
 
+#### Parts of the built-in controls
+
+The legend, the parameters panel and the playback control name their pieces
+with `data-part`, and say what kind a piece is with `data-kind` (the legend's
+open or collapsed state is `data-state`). Their default look is in one
+stylesheet in the `@layer nolli` cascade layer, so a rule one step more
+specific than the control's own wins without `!important`:
+`body .ml-map-params [data-part="notice"] { color: #8a4b00; }`.
+
+| Control | `data-part` | `data-kind` |
+|---------|-------------|-------------|
+| Legend (`.maplibre-legend`) | `root` (`data-state="open"` or `"collapsed"`), `toggle` (the title that opens and closes it), `title` (the legend's `title:`), `group`, `group-heading` (a classified layer's name), `item`, `swatch`, `label`, and `range` for a numeric class's label | On `group-heading` and `item`: `steps`, `categories`, `graduated` or `authored` |
+| Parameters panel (`.ml-map-params`) | `root`; on each row `field`, holding `label`, `control` (the slider, menu or checkbox) and `value` (a slider's readout, a read-only value); `notice`, shown in place of controls the running maplibre-gl can't drive (below 5.6) | On each `field`: `range`, `select`, `toggle` (a boolean parameter), `layer` (a layer's visibility checkbox), or `readonly` |
+| Playback (`.ml-map-playback`) | `root`, `label`, `step-back`, `play`, `step-forward`, `speed`, `menu` (the value menu) | |
+
 The element has no size of its own: give it `display: block` and a height.
 
 Before maplibre-yaml's script has loaded, the browser doesn't know

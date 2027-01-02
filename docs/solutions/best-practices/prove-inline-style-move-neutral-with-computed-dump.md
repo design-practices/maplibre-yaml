@@ -77,8 +77,10 @@ not to read `font-weight` on checkbox captions. The review found the 400 pin, a 
 no spec covered. A full dump would have shown it only for a page with a `span { font-weight }`
 rule, which is why rule 3 is a design rule and not just a test. The `extras.js` chunk sat at its
 budget throughout (8,977 of 8,977 B before the review fixes). Sharing the token-host declaration
-string between legend and panel (`CHROME_TOKENS` in `chrome-style.ts`) saved 12 B. Size
-budgets are never raised in a chrome PR (ml-djax epic notes).
+string between legend and panel (`CHROME_TOKENS` in `chrome-style.ts`) saved 12 B. At the time,
+chrome PRs never raised a budget; since the maintainer's 2027-01-01 size rule (plan
+2026-12-28-002 §8) a correct slice that exceeds one raises the record to the measured value
+instead, as ml-djax.11 did to restore the hooks #364 cut.
 
 ## When to Apply
 

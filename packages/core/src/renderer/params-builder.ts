@@ -124,27 +124,30 @@ function sliderText(raw: string, language: string | undefined): string {
  * rule of the same weight wins by order.
  */
 const PANEL = ".ml-map-params:where(:not(.ml-map-playback))";
-const CHECKBOX_ROW = ".ml-map-params-row:where([data-kind=toggle])";
+/** The checkbox kinds: a boolean parameter's (`toggle`) and a layer's visibility (`layer`). */
+const CHECKBOX_KINDS = "[data-kind=toggle],[data-kind=layer]";
+const CHECKBOX_ROW = `.ml-map-params-row:where(${CHECKBOX_KINDS})`;
 
 /**
  * The panel's box and its rows' geometry (ml-djax.9), in the chrome sheet
  * (chrome-sheet.ts) rather than inline, as the legend's are (ml-djax.5): the
  * declarations the inline styles carried, so a page without the token
  * stylesheet computes what it did. The anatomy (brainstorm §4a) is on the
- * elements: `data-part` root, field, label, control and value, and
- * `data-kind` on each field (range, select, toggle, readonly; a layer's row
- * is a toggle with the `ml-map-params-layer` class).
+ * elements: `data-part` root, field, label, control, value and notice (the
+ * declared-absence notice), and `data-kind` on each field (range, select,
+ * toggle, readonly, and layer for a layer's visibility row, which also keeps
+ * its `ml-map-params-layer` class).
  */
 const PARAMS_RULES: ChromeRule[] = [
   [PANEL, "min-width:min(160px,100%)"],
   [".ml-map-params-row", "display:block;margin:4px 0"],
-  // A checkbox row (a layer's toggle, a boolean parameter's): the whole
+  // A checkbox row (a boolean parameter's `toggle`, a layer's `layer`): the whole
   // <label> is the target, at least 24 px tall (WCAG 2.2 2.5.8; ml-djax.6),
   // with no margin so the pitch stays 24 rather than 32.
   [CHECKBOX_ROW, "display:flex;gap:6px;align-items:center;min-height:24px;margin:0"],
   // A caption over its control. Beside a checkbox it stays unstyled, as it
   // was: plain text the page's own rules reach.
-  [".ml-map-params-row:where(:not([data-kind=toggle]))>.ml-map-params-label", "display:block;font-weight:600"],
+  [`.ml-map-params-row:where(:not(${CHECKBOX_KINDS}))>.ml-map-params-label`, "display:block;font-weight:600"],
   [".ml-map-params-row>:where(select,[type=range])", "width:100%;display:block"],
   [".ml-map-params-notice", "max-width:200px;color:#666"],
 ];
@@ -202,6 +205,7 @@ export class ParamsBuilder {
         noticed = true;
         const notice = document.createElement("div");
         notice.className = "ml-map-params-notice";
+        notice.dataset.part = "notice";
         notice.textContent = this.strings("maplibre-yaml.Params.StateUnsupported", { version: config.runtime ?? "an older one" });
         panel.appendChild(notice);
       }
@@ -324,7 +328,7 @@ export class ParamsBuilder {
         break;
       }
       case "toggle": {
-        // A checkbox and its label on one line, as a layer's toggle row (ui-review L10).
+        // A checkbox and its label on one line, as a layer's visibility row (ui-review L10).
         const input = this.checkbox(current === true);
         input.addEventListener("change", () => {
           callbacks.onStateChange?.(key, input.checked);
@@ -381,7 +385,7 @@ export class ParamsBuilder {
   ): HTMLElement {
     const row = this.field(layer.label);
     row.classList.add("ml-map-params-layer");
-    row.dataset.kind = "toggle";
+    row.dataset.kind = "layer";
     const input = this.checkbox(layer.visible);
     input.addEventListener("change", () => {
       callbacks.onToggleLayer?.(layer.id, input.checked);
